@@ -136,7 +136,9 @@ say "frontmost now: $(osa -e 'tell application "System Events" to get name of fi
 pic app-welcome-front
 # The Allow page (the second step: Next): with the permission given and macOS's predictions on, it shows the card; "Turn macOS's off" writes the preference.
 if command -v cliclick >/dev/null 2>&1; then
-  cliclick "m:820,612" "c:820,612" >/dev/null 2>&1
+  cliclick "m:820,612" "c:820,612" >/dev/null 2>&1   # step 2: your words stay yours
+  sleep 2
+  cliclick "c:820,612" >/dev/null 2>&1   # step 3: Allow
   sleep 3
   pic app-welcome-allow
   say "NSAutomaticInlinePredictionEnabled before: $(defaults read -g NSAutomaticInlinePredictionEnabled 2>&1)"
