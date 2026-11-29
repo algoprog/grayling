@@ -16,8 +16,6 @@ on:
       only:
         description: "all, or macos: to run only the macOS job again (after Linux and Windows have passed)"
         default: all
-  push:
-    branches: [e2e-update]
 
 permissions:
   contents: read
