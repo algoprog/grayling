@@ -93,7 +93,7 @@ The app is a provider (protocol.md): asked for texts it decrypts the bags and wr
 
 `enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `learn` true ·
 `accept` "tab" ("tab", "right", "ctrl+space": which key takes the word) · `left_out` [] and `let_in` [] (programs by bundle or exe, over
-the list that comes with the app) · `size` 1.0 and `opacity` 0.55 (the grey text) · `autostart` true · `language` "" (the settings
+the list that comes with the app) · `size` 1.0 and `opacity` 0.55 (the grey text) · `autostart` true · `check_updates` true (the updater looks once a day, only where the app updates itself) · `language` "" (the settings
 window's) · `welcomed` false. The host's own settings (model, learning schedule…) go through the host.
 
 ## macOS

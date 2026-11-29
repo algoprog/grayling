@@ -45,7 +45,7 @@ instance, the supervisor thread that looks after everything once a second).
   startup task passes no arguments: the app asks Windows how it was activated). A start by hand with nothing running opens the welcome, or Settings.
 * **The tray**: macOS a black template icon, Windows a white or black fish by the taskbar's theme (`SystemUsesLightTheme`, read every 3 s), Linux the
   coloured mark; normal, hollow (paused or off) and with a dot (setting up or learning). The menu is as docs/desktop-ui.md says. "Pause until
-  tomorrow" is until the next local midnight. "Leave out <program>" needs the program in front, which only macOS and Windows tell (a thread reads
+  tomorrow" is until 6 in the morning, local time (`tray::tomorrow_ms`, the one function the pages' `pause({ minutes: -2 })` uses too). "Leave out <program>" needs the program in front, which only macOS and Windows tell (a thread reads
   its name once a second, never anything else); on Linux the item is not in the menu. The words are in eight languages (`words.rs`; keys are the English
   sentences, as in the pages' dictionaries; a test checks every sentence has every language and the same `{n}`/`{name}`).
 * **Problems** (once each, in plain words, in the person's language): a hotkey another program holds (Windows `Problem::HotkeyTaken`, macOS
@@ -57,9 +57,15 @@ instance, the supervisor thread that looks after everything once a second).
 * **Capabilities** give the pages: `core:event:allow-listen`, `allow-unlisten`, `core:window:allow-close` and `allow-<command>` for each of the
   22 commands (the build script lists them, so that a command not on the list cannot be called at all). No plugin permission is given: the opener,
   the autostart plugin and the updater are used from Rust only.
-* **CSP**: `default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc:
-  http://ipc.localhost; …`. No inline script, no inline `<style>`; `style` attributes (what Preact's `style={…}` makes) are allowed through
-  `style-src-attr`. No fonts, images or anything else from outside.
+* **CSP**: `default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';
+  frame-ancestors 'none'`, the pages' own. No inline script or `<style>`, and no `style` attribute either: the pages set styles through the CSSOM. No fonts,
+  images or anything else from outside. `freezePrototype` stays on; the pages are built to work with it (docs/notes-ui.md).
+* **What the pages get beyond the contract** (round two): a program's `why` is a code (`programs.rs`), a problem has `name` beside `kind` and `text`, the host's status
+  carries `setup` and `memory` as it is, `check_updates` is a setting (the updater looks once a day only when it is on), `pause` takes -2 for "until tomorrow".
+  The settings window is at least 480 wide. `GRAYLING_WEB_CONSOLE=1` (Linux) writes the web view's console to the terminal. `--version` says `(pages: real)`.
+* **The real pages in the real window** (Linux): `tools/e2e/shell-linux.sh` drives the app's web view with WebKitWebDriver (`TAURI_WEBVIEW_AUTOMATION=true`; wry
+  lets the driver attach) under Xvfb, with the fake brain, through the welcome and all six pages, and reads back `desktop.json` and the host's settings. The container is
+  `tools/e2e/shell.Dockerfile` (the host's Rust toolchain mounted). Pictures and result: `docs/e2e-shell`.
 * **The Windows installer** (NSIS, per user, `asInvoker`) offers English, German, Spanish, French, Brazilian Portuguese, Japanese and Chinese: Tauri's NSIS has no Greek, so the installer is English there (the app is Greek).
 * **The file dialog** of "Add a program…" is `rfd` directly: `tauri-plugin-dialog` 2.8 needs an `rfd` whose `gtk-sys` conflicts with Tauri 2.13's gtk 0.19.
 * **Linux**: no loop in the app. `input` of the state comes from `grayling-ibus status --json` (added for this: `apps/ibus/src/setup.rs::status_json`),

@@ -1,6 +1,7 @@
 // What the windows share: which page, and the page of programs.
-import { signal } from '@preact/signals';
-import { ipc } from './ipc';
+import { effect, signal } from '@preact/signals';
+import { appState, ipc } from './ipc';
+import { RateMeter } from './logic';
 import type { DesktopSettings, PageId } from './types';
 import { PAGES } from './types';
 
@@ -31,3 +32,14 @@ export async function quietly<T>(p: Promise<T>): Promise<T | undefined> {
     return undefined;
   }
 }
+
+/** The seconds left of the download under way, worked out from its pace (the host tells none): known only after a while. */
+export const setupEta = signal<number | undefined>(undefined);
+const meter = new RateMeter();
+effect(() => {
+  const u = appState.value?.host.status?.setup;
+  if (!u || appState.value?.host.status?.state !== 'setting-up') {
+    meter.reset();
+    setupEta.value = undefined;
+  } else setupEta.value = meter.sample(u.what, u.done, u.total, Date.now());
+});

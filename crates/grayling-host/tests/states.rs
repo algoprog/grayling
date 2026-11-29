@@ -45,10 +45,31 @@ fn never_used_it_waits_and_the_first_use_sets_it_up() {
     assert!(until(SECS, || (state(&c).state == State::SettingUp).then_some(())).is_some());
     let d = state(&c).detail.unwrap();
     assert!(d.starts_with("Downloading"), "{d}");
+    // The numbers come beside the text, in bytes, while it is downloaded; and are gone when it is not.
+    let s = state(&c);
+    assert_eq!(s.setup, Some(SetupStatus { what: SetupWhat::Small, done: 0, total: 300_000_000 }));
     // Set up, then loaded.
     assert!(until(SECS, || host.service.is_loaded().then_some(())).is_some());
     assert_eq!(state(&c).state, State::Ready);
+    assert_eq!(state(&c).setup, None);
     assert_eq!(fakes.setup.prepares.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn the_status_says_what_the_host_holds_in_memory_and_looks_only_every_five_seconds() {
+    let h = home();
+    let fakes = Fakes::new();
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    let m = state(&c).memory.expect("memory");
+    assert!(m.host_mb > 0, "the host's own: {m:?}");
+    assert_eq!(m.llm_mb, 0, "no llama-server runs");
+    // Looked at again at most every 5 s: a second look right after is the same.
+    assert_eq!(state(&c).memory, Some(m));
+    // On the wire: `memory` is {host_mb, llm_mb}, and `setup` is not there when nothing is downloaded.
+    let wire = serde_json::to_value(state(&c)).unwrap();
+    assert!(wire["memory"]["host_mb"].is_u64() && wire["memory"]["llm_mb"].is_u64());
+    assert!(wire.get("setup").is_none());
 }
 
 #[test]

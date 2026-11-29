@@ -34,7 +34,7 @@ node ../scripts/stage-program.mjs --target "$(rustc -vV | sed -n 's/^host: //p')
 npx @tauri-apps/cli@2.13.0 build --target "$(rustc -vV | sed -n 's/^host: //p')"
 ```
 
-For work on the shell itself `cargo run` is enough (it finds `grayling` beside itself if you built `cargo build -p grayling-host` into the same
+For work on the shell itself `cargo run` is enough (`GRAYLING_WEB_CONSOLE=1` on Linux writes the pages' console to the terminal; `grayling-desktop --version` says whether the pages are the real ones) (it finds `grayling` beside itself if you built `cargo build -p grayling-host` into the same
 target folder, else on the PATH, else `GRAYLING_PROGRAM`). `GRAYLING_FAKE=1` gives the engine host a brain that needs no models;
 `GRAYLING_HOME` moves the data folder (and the socket) away from the person's own.
 

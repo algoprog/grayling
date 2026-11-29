@@ -1,34 +1,35 @@
 import { useSignal } from '@preact/signals';
 import { Announce, Banner, Button, Dot, Group, PageTitle, Progress, Row, Select, Switch } from '../components/ui';
-import { fmtNum, fmtPercent, fmtSpan, fmtUntil } from '../format';
+import { downloading, plain, problemText, visibleProblems } from '../hostwords';
+import { fmtMB, fmtNum, fmtPercent, fmtSpan, fmtUntil } from '../format';
 import { LANGUAGES, LANGUAGE_NAMES, t } from '../i18n';
 import { appState, ipc } from '../ipc';
-import { activityOf, pauseMinutes, todayNumbers, toneOf, isPaused, type Activity } from '../logic';
-import { quietly, setSetting } from '../store';
+import { PAUSE, activityOf, pausedForEver, todayNumbers, toneOf, isPaused, type Activity } from '../logic';
+import { quietly, setSetting, setupEta } from '../store';
 import type { AppState } from '../types';
 
 export function activityText(a: Activity): { line: string; sub?: string } {
   switch (a.kind) {
     case 'host-gone':
-      return { line: t("Grayling's engine is not running"), sub: a.detail };
+      return { line: t("Grayling's engine is not running"), sub: plain(a.detail) };
     case 'permission':
       return { line: t('Waiting for your permission'), sub: t('Grayling cannot read the text box you are typing in until you allow it.') };
     case 'input':
       return { line: t('The input source is not set up'), sub: a.detail };
     case 'failed':
-      return { line: t('Getting ready did not work'), sub: a.detail };
+      return { line: t('Getting ready did not work'), sub: plain(a.detail) };
     case 'off':
       return { line: t('Suggestions are off'), sub: t('Nothing is shown and nothing is read.') };
     case 'paused':
-      return { line: a.until === -1 ? t('Paused until you turn it on again') : t('Paused until {time}', { time: fmtUntil(a.until ?? 0) }), sub: t('Nothing is shown and nothing is read.') };
+      return { line: pausedForEver(a.until ?? 0) ? t('Paused until you turn it on again') : t('Paused until {time}', { time: fmtUntil(a.until ?? 0) }), sub: t('Nothing is shown and nothing is read.') };
     case 'waiting':
       return { line: t('Not set up yet'), sub: t('It downloads what it needs the first time you type somewhere, or now.') };
     case 'setting-up':
-      return { line: t('Getting ready'), sub: a.label ?? a.detail };
+      return { line: t('Getting ready'), sub: a.what ? downloading(a.what) : plain(a.detail) };
     case 'starting':
       return { line: t('Starting') };
     case 'learning':
-      return { line: t('Learning from your sentences'), sub: a.detail };
+      return { line: t('Learning from your sentences'), sub: plain(a.detail) };
     case 'learning-paused':
       return { line: t('Learning is paused'), sub: t('It goes on when you press Learn now.') };
     default:
@@ -38,7 +39,7 @@ export function activityText(a: Activity): { line: string; sub?: string } {
 
 /** The line, and the bar under it where something is under way; the time left only where it is known. */
 export function StatusCard({ s }: { s: AppState }) {
-  const a = activityOf(s);
+  const a = activityOf(s, Date.now(), { setupEta: setupEta.value });
   const { line, sub } = activityText(a);
   const pct = typeof a.progress === 'number' ? Math.round(a.progress * 100) : null;
   const step = pct === null ? '' : `${Math.floor(pct / 10) * 10}`;
@@ -60,7 +61,7 @@ export function StatusCard({ s }: { s: AppState }) {
         <div class="status-bar">
           <Progress value={a.progress} label={line} />
           <div class="status-meta">
-            <span>{pct !== null ? fmtPercent(pct / 100) : ''}</span>
+            <span>{a.what && a.total ? t('{done} of {total}', { done: fmtMB((a.done ?? 0) / 1e6), total: fmtMB(a.total / 1e6) }) : pct !== null ? fmtPercent(pct / 100) : ''}</span>
             {a.eta !== undefined && <span>{t('About {time} left', { time: fmtSpan(a.eta) })}</span>}
           </div>
         </div>
@@ -78,7 +79,7 @@ function Notices({ s }: { s: AppState }) {
   if (!s.host.connected)
     out.push(
       <Banner key="host" tone="bad" title={t("Grayling's engine is not running")} actions={<Button small icon="refresh" onClick={() => void quietly(ipc.appState())}>{t('Try again')}</Button>}>
-        {s.host.error ?? t('Suggestions work again as soon as it is back.')}
+        {plain(s.host.error) ?? t('Suggestions work again as soon as it is back.')}
       </Banner>,
     );
   if (s.permission.needed && !s.permission.granted)
@@ -121,13 +122,13 @@ function Notices({ s }: { s: AppState }) {
   if (s.host.connected && s.host.status?.state === 'failed')
     out.push(
       <Banner key="failed" tone="bad" title={t('Getting ready did not work')} actions={<Button small icon="refresh" onClick={() => void quietly(ipc.setUpModels(false))}>{t('Try again')}</Button>}>
-        {s.host.status.detail}
+        {plain(s.host.status.detail)}
       </Banner>,
     );
-  for (const p of s.problems)
+  for (const p of visibleProblems(s.problems))
     out.push(
-      <Banner key={p.kind + p.text} tone="warn" title={t('Something is in the way')}>
-        {p.text}
+      <Banner key={p.kind + (p.name ?? '')} tone="warn" title={t('Something is in the way')}>
+        {problemText(p)}
       </Banner>,
     );
   if (s.update && s.update.progress === undefined)
@@ -179,6 +180,7 @@ export function General() {
     checked.value = true;
   };
   const up = s.update;
+  const by = s.update_by ?? 'app';
   return (
     <>
       <PageTitle>{t('General')}</PageTitle>
@@ -188,20 +190,20 @@ export function General() {
         <Row label={t('Suggestions')} hint={t('Grey words in the text boxes of your programs.')}>
           <Switch on={s.settings.enabled} onChange={(enabled) => void setSetting({ enabled })} />
         </Row>
-        <Row label={t('Pause')} hint={paused ? (s.settings.paused_until === -1 ? t('Paused until you turn it on again') : t('Paused until {time}', { time: fmtUntil(s.settings.paused_until) })) : t('Nothing is shown and nothing is read while it is paused.')} stack>
+        <Row label={t('Pause')} hint={paused ? (pausedForEver(s.settings.paused_until) ? t('Paused until you turn it on again') : t('Paused until {time}', { time: fmtUntil(s.settings.paused_until) })) : t('Nothing is shown and nothing is read while it is paused.')} stack>
           {paused ? (
             <Button small icon="play" onClick={() => void quietly(ipc.pause(0))}>
               {t('Turn on again')}
             </Button>
           ) : (
             <div class="btn-row" role="group" aria-label={t('Pause')}>
-              <Button small icon="pause" onClick={() => void quietly(ipc.pause(pauseMinutes('hour')))}>
+              <Button small icon="pause" onClick={() => void quietly(ipc.pause(PAUSE.hour))}>
                 {t('For an hour')}
               </Button>
-              <Button small onClick={() => void quietly(ipc.pause(pauseMinutes('tomorrow')))}>
+              <Button small onClick={() => void quietly(ipc.pause(PAUSE.tomorrow))}>
                 {t('Until tomorrow')}
               </Button>
-              <Button small onClick={() => void quietly(ipc.pause(pauseMinutes('forever')))}>
+              <Button small onClick={() => void quietly(ipc.pause(PAUSE.forever))}>
                 {t('Until I turn it on')}
               </Button>
             </div>
@@ -220,9 +222,21 @@ export function General() {
         ) : (
           <Row
             label={t('Grayling {version}', { version: s.version })}
-            hint={up ? t('Version {version} is ready', { version: up.version }) : checked.value ? t('You have the newest version.') : t('It looks for a newer version on github.com now and then.')}
+            hint={
+              up
+                ? t('Version {version} is ready', { version: up.version })
+                : by === 'store'
+                  ? t('The Microsoft Store brings new versions.')
+                  : by === 'package'
+                    ? t('Your package manager brings new versions.')
+                    : by === 'none'
+                      ? t('This copy does not update itself.')
+                      : checked.value
+                        ? t('You have the newest version.')
+                        : undefined
+            }
           >
-            {up ? (
+            {by !== 'app' && !up ? null : up ? (
               <Button small kind="primary" icon="download" onClick={() => void quietly(ipc.installUpdate())}>
                 {t('Install and restart')}
               </Button>
@@ -231,6 +245,11 @@ export function General() {
                 {t('Check for updates')}
               </Button>
             )}
+          </Row>
+        )}
+        {by === 'app' && (
+          <Row label={t('Look for new versions')} hint={t('Once a day, on github.com.')}>
+            <Switch on={s.settings.check_updates} onChange={(check_updates) => void setSetting({ check_updates })} />
           </Row>
         )}
       </Group>

@@ -6,7 +6,7 @@ export type Accept = 'tab' | 'right' | 'ctrl+space';
 /** `<data>/desktop.json`: docs/desktop.md "Settings". */
 export interface DesktopSettings {
   enabled: boolean;
-  /** Milliseconds since 1970; 0: not paused; -1: until turned on again. */
+  /** Milliseconds since 1970; 0: not paused; a very large number: until turned on again. */
   paused_until: number;
   precision: number;
   next_word: boolean;
@@ -19,6 +19,8 @@ export interface DesktopSettings {
   size: number;
   opacity: number;
   autostart: boolean;
+  /** Look for a newer version once a day (only where the app updates itself). */
+  check_updates: boolean;
   language: string;
   welcomed: boolean;
 }
@@ -52,9 +54,15 @@ export interface Counts {
   fix_kept?: number;
 }
 
+export type SetupWhat = 'small' | 'llm' | 'llama';
+
 export interface HostStatus {
   state: 'waiting' | 'setting-up' | 'starting' | 'ready' | 'failed' | 'off';
   detail?: string;
+  /** While something is downloaded: which, and how many bytes of how many (the numbers beside `detail`). */
+  setup?: { what: SetupWhat; done: number; total: number };
+  /** Resident memory of the engine host and of llama-server, in MB. */
+  memory?: { host_mb: number; llm_mb: number };
   llm?: { state: 'off' | 'starting' | 'ready' | 'memory' | 'failed'; detail?: string; free_mb?: number; total_mb?: number; need_mb?: number };
   model?: { kind: 'base' | 'personal'; trained_at?: number; tokens?: number; languages?: number };
   training?: {
@@ -73,13 +81,11 @@ export interface HostStatus {
   engine?: string;
 }
 
-/** Added to the contract (docs/desktop-ui.md): what the set-up is doing, when the host can say it in numbers. */
-export interface Setup {
-  done: number;
-  total: number;
-  /** Which part is under way: the small model, the language model. Said by the host in English; shown as it comes. */
-  label?: string;
-  eta_seconds?: number;
+/** What is wrong: the kind (the pages have the words for each), what it is about, and the app's own sentence for a kind they do not know. */
+export interface Problem {
+  kind: string;
+  name?: string;
+  text: string;
 }
 
 export interface AppState {
@@ -91,20 +97,21 @@ export interface AppState {
   permission: { needed: boolean; granted: boolean };
   input: { needed: boolean; installed: boolean; active: boolean; detail?: string };
   bag: { sentences: number; months: { month: string; sentences: number }[]; key: 'keychain' | 'file' | 'none' };
-  problems: { kind: string; text: string }[];
+  problems: Problem[];
   update: { version: string; notes?: string; progress?: number } | null;
   autostart: boolean;
-  /** Optional additions (docs/desktop-ui.md): the pages hide what is missing. */
-  setup?: Setup | null;
-  memory?: { engine_mb?: number; llm_mb?: number } | null;
+  /** How this copy is brought up to date: the app itself, the Microsoft Store, a package manager, or not at all (a build without the updater's key). */
+  update_by?: 'app' | 'store' | 'package' | 'none';
 }
 
 export type ProgramState = 'on' | 'off' | 'never';
+/** Why a program is off: terminal, editor, remote, vm, passwords, prompt, lock, claimed, left_out, own (the pages say each in words). */
+export type Why = 'terminal' | 'editor' | 'remote' | 'vm' | 'passwords' | 'prompt' | 'lock' | 'claimed' | 'left_out' | 'own';
 export interface Program {
   id: string;
   name: string;
   state: ProgramState;
-  why?: string;
+  why?: Why;
   running: boolean;
 }
 

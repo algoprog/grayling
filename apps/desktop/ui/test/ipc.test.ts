@@ -22,7 +22,7 @@ describe('ipc', () => {
     const stop = await listenAll((p) => shown.push(p));
     await ipc.pause(-1);
     await new Promise((r) => setTimeout(r, 80));
-    expect(appState.value?.settings.paused_until).toBe(-1);
+    expect(appState.value?.settings.paused_until).toBe(9_007_199_254_740_991);
     (globalThis as any).__graylingMock.emit('show', { page: 'learning' });
     expect(shown).toEqual(['learning']);
     stop();

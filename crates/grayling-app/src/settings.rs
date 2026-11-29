@@ -67,6 +67,8 @@ pub struct Settings {
     /// Of the grey text (0.1–1).
     pub opacity: f64,
     pub autostart: bool,
+    /// Look for a newer version of the app once a day (github.com), where the app updates itself.
+    pub check_updates: bool,
     /// The settings window's language; "" follows the system.
     pub language: String,
     pub welcomed: bool,
@@ -90,6 +92,7 @@ impl Default for Settings {
             size: 1.0,
             opacity: 0.55,
             autostart: true,
+            check_updates: true,
             language: String::new(),
             welcomed: false,
             extra: Map::new(),
@@ -97,7 +100,7 @@ impl Default for Settings {
     }
 }
 
-const NAMES: [&str; 15] = [
+const NAMES: [&str; 16] = [
     "enabled",
     "paused_until",
     "precision",
@@ -111,6 +114,7 @@ const NAMES: [&str; 15] = [
     "size",
     "opacity",
     "autostart",
+    "check_updates",
     "language",
     "welcomed",
 ];
@@ -169,6 +173,7 @@ impl Settings {
             "size" => self.size = number(v, name, 0.5, 3.0)?,
             "opacity" => self.opacity = number(v, name, 0.1, 1.0)?,
             "autostart" => self.autostart = boolean(v, name)?,
+            "check_updates" => self.check_updates = boolean(v, name)?,
             "language" => {
                 self.language = match v.as_str() {
                     Some(s) if s.len() <= 16 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => s.to_string(),
@@ -233,6 +238,7 @@ impl Settings {
         put!(size, json!(self.size));
         put!(opacity, json!(self.opacity));
         put!(autostart, json!(self.autostart));
+        put!(check_updates, json!(self.check_updates));
         put!(language, json!(self.language));
         put!(welcomed, json!(self.welcomed));
         m
@@ -254,6 +260,7 @@ impl Settings {
         m.insert("size".into(), json!(self.size));
         m.insert("opacity".into(), json!(self.opacity));
         m.insert("autostart".into(), json!(self.autostart));
+        m.insert("check_updates".into(), json!(self.check_updates));
         m.insert("language".into(), json!(self.language));
         m.insert("welcomed".into(), json!(self.welcomed));
         Value::Object(m)
@@ -394,6 +401,7 @@ mod tests {
             json!({"left_out": [""]}),
             json!({"paused_until": -1}),
             json!({"language": "no spaces"}),
+            json!({"check_updates": "yes"}),
             json!({"nope": 1}),
             json!([]),
         ] {

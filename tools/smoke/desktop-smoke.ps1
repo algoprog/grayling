@@ -33,9 +33,13 @@ $program = Join-Path $installDir 'grayling.exe'
 if (-not (Test-Path $app)) { Fail "$app does not exist after the installation" }
 if (-not (Test-Path $program)) { Fail "$program does not exist: the engine host is not beside the app" }
 
-Write-Host '== 1. the program the app carries'
+Write-Host '== 1. the program the app carries, and the pages'
 & $program --version
 if ($LASTEXITCODE -ne 0) { Fail 'grayling --version' }
+# The app is of the Windows subsystem: its --version goes to the console of the program that started it, so it is asked through cmd.
+$versionLine = (& cmd /c "`"$app`" --version 2>&1" | Out-String).Trim()
+Write-Host $versionLine
+if ($versionLine -notmatch 'pages: real') { Fail 'the app carries the stand-in page, not the real ones: build the pages first (cd apps/desktop/ui; npm ci; npm run build), then the app' }
 
 Write-Host '== 2. the app starts'
 $proc = Start-Process -FilePath $app -ArgumentList '--hidden' -PassThru

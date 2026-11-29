@@ -55,13 +55,14 @@ pub async fn set_host_settings(core: Core_<'_>, patch: Value) -> Result<AppState
     .await?
 }
 
-/// `minutes`: 0 goes on, -1 until turned on again.
+/// `minutes`: 0 goes on, -1 until turned on again, -2 until tomorrow morning (6 o'clock: the tray's "Pause until tomorrow", the same function).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn pause(core: Core_<'_>, minutes: i64) -> Result<AppState, String> {
     let core = core.inner().clone();
     blocking(move || {
         let until = match minutes {
             0 => 0,
+            -2 => crate::tray::tomorrow_ms(),
             m if m < 0 => grayling_app::settings::PAUSED_FOR_EVER,
             m => core.clock.wall() + (m.min(60 * 24 * 365) as u64) * 60_000,
         };
@@ -194,7 +195,7 @@ pub async fn programs(core: Core_<'_>) -> Result<Value, String> {
         let s = core.settings_value();
         let claims = core.host.view().claims;
         let running = programs::running();
-        serde_json::to_value(programs::entries(&s, &claims, &running, &core.lang())).unwrap_or(Value::Null)
+        serde_json::to_value(programs::entries(&s, &claims, &running)).unwrap_or(Value::Null)
     })
     .await
 }

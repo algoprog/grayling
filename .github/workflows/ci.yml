@@ -37,6 +37,30 @@ jobs:
       - name: Tests
         run: cargo test --workspace --no-fail-fast
 
+  # The pages of the desktop app: type check and build, the words (every language complete), and the tests, which include 100 in a real Chromium
+  # (axe on every screen in both themes, the Content-Security-Policy, the sizes, the keyboard): the browser must be there, so a missing one fails.
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm run i18n
+      - name: A browser for the tests (Chromium, through playwright-core)
+        run: npx playwright-core install --with-deps chromium
+      - run: npm test
+        env:
+          GRAYLING_REQUIRE_BROWSER: "1"
+
   # The desktop app (Tauri) is outside the workspace (apps/desktop/src-tauri has its own, so that `cargo test --workspace` needs no WebKitGTK).
   desktop:
     strategy:
@@ -50,6 +74,15 @@ jobs:
         working-directory: apps/desktop/src-tauri
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      # The pages first: without them a debug build carries a stand-in page (and a release build refuses to be made).
+      - name: The pages
+        working-directory: apps/desktop/ui
+        run: npm ci && npm run build
       - name: Linux libraries (what the deb depends on, and the headers)
         if: runner.os == 'Linux'
         working-directory: .

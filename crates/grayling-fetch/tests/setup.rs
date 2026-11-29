@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use grayling_fetch::pins::Pins;
-use grayling_fetch::{Cancel, Overrides, Platform, Quant, Setup, SetupError};
+use grayling_fetch::{Cancel, Fetching, Overrides, Platform, Quant, Setup, SetupError};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -53,6 +53,33 @@ fn the_small_model_is_downloaded_whole_and_marked() {
     // A file taken away makes it not ready.
     fs::remove_file(dir.join("a.bin")).unwrap();
     assert!(!s.ready());
+}
+
+#[test]
+fn the_bytes_of_a_download_are_told_beside_its_text_and_gone_when_it_ends() {
+    let f = fixture("r1111111111111111");
+    let s = f.setup.clone();
+    assert_eq!(s.download_bytes_now(), None);
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (me, log) = (s.clone(), seen.clone());
+    s.prepare_release(move |_| log.lock().unwrap().push(me.download_bytes_now()), &Cancel::new()).unwrap();
+    let seen = seen.lock().unwrap();
+    let all: Vec<_> = seen.iter().flatten().collect();
+    assert!(!all.is_empty(), "the numbers came with the text: {seen:?}");
+    let total: u64 = small_model("r1111111111111111").iter().map(|(_, b)| b.len() as u64).sum();
+    for b in &all {
+        assert_eq!(b.what, Fetching::Small);
+        assert!(b.done <= b.total, "{b:?}");
+    }
+    assert_eq!(all[0].total, total, "the total is all the small model's files");
+    assert_eq!(all.last().unwrap().done, total, "and the last look has all of them");
+    assert_eq!(s.download_bytes_now(), None, "nothing is downloaded any more");
+    // The language model's file says which it is.
+    let (me, log) = (s.clone(), std::sync::Arc::new(std::sync::Mutex::new(Vec::new())));
+    let l2 = log.clone();
+    s.prepare_gguf(Quant::Q8, move |_| l2.lock().unwrap().push(me.download_bytes_now()), &Cancel::new()).unwrap();
+    assert!(log.lock().unwrap().iter().flatten().all(|b| b.what == Fetching::Llm));
+    assert_eq!(s.download_bytes_now(), None);
 }
 
 #[test]

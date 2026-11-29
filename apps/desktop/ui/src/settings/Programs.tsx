@@ -2,22 +2,12 @@ import { useEffect } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { Icon } from '../components/icons';
 import { Button, Disclosure, Group, PageTitle, Row, Switch } from '../components/ui';
-import { t, lit } from '../i18n';
+import { whyOff } from '../hostwords';
+import { t } from '../i18n';
 import { appState, ipc } from '../ipc';
 import { programPatch } from '../logic';
 import { quietly, setSetting } from '../store';
 import type { Program } from '../types';
-
-// The reasons the app gives in English for a program that is off: said in the language of the window when it is one of these.
-export const WHY = [
-  lit('Terminals are left alone'),
-  lit('Code editors complete code by themselves'),
-  lit('Remote desktops are left alone'),
-  lit('Virtual machines are left alone'),
-  lit('Password managers are always left alone'),
-  lit('Shows suggestions of its own'),
-  lit('Left out by you'),
-];
 
 function Avatar({ name }: { name: string }) {
   return (
@@ -34,7 +24,7 @@ function ProgramRow({ p }: { p: Program }) {
     <Row
       lead={<Avatar name={p.name} />}
       label={p.name}
-      hint={p.state !== 'on' && p.why ? t(p.why) : undefined}
+      hint={p.state !== 'on' && p.why ? whyOff(p.why) : undefined}
     >
       {never ? (
         <span class="locked">

@@ -641,3 +641,7 @@
 .skip:focus {
   top: 0.5rem;
 }
+/* In the welcome the footer is at the bottom: the message goes above it. */
+.welcome ~ .toasts {
+  bottom: 5rem;
+}

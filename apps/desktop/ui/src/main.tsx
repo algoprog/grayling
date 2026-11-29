@@ -52,7 +52,18 @@ function watchLayout() {
   new ResizeObserver(apply).observe(root);
 }
 
+/** A page that cannot be drawn says so (an error before anything shows would leave the window blank). */
+function showFailure() {
+  const say = (m: string) => {
+    const root = document.getElementById('app');
+    if (root && !root.hasChildNodes()) root.textContent = `${t('Grayling could not draw this window.')} ${m}`;
+  };
+  window.addEventListener('error', (e) => say(String(e.message)));
+  window.addEventListener('unhandledrejection', (e) => say(String((e.reason as Error)?.message ?? e.reason)));
+}
+
 async function boot() {
+  showFailure();
   const params = new URLSearchParams(location.search);
   watchTheme(params);
   const scale0 = Number(params.get('scale'));

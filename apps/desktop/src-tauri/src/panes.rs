@@ -23,7 +23,24 @@ fn page_ok(page: &str) -> &str {
     if PAGES.contains(&page) { page } else { "" }
 }
 
+/// `GRAYLING_WEB_CONSOLE=1` (Linux): the page's console messages and errors go to this program's output, which is how the pages are looked at in the
+/// real window (docs/e2e-shell). Nothing of it is kept or sent anywhere.
+fn console_to_output(w: &tauri::WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("GRAYLING_WEB_CONSOLE").is_some() {
+        let _ = w.with_webview(|view| {
+            use webkit2gtk::{SettingsExt, WebViewExt};
+            if let Some(s) = WebViewExt::settings(&view.inner()) {
+                s.set_enable_write_console_messages_to_stdout(true);
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = w;
+}
+
 fn bring_front(w: &tauri::WebviewWindow) {
+    console_to_output(w);
     let _ = w.unminimize();
     let _ = w.show();
     let _ = w.set_focus();
@@ -47,7 +64,7 @@ pub fn open_settings(app: &AppHandle, core: &Arc<Core>, page: Option<&str>) {
         let built = WebviewWindowBuilder::new(&app, SETTINGS, WebviewUrl::App(url_of(SETTINGS, &page).into()))
             .title("Grayling")
             .inner_size(860.0, 640.0)
-            .min_inner_size(360.0, 480.0)
+            .min_inner_size(480.0, 480.0)
             .center()
             .build();
         match built {

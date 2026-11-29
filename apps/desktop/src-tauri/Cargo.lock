@@ -1581,6 +1581,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "url",
+ "webkit2gtk",
  "windows 0.62.2",
  "winreg 0.55.0",
 ]

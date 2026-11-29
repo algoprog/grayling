@@ -5,8 +5,9 @@ import { t } from '../i18n';
 import { appState } from '../ipc';
 import { setSetting } from '../store';
 
-const LINES: { icon: IconName; text: () => string }[] = [
-  { icon: 'reads', text: () => t('It reads the box you are typing in, never the keyboard.') },
+const LINES: { icon: IconName; text: (linux: boolean) => string }[] = [
+  // On Linux the program is the input method: every key passes through it, so it is not "the box, never the keyboard".
+  { icon: 'reads', text: (linux) => (linux ? t('It is your input method: keys pass straight through, and none is kept.') : t('It reads the box you are typing in, never the keyboard.')) },
   { icon: 'lock', text: () => t('Never in password fields, terminals or password managers.') },
   { icon: 'offline', text: () => t('Nothing you type leaves this computer.') },
   { icon: 'switch', text: () => t('One switch leaves out any program.') },
@@ -25,7 +26,7 @@ export function Words() {
             <span class="promise-icon">
               <Icon name={l.icon} size={18} />
             </span>
-            <span>{l.text()}</span>
+            <span>{l.text(s.platform === 'linux')}</span>
           </li>
         ))}
       </ul>
