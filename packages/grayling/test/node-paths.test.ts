@@ -72,24 +72,24 @@ describe('paths (the rules of paths.rs)', () => {
   });
 
   it('the Windows pipe depends on the user and the folder, and is named as in paths.rs', () => {
-    const e = env({ LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' });
+    // The person's own folder, not AppData: a packaged app's AppData is redirected into its package.
+    const e = env({ USERPROFILE: 'C:\\Users\\a', LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' });
     const p = resolvePaths(facts('windows'), e);
-    assert.equal(p.data, 'C:\\Users\\a\\AppData\\Local\\Grayling');
-    assert.equal(p.cache, 'C:\\Users\\a\\AppData\\Local\\Grayling\\cache');
-    assert.equal(p.lock, 'C:\\Users\\a\\AppData\\Local\\Grayling\\engine.lock');
+    assert.equal(p.data, 'C:\\Users\\a\\.grayling');
+    assert.equal(p.cache, 'C:\\Users\\a\\.grayling\\cache');
+    assert.equal(p.lock, 'C:\\Users\\a\\.grayling\\engine.lock');
     // The digest of "<SID>\n<data folder>": the same literal is asserted in paths.rs.
-    assert.deepEqual(p.socket, { kind: 'pipe', name: '\\\\.\\pipe\\grayling-dfd99784de6b1eb1' });
-    assert.equal(pipeName('S-1-5-21-1-2-3-1001', 'C:\\Users\\a\\AppData\\Local\\Grayling'), '\\\\.\\pipe\\grayling-dfd99784de6b1eb1');
+    assert.deepEqual(p.socket, { kind: 'pipe', name: '\\\\.\\pipe\\grayling-cc8fb76aecf5cc5e' });
+    assert.equal(pipeName('S-1-5-21-1-2-3-1001', 'C:\\Users\\a\\.grayling'), '\\\\.\\pipe\\grayling-cc8fb76aecf5cc5e');
     const other = resolvePaths({ ...facts('windows'), user: 'S-1-5-21-9-9-9-1002' }, e);
     assert.notDeepEqual(p.socket, other.socket);
-    const home = resolvePaths(facts('windows'), env({ LOCALAPPDATA: 'D:\\x', GRAYLING_HOME: 'D:\\g' }));
+    const home = resolvePaths(facts('windows'), env({ USERPROFILE: 'D:\\x', GRAYLING_HOME: 'D:\\g' }));
     assert.equal(home.data, 'D:\\g');
     assert.equal(home.cache, 'D:\\g\\cache');
     assert.notDeepEqual(p.socket, home.socket);
-    // Without LOCALAPPDATA: under the home folder.
-    assert.equal(resolvePaths(facts('windows'), env({ USERPROFILE: 'C:\\Users\\b' })).data, 'C:\\Users\\b\\AppData\\Local\\Grayling');
-    // A folder given with a trailing separator is not doubled.
-    assert.equal(resolvePaths(facts('windows'), env({ LOCALAPPDATA: 'C:\\L\\' })).data, 'C:\\L\\Grayling');
+    // A home folder given with a trailing separator is not doubled; LOCALAPPDATA plays no part.
+    assert.equal(resolvePaths(facts('windows'), env({ USERPROFILE: 'C:\\L\\' })).data, 'C:\\L\\.grayling');
+    assert.throws(() => resolvePaths(facts('windows'), env({ LOCALAPPDATA: 'C:\\L' })), /home folder/);
   });
 
   it('no home folder is an error', () => {

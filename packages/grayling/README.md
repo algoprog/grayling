@@ -171,6 +171,13 @@ version from the [GitHub release](https://github.com/algoprog/grayling/releases)
 `program.json` that ships in this package, unpacking atomically into `<data>/bin/<version>`) and gives its path; where no program is
 published (musl, 32-bit) it says so, and you can build one and point `GRAYLING_BIN` at it.
 
+**On Windows the program is not run out of `node_modules`**: a running program locks its file, so `npm install` (and an app's own installer) would
+fail while the engine host runs. `findProgram()` keeps saying where the package's own program is, but `connect()` starts a copy of it:
+`startableProgram(path)` copies it to `<data>\bin\<version>\grayling.exe` (a temporary file, then a rename; the copy there is used as it is when its
+size and SHA-256 are the same, and one that cannot be replaced because it runs is fine when it is the same), starts that one, and removes the folders of
+older versions that nothing holds. A program that is not in a package (`GRAYLING_BIN`, the `program` option, what `installProgram()` made) is started where it is,
+and on the other systems nothing is copied.
+
 ```js
 const program = findProgram() ?? (await installProgram({ progress: (p) => console.log(p.phase, p.received, p.total) }));
 const grayling = await connect({ client: 'my-app', clientVersion: '1.4.0', program });

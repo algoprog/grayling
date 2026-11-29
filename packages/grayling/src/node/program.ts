@@ -2,9 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { accessSync, chmodSync, constants, createReadStream, readFileSync, statSync } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fromTarGz, fromZip } from './archive.js';
 import { hostEnv } from './connection.js';
 import { GraylingError, messageOf } from './errors.js';
@@ -110,6 +110,77 @@ export function findProgram(o: FindProgramOptions = {}): string | null {
     // no data folder to look in
   }
   return null;
+}
+
+/** Whether `file` is inside a package folder (a `node_modules` folder somewhere above it). */
+function inPackage(file: string): boolean {
+  return resolve(file).split(sep).includes('node_modules');
+}
+
+const hashes = new Map<string, string>();
+
+/** The SHA-256 of a file, kept for as long as its size and modification time are the same. */
+async function sha256Cached(file: string): Promise<string> {
+  const st = await stat(file);
+  const key = `${file}\n${st.size}\n${st.mtimeMs}`;
+  let h = hashes.get(key);
+  if (!h) {
+    h = await sha256Of(file);
+    hashes.set(key, h);
+  }
+  return h;
+}
+
+export interface StartableOptions extends PathsOptions {
+  /** Another system than this one (tests). */
+  platform?: string;
+}
+
+/**
+ * The program to start the engine host with. On Windows a running program locks its file, and a program started from
+ * `node_modules` would lock that folder (`npm install`, and an app's own installer, fail while the host runs): the program of a
+ * package is copied to `<data>\bin\<version>\grayling.exe` first (a temporary file, then renamed; used as it is when its size and
+ * SHA-256 are the same; a copy that cannot be replaced because it runs is fine when it is the same), and that copy is started.
+ * The folders of older versions there are removed when nothing holds them. Anywhere else, and for a program that is not in a
+ * package (`GRAYLING_BIN`, one's own, `installProgram`'s), it is the path given. `findProgram()` still says where the package's own is.
+ */
+export async function startableProgram(program: string, o: StartableOptions = {}): Promise<string> {
+  const platform = o.platform ?? process.platform;
+  if (platform !== 'win32' || !inPackage(program)) return program;
+  try {
+    const version = packageVersion();
+    const bin = join(paths(o).data, 'bin');
+    const dest = join(bin, version, 'grayling.exe');
+    const [size, hash] = [(await stat(program)).size, await sha256Cached(program)];
+    const same = async () => (await sizeOf(dest)) === size && (await sha256Of(dest)) === hash;
+    if (!(await same().catch(() => false))) {
+      await mkdir(join(bin, version), { recursive: true, mode: 0o700 });
+      const tmp = join(bin, version, `grayling.exe.${process.pid}-${randomBytes(4).toString('hex')}.tmp`);
+      try {
+        await copyFile(program, tmp);
+        try {
+          await rename(tmp, dest);
+        } catch (e) {
+          // The copy there runs (or another process just made it): fine when it is the same file; else the package's own is used.
+          if (!(await same().catch(() => false))) return program;
+        }
+      } finally {
+        await rm(tmp, { force: true });
+      }
+    }
+    await removeOldVersions(bin, version);
+    return dest;
+  } catch {
+    return program;
+  }
+}
+
+/** Removes the version folders of `<data>/bin` other than `keep` (one that holds a running program stays: it cannot be removed). */
+async function removeOldVersions(bin: string, keep: string): Promise<void> {
+  for (const name of await readdir(bin).catch(() => [] as string[])) {
+    if (name === keep || name.startsWith('.') || !/^\d/.test(name) || name.endsWith('.tmp')) continue;
+    await rm(join(bin, name), { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 const versions = new Map<string, string | null>();

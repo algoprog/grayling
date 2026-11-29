@@ -12,6 +12,7 @@ export {
   installProgram,
   currentTarget,
   programVersion,
+  startableProgram,
   readManifest,
   PLATFORM_PACKAGES,
   TARGETS,

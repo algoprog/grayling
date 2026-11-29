@@ -87,7 +87,7 @@ path = download(llm=True, quant="q8",      # and Qwen3.5-0.8B-Base as GGUF (834 
 ```
 
 It goes to the same folder as the host's (`GRAYLING_HOME`, `~/.cache/grayling`, `~/Library/Caches/Grayling`,
-`%LOCALAPPDATA%\Grayling\cache`), so a host finds what Python fetched and the other way round. Every file's size and SHA-256 are
+`%USERPROFILE%\.grayling\cache`), so a host finds what Python fetched and the other way round. Every file's size and SHA-256 are
 checked against the pins (which come from the extension, so there is one list), a download that stopped is resumed, and what is there
 is not fetched again. Only https is used (and plain http to this computer, for tests); `HF_ENDPOINT` names a mirror. The language model
 also needs llama.cpp's `llama-server`, which the `grayling` program fetches (`grayling setup`).
