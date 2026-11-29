@@ -77,6 +77,10 @@ dismiss_dialogs() {
     -e 'click button "OK" of window 1 of p' \
     -e 'set b to "OK"' \
     -e 'end try' \
+    -e 'try' \
+    -e 'click button "Open" of window 1 of p' \
+    -e 'set b to "Open"' \
+    -e 'end try' \
     -e 'end try' \
     -e 'set out to out & (name of p) & ":" & b & ";"' \
     -e 'end if' \

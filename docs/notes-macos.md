@@ -218,6 +218,56 @@ order they were found:
 * **Typing speed.** The loop reads a box at most every 8 ms, and text that grows by several letters between two reads counts as pasted (never checked for a typo):
   `System Events keystroke "text"` is faster than that, so the typo tests type a key at a time (`type_slow`, 60 ms).
 
+## Round 3: boxes that complete by themselves, macOS's own words, screens, Chrome's switch (branch `mac-e2e`)
+
+* **`AXAutocompleteValue`** (`aria-autocomplete`) is read with the other attributes of the focused element (`reader::probe`, `Probe::autocomplete`;
+  `logic::own_suggestions`: "inline" or "both"). It is in the `focus` and `read` reports (`autocomplete`, `own_suggestions`). `BoxState::own_suggestions` is not
+  in main yet: when it is, the one line is in `worker.rs` (`read`): `b.own_suggestions = own_suggestions;` (there is a comment with it). What the three
+  browsers give for `<textarea aria-autocomplete=…>` and `<input aria-autocomplete="inline">` (test pages `acinline`, `acboth`, `aclist`, `acnone`, `acinput`
+  in `macos-lib.sh`; checked on 15.8 and 26.7):
+  * **Chrome**: "inline", "both", "list" and "" (none) come through, for the textarea and the input: `own_suggestions` is right. Its first page after the switch
+    needs a moment (the tree is built then), so the script wakes it with a page first.
+  * **Safari**: the attribute is **not there** (not in the element's attribute names, 376–411 names; `AXDOMClassList` is): `own_suggestions` is always false
+    for WebKit. Nothing in AX tells that a Safari page completes by itself.
+  * **Firefox 14x** (brew cask, first-run page kept away by preferences): AX works (a focus event on the page's `AXTextArea`, ranges, text) but the textarea has
+    **neither `AXDOMClassList` nor `AXAutocompleteValue`** in its attribute names, so `grayling-box` is not seen in Firefox and `own_suggestions` is false there.
+    (Only the last page's focus event arrived in the script; the others were not re-announced by Firefox when the page changed. A Gatekeeper dialog for the
+    downloaded app, "Open", is now clicked by the dismisser.)
+* **macOS's own grey words** (`grayling_macos::predictions`, `mac/predictions.rs`): `state() -> Option<bool>` (`None` before macOS 14; else
+  `NSAutomaticInlinePredictionEnabled` of the global domain through CFPreferences, not set: `true`), `set(on) -> bool` (writes it for the current user, any
+  host, synchronizes, and checks it reads back). The harness has `--predictions get|on|off`; the script does `off, on, off` and compares with `defaults read
+  -g` (both versions: took). **The runner's macOS shows no inline predictions** with the switch on (`textedit-macos-predictions.png`: TextEdit with a long
+  sentence typed, nothing grey): the feature needs the on-device language model, which a VM without Apple Intelligence does not have.
+* **`screens()`**: `MacSystem::screens() -> Vec<Rect>` (visible frames of all screens, in the rectangles' coordinates: points, origin top left of the main
+  screen; `overlay::visible_frames`, `logic::from_appkit`). `System::screens()` is not in main yet: when it is, this is its body (move the method into the
+  `impl System`). The harness prints it in its first line (`screens`).
+* **Chrome's switch, only for a text box** (`worker.rs`: `maybe_switch`, `release_switches`; `System::wanted`, new in grayling-app, default no-op, told by the
+  loop when it changes and with `true` first):
+  * Put on only when the loop wants suggestions, the active program is a Chromium browser or an Electron program, and the person typed or clicked in it: the
+    seconds since the last key-down or left click of the session (`CGEventSource.secondsSinceLastEventType`: only the time since an event of a kind, never which
+    key; nothing is listened to) are under 60 **and** less than the seconds since the program became active, so switching to Chrome (Cmd-Tab, the Dock) does
+    not do it. Tested in the packed app: switching to Chrome: the attribute reads false; one Esc in it: on within a second.
+  * Taken off (`AXEnhancedUserInterface` false, and `AXManualAccessibility`) when the loop does not want suggestions (paused, off, no permission, quiet for a
+    screen reader, **the program left out**: the person's list, the built-in list, claimed) and when the app ends (`MacSystem::stop` waits up to 1.5 s for it).
+    Tested in the packed app: pause → off (reads false), unpause + a key → on again, quit → off (reads false, and the app said so). After "off"
+    `chrome://accessibility` shows **every mode off** (also Native and Web accessibility): Chrome is as it was before anything asked.
+  * `System::wanted` is also how a future Windows or Linux system could switch something off.
+* **What the switch costs Chrome** (five pages from a local server: an article, a table of 1,500 rows, a large page of 14,000 blocks (about 6 MB), a form of 500
+  inputs and the textarea page; 11–13 processes; `ps` RSS of all of them, `top` CPU of all of them, 30 s idle then 30 s of one key every 0.3 s; the harness's loop
+  stopped; `chrome-cost.json`). With the switch on, `chrome://accessibility` says Native, Web, Text metrics, Extended properties and Screen reader are on and
+  "Active assistive technology: VoiceOver, a screen reader: Yes". Results (15.8 | 26.7), before | on | off again:
+  * memory idle: 1780 | 1565 | 1632 MB and 1714 | 1687 | 1763 MB; after typing 1561 | 1576 | 1635 and 1685 | 1736 | 1766 MB;
+  * CPU % (sum of all processes), idle: 4.1 | 1.9 | 1.7 and 3.8 | 2.5 | 5.6; typing: 7.8 | 5.3 | 7.3 and 11.9 | 6.4 | 5.4.
+  **No cost can be told from the noise here**: the figures vary by ±150 MB and a few CPU points between runs, in both directions (the first phase is the loudest:
+  the pages are still settling), and a run in which the same pages are measured before, on, off had "on" at or below "before". The mode flags are what costs when
+  something reads the tree (a client asking, a real screen reader); with no client and one text box typed in, nothing measurable. Not measured: a client reading
+  the tree of the large page. The policy above is for that, and for the person who has not asked for anything.
+* **The welcome window on macOS 15.8** draws its first step now (the fix in the pages; `15-app-welcome-after-fix.png`).
+* **Test script changes** worth knowing: `type_text` types a key at a time (25 ms), because a whole string arrives in one or two bursts that the loop reads as a
+  paste (never asked about; it made the first web test flaky after the VoiceOver section); the dismisser also clicks *Open*; `E2E_SKIP=cost,firefox,probe` (the
+  workflow's `skip` input) leaves the long phases out; the app's e2e checks Chrome's switch (not on when merely switched to, on after a key, off when paused, on
+  again after a key, off at the quit) and waits for Terminal to be in front.
+
 ## What to look at first on a real Mac
 
 1. `trusted: true` in the harness's first line; else the TCC rows.
@@ -252,3 +302,10 @@ order they were found:
     is what shows (if the box's frame is known). A person who types in Chrome in the first second after switching to it sees nothing yet.
 12. **The tray's left click** is the menu on macOS (checked with a real mouse event); the welcome window on 15 (above) is for the pages' author.
 13. **Should the app stop the engine host it started when it quits** and nobody else is connected? Today it stays for ten idle minutes (design.md).
+14. **Safari tells nothing about `aria-autocomplete`** (above): is there another way to know a page completes by itself (the grey text is in the DOM, the value
+    has a selected tail…)? Not looked for.
+15. **Firefox** gives no class list and no autocomplete value: `grayling-box` cannot be honoured there, so a Grayling box in Firefox gets two sets of grey words
+    unless the page's own client claims the program (`Why::Claimed`). To decide with the web author.
+16. **Chrome's switch cost with a client that reads the tree** (and with a real screen reader's usage) was not measured; the idle figures here say nothing against it.
+17. **The input-idle test** (`secondsSinceLastEventType`) tells that a key or click happened recently, never which: it is not a listener, but the Trust text
+    ("the app never sees the keys pressed") should say it.
