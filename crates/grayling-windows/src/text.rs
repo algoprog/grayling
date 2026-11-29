@@ -338,9 +338,33 @@ pub fn from_units(u: &[u16]) -> String {
     String::from_utf16_lossy(u)
 }
 
+/// UI Automation's `AriaProperties` of an element is its ARIA attributes as `name=value` pairs, `;` between them (Chromium: `autocomplete=inline;haspopup=false`).
+/// Whether the box completes inline by itself (`autocomplete` `inline` or `both`): it is then left alone, so that suggestions never show twice in it.
+pub fn aria_own_suggestions(aria: &str) -> bool {
+    aria.split(';')
+        .filter_map(|kv| kv.split_once('='))
+        .any(|(k, v)| k.trim().eq_ignore_ascii_case("autocomplete") && matches!(v.trim().to_ascii_lowercase().as_str(), "inline" | "both"))
+}
+
+/// The names of the pairs of `AriaProperties`, without their values (a value may be a label that was typed or written: facts never say text).
+pub fn aria_names(aria: &str) -> String {
+    aria.split(';').filter_map(|kv| kv.split_once('=').map(|(k, _)| k.trim())).filter(|k| !k.is_empty()).collect::<Vec<_>>().join(",")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aria_autocomplete_says_whether_a_box_completes_by_itself() {
+        assert!(aria_own_suggestions("autocomplete=inline"));
+        assert!(aria_own_suggestions("haspopup=false;autocomplete=both;required=true"));
+        assert!(aria_own_suggestions(" Autocomplete = Inline "));
+        assert!(!aria_own_suggestions("autocomplete=list"));
+        assert!(!aria_own_suggestions("autocomplete=none;placeholder=inline"));
+        assert!(!aria_own_suggestions(""));
+        assert_eq!(aria_names("autocomplete=inline;label=My secret;required=true"), "autocomplete,label,required");
+    }
 
     #[test]
     fn line_ends_are_one_newline_and_offsets_are_kept() {

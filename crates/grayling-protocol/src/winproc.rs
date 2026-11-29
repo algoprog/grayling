@@ -26,10 +26,12 @@ mod imp {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW,
-        TerminateProcess, WaitForSingleObject,
+        GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
     };
 
     /// The program file of a process, when it can be asked (a protected process of another user cannot).
@@ -141,7 +143,10 @@ mod tests {
         assert!(in_folder(Path::new(r"c:\users\A\appdata\local\grayling\sub\x.exe"), f), "case does not matter");
         assert!(in_folder(Path::new("C:/Users/a/AppData/Local/Grayling/grayling.exe"), f), "nor / for \\");
         assert!(in_folder(Path::new(r"\\?\C:\Users\a\AppData\Local\Grayling\grayling.exe"), f), "nor the long form");
-        assert!(in_folder(Path::new(r"C:\Users\a\AppData\Local\Grayling\grayling.exe"), Path::new(r"C:\Users\a\AppData\Local\Grayling\")), "nor a last separator");
+        assert!(
+            in_folder(Path::new(r"C:\Users\a\AppData\Local\Grayling\grayling.exe"), Path::new(r"C:\Users\a\AppData\Local\Grayling\")),
+            "nor a last separator"
+        );
         assert!(!in_folder(Path::new(r"C:\Users\a\AppData\Local\Grayling2\grayling.exe"), f), "a folder that only starts like it");
         assert!(!in_folder(Path::new(r"C:\Hydor\grayling.exe"), f), "a program of the same name elsewhere");
         assert!(!in_folder(Path::new(r"C:\Users\a\AppData\Local\Grayling"), f), "the folder itself");

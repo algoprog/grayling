@@ -84,6 +84,13 @@ function Pump-Log {
 
 function Mark { Pump-Log; return $script:Events.Count }
 
+# The monitors the loop was last told of (the harness says a line when they change): a list of @(x, y, w, h), or $null.
+function Last-Screens {
+    Pump-Log
+    for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { if ($script:Events[$i].ev -eq 'screens') { return $script:Events[$i].rects } }
+    return $null
+}
+
 # The first event at or after $From that $Pred says yes to (within $Sec seconds), else $null.
 function Wait-Ev([scriptblock]$Pred, [int]$From, [double]$Sec = 10) {
     $t0 = Get-Date
@@ -495,6 +502,11 @@ try {
             Test-ScreenReader $c
             Test-Theme $c 0
             Test-Theme $c 1
+            # The system's monitors, in the units of the boxes': the loop asks when the focus goes to a box (docs: `System::screens`)
+            $scr = Last-Screens
+            $pb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $has = $false; foreach ($q in @($scr)) { if ($q -ne $null -and @($q).Count -eq 4 -and [int]$q[0] -eq $pb.X -and [int]$q[1] -eq $pb.Y -and [int]$q[2] -eq $pb.Width -and [int]$q[3] -eq $pb.Height) { $has = $true } }
+            Check 'screens: the monitors the loop was told of include the primary screen, in pixels' $has ("told: " + ($scr | ConvertTo-Json -Compress) + "; primary: $($pb.X),$($pb.Y),$($pb.Width),$($pb.Height)")
         }
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
@@ -507,9 +519,10 @@ try {
 <textarea id="ta"></textarea>
 <div id="ce" contenteditable="true"></div>
 <input id="pw" type="password">
-<textarea id="gb" class="grayling-box"></textarea>
+<textarea id="gb" class="grayling-box" aria-autocomplete="inline"></textarea>
+<textarea id="ai" aria-autocomplete="both"></textarea>
 <script>
-var ids=['ta','ce','pw','gb'],cur=0;
+var ids=['ta','ce','pw','gb','ai'],cur=0;
 function val(e){return e.value!==undefined?e.value:e.innerText}
 function upd(){var e=document.getElementById(ids[cur]);document.title='T|'+ids[cur]+'|'+(cur==2?'*'.repeat(val(e).length):val(e).replace(/\n/g,'\\n'))}
 function go(i){cur=i;document.getElementById(ids[i]).focus();upd()}
@@ -555,21 +568,32 @@ go(0);
         Check "${label} password: nothing shows" ($shown.Count -eq 0) 'something showed in a password field'
         Check "${label} password: no overlay window" ((Overlay-Visible) -eq 0) 'an overlay window is visible'
         Shot "$label-password"
-        # a textarea of the class grayling-box: nothing may show
+        # a textarea of the class grayling-box, with aria-autocomplete="inline" beside it (what grayling/web sets): nothing may show, and the box says why: it completes by itself
         $m = Mark
         Send-Keys '{F9}'
         Start-Sleep -Milliseconds 800
         Send-Text 'Please let me know if you have any ques'
         Start-Sleep -Milliseconds 2000
         $r = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.classes -ne $null -and ($e.classes -contains 'grayling-box') })
+        $ro = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.editable -eq $true -and $e.own_suggestions -eq $true })
         $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
-        if ($label -eq 'firefox' -and $r.Count -eq 0) {
-            Skip "${label} grayling-box" 'Firefox gives no class list through UI Automation (known: notes-windows.md), so a box that has suggestions of its own cannot be told'
-        } else {
-            Check "${label} grayling-box: the class list reaches the loop" ($r.Count -ge 1) 'no read with the class grayling-box (UI Automation ClassName)'
-            Check "${label} grayling-box: nothing shows" ($shown.Count -eq 0) 'something showed in a grayling-box'
-        }
+        $ariaFact = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'focus *aria=*' }) | ForEach-Object { $_.msg -replace '^focus ', '' } | Select-Object -Last 1
+        Say "${label} grayling-box: the box as the loop read it: $ariaFact"
+        if ($label -eq 'firefox' -and $r.Count -eq 0) { Skip "${label} grayling-box: the class list reaches the loop" 'Firefox gives no class list through UI Automation (known: notes-windows.md); its ARIA is what tells' }
+        else { Check "${label} grayling-box: the class list reaches the loop" ($r.Count -ge 1) 'no read with the class grayling-box (UI Automation ClassName)' }
+        Check "${label} grayling-box: its aria-autocomplete=inline reaches the loop (own_suggestions)" ($ro.Count -ge 1) "no read with own_suggestions; the box's ARIA: $ariaFact"
+        Check "${label} grayling-box: nothing shows" ($shown.Count -eq 0) 'something showed in a grayling-box'
         Shot "$label-graylingbox"
+        # a textarea with aria-autocomplete="both" and no class: left alone too
+        $m = Mark
+        Send-Keys '{F9}'
+        Start-Sleep -Milliseconds 800
+        Send-Text 'Please let me know if you have any ques'
+        Start-Sleep -Milliseconds 2000
+        $ro = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.editable -eq $true -and $e.own_suggestions -eq $true })
+        $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+        Check "${label} aria-autocomplete=both: it reaches the loop (own_suggestions)" ($ro.Count -ge 1) 'no read with own_suggestions'
+        Check "${label} aria-autocomplete=both: nothing shows" ($shown.Count -eq 0) 'something showed in a box that completes by itself'
         Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -like 'T|*' } | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 800
     }
@@ -696,6 +720,16 @@ user_pref("accessibility.uia.enable", true);
             if ($dnw -eq $null) { Fail 'notepad at 150 %: a window' 'none' } else {
                 $ok = Focus-Program $dnw '(?i)notepad' 0.5 0.5
                 Check 'notepad at 150 %: in front and read by the harness' $ok 'not read'
+                if ($changedRes) {
+                    # (WM_DISPLAYCHANGE: the monitors are read again)
+                    $dpb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                    $t0 = Get-Date; $now = $false
+                    while (-not $now -and ((Get-Date) - $t0).TotalSeconds -lt 8) {
+                        foreach ($q in @(Last-Screens)) { if ($q -ne $null -and @($q).Count -eq 4 -and [int]$q[2] -eq $dpb.Width -and [int]$q[3] -eq $dpb.Height) { $now = $true } }
+                        if (-not $now) { Start-Sleep -Milliseconds 300 }
+                    }
+                    Check 'screens: after the display changed, the loop was told the new size' $now ("told: " + ((Last-Screens) | ConvertTo-Json -Compress) + "; now: $($dpb.Width)x$($dpb.Height)")
+                }
                 if ($ok) {
                     $c = @{ Name = 'notepad 150%'; Win = $dnw; Exe = '(?i)notepad'; Kind = 'uia' }
                     [void](Test-Completion $c $false)

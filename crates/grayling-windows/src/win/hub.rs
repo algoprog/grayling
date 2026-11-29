@@ -34,8 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_TEXTSELECTIONCHANGED, EVENT_OBJECT_VALUECHANGE, EVENT_SYSTEM_DESKTOPSWITCH,
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GetAncestor, GetForegroundWindow, GetMessageW, HWND_MESSAGE, KillTimer,
     MSG, OBJID_CARET, OBJID_WINDOW, PBT_APMSUSPEND, PostMessageW, PostThreadMessageW, RegisterClassExW, SetTimer, TranslateMessage,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_ENDSESSION, WM_HOTKEY, WM_POWERBROADCAST, WM_QUIT, WM_TIMER,
-    WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_POPUP, WTS_SESSION_LOCK,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_POWERBROADCAST, WM_QUIT,
+    WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_POPUP, WTS_SESSION_LOCK,
 };
 use windows::core::PCWSTR;
 
@@ -319,6 +319,12 @@ fn on_message(_hwnd: HWND, msg: u32, wparam: WPARAM, _lparam: LPARAM) -> Option<
 
 unsafe extern "system" fn session_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let r = catch_unwind(AssertUnwindSafe(|| match msg {
+        // The monitors changed (resolution, a screen plugged in or out): `screens()` looks again.
+        WM_DISPLAYCHANGE => {
+            crate::win::system::DISPLAY_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            with_state(|s| s.diag.fact("display change"));
+            Some(LRESULT(0))
+        }
         WM_WTSSESSION_CHANGE => {
             let w = wparam.0;
             if w == WTS_SESSION_LOCK as usize || w == WTS_CONSOLE_DISCONNECT || w == WTS_REMOTE_DISCONNECT {

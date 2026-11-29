@@ -22,9 +22,9 @@ use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_I4, VT_R8};
 use windows::Win32::UI::Accessibility::{
     AccessibleObjectFromWindow, IAccessible, IUIAutomationElement, IUIAutomationTextEditPattern, IUIAutomationTextPattern,
     IUIAutomationTextPattern2, IUIAutomationTextRange, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
-    TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-    UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_ForegroundColorAttributeId, UIA_TEXTATTRIBUTE_ID, UIA_TextEditPatternId,
-    UIA_TextPattern2Id, UIA_TextPatternId, UIA_ValuePatternId, UIA_WindowControlTypeId,
+    TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_AriaPropertiesPropertyId, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId,
+    UIA_EditControlTypeId, UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_ForegroundColorAttributeId, UIA_TEXTATTRIBUTE_ID,
+    UIA_TextEditPatternId, UIA_TextPattern2Id, UIA_TextPatternId, UIA_ValuePatternId, UIA_WindowControlTypeId,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::Ime::{GCS_COMPSTR, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext};
@@ -215,6 +215,10 @@ struct Cls {
     vp: Option<IUIAutomationValuePattern>,
     editable: bool,
     text_box: bool,
+    /// ARIA `autocomplete` is `inline` or `both` (UI Automation's `AriaProperties`): the box completes by itself.
+    own_suggestions: bool,
+    /// The names (not the values) of the ARIA properties it gave, for the facts: whether a program gives them at all.
+    aria_names: String,
 }
 
 fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
@@ -249,7 +253,21 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         };
         let has_source = tp.is_some() || vp.is_some() || edit_class;
         let text_box = enabled && (by_type || doc_like) && has_source && ct != UIA_WindowControlTypeId.0;
-        Cls { ct, class, framework, password, tp, vp, editable: editable && enabled, text_box }
+        // ARIA, in the programs that carry it (Chromium; Firefox: the checks say).
+        let aria = el.GetCurrentPropertyValue(UIA_AriaPropertiesPropertyId).ok().and_then(|v| variant_str(&v)).unwrap_or_default();
+        let own_suggestions = text_box && text::aria_own_suggestions(&aria);
+        Cls {
+            ct,
+            class,
+            framework,
+            password,
+            tp,
+            vp,
+            editable: editable && enabled,
+            text_box,
+            own_suggestions,
+            aria_names: text::aria_names(&aria),
+        }
     }
 }
 
@@ -442,9 +460,17 @@ impl Worker {
             _ => LookCache { id, at: now, line, font: b.font.clone(), bounds: b.bounds, bounds_at: now },
         });
         b.classes = classes;
+        b.own_suggestions = cls.own_suggestions;
         b.composing = crate::win::perf::R_COMPOSING.time(|| self.composing(&el, gti.as_ref(), got.path == Path::Classic));
         // One line for each change of what is read and how, not for each letter typed: the counts go in the line, not in its key.
-        let key = format!("focus {kind} path={} caret={how} editable={} font={}", got.path.name(), cls.editable, b.font.is_some());
+        let key = format!(
+            "focus {kind} path={} caret={how} editable={} font={} aria=[{}] own_suggestions={}",
+            got.path.name(),
+            cls.editable,
+            b.font.is_some(),
+            cls.aria_names,
+            cls.own_suggestions
+        );
         let line =
             format!("{key} composing={} before={} picked={} after={}", b.composing, w.before.chars(), w.picked.chars(), w.after.chars());
         self.fact_keyed(&key, &line);

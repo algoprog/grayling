@@ -31,6 +31,30 @@ const NATIVE_TTL: Duration = Duration::from_millis(1500);
 /// Rectangles of marks are asked for again after this long (a window may have moved or scrolled).
 const RECTS_TTL: Duration = Duration::from_millis(250);
 
+/// Bumped when Windows says the display changed (`WM_DISPLAYCHANGE`, on the hub's session window).
+pub static DISPLAY_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The monitors' rectangles (`EnumDisplayMonitors`), in physical pixels of the virtual screen as this process is per-monitor aware.
+fn monitor_rects() -> Vec<Rect> {
+    use windows::Win32::Foundation::{LPARAM, RECT};
+    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+    unsafe extern "system" fn each(_m: HMONITOR, _dc: HDC, r: *mut RECT, data: LPARAM) -> windows::core::BOOL {
+        // SAFETY: `data` is the address of the Vec made below, which outlives the enumeration; `r` is the monitor's rectangle.
+        unsafe {
+            let v = &mut *(data.0 as *mut Vec<Rect>);
+            let r = &*r;
+            v.push(Rect::new(f64::from(r.left), f64::from(r.top), f64::from(r.right - r.left), f64::from(r.bottom - r.top)));
+        }
+        true.into()
+    }
+    let mut v: Vec<Rect> = Vec::new();
+    // SAFETY: EnumDisplayMonitors with no clip and a callback that only pushes into `v`.
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut v as *mut Vec<Rect> as isize));
+    }
+    v
+}
+
 type LogFn = Box<dyn Fn(&str) + Send + Sync>;
 type ProblemFn = Box<dyn Fn(&Problem) + Send + Sync>;
 /// The rectangles asked for: the box, its text, the stretches.
@@ -64,6 +88,8 @@ pub struct WinSystem {
     /// The line of the classic control last asked (its window, when, the line), and the fact last said about it.
     native: Option<(isize, Instant, Option<LineFont>, Spread)>,
     native_fact: String,
+    /// The monitors' rectangles and the display generation they were read at.
+    screens: Mutex<Option<(u64, Vec<Rect>)>>,
     cap: Arc<Mutex<String>>,
     limit: Duration,
 }
@@ -97,6 +123,7 @@ impl WinSystem {
             cache: HashMap::new(),
             native: None,
             native_fact: String::new(),
+            screens: Mutex::new(None),
             cap: Arc::new(Mutex::new("Tab".to_string())),
             limit: Duration::from_millis(400),
         }
@@ -309,6 +336,20 @@ impl System for WinSystem {
         }
         self.last = Some(Last { id: b.id, digest: digest_parts(&b.before, &b.picked, &b.after), typed_tail: word_tail(&b.before) });
         Some(b)
+    }
+
+    /// The monitors' rectangles in the units of the boxes' (physical pixels of the virtual screen): a box outside every one of them is one nobody sees.
+    fn screens(&self) -> Vec<Rect> {
+        let gen_now = DISPLAY_GEN.load(std::sync::atomic::Ordering::SeqCst);
+        let mut cache = self.screens.lock().unwrap_or_else(|p| p.into_inner());
+        match cache.as_ref() {
+            Some((g, v)) if *g == gen_now => v.clone(),
+            _ => {
+                let v = monitor_rects();
+                *cache = Some((gen_now, v.clone()));
+                v
+            }
+        }
     }
 
     fn read_limit(&self) -> Duration {
