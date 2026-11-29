@@ -484,8 +484,8 @@ if [ -d "$CHROME" ]; then
   chrome_ready textarea
   M=$(mark)
   type_text "I definately "
-  if wait_for "$M" '.kind=="tap_show" and .chip==true and .caret==null' 10; then
-    ok "the typo chip shows at the box in Chrome without the flag"
+  if wait_for "$M" '.kind=="tap_show" and .chip==true' 10; then
+    ok "the typo chip shows in Chrome without the flag"
     sleep 0.7
     pic chrome-plain-typo
     zoom chrome-plain-typo

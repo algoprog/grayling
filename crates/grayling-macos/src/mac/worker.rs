@@ -325,8 +325,6 @@ struct Core {
     typist: Option<Typist>,
     enabled: HashSet<i32>,
     enable_tries: u32,
-    /// When Chromium's accessibility mode was last switched off and on again (see `read`).
-    last_toggle: Option<Instant>,
 }
 
 fn refcon(ctx: &Arc<CbCtx>) -> *mut c_void {
@@ -353,7 +351,6 @@ impl Core {
             typist: Typist::new(),
             enabled: HashSet::new(),
             enable_tries: 0,
-            last_toggle: None,
         }
     }
 
@@ -482,38 +479,22 @@ impl Core {
         }
         let mut ok = true;
         if info.bundle.as_deref().is_some_and(logic::is_chromium_browser) {
-            // Chromium honours both names; either taking is enough.
-            let mut a = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+            // Chromium honours both names. Chrome answers `NotImplemented` (-25208) to the first (and `AttributeUnsupported` to the second) and
+            // still takes the switch: its pages have a tree and rectangles 1–3 s later (measured: nothing for 20 s of asking, then the
+            // focused element and the rectangle 1–3 s after the set). So what counts is what the attribute reads back.
+            let a = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
             let b = app.set_bool(names::MANUAL_ACCESSIBILITY, true);
-            // Chrome has answered `NotImplemented` to a boolean while saying the attribute is settable: a number is the other way to say 1.
-            let n = if a.is_err() { Some(app.set_i32(names::ENHANCED_USER_INTERFACE, 1)) } else { None };
-            if let Some(Ok(())) = n {
-                a = Ok(());
-            }
-            ok = a.is_ok() || b.is_ok();
-            if let Some(n) = &n {
-                report::emit_with(|| Report::new("enable_number").int("error", n.err().map_or(0, |e| e.0 as i64)));
-            }
+            let state = app.bool(names::ENHANCED_USER_INTERFACE).unwrap_or(false);
+            ok = state || a.is_ok() || b.is_ok();
             // Said on the first try, every twentieth and when it took, not on all sixty.
             if self.enable_tries == 0 || ok || self.enable_tries.is_multiple_of(20) {
-                // What the application element says it has: the names of its attributes, and whether the two can be set.
-                let names_list = app.attribute_names().unwrap_or_default();
-                let has = |n: &str| names_list.iter().any(|x| x == n);
-                let settable = |n: &str| app.is_settable(n).map_or(-1, i64::from);
-                report::emit_with(|| {
-                    Report::new("enable_probe")
-                        .int("attributes", names_list.len() as i64)
-                        .flag("has_enhanced", has(names::ENHANCED_USER_INTERFACE))
-                        .flag("has_manual", has(names::MANUAL_ACCESSIBILITY))
-                        .int("settable_enhanced", settable(names::ENHANCED_USER_INTERFACE))
-                        .int("settable_manual", settable(names::MANUAL_ACCESSIBILITY))
-                });
                 report::emit_with(|| {
                     Report::new("enable")
                         .int("try", self.enable_tries as i64)
                         .name("what", "AXEnhancedUserInterface+AXManualAccessibility")
                         .int("error", a.err().map_or(0, |e| e.0 as i64))
                         .int("error_manual", b.err().map_or(0, |e| e.0 as i64))
+                        .flag("reads_back", state)
                 });
             }
         }
@@ -869,22 +850,6 @@ impl Core {
                 .rect("bounds", b.bounds)
                 .num("ms", started.elapsed().as_secs_f64() * 1000.0)
         });
-        // Chromium has the rectangles of text only in its complete accessibility mode (with inline text boxes); a page that was loaded in a lesser
-        // mode answers zero rectangles. Switching the mode off and on again (at most every 4 s) makes it build them for the pages open.
-        if b.caret.is_none()
-            && self.info.bundle.as_deref().is_some_and(logic::is_chromium_browser)
-            && self.last_toggle.is_none_or(|t| t.elapsed() > Duration::from_secs(4))
-            && let Some(app) = &self.app
-        {
-            self.last_toggle = Some(Instant::now());
-            let off = app.set_bool(names::ENHANCED_USER_INTERFACE, false);
-            let on = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
-            report::emit_with(|| {
-                Report::new("toggle_accessibility")
-                    .int("error_off", off.err().map_or(0, |e| e.0 as i64))
-                    .int("error_on", on.err().map_or(0, |e| e.0 as i64))
-            });
-        }
         self.last = Some(Last { id, map: text.map, caret: text.caret, total: text.total, path: text.path, sel_len: text.sel_len });
         Some(b)
     }
