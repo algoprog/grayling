@@ -238,16 +238,19 @@ function Test-InputMethod($c) {
     $hkl = Ime-Available
     if ($hkl -eq 0) { Skip "${name}: an input method open in a native mode" 'this image has no input method (the Windows images carry Japanese, Chinese and Korean as optional features); the decision is tested with fake answers in text.rs'; return }
     Ensure-Front $c
+    $m0 = Mark
     [Ime]::Activate($c.Win.Hwnd, $hkl); Start-Sleep -Milliseconds 800
     [Ime]::SetMode($c.Win.Hwnd, $true); Start-Sleep -Milliseconds 500
     Clear-Box $c
+    # (A program may close the input method when its window changes: it is opened again just before typing.)
+    [Ime]::SetMode($c.Win.Hwnd, $true); Start-Sleep -Milliseconds 400
     $m = Mark
     Send-Text 'Please let me know if you have any ques'
     Start-Sleep -Milliseconds 2000
     $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
     $armed = @(Events-Since $m { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
     $comp = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.composing -eq $true })
-    $imeFact = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'input method:*' }) | ForEach-Object { $_.msg } | Select-Object -Last 2
+    $imeFact = @(Events-Since $m0 { param($e) $e.ev -eq 'fact' -and $e.msg -like 'input method:*' }) | ForEach-Object { $_.msg } | Select-Object -Last 2
     Say "${name}: the loop's facts about the input method: " + ($imeFact -join ' | ')
     Check "${name}: the input method open in a native mode: the box is read as composing" ($comp.Count -ge 1) 'no read with composing'
     Check "${name}: the input method open in a native mode: nothing shows" ($shown.Count -eq 0 -and (Overlay-Visible) -eq 0) 'something showed while the input method was open'
