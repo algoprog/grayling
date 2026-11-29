@@ -67,7 +67,19 @@ function skip(what, why) {
 // ---- processes ----------------------------------------------------------------------------------------------------------------------
 
 function psAll() {
-  try {
+  // (A listing that failed is not an empty computer: Windows' PowerShell fails now and then under load. Tried again, then said.)
+  let last;
+  for (let i = 0; i < 4; i++) {
+    try {
+      return psOnce();
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw new Error(`the process list failed: ${last?.message}`);
+}
+function psOnce() {
+  {
     if (WIN) {
       const o = execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)" }'], { encoding: 'utf8', maxBuffer: 1 << 26 });
       return o.split(/\r?\n/).filter(Boolean).map((l) => {
@@ -80,8 +92,6 @@ function psAll() {
       const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
       return m ? { pid: Number(m[1]), ppid: Number(m[2]), cmd: m[3] } : null;
     }).filter(Boolean);
-  } catch {
-    return [];
   }
 }
 const norm = (s) => (WIN ? s.toLowerCase().replace(/\//g, '\\') : s);
@@ -136,6 +146,7 @@ const cleanups = [];
 
 const roots = [];
 /** A scratch computer: its own home, data, XDG folders and copies of the programs. `versions` makes copies for GRAYLING_TEST_VERSION. */
+const TIMINGS = 'idle_exit=4000,replace_min_age=300,replace_deadline=3000,llama_poll=150,llama_gap=300,coalesce=50';
 function computer(tag, extra = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `gc-${tag}-`));
   roots.push(root);
@@ -167,7 +178,7 @@ function computer(tag, extra = {}) {
     GRAYLING_PROGRAM: prog,
     GRAYLING_LLAMA_SERVER: llama,
     GRAYLING_GGUF: gguf,
-    GRAYLING_TEST_TIMINGS: 'idle_exit=4000,replace_min_age=300,replace_deadline=3000,llama_poll=150,llama_gap=300,coalesce=50',
+    GRAYLING_TEST_TIMINGS: TIMINGS,
     CUDA_VISIBLE_DEVICES: '',
     NO_AT_BRIDGE: '1',
     ONCE_PACKAGE: pkgDir,
@@ -281,8 +292,13 @@ const KINDS = {
     async start(c, env = {}) {
       const ch = new Child(c.desktop, ['--hidden'], { ...c.env, ...env }, { cwd: c.root });
       ch.what = 'the desktop app';
-      await until(() => ch.exited || c.clients().includes('desktop'), 30_000, 'the app to connect', 400);
-      if (ch.exited) throw new Error(`the desktop app ended: ${JSON.stringify(ch.exited)} ${ch.err.slice(-300)}`);
+      try {
+        await until(() => ch.exited || c.clients().includes('desktop'), WIN ? 90_000 : 30_000, 'the app to connect', 400);
+        if (ch.exited) throw new Error(`the desktop app ended: ${JSON.stringify(ch.exited)} ${ch.err.slice(-300)}`);
+      } catch (e) {
+        ch.kill(); // (one that is left holds the app's single instance: the next ones would end at once)
+        throw e;
+      }
       return Object.assign(ch, { kind: 'desktop', suggest: async () => c.clients().includes('desktop') });
     },
   },
@@ -455,6 +471,13 @@ async function oneEngine(c, clients, what) {
 
 /** What there is of this computer when a check failed (for the log of a run on a machine nobody can look at). */
 function diag(c) {
+  try {
+    return diagOf(c);
+  } catch (e) {
+    return ` (no diagnosis: ${e.message})`;
+  }
+}
+function diagOf(c) {
   const mine = psAll().filter((x) => norm(x.cmd).includes(norm(c.root))).map((x) => `${x.pid}<${x.ppid} ${x.cmd.slice(0, 160)}`);
   return `\n        hosts ${JSON.stringify(c.hosts().map((x) => x.pid))}, llamas ${JSON.stringify(c.llamas().map((x) => x.pid))}, info ${JSON.stringify(c.info())}\n        processes: ${mine.join(' | ')}\n        host.log: ${hostLog(c).replace(/\n/g, ' | ')}`;
 }
@@ -539,7 +562,7 @@ async function check2() {
       await until(() => c.llamas().length === 0, 5000, 'the llama-server to go with it');
       n++;
     } catch (e) {
-      failures.push(`order ${order.join('')} (${order.map((i) => trio[i]).join('>')}): ${e.message}`);
+      failures.push(`order ${order.join('')} (${order.map((i) => trio[i]).join('>')}): ${e.message}${diag(c)}`);
     } finally {
       await tidy(c, clients);
     }
@@ -618,7 +641,7 @@ async function check5() {
   const failures = [];
   const rounds5 = Math.min(rounds, 5);
   for (let r = 0; r < rounds5; r++) {
-    const c = computer(`c5-${r}`);
+    const c = computer(`c5-${r}`, { GRAYLING_TEST_TIMINGS: TIMINGS.replace('idle_exit=4000', 'idle_exit=60000') });
     try {
       c.run(['suggest', 'Please thank', '--json'], { timeout: 40_000 });
       await until(() => c.llamas().length === 1 && c.hosts().length === 1, 10_000, 'the host and its llama-server', 100);
