@@ -149,6 +149,9 @@ pub struct Hub {
     table: Arc<OnceLock<Arc<Table>>>,
     /// Keys that change the text and were passed on to the program.
     keys_passed: AtomicU64,
+    /// `GRAYLING_IBUS_TRACE=<file>`: what the engine sent and was told, as counts and places, never a text or a key (tools/e2e/ibus-apps.sh).
+    trace: Mutex<Option<std::fs::File>>,
+    started: Instant,
     /// A screen reader runs (a11y.rs keeps it true; false where nothing says).
     screen_reader: AtomicBool,
     /// Where what is to be said to a screen reader goes (a11y.rs).
@@ -216,6 +219,7 @@ impl Hub {
     pub fn with_clocks(config: Config, now: Arc<dyn Fn() -> Instant + Send + Sync>, wall: Arc<dyn Fn() -> u64 + Send + Sync>) -> Arc<Hub> {
         let settings = SettingsFile::open(config.settings.clone());
         let accept = settings.get().accept;
+        let started = now();
         let (wake, wakes) = async_channel::unbounded();
         let table: Arc<OnceLock<Arc<Table>>> = Arc::new(OnceLock::new());
         let t = table.clone();
@@ -244,6 +248,8 @@ impl Hub {
             wakes,
             table,
             keys_passed: AtomicU64::new(0),
+            trace: Mutex::new(None),
+            started,
             screen_reader: AtomicBool::new(false),
             speaker: Mutex::new(None),
         })
@@ -318,9 +324,39 @@ impl Hub {
         while self.wakes.try_recv().is_ok() {}
     }
 
+    /// Opens the trace file (appending).
+    pub fn set_trace(&self, path: &std::path::Path) {
+        if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            *self.trace.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+        }
+    }
+
+    pub fn trace(&self, line: impl FnOnce() -> String) {
+        let mut t = self.trace.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(f) = t.as_mut() {
+            use std::io::Write;
+            let ms = (self.now)().saturating_duration_since(self.started).as_millis();
+            let _ = writeln!(f, "{ms} {}", line());
+        }
+    }
+
     fn flush(&self, inner: &mut Inner, outs: Vec<(EngineId, Out)>) {
         if outs.is_empty() {
             return;
+        }
+        for (_, o) in &outs {
+            self.trace(|| match o {
+                Out::Commit(t) => format!("commit chars={}", t.chars().count()),
+                Out::Preedit { text, .. } => format!("preedit chars={}", text.chars().count()),
+                Out::HidePreedit => "preedit hidden".to_string(),
+                Out::Aux(t) => format!("aux chars={}", t.chars().count()),
+                Out::HideAux => "aux hidden".to_string(),
+                Out::Delete { offset, n } => format!("delete offset={offset} n={n}"),
+                Out::Forward { .. } => "forward key".to_string(),
+                Out::Require { .. } => "require surrounding".to_string(),
+                Out::RegisterProps(_) => "menu registered".to_string(),
+                Out::UpdateProp(_) => "menu updated".to_string(),
+            });
         }
         inner.outbox.extend(outs.into_iter().map(|(engine, out)| Addressed { engine, out }));
         let _ = self.wake.try_send(());
@@ -372,6 +408,7 @@ impl Hub {
             // Told twice.
             return;
         }
+        self.trace(|| format!("focus client={client}"));
         *e = Engine {
             caps: e.caps,
             content: e.content,
@@ -430,12 +467,14 @@ impl Hub {
     }
 
     pub fn set_capabilities(&self, eid: EngineId, caps: u32) {
+        self.trace(|| format!("caps {caps:#x}"));
         if let Some(e) = self.lock().engines.get_mut(&eid) {
             e.caps = Some(caps);
         }
     }
 
     pub fn set_content_type(&self, eid: EngineId, purpose: u32, hints: u32) {
+        self.trace(|| format!("content purpose={purpose} hints={hints:#x}"));
         let mut g = self.lock();
         if let Some(e) = g.engines.get_mut(&eid) {
             e.content = Content { purpose, hints };
@@ -452,7 +491,10 @@ impl Hub {
         let Some(e) = g.engines.get_mut(&eid) else { return };
         let s = Surround::new(text, cursor as usize, anchor as usize);
         e.requested = None;
+        let chars = text.chars().count();
         let (changed, jumped) = e.ahead.confirm(now, s);
+        let (pending, unknown) = (e.ahead.pending(), e.ahead.is_unknown());
+        self.trace(|| format!("surrounding chars={chars} cursor={cursor} anchor={anchor} changed={changed} jumped={jumped} pending={pending} unknown={unknown}"));
         let mut outs = Vec::new();
         let mut renewed = false;
         if jumped && let Some(f) = e.focus.as_mut() {
@@ -481,6 +523,7 @@ impl Hub {
         let now = (self.now)();
         let Some(e) = g.engines.get_mut(&eid) else { return };
         let r = Rect::new(f64::from(x), f64::from(y), f64::from(w), f64::from(h));
+        self.trace(|| format!("caret {x} {y} {w} {h}"));
         if e.caret == Some(r) {
             return;
         }
@@ -674,15 +717,8 @@ impl Hub {
 
     /// The box with the focus, as the loop reads it: the text as it is after the keys passed on, whether or not the program has said so.
     pub fn read(&self) -> Option<BoxState> {
-        let mut g = self.lock();
+        let g = self.lock();
         let now = (self.now)();
-        let id = g.focused?;
-        if let Some(e) = g.engines.get_mut(&id)
-            && e.ahead.settle(now)
-        {
-            // Edits that were never confirmed were given up: the text the loop reads is the program's again.
-            Hub::tell(&g, Event::Changed);
-        }
         let (_, e, f) = Hub::focused_engine(&g)?;
         let mut b = BoxState::new(content::app_of(&f.client), f.id, "", "");
         b.caret = e.caret;
@@ -710,6 +746,9 @@ impl Hub {
         if no_text || deaf {
             b.editable = false;
         }
+        self.trace(|| {
+            format!("read before={} editable={} secure={} composing={}", b.before.chars().count(), b.editable, b.secure, b.composing)
+        });
         Some(b)
     }
 
@@ -883,6 +922,13 @@ impl System for IbusSystem {
         let Some(eid) = g.focused else { return };
         let box_now = Hub::focused_engine(&g).map(|(_, _, f)| f.id);
         let current = box_now == Some(v.box_id);
+        h.trace(|| {
+            format!(
+                "loop shows grey={} chip={} for_this_box={current}",
+                v.grey.as_ref().map_or(0, |g| g.word.chars().count() + g.next.chars().count()),
+                v.chip.is_some()
+            )
+        });
         let Some(e) = g.engines.get_mut(&eid) else { return };
         let caps = e.caps.unwrap_or(u32::MAX);
         let mut outs = Vec::new();
@@ -921,6 +967,7 @@ impl System for IbusSystem {
     }
 
     fn arm(&mut self, keys: &[Key]) {
+        self.hub.trace(|| format!("loop holds {} keys", keys.len()));
         let mut g = self.hub.lock();
         g.armed = keys.to_vec();
     }

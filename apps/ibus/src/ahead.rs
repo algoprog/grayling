@@ -9,16 +9,19 @@
 //! A text that arrives ([`Ahead::confirm`]) may be older than some of the edits (a snapshot sent before a key), or newer than all of them,
 //! or none of the two (the program did something else). The states the edits make one after the other are tried against it: when it is
 //! one of them the edits up to it are done and the later ones stay (so an old text never takes the model back); when it is none the
-//! program's text is believed and the edits are forgotten. An edit that cannot be worked out (an arrow, Return, a shortcut) makes the model
-//! unknown: the box is left alone until the next text. So is a box whose edits were not confirmed within [`SETTLE`]: neither the old text
-//! nor the edits are known to hold, and a program that does not say what it holds is not one to suggest in.
+//! program's text is believed and the edits are forgotten. A text that is the one *before* the edits is taken for a late snapshot only
+//! while the edits are young ([`LATE`]); an older edit that the program's text does not show was not made (a box that took no letter).
+//!
+//! The edits stay until the program's text says what became of them: Firefox, for one, sends its text before each key and does not answer a
+//! request for it, so after a burst of keys nothing confirms them for as long as the person does not type. An edit that cannot be worked out (an
+//! arrow, Return, a shortcut) makes the model unknown: the box is left alone until the next text.
 
 use crate::surround::Surround;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// Edits older than this are taken as done (the program did what it did; the text it sends is believed).
-pub const SETTLE: Duration = Duration::from_millis(300);
+/// A text that is the one from before the edits is a late snapshot when the first edit is younger than this; else the edit was not made.
+pub const LATE: Duration = Duration::from_millis(150);
 
 /// What a key or the engine did to the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,8 +56,6 @@ pub struct Ahead {
     confirmed: Option<Surround>,
     ops: VecDeque<(Instant, Op)>,
     model: Option<Surround>,
-    /// Edits were not confirmed in time: nothing is known until the program says its text.
-    lost: bool,
 }
 
 impl Ahead {
@@ -83,8 +84,7 @@ impl Ahead {
     }
 
     fn rebuild(&mut self) {
-        self.model =
-            if self.lost { None } else { self.confirmed.clone().and_then(|c| self.ops.iter().try_fold(c, |s, (_, op)| apply(&s, op))) };
+        self.model = self.confirmed.clone().and_then(|c| self.ops.iter().try_fold(c, |s, (_, op)| apply(&s, op)));
     }
 
     /// An edit was made (a key was passed on, or the engine committed). Without a text to work on there is nothing to keep.
@@ -96,24 +96,10 @@ impl Ahead {
         self.rebuild();
     }
 
-    /// Edits that were not confirmed within [`SETTLE`] leave the text unknown. Whether the model changed.
-    pub fn settle(&mut self, now: Instant) -> bool {
-        if self.lost || !self.ops.front().is_some_and(|(t, _)| now.duration_since(*t) >= SETTLE) {
-            return false;
-        }
-        let was = self.model.clone();
-        self.ops.clear();
-        self.lost = true;
-        self.rebuild();
-        self.model != was
-    }
-
     /// The program says its text. Returns whether the text the loop reads changed, and whether the text is not what the box held (no
     /// beginning in common: another box of the same input context).
     pub fn confirm(&mut self, now: Instant, s: Surround) -> (bool, bool) {
         let was = self.model.clone();
-        self.settle(now);
-        // After it, the program's text is what there is; a text that was lost has no edits to be matched against.
         let jumped = self.confirmed.as_ref().is_some_and(|old| is_another_box(old, &s));
         let mut keep = None;
         if !self.ops.is_empty()
@@ -122,7 +108,10 @@ impl Ahead {
             // The states the edits make, one after the other; the first that is the text just said.
             let mut cur = Some(old);
             if cur.as_ref() == Some(&s) {
-                keep = Some(0);
+                // The text from before the edits: late, or the edits were not made.
+                if self.ops.front().is_some_and(|(t, _)| now.duration_since(*t) < LATE) {
+                    keep = Some(0);
+                }
             } else {
                 for (i, (_, op)) in self.ops.iter().enumerate() {
                     cur = cur.and_then(|c| apply(&c, op));
@@ -140,7 +129,6 @@ impl Ahead {
             None => self.ops.clear(),
         }
         self.confirmed = Some(s);
-        self.lost = false;
         self.rebuild();
         (self.model != was, jumped)
     }
@@ -216,22 +204,37 @@ mod tests {
     }
 
     #[test]
-    fn what_cannot_be_worked_out_hides_the_model_until_the_next_text_or_the_settle_time() {
+    fn what_cannot_be_worked_out_hides_the_model_until_the_next_text() {
         let (mut a, t0) = rig();
         a.push(t0, Op::Unknown);
         assert!(a.is_unknown() && a.model().is_none());
-        // An old text does not end it; a newer one does.
+        // An old text (young edit) does not end it; a newer one does.
         a.confirm(t0, s("ques"));
         assert!(a.is_unknown());
         a.confirm(t0, s("ques\n"));
         assert!(!a.is_unknown());
         assert_eq!(a.model().unwrap().text, "ques\n");
-        // Or time passes with no text: nothing is known (neither the old text nor the edits), until it comes.
+        // Time alone changes nothing: edits stay until the program says what became of them.
         a.push(t0, Op::Insert("x".into()));
-        assert!(a.settle(t0 + SETTLE));
+        a.push(t0, Op::Unknown);
+        a.confirm(t0 + Duration::from_secs(5), s("ques\nx"));
+        assert_eq!(a.pending(), 1);
         assert!(a.is_unknown());
-        a.confirm(t0 + SETTLE, s("ques\nx"));
-        assert_eq!(a.model().unwrap().text, "ques\nx");
+    }
+
+    #[test]
+    fn an_edit_that_the_programs_text_does_not_show_was_not_made() {
+        let (mut a, t0) = rig();
+        a.push(t0, Op::Insert("x".into()));
+        // The same text soon after: the snapshot was late.
+        a.confirm(t0 + Duration::from_millis(50), s("ques"));
+        assert_eq!(a.model().unwrap().text, "quesx");
+        // A long time after: the box took no letter.
+        a.confirm(t0 + LATE, s("ques"));
+        assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (0, "ques"));
+        // Without any text, the edits stay however long it takes.
+        a.push(t0, Op::Insert("t".into()));
+        assert_eq!(a.model().unwrap().text, "quest");
     }
 
     #[test]
