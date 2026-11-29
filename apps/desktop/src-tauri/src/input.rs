@@ -69,7 +69,9 @@ pub fn view_with(j: &Value, lang: &str, plasma: bool) -> InputOut {
     } else if component == "user" && !active {
         Some("Log out and in again to finish setting up the input source.")
     } else if source == "manual" && !active && plasma {
-        Some("On Plasma with Wayland, choose IBus Wayland in System Settings ▸ Keyboard ▸ Virtual Keyboard, then add Grayling in ibus-setup (Input Method ▸ Add ▸ Other ▸ Grayling).")
+        Some(
+            "On Plasma with Wayland, choose IBus Wayland in System Settings ▸ Keyboard ▸ Virtual Keyboard, then add Grayling in ibus-setup (Input Method ▸ Add ▸ Other ▸ Grayling).",
+        )
     } else if source == "manual" && !active {
         Some("Add Grayling as an input source in your desktop's settings, then switch to it.")
     } else if !active {
