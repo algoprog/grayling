@@ -254,7 +254,8 @@ class Child {
     }
   }
   kill() {
-    if (this.alive) killPid(this.pid);
+    // (Only the client: the host it started is not its child to end — a tree kill on Windows takes detached children too.)
+    if (this.alive) killPid(this.pid, true);
   }
   async stop(ms = 8000) {
     if (!this.alive) return;
