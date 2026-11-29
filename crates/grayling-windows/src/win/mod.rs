@@ -1,5 +1,6 @@
 //! The Windows system (see the crate docs). The parts are modules of their own.
 
+pub mod a11y;
 mod classic;
 mod com;
 mod edit;
