@@ -212,7 +212,13 @@ impl Http {
         if r.method != "POST" {
             return Err(Resp::error(405, "method", "POST the request to /v1/suggest").with("Allow", "POST"));
         }
-        serde_json::from_slice::<SuggestRequest>(&r.body).map_err(|e| Resp::error(400, "bad", format!("the request is not one: {e}")))
+        let bad = |e: serde_json::Error| Resp::error(400, "bad", format!("the request is not one: {e}"));
+        let mut v: Value = serde_json::from_slice(&r.body).map_err(bad)?;
+        // A word typed wrong is looked for unless the request says not to: a page's text box (`grayling/web`) has that for a switch of its own.
+        if let Value::Object(m) = &mut v {
+            m.entry("fix").or_insert(Value::Bool(true));
+        }
+        serde_json::from_value::<SuggestRequest>(v).map_err(bad)
     }
 
     pub fn suggestion(result: Result<Suggestion, ClientError>) -> Resp {
@@ -279,7 +285,11 @@ impl Http {
     }
 }
 
+/// (Once: a browser refuses an answer that says it twice, and a preflight's answer has it already when it gets to [`Http::cors`].)
 fn cors_headers(r: Resp, origin: &str) -> Resp {
+    if r.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("Access-Control-Allow-Origin")) {
+        return r;
+    }
     r.with("Access-Control-Allow-Origin", origin).with("Vary", "Origin")
 }
 
@@ -674,7 +684,7 @@ pub fn openapi(port: u16) -> Value {
                     "after": { "type": "string", "description": "The text after the caret" },
                     "surface": { "type": "string", "enum": ["text", "chat", "doc"] },
                     "reply": { "type": "string" }, "prev": { "type": "string" }, "doc": { "type": "string" }, "session": { "type": "string" },
-                    "apart": { "type": "boolean" }, "want": { "type": "string", "enum": ["all", "fix"] }, "fix": { "type": "boolean" },
+                    "apart": { "type": "boolean" }, "want": { "type": "string", "enum": ["all", "fix"] }, "fix": { "type": "boolean", "default": true },
                     "precision": { "type": "number", "description": "How sure it must be to show: 0.2 (the default) to 0.6" },
                     "next": { "type": "boolean" }, "cache": { "type": "boolean" }, "switch": { "type": "boolean" },
                     "tab": { "type": "string", "description": "A text box: a newer request of the same tab drops the one before" }
@@ -754,7 +764,11 @@ mod tests {
         assert!(h.pre(&req("POST", "/v1/suggest", &[("Origin", "https://app.example")])).is_none());
         let pre = h.pre(&req("OPTIONS", "/v1/suggest", &[("Origin", "https://app.example")])).unwrap();
         assert_eq!(pre.status, 204);
-        assert!(pre.headers.iter().any(|(k, v)| k == "Access-Control-Allow-Origin" && v == "https://app.example"));
+        // The connection puts the headers on every answer: a preflight's has them once all the same.
+        let pre = h.cors(&req("OPTIONS", "/v1/suggest", &[("Origin", "https://app.example")]), pre);
+        let allowed: Vec<_> = pre.headers.iter().filter(|(k, _)| k == "Access-Control-Allow-Origin").collect();
+        assert_eq!(allowed.len(), 1, "{allowed:?}");
+        assert_eq!(allowed[0].1, "https://app.example");
         let r = req("GET", "/v1/state", &[("Origin", "https://app.example")]);
         let out = h.cors(&r, Resp::empty(200));
         assert!(out.headers.iter().any(|(k, _)| k == "Access-Control-Allow-Origin"));
@@ -768,7 +782,13 @@ mod tests {
         r.body = br#"{"text": "Dear Anna, I hope you are we", "fix": true, "tab": "a", "nonsense": 1}"#.to_vec();
         let s = Http::suggest_request(&r).unwrap();
         assert_eq!((s.text.as_str(), s.fix, s.tab.as_deref()), ("Dear Anna, I hope you are we", true, Some("a")));
+        r.body = br#"{"text": "Dear"}"#.to_vec();
+        assert!(Http::suggest_request(&r).unwrap().fix, "a word typed wrong is looked for by default");
+        r.body = br#"{"text": "Dear", "fix": false}"#.to_vec();
+        assert!(!Http::suggest_request(&r).unwrap().fix);
         r.body = b"[1]".to_vec();
+        assert_eq!(Http::suggest_request(&r).unwrap_err().status, 400);
+        r.body = b"{".to_vec();
         assert_eq!(Http::suggest_request(&r).unwrap_err().status, 400);
         assert_eq!(Http::suggest_request(&req("GET", "/v1/suggest", &[])).unwrap_err().status, 405);
     }
