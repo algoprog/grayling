@@ -81,6 +81,15 @@ pub fn in_container() -> bool {
     cfg!(unix) && Path::new("/.dockerenv").exists()
 }
 
+/// Whether a path is absolute by the rules of `os`, not of the computer this runs on: `/d` starts one on Linux and macOS, and a drive
+/// (`C:\`) on Windows; the XDG rules for Linux folders are the same wherever the code runs.
+fn is_absolute(p: &Path, os: Os) -> bool {
+    match os {
+        Os::Windows => p.is_absolute(),
+        Os::Linux | Os::MacOs => p.has_root(),
+    }
+}
+
 fn hex(bytes: &[u8], digits: usize) -> String {
     let mut s = String::with_capacity(digits);
     for b in bytes {
@@ -114,7 +123,7 @@ impl Paths {
             h.clone()
         } else {
             match facts.os {
-                Os::Linux => match get("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
+                Os::Linux => match get("XDG_DATA_HOME").map(PathBuf::from).filter(|p| is_absolute(p, facts.os)) {
                     Some(x) => x.join("grayling"),
                     None => home().ok_or_else(no_home)?.join(".local/share/grayling"),
                 },
@@ -130,7 +139,7 @@ impl Paths {
             data.join("cache")
         } else {
             match facts.os {
-                Os::Linux => match get("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
+                Os::Linux => match get("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| is_absolute(p, facts.os)) {
                     Some(x) => x.join("grayling"),
                     None => home().ok_or_else(no_home)?.join(".cache/grayling"),
                 },
@@ -143,7 +152,7 @@ impl Paths {
             Os::Windows => Socket::Pipe(pipe_name(&facts.user, &data)),
             _ => {
                 let runtime = if facts.os == Os::Linux && override_home.is_none() {
-                    get("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute())
+                    get("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| is_absolute(p, facts.os))
                 } else {
                     None
                 };
