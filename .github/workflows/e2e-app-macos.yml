@@ -1,0 +1,94 @@
+# The packed desktop app on GitHub's Macs (tools/e2e/macos-app.sh): the real Grayling.app, built as release.yml builds it (unsigned: ad hoc; the pages
+# built; the engine host staged), granted Accessibility in the TCC database by its bundle identifier com.algoprog.grayling, started with GRAYLING_FAKE=1,
+# and driven through TextEdit, Safari and Terminal: grey text, Tab, a typo, Esc, a password field, nothing in Terminal, pause from desktop.json, quit.
+# It says what the app costs (memory at rest, CPU while typing and while idle) and keeps pictures of the tray menu, the welcome window and the settings
+# window as real WebKit draws them. GitHub's macOS images have SIP off and passwordless sudo (how the TCC database is written).
+name: e2e-app-macos
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "apps/desktop/**"
+      - "crates/grayling-macos/**"
+      - "crates/grayling-app/**"
+      - "crates/grayling-typing/**"
+      - "tools/e2e/macos-app.sh"
+      - "tools/e2e/macos-lib.sh"
+      - ".github/workflows/e2e-app-macos.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-app-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  TAURI_CLI: "2.13.0"
+
+jobs:
+  app:
+    name: app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+          key: e2e-app-${{ matrix.os }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: The pages
+        working-directory: apps/desktop/ui
+        run: |
+          set -eu
+          npm ci
+          npm run build
+          npm run i18n
+          grep -q 'id="app"' dist/index.html
+      - name: The engine host the app carries
+        run: node apps/desktop/scripts/stage-program.mjs --target aarch64-apple-darwin
+      - name: The app (unsigned, as release.yml builds it, only the .app)
+        working-directory: apps/desktop/src-tauri
+        run: |
+          set -eu
+          # No identity: Tauri signs ad hoc, which is what an arm64 build needs to start at all.
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target aarch64-apple-darwin --bundles app -- --locked
+          ls -la target/aarch64-apple-darwin/release/bundle/macos
+      - name: Machine
+        run: |
+          sw_vers
+          uname -m
+          csrutil status || true
+          sudo -n true && echo "passwordless sudo"
+      - name: End-to-end of the packed app
+        timeout-minutes: 30
+        env:
+          E2E_OUT: ${{ github.workspace }}/e2e-app-out
+          GRAYLING_APP: ${{ github.workspace }}/apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Grayling.app
+        run: tools/e2e/macos-app.sh
+      - name: Keep the pictures, the log, the costs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-app-macos-${{ matrix.os }}
+          path: |
+            e2e-app-out/pics
+            e2e-app-out/*.log
+            e2e-app-out/*.err
+            e2e-app-out/*.txt
+            e2e-app-out/*.json
+          if-no-files-found: warn

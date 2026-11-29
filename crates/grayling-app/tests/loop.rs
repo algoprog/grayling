@@ -625,6 +625,79 @@ fn the_keys_follow_what_the_suggester_takes() {
 }
 
 #[test]
+fn a_system_that_anchors_at_the_box_gets_the_suggestion_without_a_caret_and_keys_are_held() {
+    let (mut r, _d) = rig();
+    r.sys.set_anchors_at_box(true);
+    hello(&mut r);
+    r.answer_last("orld", "");
+    r.sys.set_caret_unreadable(true);
+    r.advance(150);
+    let s = r.sys.shown();
+    assert!(s.grey.is_some(), "the grey word is handed over");
+    assert!(s.caret.is_none() && s.bounds.is_some(), "with the box and no caret");
+    assert!(!r.sys.armed().is_empty(), "keys are held while it shows");
+    // Tab still takes it.
+    r.press(Key::Tab);
+    assert!(r.sys.text().ends_with("world"));
+}
+
+#[test]
+fn a_typo_chip_is_handed_over_without_a_caret_to_a_system_that_anchors_at_the_box() {
+    let (mut r, _d) = rig();
+    r.sys.set_anchors_at_box(true);
+    r.sys.set_caret_unreadable(true);
+    r.sys.focus(editor(), 1, "");
+    r.advance(20);
+    r.type_then_ask("I saw teh ", 120);
+    r.advance(100);
+    let (id, ..) = r.link.last_ask().unwrap();
+    r.link.answer(id, fix_answer("teh", "the", 4));
+    r.pump();
+    let s = r.sys.shown();
+    assert!(s.caret.is_none() && s.bounds.is_some());
+    let chip = s.chip.clone().expect("a chip shows");
+    assert_eq!((chip.typed.as_str(), chip.word.as_str()), ("teh", "the"));
+    assert!(r.sys.armed().contains(&Key::Tab));
+    r.press(Key::Tab);
+    assert_eq!(r.sys.text(), "I saw the ");
+}
+
+#[test]
+fn a_typo_typed_letter_by_letter_gets_its_chip_without_a_caret_after_a_chip_at_the_box_was_taken() {
+    use grayling_app::link::{NoAnswer, Reply};
+    let (mut r, _d) = rig();
+    r.sys.set_anchors_at_box(true);
+    r.sys.set_caret_unreadable(true);
+    r.link.set_brain(|req| {
+        let t = req.text.as_str();
+        if t.ends_with(' ') {
+            return match t.trim_end().rsplit(' ').next() {
+                Some("teh") => Reply::Answer(Box::new(fix_answer("teh", "the", 4))),
+                _ => Reply::None(NoAnswer::Dropped),
+            };
+        }
+        match t.rsplit(' ').next() {
+            Some("ques") => Reply::Answer(Box::new(grayling_app::fake::answer("tion", ""))),
+            _ => Reply::None(NoAnswer::Dropped),
+        }
+    });
+    r.sys.focus(editor(), 1, "");
+    r.advance(20);
+    for c in "Any ques".chars() {
+        r.sys.type_char(c);
+        r.advance(120);
+    }
+    assert!(r.sys.shown().grey.is_some(), "the chip at the box shows");
+    r.press(Key::Tab);
+    for c in " I saw teh ".chars() {
+        r.sys.type_char(c);
+        r.advance(120);
+    }
+    r.advance(300);
+    assert!(r.sys.shown().chip.is_some(), "the typo chip shows: {:?}", r.sys.shown());
+}
+
+#[test]
 fn when_the_caret_cannot_be_read_nothing_shows_and_no_key_is_held() {
     let (mut r, _d) = rig();
     hello(&mut r);

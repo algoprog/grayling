@@ -68,6 +68,8 @@ pub struct FakeInner {
     pub x_shift: f64,
     /// The program does not say where the caret is.
     pub caret_unreadable: bool,
+    /// The system draws a chip at the box when the caret cannot be read (`System::draws_without_caret`).
+    pub anchors_at_box: bool,
     pub secure: bool,
     pub editable: bool,
     pub composing: bool,
@@ -117,6 +119,7 @@ impl FakeSystem {
             has_box: true,
             x_shift: 0.0,
             caret_unreadable: false,
+            anchors_at_box: false,
             secure: false,
             editable: true,
             composing: false,
@@ -242,6 +245,10 @@ impl FakeSystem {
     }
 
     /// The program stops saying where the caret is (or says again).
+    pub fn set_anchors_at_box(&self, v: bool) {
+        self.with(|s| s.anchors_at_box = v);
+    }
+
     pub fn set_caret_unreadable(&self, v: bool) {
         self.with(|s| s.caret_unreadable = v);
     }
@@ -410,6 +417,10 @@ impl System for FakeSystem {
 
     fn read_limit(&self) -> Duration {
         Duration::from_millis(250)
+    }
+
+    fn draws_without_caret(&self) -> bool {
+        self.with(|s| s.anchors_at_box)
     }
 
     fn insert(&mut self, text: &str) -> bool {

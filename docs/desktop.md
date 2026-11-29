@@ -47,6 +47,7 @@ pub trait System: Send {
     fn start(&mut self, events: Sender<Event>) -> Result<(), String>;   // Changed and Moved may come often: the loop merges them
     fn read(&mut self) -> Option<BoxState>;                             // the box with the focus, now; None when there is none to read
     fn read_limit(&self) -> Duration { 250 ms }                         // added: a read takes at most this; longer is a hung program
+    fn draws_without_caret(&self) -> bool { false }                     // added: may Shown carry `caret: None` with `bounds`? (macOS: a chip at the box)
     fn insert(&mut self, text: &str) -> bool;                           // at the caret, as typing would (so that Undo takes it out)
     fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool;   // byte offsets in before+picked+after
     fn show(&mut self, v: &Shown);                                      // grey text, chip, marks; Shown::default() hides it all
@@ -59,7 +60,10 @@ pub trait System: Send {
 ```
 
 `Shown` (`system.rs`) carries what to draw: the grey word and the next one (`mid`: a chip over the caret), the underlined marks and the
-chip of a word typed wrong (as byte spans of `before + picked + after`), the caret, the box, the font, `size` and `opacity`. A system
+chip of a word typed wrong (as byte spans of `before + picked + after`), the caret, the box, the font, `size` and `opacity`. A system that
+`draws_without_caret` (macOS) is handed a suggestion for a box whose caret cannot be read as `Shown { caret: None, bounds: Some(..) }` and draws a
+chip just under the box's bottom-left corner (above its top-left when there is no room below); the keys are held while that shows. For any other
+system such a box shows nothing and holds no key. A system
 whose program does not answer a read within `read_limit` returns `None`; the loop also times each read, hides everything after a slow one
 and waits (0.25 s, doubling to 4 s) before it reads again. A hotkey press is swallowed by the system; when the loop finds that the
 suggestion is gone it calls `pass`, and the system types the key into the program (releasing its own hotkey meanwhile, so it does not
@@ -105,7 +109,10 @@ versions for web content), `AXAttributedStringForRange` for the font; `AXSubrole
 messaging timeout of 0.25 s, so a hung program costs nothing. Electron programs get `AXManualAccessibility`, Chromium browsers
 `AXEnhancedUserInterface`, once. Keys: `RegisterEventHotKey` without modifiers. Typing: `CGEventKeyboardSetUnicodeString` posted to the
 program; replacing: `AXSelectedTextRange`, then typing, else Backspace. Overlay: a borderless non-activating `NSPanel` per thing shown,
-over all spaces and full-screen programs, mouse ignored.
+over all spaces and full-screen programs, mouse ignored. Chromium browsers and Electron programs only give their page content a tree (and rectangles) after
+`AXEnhancedUserInterface` is set on the application: it answers `NotImplemented` and works, so the app asks until the attribute reads back true; meanwhile a
+box whose caret has no rectangle gets the chip at the box. The chips (Hydor's look: opaque, 8 pt corners, hairline, soft shadow, an amber bar for a word
+typed wrong, the Tab key cap) are drawn by the overlay; see docs/notes-macos.md.
 
 ## Windows
 

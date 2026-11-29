@@ -18,6 +18,7 @@ on:
       - "crates/grayling-app/**"
       - "crates/grayling-typing/**"
       - "tools/e2e/macos.sh"
+      - "tools/e2e/macos-lib.sh"
       - ".github/workflows/e2e-macos.yml"
 
 permissions:
@@ -91,5 +92,6 @@ jobs:
             e2e-out/*.err
             e2e-out/*.txt
             e2e-out/*.json
+            e2e-out/chrome-probe.*
             e2e-out/pages
           if-no-files-found: warn

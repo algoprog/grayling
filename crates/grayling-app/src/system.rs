@@ -209,7 +209,8 @@ impl std::fmt::Debug for Chip {
 }
 
 /// What shows now. `Shown::default()` shows nothing and hides everything a system drew; it is what [`System::show`] gets to hide.
-/// The look (`size`, `opacity`) is the person's setting; the place (`caret`, `bounds`, `font`, `rtl`) is as the last read said.
+/// The look (`size`, `opacity`) is the person's setting; the place (`caret`, `bounds`, `font`, `rtl`) is as the last read said. `caret` may be
+/// `None` with `bounds` given, only for a system whose [`System::draws_without_caret`] is true.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Shown {
     /// The box it is for.
@@ -245,6 +246,13 @@ pub trait System: Send {
     /// The longest a `read` may take (added: 250 ms).
     fn read_limit(&self) -> Duration {
         Duration::from_millis(250)
+    }
+    /// Whether the system can draw a suggestion for a box whose caret it cannot place, from the box's `bounds` alone (a chip just under the
+    /// box's bottom-left corner, or above its top-left when there is no room below). The loop then hands [`Shown`] with `caret: None` and
+    /// `bounds: Some(..)` and arms the keys as for anything drawn; when it is `false` (the default: Windows, the fake) a box without a caret
+    /// shows nothing and holds no key. Also a typo chip whose word has no rectangle is drawn this way.
+    fn draws_without_caret(&self) -> bool {
+        false
     }
     /// Types `text` at the caret, as typing would (so that Undo takes it out).
     fn insert(&mut self, text: &str) -> bool;
