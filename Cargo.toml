@@ -9,6 +9,7 @@ members = [
     "crates/grayling-protocol",
     "crates/grayling-store",
     "crates/grayling-typing",
+    "crates/grayling-windows",
 ]
 
 [workspace.package]

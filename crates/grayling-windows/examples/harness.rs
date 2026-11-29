@@ -1,0 +1,306 @@
+//! The Windows harness: runs the real loop (`grayling_app::run`) with the real [`WinSystem`] and a fake link that answers like a small
+//! brain, and prints one JSON line for each thing that happens, so that `tools/e2e/windows.ps1` can drive programs and read what
+//! happened.
+//!
+//! ```text
+//! harness [--seconds N] [--data DIR]            (Windows only)
+//! ```
+//!
+//! The brain: `ques` → `tions`, `tomor` → `row`, `definately ` → the fix `definitely`, `thank ` → the next word `you`. Settings come from
+//! `desktop.json` in the data folder (a temporary one when none is given). Lines (`t` is milliseconds since the start):
+//!
+//! | `ev` | what |
+//! |---|---|
+//! | `ready`, `end` | the loop runs; the harness ends after N seconds |
+//! | `event` | what the system told the loop: `Focus`, `Changed`, `Blur`, `Moved`, `Key(Tab)`, `Sleep` |
+//! | `read` | the box read, when it differs from the one before: ids, program, lengths, rectangles, secure/editable/composing, classes |
+//! | `fact` | a fact of the system: control type, class, framework, path taken, caret source, HRESULTs (see `diag`) |
+//! | `problem` | a problem for the tray (secure desktop, elevated program, hotkey taken, UI Automation unavailable) |
+//! | `show` | what the loop asked to draw (yes/no, counts), and `placed`: where the overlay's windows were put |
+//! | `arm`, `pass`, `insert`, `replace` | what the loop asked of the system, and whether it worked |
+//!
+//! Never text: only with `GRAYLING_E2E=1` (the harness of the tests, on test texts) `read` has `text`, `insert` and `replace` the words.
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("the Windows harness runs on Windows only");
+}
+
+#[cfg(windows)]
+fn main() {
+    harness::run();
+}
+
+#[cfg(windows)]
+mod harness {
+    use grayling_app::fake::FakeLink;
+    use grayling_app::keys::MemoryKeyStore;
+    use grayling_app::link::Reply;
+    use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
+    use grayling_app::{Bag, Config, SettingsFile, SystemClock, spawn};
+    use grayling_typing::types::{Answer, Fix, Plan, Request};
+    use grayling_windows::{Options, Placed, WinSystem};
+    use serde_json::{Value, json};
+    use std::sync::mpsc::{Sender, channel};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    fn e2e() -> bool {
+        std::env::var("GRAYLING_E2E").is_ok_and(|v| v == "1")
+    }
+
+    struct Out {
+        start: Instant,
+    }
+
+    static OUT: std::sync::OnceLock<Out> = std::sync::OnceLock::new();
+
+    /// One JSON line on stdout.
+    fn line(ev: &str, mut v: Value) {
+        let t = OUT.get().map_or(0, |o| o.start.elapsed().as_millis() as u64);
+        if let Some(o) = v.as_object_mut() {
+            o.insert("t".into(), json!(t));
+            o.insert("ev".into(), json!(ev));
+        }
+        println!("{v}");
+    }
+
+    fn rect(r: &Option<Rect>) -> Value {
+        match r {
+            Some(r) => json!([r.x.round(), r.y.round(), r.w.round(), r.h.round()]),
+            None => Value::Null,
+        }
+    }
+
+    fn key_name(k: Key) -> &'static str {
+        match k {
+            Key::Tab => "Tab",
+            Key::Right => "Right",
+            Key::Escape => "Escape",
+            Key::CtrlSpace => "CtrlSpace",
+        }
+    }
+
+    /// The system the loop gets: the real one, and a line for everything that passes through.
+    struct Tap {
+        inner: WinSystem,
+        last_read: Option<Value>,
+    }
+
+    impl System for Tap {
+        fn start(&mut self, events: Sender<Event>) -> Result<(), String> {
+            let (tx, rx) = channel::<Event>();
+            std::thread::spawn(move || {
+                while let Ok(e) = rx.recv() {
+                    let name = match e {
+                        Event::Key(k) => format!("Key({})", key_name(k)),
+                        other => format!("{other:?}"),
+                    };
+                    line("event", json!({ "kind": name }));
+                    if events.send(e).is_err() {
+                        break;
+                    }
+                }
+            });
+            self.inner.start(tx)?;
+            if let Some(cell) = self.inner.placed_cell() {
+                std::thread::spawn(move || watch_placed(cell));
+            }
+            Ok(())
+        }
+
+        fn read(&mut self) -> Option<BoxState> {
+            let b = self.inner.read();
+            let v = match &b {
+                Some(b) => {
+                    let mut v = json!({
+                        "id": b.id, "pid": b.app.pid, "exe": b.app.exe, "name": b.app.name,
+                        "before": b.before.chars().count(), "picked": b.picked.chars().count(), "after": b.after.chars().count(),
+                        "caret": rect(&b.caret), "bounds": rect(&b.bounds), "secure": b.secure, "editable": b.editable,
+                        "composing": b.composing, "rtl": b.rtl, "classes": b.classes,
+                        "font": b.font.as_ref().map(|f| json!({"family": f.family, "size": f.size, "color": f.color})),
+                    });
+                    if e2e() {
+                        v["text"] = json!(b.text());
+                        v["caret_at"] = json!(b.before.chars().count());
+                    }
+                    v
+                }
+                None => json!({ "box": null }),
+            };
+            if self.last_read.as_ref() != Some(&v) {
+                line("read", v.clone());
+                self.last_read = Some(v);
+            }
+            b
+        }
+
+        fn read_limit(&self) -> Duration {
+            self.inner.read_limit()
+        }
+
+        fn insert(&mut self, text: &str) -> bool {
+            let ok = self.inner.insert(text);
+            let mut v = json!({ "chars": text.chars().count(), "ok": ok });
+            if e2e() {
+                v["text"] = json!(text);
+            }
+            line("insert", v);
+            ok
+        }
+
+        fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool {
+            let ok = self.inner.replace(b, start, end, word);
+            let mut v = json!({ "start": start, "end": end, "chars": word.chars().count(), "ok": ok });
+            if e2e() {
+                v["word"] = json!(word);
+            }
+            line("replace", v);
+            ok
+        }
+
+        fn show(&mut self, v: &Shown) {
+            self.inner.show(v);
+            let mut j = json!({
+                "shown": !v.is_empty(),
+                "grey": v.grey.as_ref().map(|g| json!({"word": g.word.chars().count(), "next": g.next.chars().count(), "mid": g.mid})),
+                "chip": v.chip.as_ref().map(|c| json!({"tab": c.tab})),
+                "marks": v.marks.len(), "caret": rect(&v.caret), "box": rect(&v.bounds),
+            });
+            if e2e() {
+                if let Some(g) = &v.grey {
+                    j["grey_text"] = json!([g.word, g.next]);
+                }
+                if let Some(c) = &v.chip {
+                    j["chip_text"] = json!([c.typed, c.word]);
+                }
+            }
+            line("show", j);
+        }
+
+        fn arm(&mut self, keys: &[Key]) {
+            self.inner.arm(keys);
+            line("arm", json!({ "keys": keys.iter().map(|k| key_name(*k)).collect::<Vec<_>>() }));
+        }
+
+        fn pass(&mut self, key: Key) {
+            self.inner.pass(key);
+            line("pass", json!({ "key": key_name(key) }));
+        }
+
+        fn permission(&self) -> bool {
+            self.inner.permission()
+        }
+
+        fn ask_permission(&mut self) {
+            self.inner.ask_permission()
+        }
+
+        fn stop(&mut self) {
+            self.inner.stop();
+        }
+    }
+
+    /// Prints where the overlay's windows are, when that changes.
+    fn watch_placed(cell: Arc<Mutex<Placed>>) {
+        let mut prev = Placed::default();
+        loop {
+            std::thread::sleep(Duration::from_millis(40));
+            let now = cell.lock().map(|p| *p).unwrap_or_default();
+            if now != prev {
+                line("placed", json!({ "grey": rect(&now.grey), "chip": rect(&now.chip), "marks": rect(&now.marks) }));
+                prev = now;
+            }
+        }
+    }
+
+    /// The word being typed at the end of `text`.
+    fn answer(word: &str, next: &str) -> Answer {
+        Answer {
+            word: word.into(),
+            next: next.into(),
+            conf: 0.95,
+            conf_next: if next.is_empty() { 0.0 } else { 0.8 },
+            show: true,
+            show_next: !next.is_empty(),
+            plan: Some(Plan::Mix),
+            ..Answer::default()
+        }
+    }
+
+    /// A small brain: knows a few words.
+    fn brain(r: &Request) -> Reply {
+        let t = r.text.as_str();
+        let a = if t.ends_with("ques") {
+            Some(answer("tions", ""))
+        } else if t.ends_with("tomor") {
+            Some(answer("row", ""))
+        } else if t.ends_with("definately ") {
+            Some(Answer {
+                show: false,
+                fix: Some(Fix { back: 11, typed: "definately".into(), word: "definitely".into(), conf: 0.99, open: false }),
+                ..answer("", "")
+            })
+        } else if t.ends_with("thank ") {
+            Some(answer("", "you"))
+        } else {
+            None
+        };
+        match a {
+            Some(a) => Reply::Answer(Box::new(a)),
+            None => Reply::None(grayling_app::link::NoAnswer::Dropped),
+        }
+    }
+
+    pub fn run() {
+        // Per-monitor-v2 DPI aware, before any window: every rectangle is in physical pixels.
+        // SAFETY: sets the process's DPI awareness; no pointers.
+        unsafe {
+            let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(
+                windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            );
+        }
+        let _ = OUT.set(Out { start: Instant::now() });
+        let args: Vec<String> = std::env::args().collect();
+        let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+        let seconds: u64 = arg("--seconds").and_then(|s| s.parse().ok()).unwrap_or(60);
+        let temp;
+        let data = match arg("--data") {
+            Some(d) => std::path::PathBuf::from(d),
+            None => {
+                temp = std::env::temp_dir().join(format!("grayling-harness-{}", std::process::id()));
+                temp.clone()
+            }
+        };
+        let _ = std::fs::create_dir_all(&data);
+        let system = WinSystem::with_options(Options {
+            log: Some(Box::new(|m| line("fact", json!({ "msg": m })))),
+            problems: Some(Box::new(|p| line("problem", json!({ "msg": p.to_string() })))),
+        });
+        let link = FakeLink::new();
+        link.set_brain(brain);
+        let clock = Arc::new(SystemClock::new());
+        let bag = Bag::new(grayling_app::bag_dir(&data), Box::new(MemoryKeyStore::new()), clock.clone()).shared();
+        let config = Config {
+            system: Box::new(Tap { inner: system, last_read: None }),
+            link: Box::new(link),
+            clock,
+            settings: SettingsFile::open(grayling_app::settings_path(&data)),
+            bag,
+        };
+        let handle = match spawn(config) {
+            Ok(h) => h,
+            Err(e) => {
+                line("problem", json!({ "msg": format!("the loop did not start: {e}") }));
+                std::process::exit(2);
+            }
+        };
+        line("ready", json!({ "seconds": seconds, "e2e": e2e(), "data": data.display().to_string() }));
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(seconds) && handle.is_running() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        handle.quit();
+        line("end", json!({}));
+    }
+}
