@@ -57,7 +57,7 @@ How these were measured, and where it is weak, is in [docs/results.md](docs/resu
 |---|---|
 | A web page | `npm install grayling`: `attach(textarea, { url })`, plain JavaScript, or `useTextareaSuggest` for React |
 | Node.js | `import { connect } from 'grayling/node'` |
-| Python | `pip install grayling` |
+| Python | `pip install grayling`: [the engine in your process, and a client of the host](bindings/python/README.md) |
 | Rust | `cargo add grayling` |
 | Anything else | `grayling http`: a small HTTP API on your own computer |
 | A terminal | `grayling try` |

@@ -1,0 +1,56 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "grayling"
+description = "Word suggestions as you type, in about 200 languages, on your own computer: the engine of Grayling for Python."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Grayling contributors" }]
+keywords = ["autocomplete", "prediction", "typing", "spelling", "multilingual", "nlp"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Programming Language :: Rust",
+  "Topic :: Text Processing :: Linguistic",
+  "Typing :: Typed",
+]
+dynamic = ["version"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/algoprog/grayling"
+Source = "https://github.com/algoprog/grayling/tree/main/bindings/python"
+Issues = "https://github.com/algoprog/grayling/issues"
+Documentation = "https://github.com/algoprog/grayling/blob/main/bindings/python/README.md"
+
+[project.scripts]
+grayling-py = "grayling.__main__:main"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.maturin]
+# One wheel for every Python from 3.9 on (abi3, see Cargo.toml); the Python layer is python/grayling.
+module-name = "grayling._grayling"
+python-source = "python"
+include = [{ path = "LICENSE", format = "sdist" }, { path = "NOTICE", format = "sdist" }]
+# The tests read the repository's golden models (crates/grayling/tests/golden), which an sdist does not carry.
+exclude = [{ path = "tests/**", format = "sdist" }]
+strip = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

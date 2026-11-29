@@ -132,7 +132,7 @@ The corpus builders and test sets in `data/`:
   text for the corpora.
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) only for the quantisation and speed benchmarks of the large
   model (SPEC.md, E2). It was built for the CPU at commit `5297534` (release `b12498`, 18 November 2026), the one the
-  app pins in `crates/grayling-fetch/src/pins.rs`. Nothing else here needs it.
+  app pins in `crates/grayling-pins/src/lib.rs`. Nothing else here needs it.
 
 Make an environment and run everything from this folder:
 
@@ -269,7 +269,7 @@ python scripts/show_filter.py --compare-real runs/real/mix.jsonl runs/real/llm.j
 The rows with `"tag": "compare_real"` give `theta` for each precision (0.2 to 0.6). No script writes
 `calibration.json`: the release's holds the pooled rows, rounded to four decimals (`mix` is the switch's row), in the
 same layout. Version 2's lists only 0.3, 0.4 and 0.5, so the app's pin of it (`SMALL_MODEL.calibration` in
-`crates/grayling-fetch/src/pins.rs`) carries its 0.2, 0.25, 0.55 and 0.6 rows, measured this way on the same events; the worker adds them to
+`crates/grayling-pins/src/lib.rs`) carries its 0.2, 0.25, 0.55 and 0.6 rows, measured this way on the same events; the worker adds them to
 the release's table, never over a precision the release lists. A release whose table has them needs none: drop the
 pin's when you pin it.
 
@@ -290,7 +290,7 @@ python scripts/release_manifest.py release/hydor-suggest-49m
 that they give the checkpoint's numbers. `release_manifest.py` writes `manifest.json`. Upload the folder to
 Hugging Face. The app downloads one pinned revision of it, and checks every file's size and SHA-256 as it does. When
 you publish a new one, put its repository, revision and the files' sizes and hashes (they are in `manifest.json`) into
-`SMALL_MODEL` in `crates/grayling-fetch/src/pins.rs`.
+`SMALL_MODEL` in `crates/grayling-pins/src/lib.rs`.
 
 ## Evaluation
 

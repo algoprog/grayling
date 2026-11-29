@@ -9,9 +9,11 @@ name: release
 #              nothing is left running (Windows: also a silent install and uninstall)
 #   msix       the Microsoft Store's package of the two Windows builds, unsigned (the Store signs it)
 #   npm        the npm package and the six platform packages that carry the program, as tarballs
+#   python     the Python package (bindings/python): wheels for manylinux 2014 and musllinux 1.2 (x86_64, aarch64), macOS 11+ (arm64, x86_64) and
+#              Windows (x64, arm64), each abi3 for Python 3.9 and later, and the source package; the wheels that can run here are tried first
 #   release    SHA256SUMS, build attestations, latest.json for the app's updater, the filled Homebrew cask and winget manifests, and a DRAFT
-#              GitHub release (on a tag). Publishing the release starts publish.yml, which sends it to npm, PyPI, crates.io, the Homebrew tap
-#              and winget, each only when its token exists.
+#              GitHub release (on a tag). Publishing the release starts publish.yml, which sends it to npm, PyPI (the wheels and the source package
+#              of the release, by trusted publishing), crates.io, the Homebrew tap and winget, each only when its token (or setting) exists.
 #
 # On a tag `v*` it makes the draft release. By hand (workflow_dispatch) it builds everything and keeps it as artifacts: nothing is published.
 #
@@ -60,8 +62,10 @@ jobs:
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
           desktop="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/src-tauri/Cargo.toml | head -n 1)"
           npm="$(node -p "require('./packages/grayling/package.json').version")"
+          python="$(sed -n 's/^version = "\(.*\)"/\1/p' bindings/python/Cargo.toml | head -n 1)"
           [ "$version" = "$desktop" ] || { echo "::error::Cargo.toml says $version, apps/desktop/src-tauri/Cargo.toml says $desktop"; exit 1; }
           [ "$version" = "$npm" ] || { echo "::error::Cargo.toml says $version, packages/grayling/package.json says $npm"; exit 1; }
+          [ "$version" = "$python" ] || { echo "::error::Cargo.toml says $version, bindings/python/Cargo.toml says $python"; exit 1; }
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$version" ]; then
             echo "::error::The tag is ${GITHUB_REF_NAME} but the version is $version"; exit 1
           fi
@@ -591,10 +595,88 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  # ---- the Python package: wheels and the source package ----------------------------------------------------------------------------
+  python:
+    name: python ${{ matrix.name }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux on the x86_64 runner, in the manylinux and musllinux images of maturin-action (the aarch64 ones cross-compile in them).
+          - { name: manylinux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, linux: "2014", try: true }
+          - { name: manylinux-aarch64, os: ubuntu-24.04, target: aarch64-unknown-linux-gnu, linux: "2014" }
+          - { name: musllinux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-musl, linux: musllinux_1_2 }
+          - { name: musllinux-aarch64, os: ubuntu-24.04, target: aarch64-unknown-linux-musl, linux: musllinux_1_2 }
+          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin, try: true }
+          - { name: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin, try: true }
+          - { name: windows-x64, os: windows-2025, target: x86_64-pc-windows-msvc, try: true }
+          # Cross-built (Python's import library is generated: pyo3's `generate-import-lib`).
+          - { name: windows-arm64, os: windows-2025, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      # The oldest macOS the wheels run on.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.linux || 'off' }}
+          working-directory: bindings/python
+          args: --release --locked --out dist
+      - name: Try the wheel (on the systems this runner can run)
+        if: matrix.try
+        shell: bash
+        run: |
+          set -eu
+          python -m venv try-wheel
+          if [ -d try-wheel/Scripts ]; then py="try-wheel/Scripts/python"; else py="try-wheel/bin/python"; fi
+          "$py" -m pip install --no-index --find-links bindings/python/dist grayling
+          "$py" -m grayling --version | tee version.txt
+          grep -q "grayling $VERSION" version.txt || { echo "::error::the package says $(cat version.txt), the release is $VERSION"; exit 1; }
+          "$py" -c "from grayling import Engine; e = Engine.load('crates/grayling/tests/golden/tiny', threads=1, word_conf='greedy'); print(e.suggest(text='the qu'))"
+      - name: The wheel
+        shell: bash
+        run: |
+          set -eu
+          ls -la bindings/python/dist
+          [ "$(ls bindings/python/dist/*.whl | wc -l | tr -d " ")" = 1 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.name }}
+          path: bindings/python/dist/*.whl
+          if-no-files-found: error
+
+  python-sdist:
+    name: python source package
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the source package
+        uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          working-directory: bindings/python
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-sdist
+          path: bindings/python/dist/*.tar.gz
+          if-no-files-found: error
+
   # ---- the draft release -------------------------------------------------------------------------------------------------------------
   release:
     name: release
-    needs: [plan, programs, app-linux, app-macos, app-windows, msix, npm]
+    needs: [plan, programs, app-linux, app-macos, app-windows, msix, npm, python, python-sdist]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -627,6 +709,11 @@ jobs:
         with:
           name: npm
           path: npm
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          path: release
+          merge-multiple: true
       - name: Only the files of the release
         run: |
           set -eu
