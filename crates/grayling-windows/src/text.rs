@@ -366,6 +366,11 @@ pub fn ia2_own_suggestions(attrs: &str) -> bool {
         .any(|(k, v)| k.trim().eq_ignore_ascii_case("autocomplete") && matches!(v.trim().to_ascii_lowercase().as_str(), "inline" | "both"))
 }
 
+/// Whether IAccessible2's attributes name `autocomplete` at all (Firefox does, with its value; Chromium does not).
+pub fn ia2_has_autocomplete(attrs: &str) -> bool {
+    attrs.split(';').any(|p| p.split_once(':').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("autocomplete")))
+}
+
 /// The names of the pairs of `AriaProperties`, without their values (a value may be a label that was typed or written: facts never say text).
 pub fn aria_names(aria: &str) -> String {
     aria.split(';').filter_map(|kv| kv.split_once('=').map(|(k, _)| k.trim())).filter(|k| !k.is_empty()).collect::<Vec<_>>().join(",")
@@ -382,6 +387,7 @@ mod tests {
         assert!(!ia2_own_suggestions("autocomplete:list;"));
         assert!(!ia2_own_suggestions("placeholder:autocomplete\\:inline;"));
         assert!(!ia2_own_suggestions(""));
+        assert!(ia2_has_autocomplete("tag:textarea;autocomplete:list;") && !ia2_has_autocomplete("tag:textarea;"));
     }
 
     #[test]

@@ -221,11 +221,14 @@ struct Cls {
     aria_names: String,
 }
 
+/// IAccessible2's state `SUPPORTS_AUTOCOMPLETION`: the box completes (Chromium sets it for any `aria-autocomplete` and gives no attribute to say which).
+const IA2_STATE_SUPPORTS_AUTOCOMPLETION: u32 = 0x0008_0000;
+
 /// IAccessible2's attributes of the element (`autocomplete:inline;...`), for the programs that carry ARIA there and not in UI Automation's `AriaProperties`
 /// (Chromium gives its own short list without `autocomplete`; Firefox gives none): the element's IAccessible, from the LegacyIAccessible pattern, asked for
 /// IAccessible2 through `IServiceProvider::QueryService`, and `get_attributes` called by its place in the interface (IAccessible2 is not in the headers the
 /// bindings are made from: IUnknown's 3 methods, IDispatch's 4, IAccessible's 21, then IAccessible2's 17 before it: `get_attributes` is the 46th, index 45).
-fn ia2_attributes(el: &IUIAutomationElement, focus_hwnd: Option<HWND>) -> Result<String, String> {
+fn ia2_attributes(el: &IUIAutomationElement, focus_hwnd: Option<HWND>) -> Result<(String, u32), String> {
     use windows::Win32::System::Com::{IDispatch, IServiceProvider};
     use windows::Win32::UI::Accessibility::{IUIAutomationLegacyIAccessiblePattern, UIA_LegacyIAccessiblePatternId};
     use windows::core::{BSTR, GUID, Interface};
@@ -270,10 +273,17 @@ fn ia2_attributes(el: &IUIAutomationElement, focus_hwnd: Option<HWND>) -> Result
         let get: GetAttributes = std::mem::transmute(*vtbl.add(45));
         let mut out = BSTR::new();
         let r = get(p, &mut out);
+        // `get_states` (index 35): IA2_STATE_SUPPORTS_AUTOCOMPLETION is 0x80000.
+        type GetStates = unsafe extern "system" fn(*mut std::ffi::c_void, *mut i32) -> windows::core::HRESULT;
+        let get_states: GetStates = std::mem::transmute(*vtbl.add(35));
+        let mut states = 0i32;
+        if get_states(p, &mut states).is_err() {
+            states = 0;
+        }
         // Release (IUnknown's third method).
         let release: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32 = std::mem::transmute(*vtbl.add(2));
         release(p);
-        if r.is_err() { Err(format!("get_attributes {:#010x}", r.0 as u32)) } else { Ok(out.to_string()) }
+        if r.is_err() { Err(format!("get_attributes {:#010x}", r.0 as u32)) } else { Ok((out.to_string(), states as u32)) }
     }
 }
 
@@ -318,10 +328,13 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         } else {
             None
         };
-        let own_suggestions =
-            text_box && (text::aria_own_suggestions(&aria) || matches!(&ia2, Some(Ok(a)) if text::ia2_own_suggestions(a)));
+        let own_suggestions = text_box
+            && (text::aria_own_suggestions(&aria)
+                || matches!(&ia2, Some(Ok((a, st))) if text::ia2_own_suggestions(a) || (!text::ia2_has_autocomplete(a) && st & IA2_STATE_SUPPORTS_AUTOCOMPLETION != 0)));
         let ia2_names = match &ia2 {
-            Some(Ok(a)) => a.split(';').filter_map(|kv| kv.split_once(':').map(|(k, _)| k)).collect::<Vec<_>>().join(","),
+            Some(Ok((a, st))) => {
+                format!("{} states={st:#x}", a.split(';').filter_map(|kv| kv.split_once(':').map(|(k, _)| k)).collect::<Vec<_>>().join(","))
+            }
             Some(Err(why)) => why.clone(),
             None => "not asked".into(),
         };
