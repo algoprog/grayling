@@ -70,6 +70,12 @@ after(() => {
   }
 });
 
+// A host started here must never download anything, nor take models from the person's own folders: the first suggestion starts a
+// set-up, so it has nowhere to go (a closed port) and no cache of Hydor's to link from.
+process.env.HF_ENDPOINT = 'http://127.0.0.1:9';
+process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), 'gr-cache-'));
+after(() => rmSync(process.env.XDG_CACHE_HOME!, { recursive: true, force: true }));
+
 const TIMINGS = 'replace_min_age=0';
 const real = (home: string, o: ConnectOptions = {}): Promise<Grayling> =>
   connect({ home, program: PROGRAM, client: 'real-test', timeouts: { start: 20_000, wait: 8000 }, ...o }).then((g) => {

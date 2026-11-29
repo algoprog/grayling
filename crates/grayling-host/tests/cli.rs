@@ -56,6 +56,15 @@ fn status_info_and_stop_of_a_running_host() {
     let (c, out, _) = run(h.path(), &["status"]);
     assert_eq!(c, 0);
     assert!(out.contains("Grayling 0.1.0 is waiting") && out.contains("Set up:") && out.contains("Connected:"), "{out}");
+    // The waiting text says what will be downloaded: the small model and the language model, or the small model alone.
+    // (On: a computer too small for the language model, which `auto` would leave out, says the same.)
+    assert_eq!(run(h.path(), &["settings", "llm", "on"]).0, 0);
+    let (_, out, _) = run(h.path(), &["status"]);
+    assert!(out.contains("(it downloads about 1.1 GB)") || out.contains("(it downloads about 1.2 GB)"), "{out}");
+    assert_eq!(run(h.path(), &["settings", "llm", "off"]).0, 0);
+    let (_, out, _) = run(h.path(), &["status"]);
+    assert!(out.contains("(it downloads about 0.3 GB)"), "{out}");
+    assert_eq!(run(h.path(), &["settings", "llm", "auto"]).0, 0);
     let (c, out, _) = run(h.path(), &["status", "--json"]);
     assert_eq!(c, 0);
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
