@@ -26,7 +26,7 @@ silent, what is tested, and what is not known.
 - **Web.** Only what a key takes is announced: a fix whose Tab is the grey word's is not (the grey word is). The region is emptied when the
   suggestion goes, so that a screen reader does not read it later. A composition (`compositionstart`/`end` on the box) holds everything
   back. `announce` is on by default; a page with live regions of its own for the box may find the extra one noisy (`announce: false`). The
-  chips are `aria-hidden`, as the grey text was.
+  chips are `aria-hidden`, as the grey text is.
 - **Linux dead keys and Compose.** With a screen reader running and the setting off, "every key is passed on untouched" holds for Tab, → and
   Esc and for what is shown. Dead keys and Compose are still done by the engine, because the toolkits leave them to the input method
   (without it they would stop working for the whole session).

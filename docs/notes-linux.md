@@ -50,9 +50,12 @@ D-Bus objects, the IBus version, the menu, `grayling-ibus setup`, the screen-rea
 8. `ibus engine NAME` answers before the engine has started and exits 1: ask, then wait for `ibus engine` to name it. `ibus-daemon` runs
    `/usr/libexec/ibus-x11 --kill-daemon` and, with `--xim`, the XIM server from compiled-in paths; it dies when its registry holds a
    component it cannot start (use `--emoji-extension disable` and an own `IBUS_COMPONENT_PATH` in tests).
-9. A private hint (`IBUS_INPUT_HINT_PRIVATE`) is passed to the policy as the window title "Private window", the one thing the policy reads
-   to keep the bag off. GNOME Shell turns Qt's hidden-text hints into the `PRIVATE` hint with purpose normal (`purpose=0 hints=0x800`), so
-   `Content::secure()` includes `private`; GTK 4, Firefox and Chrome send the password purpose.
+9. The hint `IBUS_INPUT_HINT_PRIVATE` ("no history, no learning, sensitive") makes the box secure, so it is left alone
+   (`Content::secure()`), and it is passed on as the window title "Private window", which keeps the bag off. Firefox sets it in private
+   windows (so there is no suggestion there on Linux, unlike macOS and Windows, where the policy goes by the window's title). GNOME Shell
+   turns a text-input's hidden-text and sensitive-data hints into it, and that is all Qt 6 on Wayland sends for a password box (`purpose=0
+   hints=0x800`); before the hint made a box secure, the engine suggested in a Qt password box on Fedora 43. GTK 4, Firefox and Chrome send
+   the password purpose.
 10. The program is known from `FocusInId`'s client name (`gtk3-im:firefox`, `gtk4-im:…`, `QIBusInputContext`, `gnome-shell`, `xim`);
     anything else is unknown (an empty `App`). On GNOME Wayland the client is `gnome-shell`, so the policy by program name does not apply
     there.
@@ -194,7 +197,7 @@ the engine hears of it), which is why those use the popup.
 - **Blind boxes.** The text put together from keys is the text the program would have told the engine, so what is read is unchanged. It is
   in memory only, for that box, bounded and forgotten as above, never in the trace, never in a password input (Chromium gives none to the
   engine). docs/design.md "Trust" and PRIVACY.md say it. The alternative is leaving Chromium boxes alone.
-- Purposes password, PIN and terminal are `secure`; a private hint keeps the bag off. No logging anywhere in the crate.
+- Purposes password, PIN and terminal, and the private hint, are `secure`: nothing is read or drawn there. No logging anywhere in the crate.
 
 ### Other decisions
 
