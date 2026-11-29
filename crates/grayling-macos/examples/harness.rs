@@ -170,6 +170,10 @@ mod real {
             self.inner.draws_without_caret()
         }
 
+        fn screens(&self) -> Vec<grayling_app::system::Rect> {
+            self.inner.screens()
+        }
+
         fn wanted(&mut self, on: bool) {
             self.line("tap_wanted", json!({ "on": on }));
             self.inner.wanted(on);
@@ -384,7 +388,65 @@ mod real {
         }
     }
 
+    /// A value of an accessibility attribute as JSON, for `--dump-ax`: strings, numbers, booleans, ranges, rectangles, elements (role, subrole,
+    /// title, description), arrays (the length and the roles of the first few), anything else by the kind of CF object it is.
+    fn describe(v: &objc2_core_foundation::CFType) -> Value {
+        use grayling_macos::ax::{self, Element, names};
+        use objc2_core_foundation::{CFArray, CFType};
+        if let Some(s) = ax::as_string(v) {
+            return json!({ "string": s });
+        }
+        if let Some(b) = ax::as_bool(v) {
+            return json!({ "bool": b });
+        }
+        if let Some(n) = ax::as_f64(v) {
+            return json!({ "number": n });
+        }
+        if let Some(r) = ax::as_range(v) {
+            return json!({ "range": [r.location, r.length] });
+        }
+        if let Some(r) = ax::as_rect(v) {
+            return json!({ "rect": [r.origin.x, r.origin.y, r.size.width, r.size.height] });
+        }
+        if let Some(e) = v.downcast_ref::<objc2_application_services::AXUIElement>() {
+            // SAFETY: the element is live for the call; `retained` keeps its own reference.
+            let e = unsafe { Element::retained(std::ptr::NonNull::from(e)) };
+            return json!({ "element": { "role": e.string(names::ROLE).ok(), "subrole": e.string(names::SUBROLE).ok(), "title": e.string(names::TITLE).ok(), "description": e.string("AXDescription").ok() } });
+        }
+        if let Some(a) = v.downcast_ref::<CFArray>() {
+            // SAFETY: the array holds CF objects.
+            let a: &CFArray<CFType> = unsafe { a.cast_unchecked() };
+            let items: Vec<Value> = a
+                .iter()
+                .take(6)
+                .map(|x| ax::as_string(&x).map_or_else(|| json!(format!("{:?}", x).chars().take(60).collect::<String>()), |s| json!(s)))
+                .collect();
+            return json!({ "array": a.len(), "first": items });
+        }
+        json!({ "other": format!("{v:?}").chars().take(80).collect::<String>() })
+    }
+
+    /// `--dump-ax PID`: every attribute name and value of the focused element of the program (the test of what a page's marks reach), as one JSON line.
+    fn dump_ax(pid: i32) {
+        use grayling_macos::ax::{Element, names};
+        let app = Element::application(pid);
+        match app.element(names::FOCUSED_UI_ELEMENT) {
+            Err(e) => out(json!({ "kind": "dump", "error": e.0, "error_name": e.name() })),
+            Ok(el) => {
+                let mut attrs = serde_json::Map::new();
+                for n in el.attribute_names().unwrap_or_default() {
+                    attrs.insert(n.clone(), el.attr(&n).map_or_else(|e| json!({ "error": e.0 }), |v| describe(&v)));
+                }
+                out(json!({ "kind": "dump", "attributes": attrs }));
+            }
+        }
+    }
+
     pub fn main() {
+        if let Some(pid) = arg("--dump-ax").and_then(|s| s.parse::<i32>().ok()) {
+            dump_ax(pid);
+            return;
+        }
         // `--predictions get|on|off`: macOS's own inline predictions (crate::predictions), as JSON.
         if let Some(what) = arg("--predictions") {
             use grayling_macos::predictions;

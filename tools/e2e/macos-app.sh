@@ -90,7 +90,7 @@ start_app() {
   local home="$1"
   shift
   mkdir -p "$home"
-  with_timeout 30 open -n -a "$APP" --env GRAYLING_FAKE=1 --env GRAYLING_HOME="$home" --env GRAYLING_E2E_REPORT="$LOG" --args "$@"
+  with_timeout 30 open -n -a "$APP" --env GRAYLING_SWITCH_IDLE_SECS=40 --env GRAYLING_FAKE=1 --env GRAYLING_HOME="$home" --env GRAYLING_E2E_REPORT="$LOG" --args "$@"
   APPPID=""
   for _ in $(seq 1 60); do
     APPPID="$(app_pid)"
@@ -110,6 +110,9 @@ quit_app() {
 say "== first start: the welcome window (no desktop.json: welcomed is false)"
 HOMEA="$OUT/home-welcome"
 rm -rf "$HOMEA"
+# macOS's own grey words are at their default (on: the key is not set) for this part: the welcome's Allow page offers to turn them off.
+command -v cliclick >/dev/null 2>&1 || with_timeout 120 brew install cliclick >"$OUT/cliclick.log" 2>&1
+defaults delete -g NSAutomaticInlinePredictionEnabled >/dev/null 2>&1
 M=$(mark)
 start_app "$HOMEA"
 W=0
@@ -131,6 +134,24 @@ osa -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningAppl
 sleep 3
 say "frontmost now: $(osa -e 'tell application "System Events" to get name of first process whose frontmost is true')"
 pic app-welcome-front
+# The Allow page (the second step: Next): with the permission given and macOS's predictions on, it shows the card; "Turn macOS's off" writes the preference.
+if command -v cliclick >/dev/null 2>&1; then
+  cliclick "m:820,612" "c:820,612" >/dev/null 2>&1
+  sleep 3
+  pic app-welcome-allow
+  say "NSAutomaticInlinePredictionEnabled before: $(defaults read -g NSAutomaticInlinePredictionEnabled 2>&1)"
+  press 48
+  sleep 1
+  pic app-welcome-allow-focus
+  press 49
+  sleep 3
+  pic app-welcome-allow-off
+  PV="$(defaults read -g NSAutomaticInlinePredictionEnabled 2>&1)"
+  if [ "$PV" = "0" ]; then ok "'Turn macOS's off' on the welcome's Allow page made NSAutomaticInlinePredictionEnabled $PV"; else fail "after the Allow page's button the preference reads '$PV'" "see app-welcome-allow*.png"; fi
+else
+  say "note: no cliclick: the Allow page was not driven"
+fi
+defaults write -g NSAutomaticInlinePredictionEnabled -bool false
 # The same pages in Safari (this system's WebKit, an active window, the mock backend of the pages): does the first step draw there?
 if [ -d "$ROOT/apps/desktop/ui/dist" ]; then
   python3 -m http.server 8766 --bind 127.0.0.1 --directory "$ROOT/apps/desktop/ui/dist" >"$OUT/http-ui.log" 2>&1 &
@@ -153,11 +174,13 @@ rm -rf "$HOMEB"
 mkdir -p "$HOMEB"
 echo '{"welcomed": true}' >"$HOMEB/desktop.json"
 M=$(mark)
+defaults delete -g NSAutomaticInlinePredictionEnabled >/dev/null 2>&1   # on, as macOS has it: the General row shows its switch on
 start_app "$HOMEB"
 sleep 8
 W="$(windows_of_app "$APPPID")"
 if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "a start by the person opens Settings (welcomed is true: no welcome window)"; else fail "no Settings window on a start by the person"; fi
 pic app-settings-start
+defaults write -g NSAutomaticInlinePredictionEnabled -bool false
 quit_app "$HOMEB"
 pkill -f "$HOST" 2>/dev/null
 sleep 1
@@ -347,7 +370,7 @@ if wait_for "$M" '.kind=="shown" and .grey==true' 10; then ok "the app shows gre
 osa -e 'tell application "Safari" to quit' >/dev/null 2>&1
 
 # ---------------------------------------------------------------------------------------------------------------------------------
-say "== Chrome's accessibility switch: only once a person typed or clicked in it, and taken off when Grayling is paused or ends"
+say "== Chrome's accessibility switch: after 2 s as the active program, off when paused, when it is left for a while, and when the app ends"
 CHROME="/Applications/Google Chrome.app"
 if [ -d "$CHROME" ]; then
   mkdir -p "$OUT/chrome-profile"
@@ -355,12 +378,14 @@ if [ -d "$CHROME" ]; then
   "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "$URL/textarea.html" >"$OUT/chrome.log" 2>&1 &
   CPID=$!
   sleep 6
-  osa -e 'tell application "Google Chrome" to activate' >/dev/null
   eui() { osa -e "tell application \"System Events\" to get value of attribute \"AXEnhancedUserInterface\" of (first process whose unix id is $CPID)"; }
-  sleep 8
-  if [ "$(count_since "$M" '.kind=="switch" and .on==true')" = "0" ] && [ "$(eui)" != "true" ]; then ok "merely switching to Chrome does not put the switch on (it reads $(eui))"; else fail "the switch was put on without a key or a click: $(eui)"; fi
-  press 53
-  if wait_for "$M" '.kind=="switch" and .on==true' 10; then ok "after a key in Chrome the switch is on ($(since "$M" | jq -c 'select(.kind=="switch" and .on==true)' | head -n 1))"; else fail "no switch after a key in Chrome" "$(since "$M" | jq -c 'select(.kind=="enable" or .kind=="switch")' | tail -n 2 | tr '\n' ' ')"; fi
+  # Not the active program yet (the test is): nothing is switched on.
+  osa -e 'tell application "TextEdit" to activate' >/dev/null
+  sleep 5
+  if [ "$(count_since "$M" '.kind=="switch" and .on==true')" = "0" ] && [ "$(eui)" != "true" ]; then ok "Chrome running in the background has no switch on (it reads $(eui))"; else fail "the switch was put on for a Chrome that was not active: $(eui)"; fi
+  M=$(mark)
+  osa -e 'tell application "Google Chrome" to activate' >/dev/null
+  if wait_for "$M" '.kind=="switch" and .on==true' 10; then ok "after Chrome has been the active program for 2 s the switch is on ($(since "$M" | jq -c 'select(.kind=="switch" and .on==true)' | head -n 1))"; else fail "no switch after Chrome was active for 10 s" "$(since "$M" | jq -c 'select(.kind=="enable" or .kind=="switch" or .kind=="activate")' | tail -n 3 | tr '\n' ' ')"; fi
   sleep 2
   [ "$(eui)" = "true" ] && ok "the attribute reads true" || say "note: the attribute reads $(eui)"
   # Paused: off again.
@@ -370,12 +395,16 @@ if [ -d "$CHROME" ]; then
   if wait_for "$M" '.kind=="switch" and .on==false' 10; then ok "pausing took the switch off ($(since "$M" | jq -c 'select(.kind=="switch")' | head -n 1))"; else fail "pausing did not take the switch off"; fi
   sleep 1
   [ "$(eui)" != "true" ] && ok "the attribute reads $(eui) after the pause" || fail "the attribute still reads true after the pause"
-  # Not paused any more, and a key again: on again; then the app ends: off.
+  # Not paused any more: on again (Chrome is still the active program).
   M=$(mark)
   echo '{"welcomed": true}' >"$HOMEB/desktop.json"
-  sleep 3
-  press 53
-  if wait_for "$M" '.kind=="switch" and .on==true' 10; then ok "after the pause and a key the switch is on again"; else fail "the switch did not come back after the pause"; fi
+  if wait_for "$M" '.kind=="switch" and .on==true' 12; then ok "after the pause the switch is on again"; else fail "the switch did not come back after the pause"; fi
+  # Left for a while (the app runs with GRAYLING_SWITCH_IDLE_SECS=40 here, instead of ten minutes; the app ends within it, further below): off.
+  M=$(mark)
+  osa -e 'tell application "TextEdit" to activate' >/dev/null
+  if wait_for "$M" '.kind=="switch" and .on==false' 65; then ok "Chrome not the active program for 40 s (the test's ten minutes): the switch is off"; else fail "the switch stayed on while Chrome was left"; fi
+  sleep 1
+  [ "$(eui)" != "true" ] && ok "the attribute reads $(eui)" || fail "the attribute still reads true"
   # (Chrome stays open: the app's end is checked below.)
 fi
 
@@ -440,9 +469,7 @@ CHROME_ON=0
 if [ -n "${CPID:-}" ] && kill -0 "$CPID" 2>/dev/null; then
   M=$(mark)
   osa -e 'tell application "Google Chrome" to activate' >/dev/null
-  sleep 1
-  press 53
-  if wait_for "$M" '.kind=="switch" and .on==true' 10; then CHROME_ON=1; say "Chrome's switch is on again before the quit: $(eui)"; else say "note: Chrome's switch did not come on before the quit"; fi
+  if wait_for "$M" '.kind=="switch" and .on==true' 12; then CHROME_ON=1; say "Chrome's switch is on again before the quit: $(eui)"; else say "note: Chrome's switch did not come on before the quit"; fi
 fi
 osa -e 'tell application "TextEdit" to activate' >/dev/null
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null

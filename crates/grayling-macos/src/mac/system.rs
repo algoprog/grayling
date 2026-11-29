@@ -244,12 +244,6 @@ impl MacSystem {
         }
     }
 
-    /// The visible frames of all screens (without the menu bar and the Dock), in the coordinates of the rectangles of `BoxState` (points, origin at the
-    /// top left of the main screen). Empty when the main thread does not answer within 200 ms. When `System::screens()` exists this is its body.
-    pub fn screens(&self) -> Vec<Rect> {
-        MainThread::run(Duration::from_millis(200), overlay::visible_frames).unwrap_or_default()
-    }
-
     fn pid(&self) -> i32 {
         self.current.lock().map(|c| c.pid).unwrap_or(0)
     }
@@ -349,6 +343,12 @@ impl System for MacSystem {
 
     fn draws_without_caret(&self) -> bool {
         true
+    }
+
+    /// The visible frames of all screens (without the menu bar and the Dock), in the coordinates of the rectangles of `BoxState` (points, origin at the
+    /// top left of the main screen). Empty when the main thread does not answer within 200 ms.
+    fn screens(&self) -> Vec<Rect> {
+        MainThread::run(Duration::from_millis(200), overlay::visible_frames).unwrap_or_default()
     }
 
     fn wanted(&mut self, on: bool) {

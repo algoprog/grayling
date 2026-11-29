@@ -732,6 +732,16 @@ FFEOF
   ff_open graybox
   sleep 2
   say "Firefox graybox: focus $(since "$M2" | jq -c 'select(.kind=="focus" and .text_box!="other") | [.role,.subrole,.text_box]' | tail -n 1); read: $(since "$M2" | jq -c 'select(.kind=="read" and .path!="failed") | [.path,.classes]' | tail -n 1); grayling_box seen: $(count_since "$M2" '.kind=="tap_read" and .grayling_box==true')"
+  # What Firefox gives for a textarea that carries every kind of mark a page can: all attribute names and values of the focused element.
+  page ffmarks '<textarea id="gbx-id" aria-label="gbx label" aria-description="gbx description" title="gbx title" placeholder="gbx placeholder" aria-roledescription="gbx roledescription" data-grayling-box="true" data-gbx="1" name="gbx-name" class="grayling-box gbx-class" lang="en" rows="4" autofocus></textarea>' gbx-id
+  ff_open ffmarks
+  command -v cliclick >/dev/null 2>&1 || with_timeout 120 brew install cliclick >"$OUT/cliclick.log" 2>&1
+  cliclick "c:200,170" >/dev/null 2>&1
+  sleep 2
+  FFREAL="$(osa -e 'tell application "System Events" to get unix id of first process whose name is "Firefox"')"
+  "$HARNESS" --dump-ax "${FFREAL:-$FFPID}" >"$OUT/firefox-dump.json" 2>&1
+  say "Firefox dump: $(jq -c '[.attributes | to_entries[] | select(.value.string != null or .value.element != null) | {(.key): (.value.string // .value.element)}] | add' "$OUT/firefox-dump.json" 2>/dev/null | head -c 1500)"
+  say "Firefox attribute names: $(jq -r '.attributes | keys | join(",")' "$OUT/firefox-dump.json" 2>/dev/null | head -c 1200)"
   M2=$(mark)
   ff_open textarea
   type_text "Please let me know if you have any ques"
