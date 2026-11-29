@@ -76,8 +76,8 @@ jobs:
       - name: The Store package (placeholder identity; unsigned here, signed by the test with its own certificate)
         shell: powershell
         run: |
-          ./packaging/msix/build-msix.ps1 -Version 0.0.1 -X64Dir winapp -Out msix-out
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          try { ./packaging/msix/build-msix.ps1 -Version 0.0.1 -X64Dir winapp -Out msix-out }
+          catch { Write-Host $_.InvocationInfo.PositionMessage; Write-Host $_.ScriptStackTrace; Write-Host $_.Exception.Message; exit 1 }
           Copy-Item msix-out/Grayling-0.0.1.msixbundle dist/Grayling-test.msixbundle
       - name: End to end, the app
         shell: powershell
