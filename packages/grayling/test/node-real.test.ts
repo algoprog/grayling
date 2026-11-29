@@ -1,5 +1,5 @@
 // grayling/node against the real `grayling` program. Set GRAYLING_TEST_PROGRAM to the built program
-// (CARGO_TARGET_DIR=/tmp/gray-target-d cargo build -p grayling-host; GRAYLING_TEST_PROGRAM=/tmp/gray-target-d/debug/grayling); without it these are skipped.
+// (cargo build -p grayling-host; GRAYLING_TEST_PROGRAM=target/debug/grayling); without it these are skipped.
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

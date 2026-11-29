@@ -3,7 +3,7 @@
     GRAY_REF=<server/suggest/py> REPS=15 python bench_slm_ort.py <release folder> [threads...]
 """
 import sys, time, json, os, statistics
-sys.path.insert(0, os.environ.get('GRAY_REF', '/tmp/gray-ref/server/suggest/py'))
+sys.path.insert(0, os.environ.get('GRAY_REF', 'hydor/server/suggest/py'))
 import numpy as np
 from hydor_suggest.config import config_from_dict
 from hydor_suggest.ort_slm import OrtSlm, last_logits, log_softmax

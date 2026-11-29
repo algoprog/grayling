@@ -1,7 +1,7 @@
 //! The real trainer, once: 40 short texts, the real release (read only), the processor, 4 threads. The personal folder it makes loads in
 //! the Rust engine and gives other numbers than the release. Ignored: it needs a Python with PyTorch and the release on disk.
 //!
-//!   GRAYLING_REAL_PYTHON=/tmp/gray-learn-py/bin/python GRAYLING_REAL_RELEASE=~/.cache/hydor/suggest/hydor-suggest-49m-db7f41395e51 \
+//!   GRAYLING_REAL_PYTHON=python3 GRAYLING_REAL_RELEASE=~/.cache/hydor/suggest/hydor-suggest-49m-db7f41395e51 \
 //!   CUDA_VISIBLE_DEVICES= nice -n 19 cargo test -p grayling-learn --test real -- --ignored --nocapture
 #![cfg(unix)]
 
@@ -52,7 +52,7 @@ const SENTENCES: [&str; 8] = [
 #[test]
 #[ignore = "needs a Python with PyTorch (GRAYLING_REAL_PYTHON) and the real release (GRAYLING_REAL_RELEASE)"]
 fn the_real_trainer_makes_a_personal_model_the_rust_engine_loads_and_it_differs_from_the_release() {
-    let python = PathBuf::from(std::env::var("GRAYLING_REAL_PYTHON").unwrap_or_else(|_| "/tmp/gray-learn-py/bin/python".into()));
+    let python = PathBuf::from(std::env::var("GRAYLING_REAL_PYTHON").unwrap_or_else(|_| "python3".into()));
     let release = PathBuf::from(std::env::var("GRAYLING_REAL_RELEASE").expect("GRAYLING_REAL_RELEASE: the release folder (read only)"));
     assert!(python.is_file() && release.join("model.safetensors").is_file());
     let d = tempfile::tempdir().unwrap();

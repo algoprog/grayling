@@ -588,7 +588,7 @@ fn left_alone_boxes_say_why() {
     let (mut r, _d) = rig();
     r.sys.focus(App::bundle("com.apple.Terminal", "Terminal"), 1, "");
     r.advance(20);
-    r.type_str("ls -la /home/chris", 100);
+    r.type_str("ls -la /home/someone", 100);
     r.advance(200);
     assert!(r.link.asks().is_empty());
     assert!(r.sys.armed().is_empty());
