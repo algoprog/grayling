@@ -1,0 +1,347 @@
+//! Where things are: the data and cache folders, and the engine host's socket (docs/protocol.md, "Where").
+//!
+//! Every rule is a plain function of the system, the environment, and a few facts about the computer (is it a container, the
+//! user's id or SID), so that each system's rules are tested on any system.
+
+use std::ffi::OsString;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+
+/// A Unix socket path of more than this many bytes does not fit in `sockaddr_un` everywhere (macOS: 104, Linux: 108).
+pub const MAX_SOCKET_PATH: usize = 100;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Os {
+    Linux,
+    MacOs,
+    Windows,
+}
+
+impl Os {
+    pub fn current() -> Os {
+        if cfg!(windows) {
+            Os::Windows
+        } else if cfg!(target_os = "macos") {
+            Os::MacOs
+        } else {
+            Os::Linux
+        }
+    }
+}
+
+/// Where the host listens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Socket {
+    /// A Unix socket file.
+    Unix(PathBuf),
+    /// A Windows named pipe, `\\.\pipe\grayling-<16 hex digits>`.
+    Pipe(String),
+}
+
+impl Socket {
+    /// What `engine.json` and error messages show.
+    pub fn display(&self) -> String {
+        match self {
+            Socket::Unix(p) => p.display().to_string(),
+            Socket::Pipe(n) => n.clone(),
+        }
+    }
+}
+
+/// The facts the rules need that are not in the environment.
+#[derive(Debug, Clone)]
+pub struct Facts {
+    pub os: Os,
+    pub container: bool,
+    /// The user's id (Unix) or SID (Windows), as text.
+    pub user: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paths {
+    /// Settings, the lock, `engine.json`, the log: private to the person.
+    pub data: PathBuf,
+    /// Downloaded models.
+    pub cache: PathBuf,
+    pub socket: Socket,
+    /// `<data>/engine.lock`
+    pub lock: PathBuf,
+    /// `<data>/engine.json`
+    pub info: PathBuf,
+    /// `<data>/host.log`
+    pub log: PathBuf,
+    /// `<data>/pids.json`
+    pub pids: PathBuf,
+}
+
+/// Whether this process runs in a container (Docker leaves `/.dockerenv`).
+pub fn in_container() -> bool {
+    cfg!(unix) && Path::new("/.dockerenv").exists()
+}
+
+fn hex(bytes: &[u8], digits: usize) -> String {
+    let mut s = String::with_capacity(digits);
+    for b in bytes {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s.truncate(digits);
+    s
+}
+
+/// The first `digits` hex digits of the SHA-256 of `input`.
+pub fn sha256_hex(input: &str, digits: usize) -> String {
+    hex(&Sha256::digest(input.as_bytes()), digits)
+}
+
+/// The named pipe's name: `\\.\pipe\grayling-` and the first 16 hex digits of the SHA-256 of the SID, a line feed, and the data
+/// folder. (Different people on one computer, and different data folders of one person, get different pipes.)
+pub fn pipe_name(sid: &str, data: &Path) -> String {
+    format!(r"\\.\pipe\grayling-{}", sha256_hex(&format!("{sid}\n{}", data.display()), 16))
+}
+
+impl Paths {
+    /// The rules, for a system, an environment (`env`: a name's value, if set) and facts. `Err` when there is no home folder to
+    /// start from.
+    pub fn resolve_with(facts: &Facts, env: &dyn Fn(&str) -> Option<OsString>) -> io::Result<Paths> {
+        let get = |k: &str| env(k).filter(|v| !v.is_empty());
+        let home = || get(if facts.os == Os::Windows { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        let no_home = || io::Error::new(io::ErrorKind::NotFound, "cannot tell where this person's home folder is (HOME is not set)");
+        let override_home = get("GRAYLING_HOME").map(PathBuf::from);
+
+        let data = if let Some(h) = &override_home {
+            h.clone()
+        } else {
+            match facts.os {
+                Os::Linux => match get("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
+                    Some(x) => x.join("grayling"),
+                    None => home().ok_or_else(no_home)?.join(".local/share/grayling"),
+                },
+                Os::MacOs => home().ok_or_else(no_home)?.join("Library/Application Support/Grayling"),
+                Os::Windows => match get("LOCALAPPDATA") {
+                    Some(l) => PathBuf::from(l).join("Grayling"),
+                    None => home().ok_or_else(no_home)?.join("AppData").join("Local").join("Grayling"),
+                },
+            }
+        };
+
+        let cache = if override_home.is_some() || (facts.container && facts.os != Os::Windows) {
+            data.join("cache")
+        } else {
+            match facts.os {
+                Os::Linux => match get("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
+                    Some(x) => x.join("grayling"),
+                    None => home().ok_or_else(no_home)?.join(".cache/grayling"),
+                },
+                Os::MacOs => home().ok_or_else(no_home)?.join("Library/Caches/Grayling"),
+                Os::Windows => data.join("cache"),
+            }
+        };
+
+        let socket = match facts.os {
+            Os::Windows => Socket::Pipe(pipe_name(&facts.user, &data)),
+            _ => {
+                let runtime = if facts.os == Os::Linux && override_home.is_none() {
+                    get("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute())
+                } else {
+                    None
+                };
+                let path = match runtime {
+                    Some(r) => r.join("grayling/engine.sock"),
+                    None => data.join("run/engine.sock"),
+                };
+                if path.as_os_str().len() > MAX_SOCKET_PATH {
+                    Socket::Unix(PathBuf::from(format!(
+                        "/tmp/grayling-{}-{}/engine.sock",
+                        facts.user,
+                        sha256_hex(&data.display().to_string(), 12)
+                    )))
+                } else {
+                    Socket::Unix(path)
+                }
+            }
+        };
+
+        Ok(Paths {
+            lock: data.join("engine.lock"),
+            info: data.join("engine.json"),
+            log: data.join("host.log"),
+            pids: data.join("pids.json"),
+            data,
+            cache,
+            socket,
+        })
+    }
+
+    /// This computer's, this person's, read from the environment.
+    pub fn resolve() -> io::Result<Paths> {
+        let facts = Facts { os: Os::current(), container: in_container(), user: current_user()? };
+        Paths::resolve_with(&facts, &|k| std::env::var_os(k))
+    }
+
+    /// The paths when `GRAYLING_HOME` is `home` (tests, and a person who keeps everything in one folder), on this system.
+    pub fn for_home(home: &Path) -> io::Result<Paths> {
+        let facts = Facts { os: Os::current(), container: false, user: current_user()? };
+        let home = home.to_path_buf();
+        Paths::resolve_with(&facts, &|k| (k == "GRAYLING_HOME").then(|| home.clone().into_os_string()))
+    }
+
+    /// The folder the Unix socket file is in.
+    pub fn socket_dir(&self) -> Option<&Path> {
+        match &self.socket {
+            Socket::Unix(p) => p.parent(),
+            Socket::Pipe(_) => None,
+        }
+    }
+}
+
+/// The user's id (Unix), as text.
+#[cfg(unix)]
+pub fn current_user() -> io::Result<String> {
+    #[allow(unsafe_code)]
+    // SAFETY: getuid has no arguments and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    Ok(uid.to_string())
+}
+
+/// The user's SID (Windows), as text such as `S-1-5-21-…`.
+#[cfg(windows)]
+pub fn current_user() -> io::Result<String> {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree};
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    #[allow(unsafe_code)]
+    // SAFETY: plain Win32 calls with buffers of the sizes they asked for; the token and the string they hand out are freed.
+    unsafe {
+        let mut token = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut len = 0u32;
+        GetTokenInformation(token, TokenUser, null_mut(), 0, &mut len);
+        // u64s, so that the buffer is aligned for TOKEN_USER.
+        let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
+        if GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len) == 0 {
+            let e = io::Error::last_os_error();
+            CloseHandle(token);
+            return Err(e);
+        }
+        let user = &*(buf.as_ptr() as *const TOKEN_USER);
+        let mut s: *mut u16 = null_mut();
+        let ok = ConvertSidToStringSidW(user.User.Sid, &mut s);
+        CloseHandle(token);
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut n = 0;
+        while *s.add(n) != 0 {
+            n += 1;
+        }
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(s, n));
+        LocalFree(s.cast());
+        Ok(sid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
+        let m: HashMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        move |k| m.get(k).map(OsString::from)
+    }
+    fn facts(os: Os, container: bool) -> Facts {
+        Facts { os, container, user: if os == Os::Windows { "S-1-5-21-1-2-3-1001".into() } else { "1000".into() } }
+    }
+
+    #[test]
+    fn linux_defaults() {
+        let p = Paths::resolve_with(&facts(Os::Linux, false), &env(&[("HOME", "/home/a"), ("XDG_RUNTIME_DIR", "/run/user/1000")])).unwrap();
+        assert_eq!(p.data, PathBuf::from("/home/a/.local/share/grayling"));
+        assert_eq!(p.cache, PathBuf::from("/home/a/.cache/grayling"));
+        assert_eq!(p.socket, Socket::Unix("/run/user/1000/grayling/engine.sock".into()));
+        assert_eq!(p.lock, PathBuf::from("/home/a/.local/share/grayling/engine.lock"));
+    }
+
+    #[test]
+    fn linux_xdg_and_no_runtime_dir() {
+        let p =
+            Paths::resolve_with(&facts(Os::Linux, false), &env(&[("HOME", "/home/a"), ("XDG_DATA_HOME", "/d"), ("XDG_CACHE_HOME", "/c")]))
+                .unwrap();
+        assert_eq!(p.data, PathBuf::from("/d/grayling"));
+        assert_eq!(p.cache, PathBuf::from("/c/grayling"));
+        assert_eq!(p.socket, Socket::Unix("/d/grayling/run/engine.sock".into()));
+        // A relative XDG folder is ignored, as the XDG rules say.
+        let p = Paths::resolve_with(&facts(Os::Linux, false), &env(&[("HOME", "/h"), ("XDG_DATA_HOME", "rel")])).unwrap();
+        assert_eq!(p.data, PathBuf::from("/h/.local/share/grayling"));
+    }
+
+    #[test]
+    fn container_keeps_the_cache_in_the_data_folder() {
+        let p = Paths::resolve_with(&facts(Os::Linux, true), &env(&[("HOME", "/root")])).unwrap();
+        assert_eq!(p.cache, PathBuf::from("/root/.local/share/grayling/cache"));
+    }
+
+    #[test]
+    fn macos() {
+        let p = Paths::resolve_with(&facts(Os::MacOs, false), &env(&[("HOME", "/Users/a"), ("XDG_RUNTIME_DIR", "/ignored")])).unwrap();
+        assert_eq!(p.data, PathBuf::from("/Users/a/Library/Application Support/Grayling"));
+        assert_eq!(p.cache, PathBuf::from("/Users/a/Library/Caches/Grayling"));
+        // 41 + 14 + 16 bytes: it is under the limit, so it stays in the data folder.
+        assert_eq!(p.socket, Socket::Unix("/Users/a/Library/Application Support/Grayling/run/engine.sock".into()));
+    }
+
+    #[test]
+    fn home_override_is_the_same_on_every_unix() {
+        for os in [Os::Linux, Os::MacOs] {
+            let p =
+                Paths::resolve_with(&facts(os, true), &env(&[("GRAYLING_HOME", "/tmp/g"), ("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/u")]))
+                    .unwrap();
+            assert_eq!(p.data, PathBuf::from("/tmp/g"));
+            assert_eq!(p.cache, PathBuf::from("/tmp/g/cache"));
+            assert_eq!(p.socket, Socket::Unix("/tmp/g/run/engine.sock".into()));
+        }
+    }
+
+    #[test]
+    fn a_long_socket_path_moves_to_tmp() {
+        let long = format!("/tmp/{}", "x".repeat(90));
+        let p = Paths::resolve_with(&facts(Os::Linux, false), &env(&[("GRAYLING_HOME", &long)])).unwrap();
+        let Socket::Unix(s) = &p.socket else { panic!() };
+        let want = format!("/tmp/grayling-1000-{}/engine.sock", sha256_hex(&long, 12));
+        assert_eq!(s, &PathBuf::from(&want));
+        assert!(s.as_os_str().len() < MAX_SOCKET_PATH);
+        // Exactly at the limit stays.
+        let at = format!("/t/{}", "y".repeat(MAX_SOCKET_PATH - "/t//run/engine.sock".len()));
+        let p = Paths::resolve_with(&facts(Os::Linux, false), &env(&[("GRAYLING_HOME", &at)])).unwrap();
+        assert!(matches!(&p.socket, Socket::Unix(s) if s.starts_with(&at)));
+    }
+
+    #[test]
+    fn windows_pipe_depends_on_user_and_folder() {
+        let e = env(&[("LOCALAPPDATA", r"C:\Users\a\AppData\Local")]);
+        let p = Paths::resolve_with(&facts(Os::Windows, false), &e).unwrap();
+        assert_eq!(p.data, PathBuf::from(r"C:\Users\a\AppData\Local").join("Grayling"));
+        assert_eq!(p.cache, p.data.join("cache"));
+        let Socket::Pipe(n) = &p.socket else { panic!() };
+        assert!(n.starts_with(r"\\.\pipe\grayling-"));
+        assert_eq!(n.len(), r"\\.\pipe\grayling-".len() + 16);
+        let mut other = facts(Os::Windows, false);
+        other.user = "S-1-5-21-9-9-9-1002".into();
+        let q = Paths::resolve_with(&other, &e).unwrap();
+        assert_ne!(p.socket, q.socket);
+        let r = Paths::resolve_with(&facts(Os::Windows, false), &env(&[("LOCALAPPDATA", r"D:\x"), ("GRAYLING_HOME", r"D:\g")])).unwrap();
+        assert_ne!(p.socket, r.socket);
+    }
+
+    #[test]
+    fn no_home_is_an_error() {
+        assert!(Paths::resolve_with(&facts(Os::Linux, false), &env(&[])).is_err());
+    }
+}

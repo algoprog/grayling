@@ -1,0 +1,28 @@
+[package]
+name = "grayling-protocol"
+description = "What is said between a client and the Grayling engine host: the messages, where the socket is, and a blocking client."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# The user's SID (the pipe's name and its access list), and the client's end of the named pipe. interprocess opens the pipe
+# for overlapped I/O, so that one thread can read while another writes: a plain std::fs::File on a pipe handle is opened
+# without it, and Windows then serialises every call on the handle, so a blocking read stops every write (a deadlock).
+[target.'cfg(windows)'.dependencies]
+interprocess = { version = "2.4", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"

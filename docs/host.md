@@ -25,3 +25,31 @@ Rules: no text a person typed is ever logged or written, but for the learning fi
 starts, stops and errors (256 KB, one older). Python and uv are fetched by the host (`uv venv --managed-python`), never looked for on
 the computer. Environment for tests: `GRAYLING_HOME`, `GRAYLING=off`, `GRAYLING_MODEL_DIR`, `GRAYLING_GGUF`, `GRAYLING_LLAMA_SERVER`,
 `GRAYLING_PYTHON`, `GRAYLING_GPUS`, `GRAYLING_NVIDIA_SMI`, `HF_ENDPOINT`.
+
+## What is written (first half) and where the rest plugs in
+
+Written: `grayling-protocol` (paths, messages, the blocking client) and in `grayling-host` the lock, ipc, conn, service, worker, llama,
+memory, procs, log and cli. The parts written apart plug into the traits of `seams.rs` and go into `Parts` (`standins.rs` has a
+stand-in for each, and `Parts::standard()` is what the program runs on until they land):
+
+| Trait | Whose | Stand-in |
+|---|---|---|
+| `Brain` (worker.rs): `load`, `set_llm`, `suggest`, `session`, `unload` | the engine; `real.rs` wraps `grayling::Engine` behind the cargo feature `engine` (not compiled until `Engine` lands) | `NoBrain` |
+| `Setup`: `ready() -> Result<SetupPaths, Why>`, `llm_files(quant)`, `prepare(Prepare, Progress)`, `unsupported()`, `llm_unsupported()` | `setup.rs`, `fetch.rs`, `pins.rs` | `EnvSetup` (`GRAYLING_MODEL_DIR`, `GRAYLING_GGUF`, `GRAYLING_LLAMA_SERVER`) |
+| `Store`: settings, `used_at`, usage per client, `theta`, kept words | `store/` | `MemoryStore` |
+| `Learn` + `LearnHooks`: `learn`, `provide`, `texts`, `training`, `active`, `stop`; hooks `send_texts`, `changed`, `unload_models`, `personal_changed` | `learn.rs`, `gpu.rs` | `NoLearn` |
+| `Adopter`: `adopt` | `adopt.rs` | `NoAdopt` |
+| `MemoryProbe` | | `memory::System` |
+
+Commands of the parts that come next (`try`, `http`, `setup`, `learn`, `fetch`) are added to the match in `cli::run`; their modules to the
+list in `lib.rs`.
+
+Choices where this file left room:
+
+- A change of the language model's address is `Brain::set_llm` (cheap), not a full `load`; a new personal model or other threads load again.
+- `grayling status`, `info` and `stop` only connect; `suggest` starts a host. A new host answers `starting` until loaded; `suggest` asks again.
+- `set` refuses settings it does not know (a misspelling must not look kept); `usage` refuses counts it does not know (as server/suggest/usage.ts).
+- `watch` with `claims` sends the claims of everyone at once; `texts` events go to every connection that sent `provide`, watching or not.
+- The pipe's name hashes the SID, a line feed and the data folder. A client given paths that the environment would not give starts its program
+  with `GRAYLING_HOME` set to them.
+- Tests only: `GRAYLING_TEST_VERSION` replaces the version in hello; `GRAYLING_TEST_TIMINGS=name=ms,…` shortens the waits (`timings` in service.rs).

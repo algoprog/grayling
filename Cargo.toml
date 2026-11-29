@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
     "crates/grayling",
+    "crates/grayling-host",
+    "crates/grayling-protocol",
     "crates/grayling-typing",
 ]
 

@@ -1,0 +1,202 @@
+//! The states a person sees: waiting before first use, setting up, failures that wait twice as long each time, memory, off.
+#![cfg(unix)]
+
+mod common;
+
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use common::*;
+use grayling_host::seams::Store;
+use grayling_host::testing::{Fakes, TestHost};
+use grayling_protocol::messages::*;
+
+const SECS: Duration = Duration::from_secs(5);
+
+fn state(c: &grayling_protocol::client::Client) -> Status {
+    c.state().unwrap().status
+}
+
+fn none(r: Suggestion) -> String {
+    match r {
+        Suggestion::None(w) => w,
+        Suggestion::Answer(a) => panic!("an answer: {}", a.word),
+    }
+}
+
+#[test]
+fn never_used_it_waits_and_the_first_use_sets_it_up() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.setup.ready.store(false, Ordering::SeqCst);
+    fakes.setup.prepare_ms.store(600, Ordering::SeqCst);
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    let s = state(&c);
+    assert_eq!(s.state, State::Waiting);
+    assert!(s.detail.unwrap().contains("1.2 GB"));
+    // Looking at the state does not use it: nothing is downloaded.
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(fakes.setup.prepares.load(Ordering::SeqCst), 0);
+    assert_eq!(fakes.store.used_at(), None);
+    // The first warm does.
+    c.warm().unwrap();
+    assert!(fakes.store.used_at().is_some());
+    assert!(until(SECS, || (state(&c).state == State::SettingUp).then_some(())).is_some());
+    let d = state(&c).detail.unwrap();
+    assert!(d.starts_with("Downloading"), "{d}");
+    // Set up, then loaded.
+    assert!(until(SECS, || host.service.is_loaded().then_some(())).is_some());
+    assert_eq!(state(&c).state, State::Ready);
+    assert_eq!(fakes.setup.prepares.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn used_but_not_set_up_it_says_setting_up() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.setup.ready.store(false, Ordering::SeqCst);
+    fakes.store.mark_used(1);
+    let host = start(h.path(), &fakes, quiet());
+    let s = state(&client(&host.paths, "t"));
+    assert_eq!((s.state, s.detail.as_deref()), (State::SettingUp, Some("Getting ready")));
+}
+
+#[test]
+fn a_failed_set_up_waits_and_waits_twice_as_long_after_each_failure() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.setup.ready.store(false, Ordering::SeqCst);
+    *fakes.setup.prepare_error.lock().unwrap() = Some("no space left on device".into());
+    let mut t = quiet();
+    t.retry_base = Duration::from_millis(500);
+    let host = start(h.path(), &fakes, t);
+    let c = client(&host.paths, "t");
+    let prepares = || fakes.setup.prepares.load(Ordering::SeqCst);
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "starting");
+    assert!(until(SECS, || (state(&c).state == State::Failed).then_some(())).is_some());
+    assert_eq!(state(&c).detail.as_deref(), Some("no space left on device"));
+    let first = std::time::Instant::now();
+    assert_eq!(prepares(), 1);
+    // Every request inside the wait says failed, and starts nothing.
+    for _ in 0..5 {
+        assert_eq!(none(c.suggest(&req("a")).unwrap()), "failed");
+        c.warm().unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(prepares(), 1);
+    // After 500 ms the next request tries again, and fails again: now 1000 ms.
+    std::thread::sleep(Duration::from_millis(600).saturating_sub(first.elapsed()));
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "starting");
+    assert!(until(SECS, || (prepares() == 2).then_some(())).is_some());
+    assert!(until(SECS, || (state(&c).state == State::Failed).then_some(())).is_some());
+    let second = std::time::Instant::now();
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "failed", "the second wait is longer than the first");
+    assert_eq!(prepares(), 2);
+    std::thread::sleep(Duration::from_millis(1100).saturating_sub(second.elapsed()));
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "starting");
+    assert!(until(SECS, || (prepares() == 3).then_some(())).is_some());
+    // When it works again, the waits start over.
+    *fakes.setup.prepare_error.lock().unwrap() = None;
+    std::thread::sleep(Duration::from_millis(2200));
+    c.warm().unwrap();
+    assert!(until(SECS, || host.service.is_loaded().then_some(())).is_some());
+    assert_eq!(host.service.failed_times(), 0);
+}
+
+#[test]
+fn too_little_memory_is_a_reason_and_is_not_asked_again_at_once() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.memory.available_mb.store(600, Ordering::SeqCst);
+    let mut t = quiet();
+    t.short_memory = Duration::from_millis(500);
+    let host = start(h.path(), &fakes, t);
+    let c = client(&host.paths, "t");
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "starting");
+    assert!(until(SECS, || (none_of(&c) == "memory").then_some(())).is_some());
+    let s = state(&c);
+    assert_eq!(s.state, State::Ready);
+    assert_eq!(s.detail.as_deref(), Some("Waiting for memory: 0.6 GB free, it needs 1.0 GB"));
+    // Memory frees up inside the quiet time: nothing is tried yet.
+    fakes.memory.available_mb.store(8000, Ordering::SeqCst);
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "memory");
+    assert!(!host.service.is_loaded());
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "starting");
+    assert!(until(SECS, || host.service.is_loaded().then_some(())).is_some());
+}
+
+fn none_of(c: &grayling_protocol::client::Client) -> String {
+    match c.suggest(&req("a")).unwrap() {
+        Suggestion::None(w) => w,
+        Suggestion::Answer(_) => "answer".into(),
+    }
+}
+
+#[test]
+fn off_is_off() {
+    let h = home();
+    let fakes = Fakes::new();
+    let host = TestHost::start_off(h.path(), "0.1.0", quiet(), fakes.parts(), true).unwrap();
+    let c = client(&host.paths, "t");
+    let s = state(&c);
+    assert_eq!(s.state, State::Off);
+    assert!(s.detail.unwrap().contains("GRAYLING=off"));
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "off");
+    c.warm().unwrap();
+    assert_eq!(fakes.store.used_at(), None);
+    assert_eq!(fakes.script.count("load"), 0);
+}
+
+#[test]
+fn the_language_model_states_follow_the_settings_and_the_computers_memory() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.memory.total_mb.store(4096, Ordering::SeqCst);
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    // Auto on a computer with 4 GB: the language model needs 8.
+    let l = state(&c).llm;
+    assert_eq!((l.state, l.total_mb, l.need_mb), (LlmState::Memory, Some(4096), Some(8192)));
+    assert!(l.detail.unwrap().contains("at least 8 GB"));
+    // Off in the settings.
+    let s = c.set(serde_json::json!({"llm": "off"})).unwrap();
+    assert_eq!((s.status.llm.state, s.status.llm.detail.as_deref()), (LlmState::Off, Some("Turned off in the settings")));
+    // On: whatever the computer has, it starts when typed.
+    let s = c.set(serde_json::json!({"llm": "on"})).unwrap();
+    assert_eq!(s.status.llm.state, LlmState::Off);
+    assert!(s.status.llm.detail.unwrap().contains("Starts when you type"));
+    // Auto on a big computer with too little free: the reason, with the numbers.
+    drop(host);
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.memory.available_mb.store(1800, Ordering::SeqCst);
+    fakes.memory.total_mb.store(16_000, Ordering::SeqCst);
+    // (1.8 GB free is enough for the small model, not for the language model.)
+    *fakes.setup.llm.lock().unwrap() =
+        Some(grayling_host::seams::LlmFiles { binary: "/nonexistent/llama-server".into(), gguf: "/nonexistent/m.gguf".into() });
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    wait_loaded(&c, &host);
+    let l = until(SECS, || Some(state(&c).llm).filter(|l| l.state == LlmState::Memory)).unwrap();
+    assert_eq!((l.free_mb, l.need_mb), (Some(1800), Some(2560)));
+    assert!(l.detail.unwrap().contains("Only 1.8 GB of memory is free now"));
+}
+
+#[test]
+fn stats_come_after_requests() {
+    let h = home();
+    let fakes = Fakes::new();
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    assert!(state(&c).stats.is_none());
+    wait_loaded(&c, &host);
+    for i in 0..10 {
+        c.suggest(&req(&format!("t{i}"))).unwrap();
+    }
+    let st = state(&c).stats.unwrap();
+    assert_eq!(st.requests, 10);
+    assert!(st.p50_ms.is_some() && st.p90_ms.unwrap() >= st.p50_ms.unwrap());
+}
