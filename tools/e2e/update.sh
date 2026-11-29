@@ -104,7 +104,9 @@ procs() {
     done
     return 0
   fi
-  ps -eo pid=,args= | awk -v app="$APP_MARK" -v host="$HOST_MARK" '
+  # (The marks go in through the environment: on the command line of awk itself they would match the awk that looks.)
+  ps -eo pid=,args= | APP_MARK="$APP_MARK" HOST_MARK="$HOST_MARK" awk '
+    BEGIN { app = ENVIRON["APP_MARK"]; host = ENVIRON["HOST_MARK"] }
     { pid = $1; line = $0; sub(/^ *[0-9]+ +/, "", line) }
     index(line, host) > 0 { print pid, "host"; next }
     index(line, app) > 0 { print pid, (index(line, "--updates") > 0 ? "updater" : "app") }'
