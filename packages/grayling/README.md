@@ -10,9 +10,10 @@ This package is the text-box part: the code that draws and handles the keys. It 
 - `grayling`: the types and limits (`SuggestRequest`, `SuggestResponse`, `SuggestSettings`, …).
 - `grayling/web`: plain JavaScript: `attach(box, options)`, the rules (`Suggester`, `logic`), `UsageBatch`.
 - `grayling/react`: `createSuggest(options)` with `useTextareaSuggest`, and the pieces it draws.
+- `grayling/node`: for a Node server: `connect()` to the Grayling engine on this computer, `handler()` for the text box's POSTs, `findProgram()` and `installProgram()`.
 - `grayling/web/style.css`: the default look.
 
-No runtime dependencies. React is optional (18 or newer). `grayling` and `grayling/web` load in Node without a DOM.
+No runtime dependencies. React is optional (18 or newer). `grayling` and `grayling/web` load in Node without a DOM; `grayling/node` needs Node 20 or newer.
 
 ## Install
 
@@ -93,9 +94,96 @@ import type { SuggestRequest, SuggestResponse } from 'grayling';
 
 `text` is what stands before the caret (the last 2,000 characters), `after` is what stands after it on the same line. A response
 with `show: false` shows nothing, but its `conf` still lets `onJudge` learn how often a guess that sure is right. A word typed wrong
-comes back as `fix: { back, typed, word, conf }`. The Grayling engine speaks this too.
+comes back as `fix: { back, typed, word, conf }`. The Grayling engine speaks this too, and `grayling/node` is the shortest way
+to put it behind a route.
 
-To count what suggestions did, give the boxes one `UsageBatch`:
+### With the Grayling engine (`grayling/node`)
+
+One engine runs for each person and computer (it holds a lock, and answers on a local socket only that person may open). Your
+server connects to it; when none runs it starts the `grayling` program, detached, and any other program that uses Grayling on this
+computer shares it.
+
+```js
+import { createServer } from 'node:http';
+import { connect, handler } from 'grayling/node';
+
+const grayling = await connect({ client: 'my-app' }); // finds the engine, or starts it
+const suggest = handler(grayling, { allowedHosts: ['localhost:4775'] });
+
+createServer((req, res) => (req.url === '/api/suggest' ? suggest(req, res) : res.writeHead(404).end())).listen(4775, '127.0.0.1');
+```
+
+```js
+// the page
+import { attach } from 'grayling/web';
+attach(document.querySelector('textarea'), { url: '/api/suggest', warm: () => fetch('/api/warm', { method: 'POST' }) });
+```
+
+`node examples/server.mjs` (after `npm run build`) is this, whole: a page with a textarea that has suggestions, at
+http://localhost:4775. The first suggestion asked for sets the engine up (about 1.2 GB of downloads); until then the answer is
+`204`, and `grayling.state()` says how far it is.
+
+**`handler(grayling, options)`** is a `(req, res) => Promise<void>` for `node:http` and for frameworks (Express: `app.post(path,
+express.json(), handler(g))`; it uses the `req.body` that was parsed; Fastify: `handler(g)(request.raw, reply.raw, request.body)`). A POST of a
+`SuggestRequest` is answered `200` with the `SuggestResponse`, or `204` with nothing to suggest (off, still starting, the engine
+not there). The request is checked as Hydor's server does (`cleanRequest`: at most 4,000 characters a field, the first 600 after the
+caret) and the body is limited (`maxBytes`, 256 KB). When the connection closes before the answer (the person typed on), the
+suggestion is cancelled on the engine. **Only the same origin may ask by default**: a request from another site, one that is not
+`application/json`, or (with `allowedHosts`) one for a name the server does not answer to, is refused with 403/415; `origins` adds
+sites that may ask (with CORS), `sameOrigin: false` turns the check off when something else checks who asks. A server that listens on
+a local address should give `allowedHosts`, or a page of another site that points a name at it could ask.
+
+The app's own settings go in `options.settings` (your `SuggestSettings`, or a function that gives them): whether to suggest at all
+(`enabled`, `where`, `midText`, `fixTypos`) and how (`precision`, `nextWord`, `sessionCache`, `switchByLanguage`, `typedWords`,
+`contextWords`) are the app's to say, and go with each request. `options.options(request, http)` does the same at a lower level.
+
+**`connect(options)`** rejects (`GraylingError`, its `code` says what) when there is no engine and none can be started. Once
+connected it stays connected: when the engine was replaced, stopped or died it connects again by itself (after 0.2 s, then longer, up to
+5 s), starting the program if need be, and puts back what it watched, claimed and provided. Requests made while it is away wait up to
+3 s; then `suggest()` and `warm()` answer `null`, `state()` answers the last state it knew with `status.state: 'failed'`, and the
+others reject with the code `unavailable`.
+
+| | |
+|---|---|
+| `suggest(request, { signal, tab })` | a `SuggestResponse`, or `null`. `suggestRaw` gives `{ response, why }` (`starting`, `dropped`, `memory`, `failed`, `off`, `elsewhere`, `unavailable`, `aborted`, `timeout`). `tab` (default `request.client`): a newer request of a tab drops the one before. Aborting `signal` cancels it on the engine. |
+| `warm()`, `state()`, `set(patch)` | the `{ settings, status }`; `set` changes the settings that every program shares (a bad one is the error `bad`, and changes nothing) |
+| `watch(fn)`, `on('state' \| 'claims' \| 'connect' \| 'disconnect', fn)` | events; they return what stops listening. The engine is asked for `state` and `claims` only while someone listens. |
+| `usage(counts, judged)`, `resetUsage()` | add counts of what suggestions did (never any text) to this client's; the usage and thresholds |
+| `keep(word)`, `forgetKept()` | words kept as typed: never offered as a typo again, to any program |
+| `learn('now' \| 'pause' \| 'stop' \| 'forget')` | the learning of the personal model |
+| `session(id, texts, own)` | the earlier text of a chat session, for the session cache |
+| `provide(fn \| null, typedAt)` | says this client has texts to learn from; `fn({ file, since, until, freshSince, signal })` writes them to `file` itself and returns the counts, or returns lines (`{ kind: 'user' \| 'agent' \| 'doc', text, ts }`: an array, an iterable or an async iterable) that the client writes and counts |
+| `claim(apps)` | programs of yours that show suggestions of their own (`{ bundle, exe, wmClass }`): the desktop app leaves them alone |
+| `adopt(what)`, `info()`, `stopHost()`, `close()` | bring in what an earlier version of your app kept; the engine's process, folders and clients; ask the engine to end (and end this client); end this client (the engine goes on) |
+
+Names are camelCase here and snake_case on the wire (one table, in `src/node/wire.ts`). `status` has the shape of `SuggestStatus` and
+`settings` the part of `SuggestSettings` that belongs to the engine (`GRAYLING_SETTING_KEYS`: `llm`, `quant`, `threads`, `personalise`,
+`schedule`, `userWeight`, `trainThreads`, `trainGpu`). What differs: the status has the engine's version too (`engine`); `enabled`,
+`where`, `precision`, `nextWord`, `midText`, `fixTypos`, `typedWords`, `contextWords`, `switchByLanguage`, `sessionCache` and `sources`
+are the app's own and are not in the engine's settings; `suggestState(state, ownSettings)` puts the two together as a `SuggestState`.
+
+**The program.** `findProgram()` looks for it in the option, `GRAYLING_BIN`, the platform package (`grayling-linux-x64`,
+`grayling-darwin-arm64`, `grayling-win32-x64`, … installed with this package where the system fits), and
+`<data>/bin/<version>/grayling`; it gives `null` when it is nowhere. `installProgram({ signal, progress })` downloads it for this
+version from the [GitHub release](https://github.com/algoprog/grayling/releases) (resuming, checking its size and SHA-256 against the
+`program.json` that ships in this package, unpacking atomically into `<data>/bin/<version>`) and gives its path; where no program is
+published (musl, 32-bit) it says so, and you can build one and point `GRAYLING_BIN` at it.
+
+```js
+const program = findProgram() ?? (await installProgram({ progress: (p) => console.log(p.phase, p.received, p.total) }));
+const grayling = await connect({ client: 'my-app', clientVersion: '1.4.0', program });
+```
+
+`connect` options: `client` (who you are: letters, digits, `.`, `_`, `-`), `instance` (two copies of one client), `clientVersion`, `program`,
+`start: false` (never start an engine: connect to the one that runs), `home` (`GRAYLING_HOME`: keep everything in one folder),
+`env`, `engine` and `timeouts` (for tests). `paths()` says where the data, the cache and the socket are. An engine that is older
+than your program is asked to hand over and your program takes its place (the other programs connect again by themselves); a newer
+one is used as it is.
+
+### Counting what suggestions did
+
+Give the boxes one `UsageBatch`; with `grayling/node` the route adds the counts to this client's (the engine fits how sure a
+suggestion must be to show from them, for each client):
 
 ```js
 import { UsageBatch } from 'grayling/web';
@@ -107,7 +195,15 @@ const usage = new UsageBatch({
 attach(box, { url: '/api/suggest', onCount: usage.record, onJudge: usage.recordJudged });
 ```
 
-It sends every 15 seconds while there is something to send, and when the page is hidden.
+It sends every 15 seconds while there is something to send, and when the page is hidden. On the server (`piece` is the counts, and
+`judged` when there are some):
+
+```js
+app.post('/api/suggest/usage', async (req) => {
+  const { judged, ...counts } = req.body;
+  return grayling.usage(counts, judged); // { usage, thresholds }; a count that is not one is the error `bad`
+});
+```
 
 ## The class `grayling-box`
 

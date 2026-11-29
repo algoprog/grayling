@@ -340,6 +340,17 @@ mod tests {
         assert_ne!(p.socket, r.socket);
     }
 
+    /// Vectors that packages/grayling/test/node-paths.test.ts has too: the Node client must name the same pipe and the same
+    /// fallback folder, or it would never find the host.
+    #[test]
+    fn names_the_node_client_computes_too() {
+        assert_eq!(
+            pipe_name("S-1-5-21-1-2-3-1001", Path::new(r"C:\Users\a\AppData\Local\Grayling")),
+            r"\\.\pipe\grayling-dfd99784de6b1eb1"
+        );
+        assert_eq!(sha256_hex(&format!("/tmp/{}", "x".repeat(90)), 12), "4e12f28eea80");
+    }
+
     #[test]
     fn no_home_is_an_error() {
         assert!(Paths::resolve_with(&facts(Os::Linux, false), &env(&[])).is_err());
