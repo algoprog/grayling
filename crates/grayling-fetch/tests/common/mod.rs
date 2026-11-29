@@ -378,8 +378,10 @@ pub struct Fixture {
 pub fn fixture(rev: &str) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let (data, cache) = (dir.path().join("data"), dir.path().join("cache"));
-    let llama_archive = targz(&[("llama-b1/llama-server", b"#!/bin/sh\necho llama\n", 0o644), ("llama-b1/libx.so", b"x", 0o644)], &[]);
-    let uv_archive = targz(&[("uv-x/uv", b"#!/bin/sh\necho uv 9.9.9\n", 0o644), ("uv-x/uvx", b"x", 0o644)], &[]);
+    let llama_name = format!("llama-b1/{}", exe("llama-server"));
+    let llama_archive = targz(&[(llama_name.as_str(), b"#!/bin/sh\necho llama\n", 0o644), ("llama-b1/libx.so", b"x", 0o644)], &[]);
+    let uv_name = format!("uv-x/{}", exe("uv"));
+    let uv_archive = targz(&[(uv_name.as_str(), b"#!/bin/sh\necho uv 9.9.9\n", 0o644), ("uv-x/uvx", b"x", 0o644)], &[]);
     let server = Server::start(&[]);
     let (small, files) = small_pins(rev);
     let _ = small;
@@ -424,14 +426,34 @@ pub fn alive(pid: &str) -> bool {
     std::process::Command::new("kill").args(["-0", pid]).stderr(std::process::Stdio::null()).status().unwrap().success()
 }
 
+/// A program's file name on this system (`llama-server.exe` on Windows).
+pub fn exe(name: &str) -> String {
+    if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
+}
+
 /// Makes `dir` (and the marks in it) look last used `ago` ago.
 pub fn age(dir: &std::path::Path, ago: Duration) {
     let t = std::time::SystemTime::now() - ago;
     for f in ["", ".used", ".complete"] {
-        if let Ok(h) = std::fs::File::open(dir.join(f)) {
+        if let Ok(h) = open_for_times(&dir.join(f)) {
             let _ = h.set_modified(t);
         }
     }
+}
+
+#[cfg(not(windows))]
+fn open_for_times(p: &std::path::Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(p)
+}
+
+/// On Windows a folder opens only with backup semantics, and its time is set through the attributes access alone.
+#[cfg(windows)]
+fn open_for_times(p: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    std::fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(p)
 }
 
 /// A shell script that is a program.

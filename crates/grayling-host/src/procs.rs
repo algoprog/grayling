@@ -256,9 +256,10 @@ mod tests {
     use std::process::{Command, Stdio};
 
     fn sleeper(marker: &str) -> std::process::Child {
-        // `sh -c 'sleep 300' marker`: the marker is in its command line.
+        // `sh -c 'sleep 300; :' marker`: the marker is in its command line. (With one command only, sh execs it on some systems, such as
+        // macOS's, and the command line then is `sleep 300`: the `:` keeps sh as the process.)
         Command::new("sh")
-            .args(["-c", "sleep 300", marker])
+            .args(["-c", "sleep 300; :", marker])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

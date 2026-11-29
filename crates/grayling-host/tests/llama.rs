@@ -138,7 +138,7 @@ async fn it_starts_with_llama_servers_arguments_and_environment() {
     assert_eq!(env["LD_LIBRARY_PATH"], path_str(fake.dir.path()).as_str());
     assert_eq!(env["LLAMA_ARG_CACHE_RAM"], "0");
     // Only a short list: nothing of the host's environment goes on.
-    let allowed = [
+    let mut allowed = vec![
         "PATH",
         "HOME",
         "USER",
@@ -153,6 +153,10 @@ async fn it_starts_with_llama_servers_arguments_and_environment() {
         "LLAMA_ARG_CACHE_RAM",
         "LC_CTYPE",
     ];
+    if cfg!(target_os = "macos") {
+        // macOS itself puts this into every process's environment (the host's and the server's alike).
+        allowed.push("__CF_USER_TEXT_ENCODING");
+    }
     for k in env.keys() {
         assert!(allowed.contains(&k.as_str()), "{k} should not reach llama-server");
     }
@@ -174,9 +178,24 @@ async fn it_starts_with_llama_servers_arguments_and_environment() {
 
 /// Alive and not waiting to be reaped (a child of this test process that ended stays a zombie until waited for).
 fn pid_alive_not_zombie(pid: u32) -> bool {
-    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Ok(s) => !s.rsplit(") ").next().is_some_and(|r| r.starts_with('Z')),
-        Err(_) => false,
+    #[cfg(target_os = "linux")]
+    {
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(s) => !s.rsplit(") ").next().is_some_and(|r| r.starts_with('Z')),
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        // No /proc here: ps prints the state (a zombie's starts with Z), and nothing at all when there is no such process.
+        std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .map(|o| {
+                let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                !s.is_empty() && !s.starts_with('Z')
+            })
+            .unwrap_or(false)
     }
 }
 

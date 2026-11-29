@@ -55,7 +55,7 @@ fn a_run_reads_the_texts_learns_at_the_lowest_priority_and_puts_the_new_model_in
     // The run.
     assert_eq!(run.get("mode"), "600", "the texts are the owner's alone");
     assert_eq!(run.get("texts"), "12", "every text in the bounds was handed over (not the one written after)");
-    assert_eq!(run.get("nice"), "19", "at the lowest priority");
+    assert_eq!(run.get("nice"), expected_nice(), "at the lowest priority");
     assert_eq!(run.arg("--threads"), "3");
     assert_eq!(run.get("omp"), "3");
     assert_eq!(run.arg("--device"), "cpu", "no graphics card here: the processor, said outright (not auto)");
@@ -596,7 +596,7 @@ fn a_run_on_a_card_its_set_up_first_its_environment_and_one_piece_on_a_card_with
     assert_eq!(run.arg("--micro-tokens"), run.arg("--batch-tokens"), "the batch in one piece on a card with room");
     assert_eq!(run.get("cvd"), "1", "only the chosen card is visible to it");
     assert_eq!(run.get("order"), "PCI_BUS_ID", "numbered as nvidia-smi numbers them");
-    assert_eq!(run.get("nice"), "19", "its processor side stays at the lowest priority");
+    assert_eq!(run.get("nice"), expected_nice(), "its processor side stays at the lowest priority");
     assert_eq!(run.get("py"), "fake-gpu-python");
     assert_eq!(w.pythons.count("prepare_gpu:cu126"), 1);
     let live = w.status();
