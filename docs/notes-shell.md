@@ -1,13 +1,8 @@
 # Notes on the desktop app's shell (`apps/desktop/src-tauri`)
 
-Written on Linux. The shell was **built and run here** on Linux (WebKitGTK from unpacked `-dev` packages, then inside an Ubuntu 24.04
-container with the runtime packages the deb depends on, under Xvfb and a session bus, `GRAYLING_FAKE=1`): the welcome and Settings windows open
-and talk to the shell (commands, the `state` event, the CSP), the app starts the engine host and connects as `desktop`, a suggestion is
-answered, a second start tells the first, `--quit` ends it, and the deb installs and passes `tools/smoke/desktop-smoke.sh`. For **macOS and
-Windows** it was only checked: `cargo clippy --all-targets -- -D warnings` for `aarch64-apple-darwin`, `x86_64-apple-darwin`,
-`x86_64-pc-windows-gnu`, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc` (`apps/desktop/scripts/check-cross.sh`). Nothing of the loop's
-start, the tray, the autostart, the updater or the packages was run on those systems, and no workflow has run. The first CI run is the first
-test of all of it; what to look at first is listed at the end.
+What was run, and where. The shell has been built and run on Linux (the container of docs/e2e-shell, with the real pages, and on GitHub's
+computers), and on macOS and Windows in the workflows of `.github/workflows` (release, e2e-windows, e2e-macos, e2e-update). `cargo clippy` for the
+five targets is `apps/desktop/scripts/check-cross.sh`. What each workflow proves is in its header; this file keeps what was chosen and what is open.
 
 ## What is where
 
@@ -105,12 +100,33 @@ instance, the supervisor thread that looks after everything once a second).
 9. The **ibus input method** is not started by the app; on a computer that has IBus but not the packages' component file, `set_up_input_source` can only
     explain (`grayling-ibus setup` asks `pkexec` for the system folder, else writes the person's own and wants a log-out).
 
-## What to look at first on the first CI run
+## Updates, and how they were proved
 
-1. `plan`: the three versions agree. `programs`: six builds, each says its version. `ui`: needs `apps/desktop/ui/package-lock.json`.
-2. `app-linux` smoke tests (they passed here with the debug build in a container): the deb contents, the rpm contents, the AppImage's extraction
-   (`squashfs-root/usr/bin/grayling`).
-3. `app-macos`: `Contents/MacOS/grayling` exists (the sidecar), `LSUIElement` in `Info.plist`, `codesign --verify`, the hardened runtime flag, `stapler validate`.
-4. `app-windows`: the sidecar `grayling.exe` is beside `grayling-desktop.exe`, `/S` installs per user, `uninstall.exe /S` removes it, and the app's
-   first run with `--hidden` opens nothing.
-5. `release`: the checksums, the attestation (public repository only), the draft.
+`.github/workflows/e2e-update.yml` (dispatch, and pushes to the branch `e2e-update`), `tools/e2e/update.sh` (Linux AppImage, macOS `.app`) and
+`tools/e2e/update.ps1` (Windows). The app is built as 0.1.0 and 0.1.1 (`tools/e2e/update-build.sh|ps1`: the version set in both Cargo.toml files, so that the
+engine host says it too), unsigned, with the real pages, a throwaway key made in the job and an overlay for the updater (`pubkey`,
+`http://127.0.0.1:8899/latest.json`, `dangerousInsecureTransportProtocol`). `latest.json` is made by `tools/release/latest-json.mjs --base-url`, and served by
+`tools/e2e/update-server.mjs`, which can send everything, a wrong signature, a file cut at 60 %, or a file that stops at 30 % (the mode is read from a file at each
+request). A second client (`tools/e2e/update-holder.mjs`, the Node client as `other`) holds the engine host; `tools/e2e/update-probe.mjs` asks it about itself.
+
+* **The test hooks** (`updates::test_hook`, `stall_limit`) are honoured only with `GRAYLING_FAKE=1`: `GRAYLING_TEST_UPDATE=install` (look, and install, three seconds
+  after the start; what happens is written to `app.log` as `update-test …` lines with the words the page would show) and `GRAYLING_TEST_UPDATE_STALL=<s>`
+  (how long a download may stand still; 180 s in the product).
+* **What is checked** is in the header of `update.sh`. Refused (a wrong signature, a truncated file, a stalled download, no server): 0.1.0 goes on, the engine
+  host is the same one, the installed copy, `desktop.json` and the data are unchanged by hash, nothing is left over. The update: 0.1.1 (app and engine host) within
+  two minutes, one app, one `grayling serve`, the other client connected again by itself, data kept, a second start answered by the running app. The network:
+  the process that reads text boxes has no TCP or UDP socket at any time (sampled every 0.2 s: `ss -tunapa` on Linux, `lsof -iTCP -iUDP -c grayling-desktop` on macOS,
+  `Get-NetTCPConnection` and `Get-NetUDPEndpoint` on Windows, each socket tagged app or updater by its process's command line) and the updater's has.
+* **Quit** (`Core::quit`): the tray's Quit and `--quit` ask the host `stop` with `if_alone` (limit 1 s, asked again within it while the host says it is not alone: the loop's
+  own connection may not have been seen to close yet) and end either way; an update's restart does not (`Core::shutdown`). The host decides, so another client keeps it.
+* **A host that is older than the app's program** after an update says `busy` for its first ten seconds: the app's connection (`HostConn`) closes and asks again every
+  five seconds, six times, so that the engine is replaced and every other client connects again by itself.
+* **Windows**: the passive setup program (`/P /R /ARGS --hidden`) starts the new app through the shell, which does not hand on the environment of the process
+  that ran the setup program: the test sets `GRAYLING_HOME` and `GRAYLING_FAKE` as the *user's* variables for the length of the run. The setup program is kept
+  by the updater in `%TEMP%\Grayling-<version>-updater-<random>` and nobody removes it (the process that downloaded it has ended): the new app removes such folders
+  at its start (`updates::clean_leftovers`, a minute of tries). `windows/hooks.nsh` (win-e2e) stops the engine host before files are replaced; nothing more was
+  needed for the passive update. The `.exe` of the NSIS folder of the build before is still there when the next version is built: take the one of the version.
+* **The AppImage's launcher** (AppRun) starts the program as `grayling-desktop --settings`, so `Grayling.AppImage --hidden` arrives as `--settings --hidden`:
+  `--hidden` wins when no page is named (`Args::settings_window`).
+* **"Leave out …"** in the tray names the program in front of Grayling's own menu, and never a system dialog: Windows, not programs under `%WINDIR%` but Notepad and
+  WordPad (`write.exe`); macOS, only programs with the regular activation policy; Linux has no such item. The program before stays the one named.
