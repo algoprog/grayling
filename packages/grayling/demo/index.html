@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" data-grayling-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <title>grayling: word suggestions in a text box</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="../dist/web/style.css" />
+  <style>
+    :root { --bg: #14161a; --panel: #1b1e23; --line: #2d3138; --fg: #e6e8eb; --muted: #8e939d; --accent: #7aa2f7; }
+    :root[data-grayling-theme='light'] { --bg: #f6f7f9; --panel: #ffffff; --line: #d9dce1; --fg: #1a1c20; --muted: #6b7280; --accent: #3b66d4; color-scheme: light; }
+    :root[data-grayling-theme='dark'] { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 20px 80px; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    main { max-width: 720px; margin: 0 auto; }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    p { color: var(--muted); margin: 4px 0 20px; }
+    h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 28px 0 8px; }
+    .box { position: relative; }
+    textarea, input[type='text'] { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); font: inherit; outline: none; resize: vertical; }
+    textarea { min-height: 120px; }
+    textarea:focus, input:focus { border-color: var(--accent); }
+    button.theme { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+    kbd { font: 600 11px ui-monospace, monospace; padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); }
+    code { font: 13px ui-monospace, monospace; color: var(--fg); }
+    .state { font-size: 13px; color: var(--muted); margin-top: 6px; }
+    ul { color: var(--muted); padding-left: 20px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>grayling</h1>
+        <p>Type in the boxes. The rest of the word shows in grey after the caret.</p>
+      </div>
+      <button class="theme" id="theme" type="button">Light</button>
+    </header>
+
+    <h2>A textarea</h2>
+    <div class="box"><textarea id="a" spellcheck="false" placeholder="Try: hel, then Tab"></textarea></div>
+    <div class="state" id="a-state"></div>
+
+    <h2>A text input</h2>
+    <div class="box"><input id="b" type="text" spellcheck="false" placeholder="Try: the comp" /></div>
+
+    <h2>Inside a text, and a word typed wrong</h2>
+    <div class="box"><textarea id="c" spellcheck="false">I wanted to say hello to the world and recieve your answer.</textarea></div>
+    <p>Put the caret before “hello” and type <code>w</code>: the word shows on a chip over the caret. End a sentence with <code>teh </code> and the right word shows on a chip.</p>
+
+    <ul>
+      <li><kbd>Tab</kbd> takes the grey word, <kbd>→</kbd> at the end takes it and the next word, <kbd>Esc</kbd> hides it.</li>
+      <li>This page uses a fake <code>send</code> that knows a few dozen words. A real one is a POST to an engine.</li>
+    </ul>
+  </main>
+
+  <script type="module">
+    import { attach } from '../dist/web/index.js';
+
+    // A fake engine: completes the word being typed from a short list, guesses the next word, and knows a few typos.
+    const words = ['hello', 'world', 'word', 'words', 'computer', 'complete', 'completion', 'suggestion', 'suggestions', 'grayling', 'keyboard', 'typing', 'type', 'faster', 'answer', 'receive', 'the', 'then', 'there', 'and', 'wanted', 'write', 'writing', 'quickly'];
+    const next = { hello: 'world', the: 'computer', computer: 'keyboard', suggestion: 'engine', typing: 'faster', write: 'quickly', and: 'then' };
+    const typos = { teh: 'the', recieve: 'receive', adn: 'and', wrold: 'world', thier: 'their' };
+    const last = (s) => /[\p{L}']*$/u.exec(s)[0];
+    const lastWordBefore = (s) => /([\p{L}']+)\s+$/u.exec(s)?.[1] ?? '';
+
+    const reply = (word, nextWord, conf = 0.9) => ({ word, next: nextWord ? ' ' + nextWord : '', conf, confNext: 0.6, show: true, showNext: !!nextWord, plan: 'mix' });
+
+    async function send(req) {
+      await new Promise((r) => setTimeout(r, 40));
+      const text = req.text;
+      // A word typed wrong: the one at the caret, or the one just before it when a space follows.
+      const ended = /\s$/.test(text);
+      const typed = ended ? lastWordBefore(text) : last(text);
+      if (typos[typed.toLowerCase()]) {
+        const right = typos[typed.toLowerCase()];
+        return { word: '', next: '', conf: 0, confNext: 0, show: false, showNext: false, plan: 'mix', fix: { back: typed.length + (ended ? 1 : 0), typed, word: typed[0] === typed[0].toUpperCase() ? right[0].toUpperCase() + right.slice(1) : right, conf: 0.95 } };
+      }
+      if (req.want === 'fix') return null;
+      const prefix = last(text);
+      if (prefix) {
+        const w = words.find((x) => x.startsWith(prefix.toLowerCase()) && x.length > prefix.length);
+        return w ? reply(w.slice(prefix.length), next[w]) : null;
+      }
+      const before = lastWordBefore(text);
+      return next[before] ? reply(next[before], next[next[before]], 0.7) : null;
+    }
+
+    attach(document.getElementById('a'), { send, place: 'notes', onCount: (c) => (state.shown += c.shown ?? 0, state.taken += c.taken ?? 0, show()) });
+    attach(document.getElementById('b'), { send, place: 'other' });
+    attach(document.getElementById('c'), { send, place: 'notes' });
+
+    const state = { shown: 0, taken: 0 };
+    const show = () => (document.getElementById('a-state').textContent = `shown ${state.shown} · taken ${state.taken} (counts only, never text)`);
+    show();
+
+    const html = document.documentElement;
+    const btn = document.getElementById('theme');
+    const setTheme = (t) => { html.dataset.graylingTheme = t; btn.textContent = t === 'dark' ? 'Light' : 'Dark'; };
+    btn.addEventListener('click', () => setTheme(html.dataset.graylingTheme === 'dark' ? 'light' : 'dark'));
+    const q = new URLSearchParams(location.search).get('theme');
+    if (q) setTheme(q);
+  </script>
+</body>
+</html>
