@@ -4,8 +4,8 @@
 // line (`grayling suggest`, `grayling try`), the Python Client and `grayling http`. See docs/notes-once.md.
 //
 //   node tools/e2e/once.mjs --program <grayling> [--desktop <grayling-desktop>] [--python <python with grayling>]
-//                           [--package <packages/grayling, built>] [--rounds 20] [--checks 1,2,3,4,5,6] [--real <folder with
-//                           the real models>] [--out <folder for the log>]
+//                           [--package <packages/grayling, built>] [--rounds 20] [--checks 1,2,3,4,5,6] [--out <folder for the log>]
+//   (with the real models and the memory they take: tools/e2e/once-real.mjs; a box with a page and an input method: tools/e2e/once-ibus.mjs)
 //
 // Node 22 or newer, no packages. `GRAYLING_FAKE=1` and a scratch GRAYLING_HOME and XDG folders for everything it starts (the program is
 // copied into the scratch folder, so that the processes of the test are told from any other `grayling serve` of the computer by their
@@ -321,13 +321,14 @@ const KINDS = {
   },
   try: {
     name: 'grayling try',
-    available: () => !WIN && !!spawnSync('script', ['--version'], { encoding: 'utf8' }).stdout !== undefined && spawnSync('which', ['script']).status === 0,
+    available: () => !WIN && (MAC ? spawnSync(pythonBin || 'python3', ['-c', 'import pty'], { encoding: 'utf8' }).status === 0 : spawnSync('which', ['script']).status === 0),
     long: true,
     async start(c, env = {}) {
-      // `try` needs a terminal on stdin and stdout: `script` gives it one.
+      // `try` needs a terminal on stdin and stdout. Linux: `script` gives it one. macOS: `script` wants a pipe or a file on its stdin (a
+      // socket, which is what a child process gets from node, is refused), so Python's pty module does it.
       const full = { ...c.env, ...env, TERM: 'xterm' };
-      const a = MAC ? ['-q', '/dev/null', c.prog, 'try'] : ['-qfc', `${c.prog} try`, '/dev/null'];
-      const ch = new Child('script', a, full, { cwd: c.root });
+      const [cmd, a] = MAC ? [pythonBin || 'python3', ['-c', 'import pty, sys; pty.spawn(sys.argv[1:])', c.prog, 'try']] : ['script', ['-qfc', `${c.prog} try`, '/dev/null']];
+      const ch = new Child(cmd, a, full, { cwd: c.root });
       ch.what = 'grayling try';
       await until(() => ch.exited || c.info()?.clients.some((x) => x.client === 'cli'), 30_000, 'try to connect', 300);
       if (ch.exited) throw new Error(`grayling try ended: ${JSON.stringify(ch.exited)} ${ch.err.slice(-200)} ${ch.lines.slice(-2).join('|')}`);
@@ -450,6 +451,12 @@ async function oneEngine(c, clients, what) {
   const llamas = c.llamas();
   if (llamas.length !== 1) throw new Error(`${what}: ${llamas.length} llama-servers`);
   return { info, llamas: llamas.length };
+}
+
+/** What there is of this computer when a check failed (for the log of a run on a machine nobody can look at). */
+function diag(c) {
+  const mine = psAll().filter((x) => norm(x.cmd).includes(norm(c.root))).map((x) => `${x.pid}<${x.ppid} ${x.cmd.slice(0, 160)}`);
+  return `\n        hosts ${JSON.stringify(c.hosts().map((x) => x.pid))}, llamas ${JSON.stringify(c.llamas().map((x) => x.pid))}, info ${JSON.stringify(c.info())}\n        processes: ${mine.join(' | ')}\n        host.log: ${hostLog(c).replace(/\n/g, ' | ')}`;
 }
 
 /** The tail of the host's log (for finding out why a check failed). */
@@ -620,7 +627,7 @@ async function check5() {
       await until(() => c.llamas().length === 0, 6000, 'the llama-server to go with the killed host', 100);
       if (c.hosts().length) throw new Error('a host came back by itself');
     } catch (e) {
-      failures.push(`round ${r + 1}: ${e.message}`);
+      failures.push(`round ${r + 1}: ${e.message}${diag(c)}`);
     } finally {
       await tidy(c, []);
     }
@@ -707,8 +714,9 @@ async function check4() {
 async function check6() {
   if (!KINDS.desktop.available()) return skip('6', 'no desktop app here');
   const c = computer('c6');
-  const first = await KINDS.desktop.start(c);
+  let first = null;
   try {
+    first = await KINDS.desktop.start(c);
     const before = c.hosts().length;
     // A second start (no `--hidden`: as the Settings entry or a double click) tells the first and ends.
     const second = new Child(c.desktop, [], c.env, { cwd: c.root });
@@ -720,9 +728,9 @@ async function check6() {
     if (desktops !== 1) throw new Error(`${desktops} copies of the app run`);
     record('6', `the second copy of the desktop app ends (exit ${second.exited.code}) and the first one stays${shown === null ? '' : shown ? ' and shows its window' : ' (no window was found)'}`, shown !== false, shown === false ? 'no window of the app on the display' : '');
   } catch (e) {
-    record('6', 'the second copy of the desktop app ends and shows the first one\'s window', false, e.message);
+    record('6', 'the second copy of the desktop app ends and shows the first one\'s window', false, e.message + diag(c));
   } finally {
-    first.kill();
+    first?.kill();
     await tidy(c, []);
   }
 }
@@ -739,14 +747,12 @@ async function windowShown() {
   }
 }
 
-// ---- the real models (this computer only) ------------------------------------------------------------------------------------------
-
 // ---- go -----------------------------------------------------------------------------------------------------------------------------
 
 const t0 = Date.now();
 log(`once: ${process.platform} ${process.arch}, node ${process.version}, program ${programSrc}`);
 log(`      desktop ${desktopSrc ?? 'none'}, python ${pythonBin || 'none'}, package ${pkgDir}`);
-for (const k of Object.keys(KINDS)) if (!KINDS[k].available()) skip(`client ${k}`, KINDS[k].name === 'grayling try' ? 'needs `script` (a terminal)' : 'not available here');
+for (const k of Object.keys(KINDS)) if (!KINDS[k].available()) skip(`client ${k}`, KINDS[k].name === 'grayling try' ? 'needs a terminal (`script`, or Python on macOS)' : 'not available here');
 const runCheck = async (id, fn) => {
   if (!checksWanted.has(id)) return;
   try {

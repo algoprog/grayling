@@ -92,6 +92,17 @@ pub fn run(args: Vec<String>) -> ExitCode {
     let rest = args.get(1..).unwrap_or(&[]);
     let cmd = args.first().map(String::as_str);
     // `fetch` is the child the host's downloads run in (hidden): its stdin and stdout are a protocol, nothing else may be printed.
+    // `__llama-guard HOST LLAMA` (hidden): ends the llama-server when the host has gone, where the kernel does not (macOS).
+    if cmd == Some("__llama-guard") {
+        let n = |i: usize| rest.get(i).and_then(|s| s.parse::<u32>().ok());
+        return match (n(0), n(1)) {
+            (Some(h), Some(l)) => {
+                let code = crate::procs::run_llama_guard(h, l, Duration::from_millis(500));
+                if code == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
+            }
+            _ => ExitCode::from(2),
+        };
+    }
     if cmd == Some("fetch") {
         return grayling_fetch::run_fetch(std::io::stdin(), std::io::stdout());
     }

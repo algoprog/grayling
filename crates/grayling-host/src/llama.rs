@@ -313,6 +313,7 @@ impl Llama {
         let pid = child.id();
         if let Some(p) = pid {
             procs::bind_to_host(p);
+            procs::guard_llama(p);
         }
         let exited: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));

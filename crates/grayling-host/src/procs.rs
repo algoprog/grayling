@@ -82,6 +82,57 @@ pub fn die_with_host(cmd: &mut tokio::process::Command) {
 #[cfg(not(target_os = "linux"))]
 pub fn die_with_host(_cmd: &mut tokio::process::Command) {}
 
+/// Where the kernel cannot end the llama-server with the host (macOS: there is no `PR_SET_PDEATHSIG`): a guard, a small process of its own
+/// (`grayling __llama-guard HOST LLAMA`, in a group of its own, so that it stays when the host is killed) that ends the llama-server
+/// when the host has gone, and itself when the llama-server has.
+pub fn guard_llama(llama: u32) {
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+        if let Ok(me) = std::env::current_exe() {
+            let _ = Command::new(me)
+                .arg("__llama-guard")
+                .arg(std::process::id().to_string())
+                .arg(llama.to_string())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn();
+        }
+    }
+    #[cfg(not(all(unix, not(target_os = "linux"))))]
+    let _ = llama;
+}
+
+/// The guard's work (`grayling __llama-guard HOST LLAMA`): every half second, end when the llama-server is gone (or its pid is another
+/// program's now); when the host is gone, kill the llama-server and end. `poll` is for tests.
+pub fn run_llama_guard(host: u32, llama: u32, poll: Duration) -> i32 {
+    #[cfg(unix)]
+    {
+        let first = command_line(llama);
+        let gone = |pid: u32, was: &Option<String>| !alive(pid) || (was.is_some() && command_line(pid) != *was);
+        let host_line = command_line(host);
+        loop {
+            std::thread::sleep(poll);
+            if gone(llama, &first) {
+                return 0;
+            }
+            // A host that is a zombie (killed, its parent has not looked yet) is gone too: its command line is empty.
+            if gone(host, &host_line) || (host_line.is_some() && command_line(host).is_none_or(|l| l.trim().is_empty())) {
+                kill(llama);
+                return 0;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (host, llama, poll);
+        0
+    }
+}
+
 /// Windows: puts a child in a job that ends it when the host's last handle to the job closes (the host's end, however it comes).
 pub fn bind_to_host(pid: u32) {
     #[cfg(windows)]
