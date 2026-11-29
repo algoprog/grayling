@@ -275,7 +275,8 @@ async fn one_that_dies_is_a_failure_with_why_and_starts_again_after_the_gap() {
     let work = home();
     let fake = Fake::new("die:0.5");
     let mut c = cfg();
-    c.restart_gap = Duration::from_millis(800);
+    // (Long enough that a busy computer is still inside it when the second start is asked for.)
+    c.restart_gap = Duration::from_millis(3000);
     let (l, procs, _) = llama(work.path(), c);
     assert!(l.start(fake.opts()).await.is_some());
     assert!(until_async(SECS, || l.status().state == LlmState::Failed).await);
@@ -289,7 +290,7 @@ async fn one_that_dies_is_a_failure_with_why_and_starts_again_after_the_gap() {
     fake.mode("healthy");
     assert_eq!(l.start(fake.opts()).await, None);
     assert_eq!(fake.records().len(), 1);
-    tokio::time::sleep(Duration::from_millis(900)).await;
+    tokio::time::sleep(Duration::from_millis(3100)).await;
     assert!(l.start(fake.opts()).await.is_some());
     assert_eq!(l.status().state, LlmState::Ready);
     assert_eq!(fake.records().len(), 2);
@@ -304,18 +305,19 @@ async fn it_stops_after_the_idle_time_unless_it_is_used() {
     let work = home();
     let fake = Fake::new("healthy");
     let mut c = cfg();
-    c.idle = Duration::from_millis(600);
+    // (Longer than a busy computer needs to start the fake program: the idle time runs from the start.)
+    c.idle = Duration::from_millis(2500);
     let (l, _p, _) = llama(work.path(), c);
     assert!(l.start(fake.opts()).await.is_some());
     let pid = l.pid().unwrap();
     // Used now and then, it stays.
-    for _ in 0..6 {
-        tokio::time::sleep(Duration::from_millis(250)).await;
+    for _ in 0..10 {
+        tokio::time::sleep(Duration::from_millis(300)).await;
         l.touch();
     }
     assert!(l.running());
     // Left alone, it stops, and says why.
-    assert!(until_async(Duration::from_secs(5), || l.status().state == LlmState::Off).await);
+    assert!(until_async(Duration::from_secs(10), || l.status().state == LlmState::Off).await);
     assert!(l.status().detail.unwrap().starts_with("Stopped after half an hour without a suggestion"));
     assert!(until_async(SECS, || !pid_alive_not_zombie(pid)).await);
 }

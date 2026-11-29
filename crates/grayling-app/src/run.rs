@@ -668,6 +668,9 @@ impl Looper {
             self.elsewhere = None;
         }
         self.focus_box = Some(b.id);
+        if moved {
+            self.policy.set_screens(self.sys.screens());
+        }
         let d = self.policy.decide(&b);
         self.program_left_out = matches!(d.left_alone, Some(Why::LeftOut | Why::Listed(_) | Why::Claimed));
         self.learn_from(&b, d.keep, now);

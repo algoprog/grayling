@@ -1,3 +1,4 @@
+import { useSignal } from '@preact/signals';
 import { Icon } from '../components/icons';
 import { Button, Dot, Row } from '../components/ui';
 import { Logo } from '../components/icons';
@@ -26,6 +27,41 @@ function SwitchPicture({ on }: { on: boolean }) {
   );
 }
 
+/**
+ * macOS shows grey words of its own (docs/desktop-ui.md, `system_predictions`): two sets in one box get in each other's way, so the person is
+ * asked once. Shown only once the permission is given (the page is then short: the steps and the buttons are gone) and while macOS' are on;
+ * after the choice the card says what was done (it stays, though the state changed).
+ */
+function SystemPredictions() {
+  const s = appState.value!;
+  const chose = useSignal<'off' | 'both' | null>(null);
+  if (chose.value === 'both' || !s.permission.granted) return null;
+  if (chose.value === null && s.system_predictions !== true) return null;
+  const turnOff = async () => {
+    const done = await quietly(ipc.setSystemPredictions(false));
+    if (done) chose.value = 'off';
+  };
+  return (
+    <div class="card predictions" role="group" aria-label={t('macOS’s own grey words')}>
+      {chose.value === 'off' ? (
+        <p class="predictions-text" role="status">
+          <Icon name="check" class="ok" size={18} /> <span>{t('Off. Programs that are open follow when you start them again.')}</span>
+        </p>
+      ) : (
+        <>
+          <p class="predictions-text">{t('macOS shows grey words of its own. Two sets get in each other’s way.')}</p>
+          <div class="allow-actions">
+            <Button kind="primary" onClick={() => void turnOff()}>
+              {t('Turn macOS’s off')}
+            </Button>
+            <Button onClick={() => (chose.value = 'both')}>{t('Keep both')}</Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function Allow() {
   const s = appState.value!;
   if (s.platform === 'macos') {
@@ -37,18 +73,20 @@ export function Allow() {
         </h1>
         <p class="step-lead">{t('To show a word after your cursor, Grayling has to read the text box you are in. macOS calls that Accessibility, and asks you once.')}</p>
         <SwitchPicture on={granted} />
-        <ol class="how">
-          <li>{t('Press Allow, then Open System Settings.')}</li>
-          <li>{t('Under Privacy & Security → Accessibility, switch Grayling on.')}</li>
-        </ol>
-        <div class="allow-actions">
-          <Button kind="primary" disabled={granted} onClick={() => void quietly(ipc.askPermission())}>
-            {t('Allow…')}
-          </Button>
-          <Button disabled={granted} onClick={() => void quietly(ipc.openPermissionSettings())}>
-            {t('Open System Settings')}
-          </Button>
-        </div>
+        {!granted && (
+          <>
+            <ol class="how">
+              <li>{t('Press Allow, then Open System Settings.')}</li>
+              <li>{t('Under Privacy & Security → Accessibility, switch Grayling on.')}</li>
+            </ol>
+            <div class="allow-actions">
+              <Button kind="primary" onClick={() => void quietly(ipc.askPermission())}>
+                {t('Allow…')}
+              </Button>
+              <Button onClick={() => void quietly(ipc.openPermissionSettings())}>{t('Open System Settings')}</Button>
+            </div>
+          </>
+        )}
         <div class="allow-state" role="status">
           {granted ? (
             <>
@@ -63,6 +101,7 @@ export function Allow() {
           )}
         </div>
         <p class="step-note">{t('That is the only permission it asks for: no Input Monitoring, no Screen Recording.')}</p>
+        <SystemPredictions />
       </div>
     );
   }

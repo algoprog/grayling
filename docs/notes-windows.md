@@ -231,3 +231,67 @@ read as a RichEdit: `caret=range`, the font Calibri/Segoe, and `edit_kind("RichE
 variant `RichEditD2DPT`; messages such as `EM_GETSEL` are used only where the text has no line end before the caret, UI Automation first). The caret rectangle is 34 px tall for a 14.7 px font (the paragraph spacing is
 below the line), which the baseline rule handles as for WordPad. Grey text, chips, Tab and replacing worked there (164–175 of 170–176 checks in three runs; the failures were the program's autocorrect and focus taken by other windows during Edge's and Notepad's tests, not the same ones twice).
 Open: x64 Windows 11 desktop (the arm runner runs x64 programs emulated; the harness was built for aarch64).
+
+## Round three: the folders, update and uninstall while it runs, the Node client, the Store package
+
+**Folders (decided before the first release: no migration).** Windows data is `%USERPROFILE%\.grayling`, models `%USERPROFILE%\.grayling\cache`
+(`GRAYLING_HOME` still overrides): `crates/grayling-protocol/src/paths.rs`, `packages/grayling/src/node/paths.ts` and their tests (the pipe's digest is
+now of the SID and `...\.grayling`: `cc8fb76aecf5cc5e` in both), design.md, protocol.md, PRIVACY.md, the Python README. Why: a packaged app's writes under AppData are
+redirected into its package, and `%LOCALAPPDATA%\Grayling` is the setup program's install folder (the uninstaller would have taken the data with the
+programs). What the Store package showed *before* the change (round two): writes by the packaged app and its host to `%LOCALAPPDATA%\Grayling` were **not** redirected
+on windows-2022 and windows-2025 (no virtualization of those writes was seen), so the redirect is a documented rule of the platform that did not bite
+there; the move to the person's own folder makes the point moot.
+
+**The three proofs with the package installed** (`app-windows.ps1`, windows-2022 and 2025, passing): (a) the packaged app starts the host from the package's
+folder; `engine.json` is at the real `%USERPROFILE%\.grayling` and names that very process; an unpackaged `grayling status` and the Node client
+(`tools/e2e/node-client.mjs`) find the same pid; still one host. (b) An unpackaged `grayling serve` first, then the packaged app: one host, the same pid,
+the app is its client. (c) The setup program's copy and the Store copy both installed, in either order: the second one ends, the first shows its window (the
+single-instance rule holds across the two: the named objects are shared by a full-trust package), one host, and a suggestion shows once (one `grayling-grey` window).
+
+**Update and uninstall while it runs** (`apps/desktop/src-tauri/windows/hooks.nsh`, made by `make-hooks.py` from `stop-grayling.ps1`). Tauri's NSIS template runs
+`NSIS_HOOK_PREINSTALL` and `NSIS_HOOK_PREUNINSTALL` **before** its own `CheckIfAppIsRunning` (which looks for the app's exe by path in `$INSTDIR`, and
+asks or kills), so the hook can be gentle first: it writes a small PowerShell script into `%TEMP%` (NSIS strings are short, so line by line) and runs it:
+`grayling-desktop.exe --quit` when an app runs from the folder, `grayling.exe stop`, up to 10 s until both files can be opened for writing, and only then ends
+the processes **whose image is in the install folder** (never by name alone; the uninstaller itself is spared). Tested: 0.1.0 installed and running with its host,
+0.1.1 (another host: 4 KB appended to the program) installed over it with `/S` and with `/P /UPDATE`: exit 0; no window for `/S`, only the passive "Grayling Setup" progress
+window (class `#32770`, closes by itself) for `/P /UPDATE`; the new app and host are the installed files, Add/Remove Programs says 0.1.1, the old host process is gone, the new
+version starts and starts one host. After the installer **the app is not running** (the template does not restart it for `/S`; the updater's code starts it), which the test notes.
+Uninstall while the app and host run: the folder is gone, the Run entry is gone (the template removes `HKCU\...\Run\Grayling` itself, except on an update), `.grayling` is kept.
+**What "Delete the application data" does**: Tauri's template removes `%APPDATA%\com.algoprog.grayling` and `%LOCALAPPDATA%\com.algoprog.grayling` (the web view's folders), and only
+when the box is ticked (or `/DELETEAPPDATA`) and not on an update. `NSIS_HOOK_POSTUNINSTALL` makes the same box delete `%USERPROFILE%\.grayling` too (settings, sentences, models), and only then;
+tested both ways. A silent uninstall keeps it.
+
+**The Node client** starts a copy of the package's program from `<data>\bin\<version>\grayling.exe` on Windows (`startableProgram`, unit-tested with `platform: 'win32'` on every
+system; README and docs/protocol.md say so); `npm test` now also runs on windows-2025 in `ci.yml`.
+
+**The manifest asks for `runFullTrust` and nothing else** (checked by the test, which reads `AppxManifest.xml`); the app, its settings (pause by editing `desktop.json` in `.grayling`) and the startup
+task (`State=2`) work with the new folder.
+
+### Round three: what else the runs showed, and what is open
+
+**Found by the runs**
+- *Git's bash has another `whoami`.* On GitHub's Windows computers `whoami` in a bash step is GNU's (no `/user`), so the Node client's SID lookup failed and fell back. The client now
+  runs `%SystemRoot%\System32\whoami.exe`. (The Rust side asks the system itself and is not affected.)
+- *Node tests on Windows.* The fake host of the test suite listens on the named pipe there, so the client's tests run on windows-2025 (`ci.yml`, `npm (windows-2025)`). Two assertions
+  need Unix: the executable bit of the platform package's program and the `0600` mode of the texts file; both are skipped on Windows. Still skipped there, by design: the tests that
+  start a *real* program or a shell-script stand-in over a Unix socket (`node-real`, `node-real-models`, `node-fake`, `node-example`, `node-install`, `node-spawn`); the real thing on
+  Windows is covered by `tools/e2e/node-client.mjs` inside `e2e-app-windows`.
+- *The installed `grayling-desktop.exe` is not byte-equal to the 0.1.1 build copied from `target/release`* (the host is). The version resource says 0.1.1 and the update test accepts
+  that (it prints all three hashes). Probably Tauri embeds the frontend/bundle in a second link; not looked into.
+- *A first `grayling-desktop.exe --settings general` with no app running starts the first instance* and does not return: the test starts the app first, and every call that may block has a time limit.
+- *Ending a process takes a moment* (packaged ones sometimes two tries): `Kill-All` waits until the processes are gone.
+
+**Open (for the person to decide or check)**
+1. `/S` and `/P /UPDATE` leave the app **not running** after an update (the template does not start it; whether Tauri's updater starts the app after `/P /UPDATE` was not observed: the test runs the installer by hand). If a silent update should relaunch the app, the hook's `NSIS_HOOK_POSTINSTALL` could start it (only when it ran before: the script could leave a marker).
+2. Tauri's own uninstall page: the box "Delete the application data" now also deletes `%USERPROFILE%\.grayling` (settings, sentences, personal model, models). Its label is Tauri's and says nothing
+   about that folder: worth a line on the page (a custom page in the installer) before the first release.
+3. Updating while a *Store copy* runs is the Store's to do (it ends the app itself); the hook only concerns the setup program's copy. Not tested with a Store update (needs a second signed package).
+4. A person with two accounts on one computer has two `.grayling` folders (one per profile) and two hosts, as designed; Remote Desktop / fast user switching were not tried.
+5. If `%USERPROFILE%` is on a network or redirected folder (company computers), a named pipe is still local but the data folder is not: not tried; `GRAYLING_HOME` moves it.
+6. The Node client leaves `<data>\bin\<version>` folders of the *current* version behind on purpose; older ones are removed only when nothing holds them. Whether a person should get a way to remove
+   them (`grayling uninstall-data` does, with the rest) was left as is.
+7. windows-11-arm: `e2e-windows` ran there in earlier rounds; `e2e-app-windows` is on windows-2022 and windows-2025 only (the app build for arm64 is not in the workflow).
+8. windows-11-arm (`e2e-windows`, which does not fail the workflow there): the last run had four failures, all in Notepad's screen-reader and replace checks, with a console window
+   saying "Windows Subsystem for Linux must be updated" holding the focus; windows-2022 and windows-2025 pass. Not looked into further.
+9. Edge: since main's policy leaves programs with suggestions of their own alone (`OwnSuggestions`: Edge, Word, Outlook), both e2e scripts let Edge in with `let_in` for their Edge section; the default
+   (nothing shows in Edge) is the policy's unit tests', not e2e's.

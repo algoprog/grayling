@@ -57,6 +57,16 @@ describe('the mock of the contract', () => {
       expect(s.settings).toBeDefined();
     }
     expect((await ask(b, 'set_autostart', { on: false })).autostart).toBe(false);
+    // macOS' own grey words: on until turned off; where there are none (null) nothing changes.
+    expect(scenarioState('ready', 'macos').state.system_predictions).toBe(true);
+    expect(scenarioState('first-mac').state.system_predictions).toBe(true);
+    expect(scenarioState('ready', 'windows').state.system_predictions).toBeNull();
+    expect(scenarioState('first-linux').state.system_predictions).toBeNull();
+    const mac = mockBackend('ready', '');
+    expect((await ask(mac, 'set_system_predictions', { on: false })).system_predictions).toBe(false);
+    expect((await ask(mac, 'set_system_predictions', { on: true })).system_predictions).toBe(true);
+    const win = mockBackend('ready', '?platform=windows');
+    expect((await ask(win, 'set_system_predictions', { on: false })).system_predictions).toBeNull();
     expect((await ask(b, 'learn', { action: 'pause' })).host.status.training.state).toBe('paused');
     expect((await ask(b, 'learn', { action: 'stop' })).host.status.training.state).toBe('idle');
     expect((await ask(b, 'learn', { action: 'forget' })).host.status.model.kind).toBe('base');

@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>once</title>
+<style>
+  body { margin: 0; padding: 24px; font: 20px/1.4 sans-serif; background: #222; color: #eee; }
+  textarea { display: block; width: 640px; height: 110px; margin: 0 0 40px; font: 22px/1.4 sans-serif; background: #111; color: #eee; border: 1px solid #666; }
+</style>
+<textarea id="plain" spellcheck="false" autocomplete="off"></textarea>
+<textarea id="gbox" spellcheck="false" autocomplete="off"></textarea>
+<script type="module">
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (u, o) => { rep({ k: 'fetch', box: 'gbox', what: String(u), data: (() => { try { return JSON.parse(o.body).text.slice(-10); } catch { return ''; } })() }); return realFetch(u, o); };
+  const bare = new URLSearchParams(location.search).has('bare');
+  const queue = [];
+  const flush = () => {
+    if (!queue.length) return;
+    navigator.sendBeacon('/report', JSON.stringify(queue.splice(0)));
+  };
+  setInterval(flush, 50);
+  const rep = (e) => queue.push({ t: Date.now(), ...e });
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = '/pkg/web/style.css';
+  document.head.append(link);
+  for (const id of ['plain', 'gbox']) {
+    const el = document.getElementById(id);
+    const val = () => el.value;
+    el.addEventListener('compositionstart', () => rep({ k: 'composition', box: id, data: '', value: val(), what: 'start' }));
+    el.addEventListener('compositionupdate', (e) => rep({ k: 'composition', box: id, data: e.data, value: val(), what: 'update' }));
+    el.addEventListener('compositionend', (e) => rep({ k: 'composition', box: id, data: '', committed: e.data, value: val(), what: 'end' }));
+    el.addEventListener('input', (e) => rep({ k: 'input', box: id, value: val(), type: e.inputType, data: e.data }));
+    el.addEventListener('keydown', (e) => e.key === 'Tab' && rep({ k: 'tab', box: id, value: val(), prevented: e.defaultPrevented }));
+    el.addEventListener('focus', () => rep({ k: 'focus', box: id }));
+    el.addEventListener('blur', () => rep({ k: 'blur', box: id }));
+  }
+  for (const t of ['mousedown', 'keydown']) document.addEventListener(t, (e) => rep({ k: t, key: e.key, x: e.clientX, y: e.clientY, target: e.target.id || e.target.tagName }), true);
+  // The page's own grey text: what is in `.grayling-grey` (and next to it), by box.
+  const ghost = () => {
+    for (const id of ['gbox']) {
+      const g = [...document.querySelectorAll('.grayling-grey, .grayling-grey-next')].map((n) => n.textContent).join('');
+      if (ghost.last !== g) {
+        ghost.last = g;
+        rep({ k: 'ghost', box: id, data: g, value: document.getElementById(id).value });
+      }
+    }
+  };
+  new MutationObserver(ghost).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  if (!bare) {
+    const { attach } = await import('/pkg/web/index.js');
+    attach(document.getElementById('gbox'), { url: '/api/suggest', warm: () => fetch('/api/warm', { method: 'POST' }), client: 'once-page' });
+  }
+  const boxes = {};
+  for (const id of ['plain', 'gbox']) {
+    const r = document.getElementById(id).getBoundingClientRect();
+    boxes[id] = { x: r.x, y: r.y, w: r.width, h: r.height };
+  }
+  // The window's own offset of the content: the page cannot know it, so the driver adds the window's position.
+  rep({ k: 'layout', boxes, top: window.outerHeight - window.innerHeight, left: 0 });
+  rep({ k: 'ready' });
+</script>

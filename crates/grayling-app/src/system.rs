@@ -103,6 +103,9 @@ pub struct BoxState {
     pub rtl: bool,
     /// Whether text can be typed in it (added: a box that cannot be edited is left alone).
     pub editable: bool,
+    /// The box says that it completes inline by itself (ARIA `autocomplete` `inline` or `both`): it is left alone, so that
+    /// suggestions never show twice in it.
+    pub own_suggestions: bool,
 }
 
 impl BoxState {
@@ -123,6 +126,7 @@ impl BoxState {
             font: None,
             rtl: false,
             editable: true,
+            own_suggestions: false,
         }
     }
 
@@ -253,6 +257,11 @@ pub trait System: Send {
     /// shows nothing and holds no key. Also a typo chip whose word has no rectangle is drawn this way.
     fn draws_without_caret(&self) -> bool {
         false
+    }
+    /// The screens' rectangles, in the units of the boxes' (added): a box outside every one of them is one nobody sees (a web editor's hidden
+    /// input) and is left alone. A system that cannot tell says nothing, and nothing is judged by it.
+    fn screens(&self) -> Vec<Rect> {
+        Vec::new()
     }
     /// Types `text` at the caret, as typing would (so that Undo takes it out).
     fn insert(&mut self, text: &str) -> bool;

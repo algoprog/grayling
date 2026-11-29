@@ -33,6 +33,9 @@ Reading what you type is what a keylogger does, so Grayling is built not to be o
   looks like a number, an address, a link or a password.
 - **Offline.** Models are downloaded once, by a separate process. The part that sees your text opens no connection outside your computer.
 - **One copy.** Apps that use Grayling share one engine, so it never runs twice.
+- **Never twice in a box.** Where a program, a web page or the system already shows grey words of its own (Edge, Word, Outlook, Google
+  Docs, a box that says `aria-autocomplete="inline"`…), Grayling stays out of that box; spreadsheets and boxes nobody can see too. You can
+  let a program in again from the app's Programs page.
 
 [PRIVACY.md](PRIVACY.md) says all of it, with where to look in the code. How the downloads are signed, and by whom:
 [code signing policy](docs/code-signing.md).

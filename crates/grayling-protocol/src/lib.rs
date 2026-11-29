@@ -4,9 +4,11 @@
 #![deny(unsafe_code)]
 
 pub mod client;
+pub mod kept;
 pub mod messages;
 pub mod paths;
 
 pub use client::{Client, ClientError, Options};
+pub use kept::Kept;
 pub use messages::*;
 pub use paths::{Paths, Socket};

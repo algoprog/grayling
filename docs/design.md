@@ -65,9 +65,13 @@ newer host. The protocol has a number; a host serves clients of its own and the 
 1. An app that embeds Grayling *claims* itself while its suggestions are on: the host keeps the claims of connected clients
    (`{apps: [{bundle, exe}]}`) and tells the desktop app, which leaves those programs alone. Hydor's desktop app claims
    `com.hydor.app` / `Hydor`.
-2. A text box drawn by `grayling/web` or `grayling/react` carries the class `grayling-box` while suggestions are on in it.
-   Browsers show a box's class list to accessibility clients (macOS `AXDOMClassList`, UI Automation `ClassName`, AT-SPI
-   `class`), so the desktop app leaves it alone, in any browser, wherever its server runs.
+2. A text box drawn by `grayling/web` or `grayling/react` carries the class `grayling-box` while suggestions are on in it,
+   and says it completes inline by itself: `aria-autocomplete` is `inline` when the page gave none or `none`, `both` when it
+   gave `list` (what the page gave is put back when suggestions are off or the box is detached, and a page that changes it
+   meanwhile is followed). Browsers show a box's class list and ARIA properties to accessibility clients (macOS `AXDOMClassList`,
+   UI Automation `ClassName` and `AriaProperties`, AT-SPI `class` and `autocomplete`), so the desktop app leaves it alone, in
+   any browser, wherever its server runs. The same rule holds for any box that says `aria-autocomplete` `inline` or `both`
+   (`BoxState::own_suggestions`): the page has predictions of its own there.
 3. When a client asked about the same text in the last two seconds (the same last 40 characters before the caret), the
    desktop app leaves that box alone until the focus moves.
 

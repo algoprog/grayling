@@ -556,7 +556,14 @@ go(0);
     $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
     $firefox = @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
     function Chromium-Args([string]$profileName) { return @("--app=$url", "--user-data-dir=`"$(Join-Path $Out $profileName)`"", '--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=900,500', '--window-position=40,40') }
-    if ($edge) { Test-Browser 'edge' $edge '(?i)msedge' (Chromium-Args 'edge-profile') } else { Skip 'edge' 'msedge.exe is not installed' }
+    if ($edge) {
+        # Edge has text prediction of its own, so Grayling leaves it alone by default (policy.rs, OwnSuggestions; its unit tests say so). Here the
+        # person lets it in (`let_in`), and Edge's own prediction is off (the policy above), so that the rest of this section is the browser's text boxes as before.
+        Set-Content -Path (Join-Path $data 'desktop.json') -Value '{"let_in": ["msedge"]}' -Encoding ASCII
+        Start-Sleep -Milliseconds 2500
+        try { Test-Browser 'edge' $edge '(?i)msedge' (Chromium-Args 'edge-profile') }
+        finally { Remove-Item -Path (Join-Path $data 'desktop.json') -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 2500 }
+    } else { Skip 'edge' 'msedge.exe is not installed' }
     if ($chrome) { Test-Browser 'chrome' $chrome '(?i)chrome' (Chromium-Args 'chrome-profile') } else { Skip 'chrome' 'chrome.exe is not installed' }
     if ($firefox) {
         $ffp = Join-Path $Out 'firefox-profile'

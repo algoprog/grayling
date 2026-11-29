@@ -91,6 +91,8 @@ export const ipc = {
   forgetKept: () => act('forget_kept'),
   resetCounts: () => act('reset_counts'),
   setAutostart: (on: boolean) => act('set_autostart', { on }),
+  /** Turns macOS' own grey words (inline predictive text) on or off. */
+  setSystemPredictions: (on: boolean) => act('set_system_predictions', { on }),
   programs: () => call<Program[]>('programs'),
   pickProgram: () => call<{ id: string; name: string } | null>('pick_program'),
   checkUpdate: () => act('check_update'),
