@@ -1,13 +1,12 @@
 //! Stand-ins for the parts that are written apart: each does what it can without them and says "not available yet" where it
-//! cannot. `Parts::standard()` is what the `grayling` program runs on until the real ones land.
+//! cannot. The program itself runs on the real ones (`Parts::standard`, parts.rs); these stay for tests that want one part missing.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use grayling_protocol::messages::*;
 
-use crate::memory::System;
 use crate::seams::*;
 use crate::worker::{Brain, BrainError, BrainLoaded, LoadSpec};
 
@@ -41,7 +40,7 @@ fn env_path(k: &str) -> Option<PathBuf> {
 impl Setup for EnvSetup {
     fn ready(&self) -> Result<SetupPaths, Why> {
         match env_path("GRAYLING_MODEL_DIR") {
-            Some(d) if d.is_dir() => Ok(SetupPaths { model_dir: d, calibration: None, personal: None }),
+            Some(d) if d.is_dir() => Ok(SetupPaths::new(d)),
             Some(d) => Err(Why(format!("GRAYLING_MODEL_DIR ({}) is not a folder", d.display()))),
             None => Err(Why("the small model is not set up (set-up is not available yet: set GRAYLING_MODEL_DIR)".into())),
         }
@@ -165,31 +164,7 @@ impl Learn for NoLearn {
 pub struct NoAdopt;
 
 impl Adopter for NoAdopt {
-    fn adopt(&self, _what: &Adopt) -> Result<Vec<String>, String> {
+    fn adopt(&self, _who: &Who, _what: &Adopt) -> Result<Vec<String>, String> {
         Err("adopting is not available yet".into())
-    }
-}
-
-impl Parts {
-    /// What the `grayling` program is made of until the other parts land: the engine when built with it, set-up from the
-    /// environment, stores in memory, no learning.
-    pub fn standard() -> Parts {
-        Parts {
-            brain: Box::new(|| {
-                #[cfg(feature = "engine")]
-                {
-                    Box::new(crate::real::RealBrain::new())
-                }
-                #[cfg(not(feature = "engine"))]
-                {
-                    Box::new(NoBrain)
-                }
-            }),
-            setup: Arc::new(EnvSetup),
-            store: Arc::new(MemoryStore::new()),
-            learn: Arc::new(NoLearn),
-            adopt: Arc::new(NoAdopt),
-            memory: Arc::new(System),
-        }
     }
 }

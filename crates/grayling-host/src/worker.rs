@@ -26,7 +26,10 @@ pub struct LoadSpec {
     /// The language model's address, when it runs (it may come later: `set_llm`).
     pub llm_url: Option<String>,
     pub threads: usize,
+    /// The app's thresholds at precisions the release's table does not list.
     pub calibration: Option<Calibration>,
+    /// The app's thresholds for the whole-word confidence; none: the confidence is along the decoded tokens (greedy).
+    pub calibration_marg: Option<Calibration>,
 }
 
 /// What a load answers (the engine's `Loaded`).

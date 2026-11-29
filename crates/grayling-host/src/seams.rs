@@ -45,8 +45,27 @@ pub struct Personal {
 pub struct SetupPaths {
     /// The release folder of the small model.
     pub model_dir: PathBuf,
+    /// The app's thresholds at precisions the release's own table does not list.
     pub calibration: Option<Calibration>,
+    /// The app's thresholds for the whole-word confidence, in place of the release's table. `None` (a folder of one's own) means the
+    /// confidence is measured along the decoded tokens (`word_conf` greedy), as the release's table was.
+    pub calibration_marg: Option<Calibration>,
     pub personal: Option<Personal>,
+    /// What the personal model is learnt from: the release's revision, or `dir:<path>` for a folder of one's own.
+    pub base: String,
+}
+
+impl SetupPaths {
+    /// A release folder with nothing else known of it.
+    pub fn new(model_dir: PathBuf) -> SetupPaths {
+        let base = format!("dir:{}", model_dir.display());
+        SetupPaths { model_dir, calibration: None, calibration_marg: None, personal: None, base }
+    }
+
+    /// The release the judged guesses are kept under (`local` for a folder of one's own).
+    pub fn revision(&self) -> &str {
+        if self.base.starts_with("dir:") { "local" } else { &self.base }
+    }
 }
 
 /// llama.cpp's server and the language model's file, found.
@@ -91,6 +110,15 @@ pub trait Setup: Send + Sync + 'static {
     }
     /// Why llama.cpp has no build for this system.
     fn llm_unsupported(&self) -> Option<String> {
+        None
+    }
+    /// There is no language model here at all (a fake set-up): it is shown as off with this text, and never started.
+    fn llm_absent(&self) -> Option<String> {
+        None
+    }
+    /// About how many megabytes setting up downloads (what is missing now), with the language model of `quant` or without it. None:
+    /// not known.
+    fn download_mb(&self, _llm: Option<Quant>) -> Option<u64> {
         None
     }
 }
@@ -151,12 +179,17 @@ pub trait Learn: Send + Sync + 'static {
     fn settings_changed(&self, _old: &Settings, _new: &Settings) {}
     /// The host ends: stop the runs, which save their place.
     fn stop(&self) {}
+    /// A suggestion or a `warm` was asked for: the person is typing (learning waits for them to be quiet).
+    fn requested(&self) {}
+    /// The host's list of processes it keeps (made with the service): a run's process id is kept there.
+    fn attach_procs(&self, _procs: Arc<crate::procs::Procs>) {}
 }
 
 /// Adopting what an earlier Hydor kept for itself, once.
 pub trait Adopter: Send + Sync + 'static {
-    /// What was adopted; an error is the reason it could not (the error `cannot`).
-    fn adopt(&self, what: &Adopt) -> Result<Vec<String>, String>;
+    /// What was adopted, for the client `who` (its counts and judged guesses come to it); an error is the reason it could not (the
+    /// error `cannot`).
+    fn adopt(&self, who: &Who, what: &Adopt) -> Result<Vec<String>, String>;
 }
 
 // ---- the whole -----------------------------------------------------------------------------------------------------------

@@ -55,7 +55,7 @@ fn status_info_and_stop_of_a_running_host() {
     assert!(until(Duration::from_secs(10), || Client::connect(&opts(&paths, "t"), |_| {}).ok()).is_some());
     let (c, out, _) = run(h.path(), &["status"]);
     assert_eq!(c, 0);
-    assert!(out.contains("state:") && out.contains("engine:    0.1.0"), "{out}");
+    assert!(out.contains("Grayling 0.1.0 is waiting") && out.contains("Set up:") && out.contains("Connected:"), "{out}");
     let (c, out, _) = run(h.path(), &["status", "--json"]);
     assert_eq!(c, 0);
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -76,21 +76,27 @@ fn suggest_starts_a_host_and_says_why_there_is_no_suggestion() {
     let h = home();
     let paths = Paths::for_home(h.path()).unwrap();
     let _end = Cleanup(paths.clone());
-    // Nothing is set up here (no model folder), so the answer is the reason.
+    // Nothing is set up here (no model folder, no models of Hydor's to take, and nowhere to download from), so the answer is the reason.
     let o = Command::new(BIN)
         .args(["suggest", "Dear Anna, I hope you are we", "--json", "--wait", "5"])
         .env("GRAYLING_HOME", h.path())
+        .env("XDG_CACHE_HOME", h.path().join("no-cache"))
+        .env("HF_ENDPOINT", "http://127.0.0.1:9")
         .env_remove("GRAYLING_MODEL_DIR")
+        .env_remove("GRAYLING_FAKE")
         .output()
         .unwrap();
     assert_eq!(o.status.code(), Some(1));
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
-    assert_eq!(v["none"], "failed");
-    // The host it started is there, and says what failed.
+    assert!(matches!(v["none"].as_str(), Some("failed" | "starting")), "{v}");
+    // The host it started is there, and says what failed (the download has been tried by now, or is being).
     let c = Client::connect(&opts(&paths, "t"), |_| {}).unwrap();
-    let st = c.state().unwrap().status;
-    assert_eq!(st.state, grayling_protocol::messages::State::Failed);
-    assert!(st.detail.unwrap().contains("set-up is not available yet"));
+    let st = until(Duration::from_secs(20), || {
+        let st = c.state().unwrap().status;
+        (st.state == grayling_protocol::messages::State::Failed).then_some(st)
+    })
+    .expect("the set-up failed");
+    assert!(st.detail.is_some_and(|d| !d.is_empty()));
     c.stop().unwrap();
 }
 

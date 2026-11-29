@@ -355,6 +355,7 @@ impl Service {
             }
         });
         svc.learn.bind(Arc::new(Hooks(Arc::downgrade(&svc))));
+        svc.learn.attach_procs(svc.procs.clone());
         svc
     }
 
@@ -548,6 +549,9 @@ impl Service {
         if matches!(l.state, LlmState::Ready | LlmState::Starting | LlmState::Failed | LlmState::Memory) {
             return l;
         }
+        if let Some(why) = self.setup.llm_absent() {
+            return LlmStatus::with(LlmState::Off, why);
+        }
         if s.llm == LlmMode::Off {
             return LlmStatus::with(LlmState::Off, "Turned off in the settings");
         }
@@ -576,6 +580,21 @@ impl Service {
         )
     }
 
+    /// What setting up downloads, as the waiting text says it: "about 1.2 GB", or "about 0.3 GB" without the language model (turned
+    /// off, no build of llama.cpp for this system, or a computer too small for it).
+    fn download_text(&self, s: &Settings) -> String {
+        let with_llm = self.setup.llm_absent().is_none()
+            && s.llm != LlmMode::Off
+            && self.setup.llm_unsupported().is_none()
+            && !(s.llm == LlmMode::Auto && self.total_mb().is_some_and(|t| t < LLM_TOTAL_MB));
+        let quant = if with_llm { Some(s.quant) } else { None };
+        match self.setup.download_mb(quant) {
+            Some(m) => format!("about {:.1} GB", (m as f64 / 1024.0 * 10.0).round() / 10.0),
+            None if with_llm => "about 1.2 GB".to_string(),
+            None => "about 0.3 GB".to_string(),
+        }
+    }
+
     fn status_for(&self, who: &Who, s: &Settings) -> Status {
         let (usage, thresholds) = self.store.usage(who);
         let kept = self.store.kept_count();
@@ -598,7 +617,7 @@ impl Service {
             if used {
                 (State::SettingUp, Some("Getting ready".into()))
             } else {
-                (State::Waiting, Some("Sets itself up the first time you type in a text box (it downloads about 1.2 GB)".into()))
+                (State::Waiting, Some(format!("Sets itself up the first time you type in a text box (it downloads {})", self.download_text(s))))
             }
         } else {
             let detail = if g.loaded.is_some() {
@@ -697,6 +716,7 @@ impl Service {
             llm_url: if self.llama.running() { self.llama.url() } else { None },
             threads: engine_threads(s),
             calibration: paths.calibration.clone(),
+            calibration_marg: paths.calibration_marg.clone(),
         }
     }
 
@@ -905,7 +925,12 @@ impl Service {
     pub fn kick_llm(&self) {
         let epoch = {
             let mut g = self.lock();
-            if g.llm_starting || g.settings.llm == LlmMode::Off || self.llama.running() || self.llama.is_starting() {
+            if g.llm_starting
+                || g.settings.llm == LlmMode::Off
+                || self.llama.running()
+                || self.llama.is_starting()
+                || self.setup.llm_absent().is_some()
+            {
                 return;
             }
             g.llm_starting = true;
@@ -1127,13 +1152,23 @@ impl Service {
                 self.send_claims();
                 Reply::done()
             }
-            Request::Adopt(a) => match self.adopt.adopt(&a) {
-                Ok(done) => {
-                    self.changed();
-                    Reply::ok(json!({ "adopted": done }))
+            Request::Adopt(a) => {
+                let before = self.lock().settings.clone();
+                match self.adopt.adopt(&who, &a) {
+                    Ok(done) => {
+                        // What was adopted may be settings (the store has them now) and a personal model (loaded when it is not the one in use).
+                        let now = self.store.settings();
+                        if now != before {
+                            self.lock().settings = now.clone();
+                            self.settings_applied(&before, &now);
+                        }
+                        self.check_reload();
+                        self.changed();
+                        Reply::ok(json!({ "adopted": done }))
+                    }
+                    Err(why) => Reply::err(WireError::cannot(why)),
                 }
-                Err(why) => Reply::err(WireError::cannot(why)),
-            },
+            }
             Request::Info => Reply::ok(self.info()),
             Request::Stop => {
                 log::line("stop asked");
@@ -1236,6 +1271,7 @@ impl Service {
             return;
         }
         self.mark_used();
+        self.learn.requested();
         if self.lock().loaded.is_some() {
             self.worker.touch();
             self.llama.touch();
@@ -1266,6 +1302,7 @@ impl Service {
             return none("off");
         }
         self.mark_used();
+        self.learn.requested();
         if self.elsewhere(who, &req.text) {
             return none("elsewhere");
         }
@@ -1344,7 +1381,13 @@ impl Service {
         }
         self.store.save_settings(&next).map_err(|e| WireError::new(code::FAILED, format!("the settings could not be kept: {e}")))?;
         self.lock().settings = next.clone();
-        self.learn.settings_changed(&before, &next);
+        self.settings_applied(&before, &next);
+        Ok(())
+    }
+
+    /// What a change of the settings (already kept) does: learning hears of it, the language model starts again, the engine loads again.
+    fn settings_applied(&self, before: &Settings, next: &Settings) {
+        self.learn.settings_changed(before, next);
         if next.threads != before.threads {
             self.llm_gen_bump();
             self.llama.stop(None, LlmState::Off);
@@ -1362,7 +1405,6 @@ impl Service {
             }
         }
         self.changed();
-        Ok(())
     }
 
     fn llm_gen_bump(&self) {
