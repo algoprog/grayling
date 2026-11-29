@@ -1,0 +1,1 @@
+{"features": ["llm_entropy", "llm_maxp", "slm_entropy", "slm_maxp", "slm_unk", "log1p_pos", "word_start"], "w": [-0.5, 0.1, 0.4, -0.1, 0.0, 0.0, 0.1], "b": 0.2, "mu": [3.0, 0.4, 3.0, 0.4, 0.0, 1.0, 1.0], "sd": [2.0, 0.3, 2.0, 0.3, 1.0, 1.0, 1.0], "meta": {}}

@@ -1,0 +1,1 @@
+{"slm": {"arch": "tf", "vocab": 90, "d": 24, "n_layers": 3, "ffn": 48, "heads": 4, "kv_heads": 1, "kernel": 3, "window": 0, "sandwich": false, "qk_norm": true, "rotary": 1.0, "rope_theta": 10000.0, "max_len": 128, "norm_eps": 1e-05, "emb_rank": 0}}
