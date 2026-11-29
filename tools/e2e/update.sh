@@ -402,6 +402,7 @@ say "update test: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then
   say "--- app.log"; head -30 "$HOME_DIR/app.log" 2>/dev/null
   say "--- app.out"; head -30 "$W/app.out" 2>/dev/null
+  say "--- host.log"; tail -30 "$HOME_DIR/host.log" 2>/dev/null
   say "--- server.log"; tail -20 "$W/server.log" 2>/dev/null
   say "--- holder.log"; cat "$W/holder.log" 2>/dev/null
   exit 1

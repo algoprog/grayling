@@ -102,11 +102,14 @@ impl HostConn {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(c) = self.client().filter(|c| !c.is_closed()) {
             let began = std::time::Instant::now();
-            let limit = Duration::from_secs(1);
-            // The loop's own connection was closed a moment ago, and the host may not have seen it end yet: one more try.
-            if matches!(c.stop_if_alone(limit), Ok(false)) && began.elapsed() < Duration::from_millis(600) {
+            let budget = Duration::from_secs(1);
+            // The loop's own connection was closed a moment ago, and the host may not have seen it end yet (a named pipe on Windows is slower
+            // to tell than a socket): ask again while the host says it is not alone, within the second.
+            while let Ok(false) = c.stop_if_alone(budget.saturating_sub(began.elapsed()).max(Duration::from_millis(100))) {
+                if began.elapsed() + Duration::from_millis(200) >= budget {
+                    break;
+                }
                 std::thread::sleep(Duration::from_millis(150));
-                let _ = c.stop_if_alone(limit.saturating_sub(began.elapsed()).max(Duration::from_millis(100)));
             }
         }
         self.shutdown();

@@ -26,9 +26,9 @@ esac
 b="apps/desktop/src-tauri/target/$target/$profile/bundle"
 [ -n "${CARGO_TARGET_DIR:-}" ] && b="$CARGO_TARGET_DIR/$target/$profile/bundle"
 case "$(uname -s)" in
-  Linux) cp "$b"/appimage/*.AppImage "$out/Grayling.AppImage" ;;
+  Linux) cp "$b"/appimage/*"_${version}_"*.AppImage "$out/Grayling.AppImage" ;;
   Darwin)
-    cp "$b"/dmg/*.dmg "$out/Grayling.dmg"
+    cp "$b"/dmg/*"_${version}_"*.dmg "$out/Grayling.dmg"
     tar -czf "$out/Grayling.app.tar.gz" -C "$b/macos" Grayling.app ;;
 esac
 ls -la "$out"

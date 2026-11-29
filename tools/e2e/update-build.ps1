@@ -32,6 +32,8 @@ try {
 } finally { Pop-Location }
 $b = Join-Path $root "apps/desktop/src-tauri/target/$target/release/bundle/nsis"
 if ($env:CARGO_TARGET_DIR) { $b = Join-Path $env:CARGO_TARGET_DIR "$target/release/bundle/nsis" }
-$setup = Get-ChildItem $b -Filter '*-setup.exe' | Select-Object -First 1
+# (The folder keeps the setup program of the build before: this version's is the one to take.)
+$setup = Get-ChildItem $b -Filter "*_${Version}_*-setup.exe" | Select-Object -First 1
+if (-not $setup) { throw "no setup program for $Version in $b" }
 Copy-Item $setup.FullName (Join-Path $Out 'Grayling-setup.exe')
 Get-ChildItem $Out

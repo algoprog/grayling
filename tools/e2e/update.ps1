@@ -216,7 +216,7 @@ function Finish {
   Say ''
   Say "update test: $($script:Pass) passed, $($script:Fail) failed"
   if ($script:Fail -gt 0) {
-    foreach ($f in @((Join-Path $HomeDir 'app.log'), (Join-Path $W 'server.log'), (Join-Path $W 'holder.log'))) {
+    foreach ($f in @((Join-Path $HomeDir 'app.log'), (Join-Path $HomeDir 'host.log'), (Join-Path $W 'server.log'), (Join-Path $W 'holder.log'))) {
       Say "--- $f"
       if (Test-Path $f) { Get-Content $f -TotalCount 40 }
     }
