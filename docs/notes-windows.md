@@ -211,7 +211,7 @@ What the runs showed:
   It offers "Leave out <program>" for whatever was in front (on the runner `SystemPropertiesPerformance`).
 * **Memory** (private bytes; the fake host has no model): the hidden app at rest 4.7–5.1 MB, its host 1.6–1.7 MB, 10–11 MB after typing for 20 s; with the
   settings window open 107–110 MB in 8 processes (six `msedgewebview2` processes carry 95 MB of that, as WebView2 does). **CPU**: 0 to 0.08 % of one
-  core idle for 60 s; typing a key every 60 ms: the app 4.2 % (windows-2022) and 10.6 % (windows-2025) of a core, the host 0.1–0.4 %. Each key costs a read
+  core idle for 60 s; typing a key every 60 ms: the app 0.2–4 % (windows-2022; it varied between runs) and 10–13 % (windows-2025) of a core, the host 0.1–0.4 %. Open: why 2025 costs more per key (its reads are the cheaper ones, 5 ms; the Direct2D device-context target draws in software, and each draw makes text formats, layouts and brushes anew: to be profiled). Each key costs a read
   (5–9 ms on 2025) and a draw; the read's UI Automation calls about the box (control type, class, patterns, the classes round it) are now asked once a
   second and not for every read, and an unchanged frame is not drawn twice.
 * **Windows 11's Notepad has autocorrect**: it corrected the typo itself before Tab or Esc could act. The test reports that as skipped for that program.
@@ -229,5 +229,5 @@ started from outside the package (access denied), so `grayling stop` and `--quit
 take the focus; the script closes them and checks the focus before each test). Its text box is a `Document` of class **`RichEditD2DPT`** (inside `NotepadTextBox`) with a TextPattern and a caret range; it is
 read as a RichEdit: `caret=range`, the font Calibri/Segoe, and `edit_kind("RichEditD2DPT")` is a RichEdit (Microsoft documents the Rich Edit control's UI Automation provider and its D2D
 variant `RichEditD2DPT`; messages such as `EM_GETSEL` are used only where the text has no line end before the caret, UI Automation first). The caret rectangle is 34 px tall for a 14.7 px font (the paragraph spacing is
-below the line), which the baseline rule handles as for WordPad. Grey text, chips, Tab and replacing worked there (175 of 176 checks; the other is the autocorrect above).
+below the line), which the baseline rule handles as for WordPad. Grey text, chips, Tab and replacing worked there (164–175 of 170–176 checks in three runs; the failures were the program's autocorrect and focus taken by other windows during Edge's and Notepad's tests, not the same ones twice).
 Open: x64 Windows 11 desktop (the arm runner runs x64 programs emulated; the harness was built for aarch64).
