@@ -196,6 +196,8 @@ function Start-App([string]$extra = '--hidden') {
 function Quit-App([string]$exe = '') {
     if ($exe -eq '') { $exe = $app }
     [void](Run-Limited $exe @('--quit') 15)
+    # `--quit` comes back only when the copy that ran has ended (the installer's hooks go on to replace the file at once).
+    $script:QuitCameBackGone = (@(Get-Process -Name grayling-desktop -ErrorAction SilentlyContinue).Count -eq 0)
     $t0 = Get-Date
     while (((Get-Date) - $t0).TotalSeconds -lt 20) {
         if (@(App-Procs | Where-Object { $_.ProcessName -ne 'grayling' }).Count -eq 0) { return $true }
@@ -207,7 +209,11 @@ function Quit-App([string]$exe = '') {
 # The engine host ends when asked (the app's own installer asks it before it replaces or removes the program).
 function Stop-Host([string]$exe = '') {
     if ($exe -eq '') { $exe = $host_ }
-    if (Test-Path $exe) { [void](Run-Limited $exe @('stop') 15) }
+    $had = @(Get-Process -Name grayling -ErrorAction SilentlyContinue).Count -gt 0
+    if (Test-Path $exe) { [void](Run-Limited $exe @('stop', '--wait') 20) }
+    # `stop --wait` comes back only when the host's process has ended.
+    $script:StopCameBackGone = (@(Get-Process -Name grayling -ErrorAction SilentlyContinue).Count -eq 0)
+    if ($had) { Check 'grayling stop --wait: the host had ended when it came back' $script:StopCameBackGone 'the host still runs' }
     $t0 = Get-Date
     while (((Get-Date) - $t0).TotalSeconds -lt 15) {
         if (@(Get-Process -Name grayling -ErrorAction SilentlyContinue).Count -eq 0) { return $true }
@@ -363,6 +369,7 @@ try {
     Tray-Menu-Shot 'tray-menu-welcome'
     $quit = Quit-App
     Check 'the app quits (no process of the app or its web view is left)' $quit 'still running'
+    Check 'grayling-desktop --quit: it came back when the copy had ended' $script:QuitCameBackGone 'the copy still ran when --quit came back'
     if (-not $quit) { Dump-Diag 'the app did not quit' }
     [void](Stop-Host)
 
