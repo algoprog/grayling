@@ -59,6 +59,138 @@ pub fn terminate(pid: u32) -> bool {
     }
 }
 
+/// Makes a child the host starts end when the host ends, however that comes (SIGKILL, a crash, the power of a service manager that
+/// kills only the main process): on Linux the kernel sends it SIGKILL when its parent dies. (macOS has no such thing: what the host
+/// leaves there is ended by the next host, `Procs::reap`; Windows: [`bind_to_host`].)
+#[cfg(target_os = "linux")]
+pub fn die_with_host(cmd: &mut tokio::process::Command) {
+    #[allow(unsafe_code)]
+    // SAFETY: only async-signal-safe calls between fork and exec (prctl, getppid, _exit); the parent that is asked about is this host.
+    unsafe {
+        let host = libc::getpid();
+        cmd.pre_exec(move || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0);
+            // (The host may have gone between the fork and here.)
+            if libc::getppid() != host {
+                libc::_exit(1);
+            }
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn die_with_host(_cmd: &mut tokio::process::Command) {}
+
+/// Where the kernel cannot end the llama-server with the host (macOS: there is no `PR_SET_PDEATHSIG`): a guard, a small process of its own
+/// (`grayling __llama-guard HOST LLAMA`, in a group of its own, so that it stays when the host is killed) that ends the llama-server
+/// when the host has gone, and itself when the llama-server has.
+pub fn guard_llama(llama: u32) {
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+        if let Ok(me) = std::env::current_exe() {
+            let _ = Command::new(me)
+                .arg("__llama-guard")
+                .arg(std::process::id().to_string())
+                .arg(llama.to_string())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn();
+        }
+    }
+    #[cfg(not(all(unix, not(target_os = "linux"))))]
+    let _ = llama;
+}
+
+/// The guard's work (`grayling __llama-guard HOST LLAMA`): every half second, end when the llama-server is gone (or its pid is another
+/// program's now); when the host is gone, kill the llama-server and end. `poll` is for tests.
+pub fn run_llama_guard(host: u32, llama: u32, poll: Duration) -> i32 {
+    #[cfg(unix)]
+    {
+        let first = command_line(llama);
+        let gone = |pid: u32, was: &Option<String>| !alive(pid) || (was.is_some() && command_line(pid) != *was);
+        let host_line = command_line(host);
+        loop {
+            std::thread::sleep(poll);
+            if gone(llama, &first) {
+                return 0;
+            }
+            // A host that is a zombie (killed, its parent has not looked yet) is gone too: its command line is empty.
+            if gone(host, &host_line) || (host_line.is_some() && command_line(host).is_none_or(|l| l.trim().is_empty())) {
+                kill(llama);
+                return 0;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (host, llama, poll);
+        0
+    }
+}
+
+/// Windows: puts a child in a job that ends it when the host's last handle to the job closes (the host's end, however it comes).
+pub fn bind_to_host(pid: u32) {
+    #[cfg(windows)]
+    {
+        use std::sync::OnceLock;
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, SetInformationJobObject,
+        };
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
+        struct Job(HANDLE);
+        // SAFETY: a job handle is a number the system keeps; any thread may use it.
+        #[allow(unsafe_code)]
+        unsafe impl Send for Job {}
+        #[allow(unsafe_code)]
+        unsafe impl Sync for Job {}
+        #[allow(unsafe_code)]
+        fn make() -> Option<Job> {
+            // SAFETY: a new job object with the one limit set; the handle is kept for the life of the process (its closing is the point).
+            unsafe {
+                let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if h.is_null() {
+                    return None;
+                }
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    h,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const _,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+                if ok == 0 {
+                    CloseHandle(h);
+                    return None;
+                }
+                Some(Job(h))
+            }
+        }
+        static JOB: OnceLock<Option<Job>> = OnceLock::new();
+        let job = JOB.get_or_init(make);
+        if let Some(Job(h)) = job {
+            #[allow(unsafe_code)]
+            // SAFETY: a handle to the child opened for the job's use only, and closed.
+            unsafe {
+                let p = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+                if !p.is_null() {
+                    AssignProcessToJobObject(*h, p);
+                    CloseHandle(p);
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = pid;
+}
+
 /// Ends a process outright.
 pub fn kill(pid: u32) -> bool {
     #[cfg(unix)]

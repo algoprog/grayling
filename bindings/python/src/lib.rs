@@ -350,9 +350,10 @@ fn program_version(program: &Path) -> Option<String> {
 /// with the same JSON as `Engine`, from whatever thread asks, and can start the host (the `grayling` program) when it is not running.
 #[pyclass(module = "grayling")]
 struct Client {
-    inner: grayling_protocol::Client,
+    live: std::sync::Arc<grayling_protocol::Kept>,
 }
 
+/// (The connection is `grayling_protocol::Kept`: it connects again by itself when the host goes.)
 fn answer(py: Python<'_>, mut v: Value) -> PyResult<Py<PyAny>> {
     if let Value::Object(m) = &mut v {
         m.remove("id");
@@ -362,7 +363,7 @@ fn answer(py: Python<'_>, mut v: Value) -> PyResult<Py<PyAny>> {
 
 impl Client {
     fn call(&self, py: Python<'_>, op: &str, fields: Value) -> PyResult<Value> {
-        py.detach(|| self.inner.request(op, fields)).map_err(|e| client_error(py, e))
+        py.detach(|| self.live.request(op, fields)).map_err(|e| client_error(py, e))
     }
 }
 
@@ -422,7 +423,7 @@ impl Client {
             }
         });
         match made {
-            Ok(inner) => Ok(Client { inner }),
+            Ok(inner) => Ok(Client { live: grayling_protocol::Kept::new(inner) }),
             Err((e, no_program)) => {
                 let hint = if no_program {
                     " (no `grayling` program was found to start it: install it, or put its path in GRAYLING_BIN)"
@@ -545,19 +546,20 @@ impl Client {
     /// What the host said in hello: `{"protocol": 1, "engine": "0.1.0", "pid": 4711}`.
     #[getter]
     fn host(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let h = self.inner.host();
+        let c = self.live.current();
+        let h = c.host();
         from_json(py, &json!({ "protocol": h.protocol, "engine": h.engine, "pid": h.pid }))
     }
 
     /// Whether the connection has ended.
     #[getter]
     fn closed(&self) -> bool {
-        self.inner.is_closed()
+        self.live.current().is_closed()
     }
 
-    /// Ends the connection (the host goes on).
+    /// Ends the connection for good (the host goes on, and is not connected to again).
     fn close(&self) {
-        self.inner.close();
+        self.live.close();
     }
 
     fn __enter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
@@ -566,13 +568,14 @@ impl Client {
 
     #[pyo3(signature = (*_exc))]
     fn __exit__(&self, _exc: &Bound<'_, pyo3::types::PyTuple>) -> bool {
-        self.inner.close();
+        self.close();
         false
     }
 
     fn __repr__(&self) -> String {
-        let h = self.inner.host();
-        format!("<grayling.Client host pid {} engine {}{}>", h.pid, h.engine, if self.inner.is_closed() { " closed" } else { "" })
+        let c = self.live.current();
+        let h = c.host();
+        format!("<grayling.Client host pid {} engine {}{}>", h.pid, h.engine, if c.is_closed() { " closed" } else { "" })
     }
 }
 

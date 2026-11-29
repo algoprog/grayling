@@ -115,14 +115,11 @@ export function resolvePaths(facts: PathFacts, env: (name: string) => string | u
 
 let sid: string | undefined;
 
-/** Windows' own `whoami.exe`: not the first one on the PATH (Git's bash has a `whoami` of its own that takes no `/user`). */
-function whoamiPath(): string {
-  const root = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? process.env.windir;
-  return root ? `${root}\\System32\\whoami.exe` : 'whoami';
-}
+/** Windows' own `whoami.exe`, not the first `whoami` of the PATH (the one of Git's tools, which comes first in a Git Bash, takes other arguments). */
+const systemWhoami = (): string => `${(process.env.SystemRoot || process.env.windir || 'C:\\Windows').replace(/[\\/]+$/, '')}\\System32\\whoami.exe`;
 
 /** The user's SID (Windows), once: from `whoami /user /fo csv /nh`, which prints `"DOMAIN\name","S-1-5-21-…"`. */
-export function windowsSid(run: () => string = () => execFileSync(whoamiPath(), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 })): string {
+export function windowsSid(run: () => string = () => execFileSync(systemWhoami(), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 })): string {
   if (sid) return sid;
   let out: string;
   try {

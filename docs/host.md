@@ -56,6 +56,11 @@ protocol, the queue, the stores (in `GRAYLING_HOME`), settings, counts, kept wor
   `seperate`, `occured`, `untill`, `tommorow`, `wich`, `adress`, `goverment`, `beleive`, `accomodate`), a capital letter kept;
 - a word with letters after the caret is left alone (unless `apart`).
 
+For tests of the language model's process as well (the engine host never runs twice, nor its llama-server): with `GRAYLING_LLAMA_SERVER` and
+`GRAYLING_GGUF` both set to files, the status says the language model is on and the host starts the program named `llama-server` as it
+would start llama-server (`--port`, health): a copy of the `grayling` program under that name answers `{"status":"ok"}` on the port and
+does nothing else (`fake.rs`, `cli.rs`). tools/e2e/once.mjs counts these.
+
 The first request starts the load (answered `starting`, as ever); `grayling setup` says there is nothing to set up.
 
 ## The command line
@@ -86,7 +91,13 @@ download failed), 2 not understood, 3 `serve --or-fail` found another host.
   with `GRAYLING_HOME` set to them.
 - `grayling serve` ignores SIGHUP (a host started by hand in a terminal survives it closing), and a client starts it in a session of its own
   (`setsid`; Windows: detached, no console window).
-- Tests only: `GRAYLING_TEST_VERSION` replaces the version in hello; `GRAYLING_TEST_TIMINGS=name=ms,…` shortens the waits (`timings` in service.rs).
+- The llama-server ends with the host, however the host ends: Linux asks the kernel to kill it with its parent (`PR_SET_PDEATHSIG`), Windows
+  puts it in a job that ends it when the host's last handle closes. macOS has neither: what a killed host leaves there is ended by the next
+  host (`pids.json`), and stays while no client starts one (an idle `llama-server`, at most one: a second host cannot start while the
+  first one's lock is held).
+- `grayling try` is a client of the host like any other (a command line `cli`; it connects again by itself when the host is replaced or
+  killed, as the Python client does: `grayling_protocol::Kept`); `try --fake` is its own small brain.
+- Tests only: `GRAYLING_TEST_VERSION` replaces the version in hello; `GRAYLING_TEST_TIMINGS=name=ms,…` shortens the waits (`timings` in service.rs; among them `elsewhere_wait` (120 ms) and `box_active` (5 s) of the input method's wait for a box in use).
 
 ## Tests
 

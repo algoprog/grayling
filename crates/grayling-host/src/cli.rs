@@ -81,6 +81,10 @@ fn help_of(cmd: &str) -> Option<&'static str> {
 }
 
 pub fn main() -> ExitCode {
+    // A copy of this program named `llama-server` is the stand-in for it in end-to-end tests (docs/host.md; the host starts it with a short environment, so only the name tells).
+    if crate::fake::is_llama_standin() {
+        return crate::fake::llama_standin(std::env::args().skip(1).collect());
+    }
     run(std::env::args().skip(1).collect())
 }
 
@@ -88,6 +92,17 @@ pub fn run(args: Vec<String>) -> ExitCode {
     let rest = args.get(1..).unwrap_or(&[]);
     let cmd = args.first().map(String::as_str);
     // `fetch` is the child the host's downloads run in (hidden): its stdin and stdout are a protocol, nothing else may be printed.
+    // `__llama-guard HOST LLAMA` (hidden): ends the llama-server when the host has gone, where the kernel does not (macOS).
+    if cmd == Some("__llama-guard") {
+        let n = |i: usize| rest.get(i).and_then(|s| s.parse::<u32>().ok());
+        return match (n(0), n(1)) {
+            (Some(h), Some(l)) => {
+                let code = crate::procs::run_llama_guard(h, l, Duration::from_millis(500));
+                if code == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
+            }
+            _ => ExitCode::from(2),
+        };
+    }
     if cmd == Some("fetch") {
         return grayling_fetch::run_fetch(std::io::stdin(), std::io::stdout());
     }
