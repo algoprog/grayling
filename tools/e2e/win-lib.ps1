@@ -319,6 +319,82 @@ public static class Ink {
 }
 '@
 
+
+# The display's scale (Settings -> Display -> Scale), the way the Settings page sets it: DisplayConfigSetDeviceInfo with the packet type -4 that the page uses
+# (not in the headers; the steps are relative to the recommended one). Windows tells programs of the change (WM_DPICHANGED), as when a person does it.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class DpiScale {
+    [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint np, out uint nm);
+    [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint np, byte[] paths, ref uint nm, byte[] modes, IntPtr topo);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(byte[] packet);
+    [DllImport("user32.dll")] static extern int DisplayConfigSetDeviceInfo(byte[] packet);
+    static readonly int[] Steps = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
+
+    static byte[] Packet(int type, int size, byte[] path) {
+        byte[] p = new byte[size];
+        BitConverter.GetBytes(type).CopyTo(p, 0); BitConverter.GetBytes(size).CopyTo(p, 4);
+        Array.Copy(path, 0, p, 8, 8);      // the source's adapter
+        Array.Copy(path, 8, p, 16, 4);     // the source's id
+        return p;
+    }
+
+    static string First(out byte[] path) {
+        path = null;
+        uint np, nm;
+        int r = GetDisplayConfigBufferSizes(2, out np, out nm);
+        if (r != 0) return "GetDisplayConfigBufferSizes " + r;
+        byte[] paths = new byte[72 * np], modes = new byte[64 * nm];
+        r = QueryDisplayConfig(2, ref np, paths, ref nm, modes, IntPtr.Zero);
+        if (r != 0 || np == 0) return "QueryDisplayConfig " + r + " paths " + np;
+        path = new byte[72]; Array.Copy(paths, 0, path, 0, 72);
+        return null;
+    }
+
+    // "min,current,max" of the first display's scale as steps from the recommended one, with the recommended one's index; or why not.
+    public static string Info() {
+        byte[] path; string why = First(out path);
+        if (why != null) return why;
+        byte[] g = Packet(-3, 32, path);
+        int r = DisplayConfigGetDeviceInfo(g);
+        if (r != 0) return "DisplayConfigGetDeviceInfo " + r;
+        int min = BitConverter.ToInt32(g, 20), cur = BitConverter.ToInt32(g, 24), max = BitConverter.ToInt32(g, 28);
+        int rec = -min;
+        return min + "," + cur + "," + max + " (recommended " + Steps[Math.Max(0, Math.Min(rec, Steps.Length - 1))] + " %, now " + Steps[Math.Max(0, Math.Min(rec + cur, Steps.Length - 1))] + " %, up to " + Steps[Math.Max(0, Math.Min(rec + max, Steps.Length - 1))] + " %)";
+    }
+
+    // Sets the scale in percent; "ok" or why not.
+    public static string Set(int percent) {
+        byte[] path; string why = First(out path);
+        if (why != null) return why;
+        byte[] g = Packet(-3, 32, path);
+        int r = DisplayConfigGetDeviceInfo(g);
+        if (r != 0) return "DisplayConfigGetDeviceInfo " + r;
+        int min = BitConverter.ToInt32(g, 20), max = BitConverter.ToInt32(g, 28), rec = -min;
+        int idx = Array.IndexOf(Steps, percent);
+        if (idx < 0) return "not a step: " + percent;
+        int rel = idx - rec;
+        if (rel < min || rel > max) return "refused: " + percent + " % is not offered here (up to " + Steps[Math.Min(rec + max, Steps.Length - 1)] + " %)";
+        byte[] s = Packet(-4, 24, path);
+        BitConverter.GetBytes(rel).CopyTo(s, 20);
+        r = DisplayConfigSetDeviceInfo(s);
+        return r == 0 ? "ok" : "DisplayConfigSetDeviceInfo " + r;
+    }
+}
+'@
+
+# The scale of what the tests draw (1.0 at 100 %): where a check looks for things that scale (a chip's padding).
+$script:UiScale = 1.0
+function Set-DpiScale([int]$percent) {
+    $r = [DpiScale]::Set($percent)
+    if ($r -ne 'ok') { $script:DpiWhy = $r; return $false }
+    Start-Sleep -Seconds 3
+    $script:UiScale = $percent / 100.0
+    return $true
+}
+
 # The pictures need real pixels.
 [Win]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 
@@ -553,7 +629,8 @@ function Check-ChipLetters([string]$name, $chip) {
         $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
         $mid = $cy + [int]($ch / 2)
         # the word: after the bar and the padding, before the key cap (about 52 px with its gap and padding)
-        $res = [Ink]::Contrast($bmp, $x0, $y0, $cx + 10 + 14, $cx + $cw - 10 - 52, $mid - 8, $mid + 8)
+        $k = $script:UiScale
+        $res = [Ink]::Contrast($bmp, $x0, $y0, $cx + [int](24 * $k), $cx + $cw - [int](62 * $k), $mid - [int](8 * $k), $mid + [int](8 * $k))
         $script:Shots++
         $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
         $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()

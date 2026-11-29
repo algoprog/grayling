@@ -50,16 +50,17 @@ pub fn line_from_family(family: &str, em_px: f64) -> Option<LineFont> {
     line_of(&lf)
 }
 
-/// The control's own font, if it says (`WM_GETFONT`, then `GetObject` on that handle: not every Windows gives another program's).
-pub fn control_logfont(hwnd: HWND) -> Option<LOGFONTW> {
-    let h = crate::win::com::send_plain(hwnd, WM_GETFONT, 0, 0, 120)?;
+/// The control's own font, if it says (`WM_GETFONT`, then `GetObject` on that handle: not every Windows gives another program's), and what
+/// happened, for a fact.
+pub fn control_logfont(hwnd: HWND) -> (Option<LOGFONTW>, String) {
+    let Some(h) = crate::win::com::send_plain(hwnd, WM_GETFONT, 0, 0, 120) else { return (None, "WM_GETFONT did not answer".into()) };
     if h == 0 {
-        return None;
+        return (None, "WM_GETFONT gave no font (the system's)".into());
     }
     let mut lf = LOGFONTW::default();
     // SAFETY: GetObjectW writes at most the size we give into `lf`; a handle that is not a font of ours or is stale gives 0.
     let n = unsafe { GetObjectW(HGDIOBJ(h as *mut _), std::mem::size_of::<LOGFONTW>() as i32, Some(&mut lf as *mut LOGFONTW as *mut _)) };
-    (n > 0 && lf.lfHeight != 0).then_some(lf)
+    if n > 0 && lf.lfHeight != 0 { (Some(lf), String::new()) } else { (None, format!("GetObject({h:#x}) gave {n}")) }
 }
 
 /// The face name of a LOGFONTW.

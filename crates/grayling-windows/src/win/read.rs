@@ -274,6 +274,7 @@ struct Got {
 impl Worker {
     /// The box with the focus, now; `None` when there is none to read.
     pub fn read_box(&mut self) -> Option<BoxState> {
+        let t_focus = std::time::Instant::now();
         // SAFETY: COM call on the automation object this thread owns.
         let el = match unsafe { self.auto.GetFocusedElement() } {
             Ok(e) => e,
@@ -339,8 +340,9 @@ impl Worker {
             self.fact_once(&format!("focus {kind} not-a-text-box"));
             return None;
         }
+        crate::win::perf::R_FOCUS.add(t_focus.elapsed());
         // The text.
-        let got = self.read_text(&el, &cls, focus_hwnd);
+        let got = crate::win::perf::R_TEXT.time(|| self.read_text(&el, &cls, focus_hwnd));
         let Some(got) = got else {
             self.ctx = None;
             self.fact_once(&format!("focus {kind} no-text-source"));
@@ -354,15 +356,18 @@ impl Worker {
         b.rtl = is_rtl_text(&w.before.text);
         // Bounds.
         // SAFETY: COM call on an element we hold.
-        b.bounds = unsafe { el.CurrentBoundingRectangle().ok() }.map(|r| rect_of(&r)).filter(|r| r.w > 0.0 && r.h > 0.0);
+        b.bounds = crate::win::perf::R_BOUNDS
+            .time(|| unsafe { el.CurrentBoundingRectangle().ok() })
+            .map(|r| rect_of(&r))
+            .filter(|r| r.w > 0.0 && r.h > 0.0);
         // The caret.
-        let (caret, how) = self.caret_of(got.anchor.as_ref(), w, b.bounds.as_ref(), gti.as_ref());
+        let (caret, how) = crate::win::perf::R_CARET.time(|| self.caret_of(got.anchor.as_ref(), w, b.bounds.as_ref(), gti.as_ref()));
         b.caret = caret;
         // The font, the classes, the composition.
         let dpi = if fg.is_invalid() { 96 } else { unsafe { GetDpiForWindow(fg) }.max(96) };
-        b.font = got.anchor.as_ref().and_then(|a| font_of(a, w, dpi));
+        b.font = crate::win::perf::R_FONT.time(|| got.anchor.as_ref().and_then(|a| font_of(a, w, dpi)));
         b.classes = classes;
-        b.composing = self.composing(&el, gti.as_ref());
+        b.composing = crate::win::perf::R_COMPOSING.time(|| self.composing(&el, gti.as_ref()));
         // One line for each change of what is read and how, not for each letter typed: the counts go in the line, not in its key.
         let key = format!("focus {kind} path={} caret={how} editable={} font={}", got.path.name(), cls.editable, b.font.is_some());
         let line =

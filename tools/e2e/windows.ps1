@@ -219,7 +219,12 @@ function Test-Typo($c, [bool]$Esc = $true) {
         Start-Sleep -Milliseconds 400
         Shot-Placed "$name-chip"
         $pms = @(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null })
-        if ($p -ne $null) { Check-ChipLetters $name $p.chip }
+        # The letters that changed (the middle of the typed word and the right one, outside their common start and end): none for a letter taken out ("untill").
+        $lp = 0; while ($lp -lt $typo.Length -and $lp -lt $right.Length -and $typo[$lp] -eq $right[$lp]) { $lp++ }
+        $ls = 0; while ($ls -lt ($typo.Length - $lp) -and $ls -lt ($right.Length - $lp) -and $typo[$typo.Length - 1 - $ls] -eq $right[$right.Length - 1 - $ls]) { $ls++ }
+        $changed = $right.Length - $lp - $ls
+        $pc = @(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.chip -ne $null })
+        if ($changed -gt 0 -and $pc.Count -gt 0) { Check-ChipLetters $name $pc[$pc.Count - 1].chip }
         if ($pms.Count -gt 0) { Check-Dots $name $pms[$pms.Count - 1].marks } else { Fail "${name}: the dotted line is below the letters" 'no placed marks' }
         $m2 = Mark
         Send-Keys '{TAB}'
@@ -356,7 +361,10 @@ public static class WinBox {
 function Build-Exe([string]$name, [string]$src, [string[]]$refs) {
     $exe = Join-Path $Out "$name.exe"
     try {
-        Add-Type -TypeDefinition $src -ReferencedAssemblies $refs -OutputAssembly $exe -OutputType WindowsApplication -ErrorAction Stop
+        # Per-monitor aware (v2), as the programs that follow the display's scale are: not stretched by Windows when the scale changes.
+        $manifest = Join-Path $Out 'permonitor.manifest'
+        Set-Content -Path $manifest -Encoding UTF8 -Value '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware><dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness></windowsSettings></application></assembly>'
+        Add-Type -TypeDefinition $src -ReferencedAssemblies $refs -OutputAssembly $exe -OutputType WindowsApplication -CompilerOptions "/win32manifest:`"$manifest`"" -ErrorAction Stop
         return $exe
     } catch { Say "building $name failed: $($_.Exception.Message)"; return $null }
 }
@@ -657,6 +665,54 @@ user_pref("accessibility.uia.enable", true);
             Shot 'win32-password'
         }
         try { Stop-Process -Id $wproc.Id -Force -ErrorAction SilentlyContinue } catch { }
+    }
+
+    # ================= 150 % =================
+    # The same checks with the display's scale at 150 % (Windows tells the programs, which draw bigger; the grey text, the dots and the chip follow the DPI of the monitor).
+    Say 'dpi 150'
+    Say ("display scale now: " + [DpiScale]::Info())
+    if (-not (Set-DpiScale 150)) {
+        Skip 'dpi 150 %' ("the display's scale cannot be set on this computer: " + $script:DpiWhy)
+    } else {
+        try {
+            Say ("display scale: " + [DpiScale]::Info())
+            $dnp = Start-Process notepad.exe -PassThru
+            $dnw = Find-Window { param($w) $w.Title -match 'Notepad$' -or $w.Class -eq 'Notepad' } 30
+            if ($dnw -eq $null) { Fail 'notepad at 150 %: a window' 'none' } else {
+                $ok = Focus-Program $dnw '(?i)notepad' 0.5 0.5
+                Check 'notepad at 150 %: in front and read by the harness' $ok 'not read'
+                if ($ok) {
+                    $c = @{ Name = 'notepad 150%'; Win = $dnw; Exe = '(?i)notepad'; Kind = 'uia' }
+                    [void](Test-Completion $c $false)
+                    Test-Typo $c $false
+                }
+            }
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            if ($wpfExe -ne $null) {
+                $dp = Start-Process $wpfExe -PassThru
+                $dw = Find-Window { param($w) $w.Title -like 'T|wpf|*' } 40
+                if ($dw -ne $null -and (Focus-Program $dw '(?i)wpfbox' 0.5 0.5)) {
+                    $c = @{ Name = 'wpf 150%'; Win = $dw; Exe = '(?i)wpfbox'; Kind = 'title'; Id = 'wpf' }
+                    [void](Test-Completion $c $false)
+                    Test-Typo $c $false
+                } else { Fail 'wpf at 150 %: the window opens and is read' 'no window or not read' }
+                try { Stop-Process -Id $dp.Id -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            if ($winExe -ne $null) {
+                $dp = Start-Process $winExe -PassThru
+                $dw = Find-Window { param($w) $w.Title -like 'T|win*' } 40
+                if ($dw -ne $null -and (Focus-Program $dw '(?i)winbox' 0.5 0.25)) {
+                    $c = @{ Name = 'win32 edit 150%'; Win = $dw; Exe = '(?i)winbox'; Kind = 'title'; Id = 'win' }
+                    [void](Test-Completion $c $true)
+                    Test-Typo $c $false
+                } else { Fail 'win32 at 150 %: the window opens and is read' 'no window or not read' }
+                try { Stop-Process -Id $dp.Id -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            if ($edge) { Test-Browser 'edge 150%' $edge '(?i)msedge' (Chromium-Args 'edge-profile-150') }
+        } finally {
+            [void](Set-DpiScale 100)
+            $script:UiScale = 1.0
+        }
     }
 
     # ================= the chips, in both themes (states the loop does not make as well) =================

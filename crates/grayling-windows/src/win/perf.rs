@@ -54,11 +54,34 @@ pub static LAYOUT: Counter = Counter::new();
 pub static PAINT: Counter = Counter::new();
 pub static PRESENT: Counter = Counter::new();
 
-const ALL: [&Counter; 8] = [&READS, &EVENTS, &WINEVENTS, &FRAMES, &DRAWS, &LAYOUT, &PAINT, &PRESENT];
+/// Inside a read: the focused element and its process, the class and the text, the box's bounds, the caret's rectangle, the font, the composition.
+pub static R_FOCUS: Counter = Counter::new();
+pub static R_TEXT: Counter = Counter::new();
+pub static R_BOUNDS: Counter = Counter::new();
+pub static R_CARET: Counter = Counter::new();
+pub static R_FONT: Counter = Counter::new();
+pub static R_COMPOSING: Counter = Counter::new();
+
+const ALL: [&Counter; 14] = [
+    &READS,
+    &EVENTS,
+    &WINEVENTS,
+    &FRAMES,
+    &DRAWS,
+    &LAYOUT,
+    &PAINT,
+    &PRESENT,
+    &R_FOCUS,
+    &R_TEXT,
+    &R_BOUNDS,
+    &R_CARET,
+    &R_FONT,
+    &R_COMPOSING,
+];
 
 struct Last {
     at: Instant,
-    seen: [(u64, u64); 8],
+    seen: [(u64, u64); 14],
 }
 
 static LAST: Mutex<Option<Last>> = Mutex::new(None);
@@ -79,8 +102,8 @@ pub fn report() -> Option<String> {
         return None;
     }
     let cur = ALL.map(|c| c.get());
-    let mut d = [(0u64, 0u64); 8];
-    for i in 0..8 {
+    let mut d = [(0u64, 0u64); 14];
+    for i in 0..14 {
         d[i] = (cur[i].0 - l.seen[i].0, cur[i].1.saturating_sub(l.seen[i].1));
     }
     let secs = now.duration_since(l.at).as_secs_f64();
@@ -91,7 +114,7 @@ pub fn report() -> Option<String> {
     }
     let ms = |x: (u64, u64)| x.1 as f64 / 1000.0;
     Some(format!(
-        "perf over {secs:.1} s: reads {} ({:.2} ms each, {:.0} ms in all); events {}; winevents {}; frames {}; draws {} ({:.2} ms each, {:.0} ms in all: layout {:.2}, paint {:.2}, present {:.2} ms each)",
+        "perf over {secs:.1} s: reads {} ({:.2} ms each, {:.0} ms in all); events {}; winevents {}; frames {}; draws {} ({:.2} ms each, {:.0} ms in all: layout {:.2}, paint {:.2}, present {:.2} ms each); a read's parts, ms each: focus {:.2}, text {:.2}, bounds {:.2}, caret {:.2}, font {:.2}, composing {:.2}",
         d[0].0,
         avg(d[0]),
         ms(d[0]),
@@ -104,5 +127,11 @@ pub fn report() -> Option<String> {
         avg(d[5]),
         avg(d[6]),
         avg(d[7]),
+        avg(d[8]),
+        avg(d[9]),
+        avg(d[10]),
+        avg(d[11]),
+        avg(d[12]),
+        avg(d[13]),
     ))
 }

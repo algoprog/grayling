@@ -182,11 +182,11 @@ impl WinSystem {
         let class = classic::class_of(hwnd);
         let (line, how) = if classic::draws_with_gdi(&class) {
             match gdi::control_logfont(hwnd) {
-                Some(lf) => (gdi::line_of(&lf), format!("the control's font ({} {})", gdi::face(&lf), lf.lfHeight)),
-                None => {
+                (Some(lf), _) => (gdi::line_of(&lf), format!("the control's font ({} {})", gdi::face(&lf), lf.lfHeight)),
+                (None, why) => {
                     let f = v.font.as_ref();
                     let line = f.and_then(|f| Some((f.family.as_deref()?, f.size?))).and_then(|(fam, px)| gdi::line_from_family(fam, px));
-                    (line, format!("UI Automation's font ({})", f.and_then(|f| f.family.clone()).unwrap_or_default()))
+                    (line, format!("UI Automation's font ({}; {why})", f.and_then(|f| f.family.clone()).unwrap_or_default()))
                 }
             }
         } else {

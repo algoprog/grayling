@@ -21,6 +21,8 @@
   The .msixbundle (unsigned), optional.
 .PARAMETER Out
   Where pictures and the summary go.
+.PARAMETER Quick
+  Stop after the numbers (memory and CPU while typing): for looking at where the processor time goes, without the installer, Store and uninstall tests.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
@@ -28,7 +30,8 @@ param(
     [string]$NewDir = '',
     [string]$Msix = '',
     [string]$Out = 'app-out',
-    [double]$Patience = 1.0
+    [double]$Patience = 1.0,
+    [switch]$Quick
 )
 
 $ErrorActionPreference = 'Continue'
@@ -419,6 +422,13 @@ try {
         foreach ($f in $facts) { Number ("app counters: " + $f) }
         if ($facts.Count -eq 0) { Number 'app counters: none said' }
         Number ("memory after typing, private bytes: " + (Private-MB @(App-Procs)) + " MB")
+        if ($Quick) {
+            Say 'quick run: stopping after the numbers'
+            Get-Process -Name grayling-desktop, grayling, notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            $summary = @("OS: $([Environment]::OSVersion.VersionString)", "passed: $($script:Passed), failed: $($script:Failed.Count), skipped: $($script:Skipped)") + $script:Numbers
+            $summary | Set-Content -Path (Join-Path $Out 'summary.txt') -Encoding UTF8
+            [Environment]::Exit($(if ($script:Failed.Count -gt 0) { 1 } else { 0 }))
+        }
         Clear-Box
 
         # the dark apps theme: the chips

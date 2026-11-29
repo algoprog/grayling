@@ -62,14 +62,12 @@ pub struct LineFont {
 /// The line where the baseline is, in the screen's y: where the program's text stands, so that ours stands on the same line.
 ///
 /// `caret` is the program's line (the caret's rectangle, or a word's), `ascent` and `line_h` are our font's (the layout's baseline and
-/// height at the size drawn). A classic control gives its own ascent ([`LineFont`]): the text stands on the line's top plus that (an Edit
-/// draws its text from the top of the line, and a RichEdit adds the space between paragraphs below it). Elsewhere the rectangle holds
-/// ascent + descent and what is left over is spread as browsers do, half above and half below; a rectangle much taller than the line
-/// (a RichEdit without its font) has the text at its top.
+/// height at the size drawn). A classic control (Edit, RichEdit up to 5.0) gives its own ascent ([`LineFont`]): the text stands on the line's
+/// top plus that, whatever the rectangle's height. Elsewhere (browsers, WPF, the new Notepad's RichEdit) the rectangle holds the text's
+/// ascent and descent and what is left over, or short of it, is spread half above and half below, as those programs do.
 pub fn baseline_y(caret: &Rect, ascent: f64, line_h: f64, native: Option<&LineFont>) -> f64 {
     match native {
         Some(n) => caret.y + n.ascent,
-        None if caret.h > line_h * 1.12 => caret.y + ascent,
         None => caret.y + (caret.h - line_h) / 2.0 + ascent,
     }
 }
@@ -143,14 +141,12 @@ mod tests {
         // A 22 px Segoe UI: baseline 23.7 from the top of a 29.3 px line, in a 29.3 px rectangle: the line sits where the program's does.
         let b = baseline_y(&Rect::new(0.0, 100.0, 1.0, 29.3), 23.7, 29.3, None);
         assert!((b - 123.7).abs() < 0.01);
-        // A rectangle a little taller than the line: the rest is spread half above, half below.
-        assert!((baseline_y(&Rect::new(0.0, 100.0, 1.0, 31.3), 23.7, 29.3, None) - 124.7).abs() < 0.01);
-        // A rectangle much taller than the line (the space below a RichEdit's paragraph): the baseline an ascent from its top.
-        assert_eq!(baseline_y(&Rect::new(0.0, 242.0, 1.0, 34.0), 15.8, 19.5, None), 257.8);
-        // A classic control says its own ascent (Consolas at 15 px: tmAscent 12 of a 17 px line), whatever the caret's height is.
-        let n = LineFont { em: 15.0, ascent: 12.0, height: 17.0 };
-        assert_eq!(baseline_y(&Rect::new(0.0, 100.0, 1.0, 17.0), 15.8, 19.5, Some(&n)), 112.0);
-        assert_eq!(baseline_y(&Rect::new(0.0, 242.0, 1.0, 34.0), 15.8, 19.5, Some(&n)), 254.0);
+        // A rectangle taller than the line (the new Notepad's 34 px for a 19.5 px line): the rest is spread half above, half below.
+        assert!((baseline_y(&Rect::new(0.0, 242.0, 1.0, 34.0), 15.8, 19.5, None) - 265.05).abs() < 0.01);
+        // A classic control says its own ascent (Consolas at 15 px: tmAscent 14 of an 18 px line), whatever the caret's height is.
+        let n = LineFont { em: 15.0, ascent: 14.0, height: 18.0 };
+        assert_eq!(baseline_y(&Rect::new(0.0, 100.0, 1.0, 17.0), 15.8, 19.5, Some(&n)), 114.0);
+        assert_eq!(baseline_y(&Rect::new(0.0, 242.0, 1.0, 34.0), 15.8, 19.5, Some(&n)), 256.0);
     }
 
     #[test]
