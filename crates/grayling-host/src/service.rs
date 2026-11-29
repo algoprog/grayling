@@ -6,7 +6,6 @@
 //! (`epoch`) that a task checks after each await, so that one a stop has passed over gives up and leaves nothing behind.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
@@ -57,6 +56,11 @@ pub struct Timings {
     pub replace_deadline: Duration,
     /// Another client asked about the same text this recently: `elsewhere`: 2 s.
     pub elsewhere: Duration,
+    /// The desktop app's request (the input method's) waits this long for another client's request about the same text, while a box
+    /// of another client is in use (`box_active`): 120 ms.
+    pub elsewhere_wait: Duration,
+    /// A box of another client (a page, Hydor) counts as in use for this long after its last request or focus: 5 s.
+    pub box_active: Duration,
     /// The engine's load is given this long: 3 min.
     pub load: Duration,
     /// Memory found short is not asked about again for this long: 30 s.
@@ -79,6 +83,8 @@ impl Default for Timings {
             replace_min_age: Duration::from_secs(10),
             replace_deadline: Duration::from_secs(5),
             elsewhere: Duration::from_secs(2),
+            elsewhere_wait: Duration::from_millis(120),
+            box_active: Duration::from_secs(5),
             load: Duration::from_secs(180),
             short_memory: Duration::from_secs(30),
             llm_retry: Duration::from_secs(20),
@@ -114,6 +120,8 @@ impl Timings {
                 "replace_min_age" => self.replace_min_age = d,
                 "replace_deadline" => self.replace_deadline = d,
                 "elsewhere" => self.elsewhere = d,
+                "elsewhere_wait" => self.elsewhere_wait = d,
+                "box_active" => self.box_active = d,
                 "load" => self.load = d,
                 "short_memory" => self.short_memory = d,
                 "llm_retry" => self.llm_retry = d,
@@ -197,7 +205,9 @@ struct Inner {
     notify_pending: bool,
     requests: u64,
     times: VecDeque<u64>,
-    recent: VecDeque<(u64, Who, Instant)>,
+    recent: VecDeque<(Vec<char>, Who, Instant)>,
+    /// When a box of another client than the desktop app and the command line last asked or got the focus.
+    boxes_at: Option<Instant>,
     replaced: bool,
     ending: bool,
     started: Instant,
@@ -350,6 +360,7 @@ impl Service {
                     requests: 0,
                     times: VecDeque::new(),
                     recent: VecDeque::new(),
+                    boxes_at: None,
                     replaced: false,
                     ending: false,
                     started: Instant::now(),
@@ -1094,6 +1105,7 @@ impl Service {
         match req {
             Request::Hello(_) => Reply::err(WireError::bad("hello was said already")),
             Request::Warm => {
+                self.box_seen(&who);
                 self.warm();
                 Reply::ok(self.state_json(&who))
             }
@@ -1268,27 +1280,73 @@ impl Service {
         Reply { body: Ok(json!({ "ok": true })), end: Some(End::Replaced) }
     }
 
-    /// Whether `who` asks about text that another client asked about a moment ago (`elsewhere`, for the desktop app only).
-    fn elsewhere(&self, who: &Who, text: &str) -> bool {
-        let last: Vec<char> = text.chars().rev().take(40).collect();
-        if last.len() < 8 {
+    /// A box of a client that is neither the desktop app nor the command line is in use now.
+    fn box_seen(&self, who: &Who) {
+        if who.client != "desktop" && who.client != "cli" {
+            self.lock().boxes_at = Some(Instant::now());
+        }
+    }
+
+    /// The last 40 characters before the caret (`None` for no text).
+    fn text_key(text: &str) -> Option<Vec<char>> {
+        let mut last: Vec<char> = text.chars().rev().take(40).collect();
+        if last.is_empty() {
+            return None;
+        }
+        last.reverse();
+        Some(last)
+    }
+
+    /// Whether two texts (each its last 40 characters) are the same text, or one is the other with up to `LAG` more letters typed: an
+    /// input method hears of the text a key or two behind the box that is typed in, or ahead of it. Short texts have to be equal.
+    fn same_text(x: &[char], y: &[char]) -> bool {
+        const LAG: usize = 6;
+        let tail_eq = |a: &[char], b: &[char]| {
+            let l = a.len().min(b.len());
+            l > 0 && a[a.len() - l..] == b[b.len() - l..] && (l >= 8 || a.len() == b.len())
+        };
+        (0..=LAG).any(|k| tail_eq(x, &y[..y.len().saturating_sub(k)]) || tail_eq(&x[..x.len().saturating_sub(k)], y))
+    }
+
+    /// Whether `who` asks about text that another client asked about a moment ago (`elsewhere`, for the desktop app only). A request of
+    /// any other client is noted. The input method asks at the key, before a page's box has its (30 ms) pause: while a box of another
+    /// client is in use, its request waits up to `elsewhere_wait` for that client's request about the same text, so that the box is
+    /// known as the other client's before the input method has shown anything there (the first letters of a box included).
+    async fn elsewhere(&self, who: &Who, text: &str) -> bool {
+        let Some(key) = Self::text_key(text) else { return false };
+        let window = self.cfg.timings.elsewhere;
+        let seen = |g: &mut Inner| {
+            let now = Instant::now();
+            while g.recent.front().is_some_and(|(_, _, t)| now.duration_since(*t) > window) {
+                g.recent.pop_front();
+            }
+            g.recent.iter().any(|(x, w, t)| w.client != "desktop" && now.duration_since(*t) <= window && Self::same_text(x, &key))
+        };
+        if who.client != "desktop" {
+            self.box_seen(who);
+            let mut g = self.lock();
+            g.recent.push_back((key, who.clone(), Instant::now()));
             return false;
         }
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        last.hash(&mut h);
-        let hash = h.finish();
-        let now = Instant::now();
-        let window = self.cfg.timings.elsewhere;
-        let mut g = self.lock();
-        while g.recent.front().is_some_and(|(_, _, t)| now.duration_since(*t) > window) {
-            g.recent.pop_front();
+        let (found, active) = {
+            let mut g = self.lock();
+            (seen(&mut g), g.boxes_at.is_some_and(|t| t.elapsed() < self.cfg.timings.box_active))
+        };
+        if found {
+            return true;
         }
-        if who.client == "desktop" {
-            g.recent.iter().any(|(x, w, t)| *x == hash && w.client != "desktop" && now.duration_since(*t) <= window)
-        } else {
-            g.recent.push_back((hash, who.clone(), now));
-            false
+        let wait = self.cfg.timings.elsewhere_wait;
+        if !active || wait.is_zero() {
+            return false;
         }
+        let deadline = Instant::now() + wait;
+        while Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            if seen(&mut self.lock()) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Why a request gets no answer now, when the engine is not loaded: and starts what is needed.
@@ -1342,7 +1400,7 @@ impl Service {
         }
         self.mark_used();
         self.learn.requested();
-        if self.elsewhere(who, &req.text) {
+        if self.elsewhere(who, &req.text).await {
             return none("elsewhere");
         }
         if self.lock().loaded.is_none() {

@@ -1,0 +1,211 @@
+# One engine, never two: every kind of client at once (the desktop app, grayling/node as Hydor calls it, `grayling suggest` and `try`, the
+# Python client, `grayling http`) against one computer's engine host, in every order, ended in every order, killed, replaced by a newer
+# program, with the engine's llama-server counted as well (tools/e2e/once.mjs). The host runs with its fake brain and a stand-in for
+# llama-server: no model is needed. On Linux a second job puts one suggestion in a box: a real Firefox, a real IBus, a plain textarea and a
+# grayling/web box (tools/e2e/once-ibus.mjs).
+#
+# The desktop app is built as release.yml builds it (unsigned, no bundle). Where that fails, the step says so in the log and the run goes on
+# without it: the desktop's lines then read "SKIP client desktop".
+#
+# The workflow file itself is not on the default branch until it is merged: a push to the branch `once` starts it (the paths below), and so
+# does a run by hand. (Take `once` out of `branches` when this has been merged.)
+
+name: e2e-once
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, once]
+    paths:
+      - "crates/grayling-host/**"
+      - "crates/grayling-protocol/**"
+      - "crates/grayling-app/**"
+      - "packages/grayling/**"
+      - "apps/desktop/**"
+      - "apps/ibus/**"
+      - "bindings/python/**"
+      - "tools/e2e/once*"
+      - ".github/workflows/e2e-once.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+concurrency:
+  group: e2e-once-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  TAURI_CLI: "2.13.0"
+
+jobs:
+  once:
+    name: once (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+            bindings/python
+          key: once-${{ matrix.os }}
+
+      - name: Libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+            libssl-dev patchelf xvfb dbus-x11 xdotool x11-apps x11-utils ibus ibus-gtk3
+
+      - name: The program (release, as the release workflow builds it)
+        shell: bash
+        run: cargo build --release --locked -p grayling-host
+
+      - name: The npm package
+        shell: bash
+        working-directory: packages/grayling
+        run: |
+          npm ci
+          npm run build
+
+      - name: The Python package
+        id: python
+        continue-on-error: true
+        shell: bash
+        working-directory: bindings/python
+        run: |
+          set -eu
+          python -m pip install --upgrade pip
+          python -m pip install "maturin>=1.9,<2"
+          maturin build --release --locked --out dist
+          python -m pip install --no-index --find-links dist grayling
+          python -c "import grayling; print(grayling.__version__)"
+
+      - name: The desktop app (unsigned, no bundle)
+        id: desktop
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -eu
+          (cd apps/desktop/ui && npm ci && npm run build)
+          case "$RUNNER_OS" in
+            Linux)   target=x86_64-unknown-linux-gnu ;;
+            macOS)   target=aarch64-apple-darwin ;;
+            Windows) target=x86_64-pc-windows-msvc ;;
+          esac
+          rustup target add "$target"
+          # The program the app carries: the one built above is in target/release; the stager takes it from a folder of the release layout.
+          mkdir -p "programs/$target"
+          case "$RUNNER_OS" in
+            Windows) cp target/release/grayling.exe "programs/$target/" ;;
+            Linux)   cargo build --release --locked -p grayling-ibus && cp target/release/grayling target/release/grayling-ibus "programs/$target/" ;;
+            *)       cp target/release/grayling "programs/$target/" ;;
+          esac
+          node apps/desktop/scripts/stage-program.mjs --target "$target" --from programs
+          (cd apps/desktop/src-tauri && npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --no-bundle --target "$target" -- --locked)
+          exe="apps/desktop/src-tauri/target/$target/release/grayling-desktop"
+          [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+          ls -la "$exe"
+          echo "exe=$PWD/$exe" >> "$GITHUB_OUTPUT"
+
+      - name: What this run has
+        shell: bash
+        run: |
+          echo "python:  ${{ steps.python.outcome }}"
+          echo "desktop: ${{ steps.desktop.outcome }}"
+          if [ "${{ steps.desktop.outcome }}" != success ]; then echo "::warning title=The desktop app was left out::its build failed on ${{ matrix.os }}: the desktop's checks are skipped"; fi
+          if [ "${{ steps.python.outcome }}" != success ]; then echo "::warning title=The Python client was left out::its wheel failed to build on ${{ matrix.os }}"; fi
+
+      - name: Never twice (Linux, under a virtual screen and a session bus)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -eu
+          args="--program target/release/grayling --rounds 20 --out once-out"
+          [ "${{ steps.desktop.outcome }}" = success ] && args="$args --desktop ${{ steps.desktop.outputs.exe }}"
+          [ "${{ steps.python.outcome }}" = success ] && args="$args --python $(command -v python)"
+          xvfb-run -a -s "-screen 0 1100x800x24" dbus-run-session -- node tools/e2e/once.mjs $args
+
+      - name: Never twice (macOS and Windows)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          set -eu
+          exe=""
+          [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          args="--program target/release/grayling$exe --rounds 20 --out once-out"
+          [ "${{ steps.desktop.outcome }}" = success ] && args="$args --desktop ${{ steps.desktop.outputs.exe }}"
+          [ "${{ steps.python.outcome }}" = success ] && args="$args --python $(command -v python)"
+          node tools/e2e/once.mjs $args
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-once-${{ matrix.os }}
+          path: once-out/
+          if-no-files-found: ignore
+
+  # One suggestion in a box: the input method's grey text in a plain box, only the page's in a grayling/web box, at every typing speed.
+  box:
+    name: one suggestion in a box (Linux, Firefox, IBus)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: once-box
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ibus ibus-gtk3 xvfb xdotool x11-apps x11-xkb-utils xkb-data xauth openbox \
+            dbus dbus-x11 libglib2.0-bin fonts-dejavu-core adwaita-icon-theme
+          # Firefox from Mozilla's own repository (the distribution's is a snap).
+          sudo install -d -m 0755 /etc/apt/keyrings
+          wget -q https://packages.mozilla.org/apt/repo-signing-key.gpg -O- | sudo tee /etc/apt/keyrings/packages.mozilla.org.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main" | sudo tee /etc/apt/sources.list.d/mozilla.list
+          printf 'Package: *\nPin: origin packages.mozilla.org\nPin-Priority: 1000\n' | sudo tee /etc/apt/preferences.d/mozilla
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends firefox
+          sudo install -d /usr/lib/firefox/distribution
+          printf '%s\n' '{"policies":{"SkipTermsOfUse":true,"DontCheckDefaultBrowser":true,"OverrideFirstRunPage":"","OverridePostUpdatePage":"","DisableTelemetry":true,"DisableFirefoxStudies":true,"NoDefaultBookmarks":true,"DisableAppUpdate":true}}' | sudo tee /usr/lib/firefox/distribution/policies.json >/dev/null
+          ibus version
+          firefox --version
+      - name: The programs
+        run: cargo build --release --locked -p grayling-host -p grayling-ibus
+      - name: The npm package
+        working-directory: packages/grayling
+        run: |
+          npm ci
+          npm run build
+      - name: End to end
+        run: |
+          xvfb-run -a -s "-screen 0 1100x800x24" dbus-run-session -- \
+            node tools/e2e/once-ibus.mjs --program target/release/grayling --ibus target/release/grayling-ibus --out once-ibus-out
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-once-box
+          path: once-ibus-out/
+          if-no-files-found: ignore

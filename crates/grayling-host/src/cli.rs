@@ -81,6 +81,10 @@ fn help_of(cmd: &str) -> Option<&'static str> {
 }
 
 pub fn main() -> ExitCode {
+    // A copy of this program named `llama-server` is the stand-in for it in end-to-end tests (docs/host.md; the host starts it with a short environment, so only the name tells).
+    if crate::fake::is_llama_standin() {
+        return crate::fake::llama_standin(std::env::args().skip(1).collect());
+    }
     run(std::env::args().skip(1).collect())
 }
 

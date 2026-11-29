@@ -59,6 +59,87 @@ pub fn terminate(pid: u32) -> bool {
     }
 }
 
+/// Makes a child the host starts end when the host ends, however that comes (SIGKILL, a crash, the power of a service manager that
+/// kills only the main process): on Linux the kernel sends it SIGKILL when its parent dies. (macOS has no such thing: what the host
+/// leaves there is ended by the next host, `Procs::reap`; Windows: [`bind_to_host`].)
+#[cfg(target_os = "linux")]
+pub fn die_with_host(cmd: &mut tokio::process::Command) {
+    #[allow(unsafe_code)]
+    // SAFETY: only async-signal-safe calls between fork and exec (prctl, getppid, _exit); the parent that is asked about is this host.
+    unsafe {
+        let host = libc::getpid();
+        cmd.pre_exec(move || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0);
+            // (The host may have gone between the fork and here.)
+            if libc::getppid() != host {
+                libc::_exit(1);
+            }
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn die_with_host(_cmd: &mut tokio::process::Command) {}
+
+/// Windows: puts a child in a job that ends it when the host's last handle to the job closes (the host's end, however it comes).
+pub fn bind_to_host(pid: u32) {
+    #[cfg(windows)]
+    {
+        use std::sync::OnceLock;
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, SetInformationJobObject,
+        };
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
+        struct Job(HANDLE);
+        // SAFETY: a job handle is a number the system keeps; any thread may use it.
+        #[allow(unsafe_code)]
+        unsafe impl Send for Job {}
+        #[allow(unsafe_code)]
+        unsafe impl Sync for Job {}
+        #[allow(unsafe_code)]
+        fn make() -> Option<Job> {
+            // SAFETY: a new job object with the one limit set; the handle is kept for the life of the process (its closing is the point).
+            unsafe {
+                let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if h.is_null() {
+                    return None;
+                }
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    h,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const _,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+                if ok == 0 {
+                    CloseHandle(h);
+                    return None;
+                }
+                Some(Job(h))
+            }
+        }
+        static JOB: OnceLock<Option<Job>> = OnceLock::new();
+        let job = JOB.get_or_init(make);
+        if let Some(Job(h)) = job {
+            #[allow(unsafe_code)]
+            // SAFETY: a handle to the child opened for the job's use only, and closed.
+            unsafe {
+                let p = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+                if !p.is_null() {
+                    AssignProcessToJobObject(*h, p);
+                    CloseHandle(p);
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = pid;
+}
+
 /// Ends a process outright.
 pub fn kill(pid: u32) -> bool {
     #[cfg(unix)]

@@ -299,6 +299,8 @@ impl Llama {
             // CREATE_NO_WINDOW
             cmd.creation_flags(0x0800_0000);
         }
+        // It must not outlive the host (one engine: no llama-server without it).
+        procs::die_with_host(&mut cmd);
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
@@ -309,6 +311,9 @@ impl Llama {
             }
         };
         let pid = child.id();
+        if let Some(p) = pid {
+            procs::bind_to_host(p);
+        }
         let exited: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (kill_tx, mut kill_rx) = oneshot::channel::<()>();
