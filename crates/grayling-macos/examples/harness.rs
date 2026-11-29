@@ -421,7 +421,18 @@ mod real {
 
         let clock: Arc<dyn grayling_app::Clock> = Arc::new(SystemClock::new());
         let link = FakeLink::new();
-        link.set_brain(brain);
+        let t_brain = t0;
+        link.set_brain(move |req| {
+            let reply = brain(req);
+            // What the loop asked and what it was told (lengths and kinds only, never the text).
+            let kind = match &reply {
+                Reply::Answer(a) if a.fix.is_some() => "fix",
+                Reply::Answer(_) => "word",
+                Reply::None(_) => "none",
+            };
+            out(json!({ "kind": "brain", "t": t_brain.elapsed().as_millis() as u64, "text_chars": req.text.chars().count(), "reply": kind, "want": format!("{:?}", req.want) }));
+            reply
+        });
         let bag = Bag::new(data.join("bag"), Box::new(MemoryKeyStore::new()), clock.clone()).shared();
         let settings = SettingsFile::open(data.join("desktop.json"));
         let system = Tap {

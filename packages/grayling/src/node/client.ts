@@ -4,7 +4,7 @@ import type { SuggestJudged, SuggestResponse, SuggestSettings } from '../index.j
 import { Conn, openSocket, spawnHost } from './connection.js';
 import { GraylingError, messageOf } from './errors.js';
 import { paths, type GraylingPaths } from './paths.js';
-import { findProgram, installProgram, programVersion, type InstallOptions } from './program.js';
+import { findProgram, installProgram, programVersion, startableProgram, type InstallOptions } from './program.js';
 import { outcomeFromWire, suggestToWire } from './suggest.js';
 import {
   GRAYLING_SETTING_DEFAULTS,
@@ -285,8 +285,10 @@ export class Grayling {
     if (!program) {
       throw new GraylingError('no-program', 'The engine host is not running and no grayling program was found to start it. Install the package for this system (grayling-<platform>-<arch>), call installProgram(), or set GRAYLING_BIN.');
     }
+    // Windows: not out of node_modules (a running program locks its folder); a copy in the data folder.
+    const toStart = await startableProgram(program, { env: this.env });
     const deadline = Date.now() + this.t.start;
-    let spawned = spawnHost(program, this.env);
+    let spawned = spawnHost(toStart, this.env);
     let lastSpawn = Date.now();
     let lastErr = messageOf(this.lastError);
     for (;;) {
@@ -302,7 +304,7 @@ export class Grayling {
         // 0 or 3: another host holds the lock and is starting (or ending): wait for it, and start ours if it does not come.
         if (code === 0 || code === 3) {
           if (Date.now() - lastSpawn >= 500) {
-            spawned = spawnHost(program, this.env);
+            spawned = spawnHost(toStart, this.env);
             lastSpawn = Date.now();
           }
         } else {

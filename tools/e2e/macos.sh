@@ -284,8 +284,9 @@ if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true and .caret==n
 else
   fail "with no caret nothing shows" "$(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"
 fi
+# (A fix is shown once per word and place in a session: a word of its own for each place that shows it.)
 M=$(mark)
-type_slow " I definately "
+type_slow " I seperate "
 if wait_for "$M" '.kind=="tap_show" and .chip==true and .caret==null' 8; then
   ok "with no caret the typo chip shows at the box"
   sleep 0.7
@@ -294,9 +295,9 @@ if wait_for "$M" '.kind=="tap_show" and .chip==true and .caret==null' 8; then
   press 48
   sleep 1.5
   GOT="$(doc)"
-  if [ "$GOT" = "Please let me know if you have any questions I definitely " ]; then ok "Tab put the fix in from the chip at the box"; else fail "after the fix from the chip at the box the document reads: '$GOT'"; fi
+  if [ "$GOT" = "Please let me know if you have any questions I separate " ]; then ok "Tab put the fix in from the chip at the box"; else fail "after the fix from the chip at the box the document reads: '$GOT'"; fi
 else
-  fail "with no caret no typo chip"
+  fail "with no caret no typo chip" "$(since "$M" | jq -c 'select(.kind=="brain" or .kind=="tap_show")' | tail -n 6 | tr '\n' ' ')"
 fi
 rm -f "$OUT/no-caret"
 
@@ -577,7 +578,7 @@ if [ -d "$CHROME" ]; then
   # A word typed wrong, whose rectangle there is none of: the chip of the fix, at the box.
   chrome_ready textarea
   M=$(mark)
-  type_slow "I definately "
+  type_slow "I recieve "
   if wait_for "$M" '.kind=="tap_show" and .chip==true' 10; then
     ok "the typo chip shows in Chrome without the flag"
     sleep 0.7
@@ -586,9 +587,9 @@ if [ -d "$CHROME" ]; then
     press 48
     sleep 2
     T="$(ctitle)"
-    if [ "$T" = "v:I definitely " ]; then ok "Tab put the fix in Chrome without the flag"; else fail "Chrome without the flag: after the fix the textarea reads '$T'" "wanted 'v:I definitely '"; fi
+    if [ "$T" = "v:I receive " ]; then ok "Tab put the fix in Chrome without the flag"; else fail "Chrome without the flag: after the fix the textarea reads '$T'" "wanted 'v:I receive '"; fi
   else
-    fail "no typo chip in Chrome without the flag" "$(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"
+    fail "no typo chip in Chrome without the flag" "$(since "$M" | jq -c 'select(.kind=="brain" or .kind=="tap_show")' | tail -n 6 | tr '\n' ' ')"
     pic chrome-plain-typo-nothing
   fi
   chrome_ready password

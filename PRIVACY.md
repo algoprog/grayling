@@ -27,6 +27,10 @@ program (`crates/grayling-app/src/policy.rs`).
 | Sentences to learn from, if learning is on | Settings → Learning: read them, delete one, or all |
 | A personal copy of the small model | Settings → Learning → Forget what it learned |
 
+The data folder is `~/.local/share/grayling` (Linux), `~/Library/Application Support/Grayling` (macOS) and `%USERPROFILE%\.grayling` (Windows: your own folder, not
+AppData, so that the Store copy and the setup program's copy of the app, Hydor and the command line all use the same one); the models are in the cache
+folder beside it (`%USERPROFILE%\.grayling\cache` on Windows). `GRAYLING_HOME` moves both.
+
 **Learning is on when you install Grayling**; the first screen says so, with the switch beside it. What it keeps for that
 (`crates/grayling-app/src/bag.rs`): sentences you typed and finished, of three words or more. They are kept shuffled, with no time,
 no program and no window, encrypted with a key in your system's keychain (or in a file only you can read, where there is none; the settings

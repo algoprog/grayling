@@ -72,8 +72,9 @@ newer host. The protocol has a number; a host serves clients of its own and the 
    desktop app leaves that box alone until the focus moves.
 
 **Folders.** `GRAYLING_HOME` sets both. Else data is in `$XDG_DATA_HOME/grayling` (`~/.local/share/grayling`),
-`~/Library/Application Support/Grayling`, `%LOCALAPPDATA%\Grayling`; downloaded models in the user's cache
-(`~/.cache/grayling`, `~/Library/Caches/Grayling`, `%LOCALAPPDATA%\Grayling\cache`; in a container inside the data folder).
+`~/Library/Application Support/Grayling`, `%USERPROFILE%\.grayling` (not AppData: a Store app's writes there are redirected into its package, and the
+setup program installs to `%LOCALAPPDATA%\Grayling`); downloaded models in the user's cache
+(`~/.cache/grayling`, `~/Library/Caches/Grayling`, `%USERPROFILE%\.grayling\cache`; in a container inside the data folder).
 All private (0700, files 0600). `GRAYLING=off` turns everything off (tests, demos).
 
 ## Trust

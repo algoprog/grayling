@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, afterEach, describe, it } from 'node:test';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { currentTarget, findProgram, GraylingError, installProgram, PLATFORM_PACKAGES, TARGETS, type InstallProgress, type ProgramManifest } from '../src/node/index.js';
+import { currentTarget, findProgram, GraylingError, installProgram, PLATFORM_PACKAGES, startableProgram, TARGETS, type InstallProgress, type ProgramManifest } from '../src/node/index.js';
 import { fromTarGz, fromZip } from '../src/node/archive.js';
 import { packageVersion } from '../src/node/version.js';
 import { sha256, tarGz, zip } from './archives.js';
@@ -286,5 +286,67 @@ describe('installProgram', () => {
     assert.equal(x, y);
     assert.equal(s.requests.length, 1);
     assert.deepEqual(readFileSync(x), payload);
+  });
+});
+
+describe('the program that is started (Windows: a copy outside node_modules)', () => {
+  const setup = () => {
+    const d = dir();
+    const pkg = join(d, 'app', 'node_modules', 'grayling-win32-x64', 'bin');
+    mkdirSync(pkg, { recursive: true });
+    const program = join(pkg, 'grayling.exe');
+    writeFileSync(program, 'program bytes');
+    const home = join(d, 'home');
+    return { d, program, home, bin: join(home, 'bin', packageVersion(), 'grayling.exe') };
+  };
+  const env = (home: string) => ({ GRAYLING_HOME: home }) as NodeJS.ProcessEnv;
+
+  it('copies the package\'s program to <data>/bin/<version>/grayling.exe and starts that', async () => {
+    const { program, home, bin } = setup();
+    const got = await startableProgram(program, { env: env(home), platform: 'win32' });
+    assert.equal(got, bin);
+    assert.equal(readFileSync(bin, 'utf8'), 'program bytes');
+    // No temporary file is left.
+    assert.deepEqual(readdirSync(join(home, 'bin', packageVersion())), ['grayling.exe']);
+  });
+
+  it('uses the copy as it is when it is the same, and replaces one that differs', async () => {
+    const { program, home, bin } = setup();
+    await startableProgram(program, { env: env(home), platform: 'win32' });
+    const before = statSync(bin).mtimeMs;
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(await startableProgram(program, { env: env(home), platform: 'win32' }), bin);
+    assert.equal(statSync(bin).mtimeMs, before, 'not copied again');
+    writeFileSync(program, 'newer program bytes');
+    assert.equal(await startableProgram(program, { env: env(home), platform: 'win32' }), bin);
+    assert.equal(readFileSync(bin, 'utf8'), 'newer program bytes');
+  });
+
+  it('removes the folders of older versions, and leaves what is not a version', async () => {
+    const { program, home } = setup();
+    mkdirSync(join(home, 'bin', '0.0.1'), { recursive: true });
+    writeFileSync(join(home, 'bin', '0.0.1', 'grayling.exe'), 'old');
+    mkdirSync(join(home, 'bin', '.download'), { recursive: true });
+    await startableProgram(program, { env: env(home), platform: 'win32' });
+    assert.equal(existsSync(join(home, 'bin', '0.0.1')), false);
+    assert.equal(existsSync(join(home, 'bin', '.download')), true);
+    assert.equal(existsSync(join(home, 'bin', packageVersion(), 'grayling.exe')), true);
+  });
+
+  it('is the path given anywhere but on Windows, and for a program that is not in a package', async () => {
+    const { program, home, d } = setup();
+    assert.equal(await startableProgram(program, { env: env(home), platform: 'linux' }), program);
+    const own = join(d, 'own', 'grayling.exe');
+    mkdirSync(join(d, 'own'), { recursive: true });
+    writeFileSync(own, 'x');
+    assert.equal(await startableProgram(own, { env: env(home), platform: 'win32' }), own);
+    assert.equal(existsSync(join(home, 'bin')), false, 'nothing was copied');
+  });
+
+  it('keeps the package\'s own program when the copy cannot be replaced and differs', async () => {
+    const { program, home, bin } = setup();
+    // A directory where the file should be: the rename fails, as it does for a copy that runs.
+    mkdirSync(bin, { recursive: true });
+    assert.equal(await startableProgram(program, { env: env(home), platform: 'win32' }), program);
   });
 });

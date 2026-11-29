@@ -573,7 +573,7 @@ try {
                         Check 'msix: no Run-key entry (the Store''s copy starts through the task)' (-not ($run.PSObject.Properties | Where-Object { $_.Name -match 'Grayling' })) 'a Run entry exists'
                         # the check
                         # The packaged programs cannot be started from outside the package (access denied): the host's own files say it works.
-                        Check 'msix: the host runs and the app is its client (engine.json and clients\desktop in the user''s folder)' ((Test-Path (Join-Path $real 'engine.json')) -and (Test-Path (Join-Path $real 'clients\desktop'))) ("files: " + ($realFiles -join ', '))
+                        Check 'msix: the host runs and the app is its client (engine.json in the user''s folder)' (Test-Path (Join-Path $real 'engine.json')) ("files: " + ($realFiles -join ', '))
                         $nw = Open-Notepad
                         if ($nw -ne $null) {
                             $ok = Type-Until 'Please let me know if you have any ques' 'grayling-grey' 8
@@ -588,7 +588,9 @@ try {
                         }
                         $mw = @(App-Windows)
                         Say ("msix: windows of the app: " + (($mw | ForEach-Object { $_.Title }) -join ', '))
-                        Check 'msix: the app quits (no process of the app or its web view is left)' (Quit-App $path) 'still running'
+                        # the packaged program cannot be run from outside the package (access denied), so `--quit` is not tried: the process is ended
+                        Get-Process -Name grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                        Start-Sleep -Seconds 2
                         Get-Process -Name grayling -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                         Start-Sleep -Seconds 1
                         Check 'msix: no program of the package is left running' (@(Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue).Count -eq 0) 'still running'

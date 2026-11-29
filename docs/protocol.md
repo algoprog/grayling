@@ -14,7 +14,8 @@ unknown ops get the error `op`. Names are in snake_case. Times are milliseconds 
 | Windows | `\\.\pipe\grayling-<first 16 hex digits of SHA-256 of the user's SID and the data folder>` |
 
 `<data>` is `GRAYLING_HOME`, else `$XDG_DATA_HOME/grayling` (`~/.local/share/grayling`), `~/Library/Application Support/Grayling`,
-`%LOCALAPPDATA%\Grayling`. With `GRAYLING_HOME` set the socket is `<data>/run/engine.sock` on every Unix, and the cache is
+`%USERPROFILE%\.grayling` (not `%LOCALAPPDATA%`: a packaged Store app's writes under AppData are redirected into its package, so the Store copy and every
+other client would have two data folders and two engines; and the setup program installs to `%LOCALAPPDATA%\Grayling`). With `GRAYLING_HOME` set the socket is `<data>/run/engine.sock` on every Unix, and the cache is
 `<data>/cache`. A Unix socket path over 100 bytes is replaced by `/tmp/grayling-<uid>-<first 12 hex digits of SHA-256 of the data
 folder>/engine.sock` (the folder 0700, refused when it is not the person's). The host writes `<data>/engine.json`
 `{"pid", "engine", "protocol", "socket"}` for people who look; clients go by the rules above.
@@ -42,6 +43,13 @@ The host answers `{"id", "ok": true}`, stops taking requests (the error `replace
 processes (a learning run saves its place), lets go of the lock and ends, within 5 s. Every client then connects again as above; the
 one that asked starts its own program. A host that was started less than 10 s ago refuses (`busy`), so two clients cannot play
 ping-pong.
+
+**Where a client starts the program from (Windows).** A running program locks its file, and a host may be kept alive by another client. A client
+therefore does not start the `grayling.exe` of a package folder (`node_modules`, a wheel, the app's install folder when it can be updated): it
+starts a copy at `<data>\bin\<version>\grayling.exe` (made with a temporary file and a rename; one whose size and SHA-256 are the same is used as it
+is, and one that runs and is the same is fine), and removes the folders of older versions there that nothing holds. The Node client does this
+(`startableProgram`; `findProgram()` still says where the package's own program is). The setup program's own host runs from its install folder and is
+stopped by the installer's hooks (`grayling.exe stop`) before the files are replaced or removed.
 
 ## Suggestions
 
