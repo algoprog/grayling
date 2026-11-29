@@ -20,6 +20,8 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="${E2E_OUT:-$ROOT/e2e-out}"
+# E2E_SKIP=cost,firefox,probe leaves those phases out (a quicker run for work on the rest).
+skip() { case ",${E2E_SKIP:-}," in *",$1,"*) return 0 ;; esac; return 1; }
 RUN_SECONDS="${E2E_SECONDS:-3600}"
 mkdir -p "$OUT/pics" "$OUT/data" "$OUT/pages"
 LOG="$OUT/harness.log"
@@ -692,7 +694,8 @@ if [ -d "$CHROME" ]; then
 fi
 # Firefox (installed on the runner when it is quick; said, not counted)
 FIREFOX="/Applications/Firefox.app"
-if [ ! -d "$FIREFOX" ]; then
+skip firefox && FIREFOX=/nonexistent
+if [ ! -d "$FIREFOX" ] && ! skip firefox; then
   say "installing Firefox (brew)"
   with_timeout 420 brew install --cask firefox >"$OUT/firefox-install.log" 2>&1
 fi
@@ -751,7 +754,7 @@ fi
 # Looking further, with nothing else asking: what turns the page's rectangles on in a Chrome that has not been told? The harness's loop is
 # stopped (it would ask Chrome too, and start whatever Chrome starts on being asked); a new Chrome, its page chrome://accessibility, then the
 # probe: first it only asks for the rectangle, once a second; then, if that never helps, sets and walks things one after the other.
-if [ -d "$CHROME" ]; then
+if [ -d "$CHROME" ] && ! skip probe; then
   say "== Chrome probe (what turns the rectangles on)"
   kill "$HPID" 2>/dev/null
   sleep 1
@@ -781,7 +784,7 @@ fi
 # ---------------------------------------------------------------------------------------------------------------------------------
 # What the switch costs Chrome. Five pages from the local server (one of them large), Chrome's processes' resident memory and CPU for 30 s idle
 # and 30 s of typing: before the switch, with it on, and with it off again. The harness's loop is stopped (it would put the switch on itself).
-if [ -d "$CHROME" ]; then
+if [ -d "$CHROME" ] && ! skip cost; then
   say "== Chrome: what the accessibility switch costs"
   python3 - "$OUT/pages" <<'PYEOF'
 import sys, random

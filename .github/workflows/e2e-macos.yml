@@ -8,6 +8,10 @@ name: e2e-macos
 on:
   workflow_dispatch:
     inputs:
+      skip:
+        description: "Phases to leave out: cost, firefox, probe (comma separated)"
+        type: string
+        default: ""
       macos_26:
         description: "Unused (macos-26 always runs); kept so that older dispatch calls still work"
         type: boolean
@@ -80,6 +84,7 @@ jobs:
         timeout-minutes: 55
         env:
           E2E_OUT: ${{ github.workspace }}/e2e-out
+          E2E_SKIP: ${{ inputs.skip }}
         run: tools/e2e/macos.sh
       - name: Keep the pictures and the log
         if: always()

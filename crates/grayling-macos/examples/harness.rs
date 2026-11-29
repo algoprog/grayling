@@ -170,6 +170,11 @@ mod real {
             self.inner.draws_without_caret()
         }
 
+        fn wanted(&mut self, on: bool) {
+            self.line("tap_wanted", json!({ "on": on }));
+            self.inner.wanted(on);
+        }
+
         fn insert(&mut self, text: &str) -> bool {
             let ok = self.inner.insert(text);
             self.line("tap_insert", json!({ "ok": ok, "chars": text.chars().count() }));
@@ -484,7 +489,20 @@ mod real {
 
         // The end: after N seconds the loop is quit (on another thread: the main thread must keep running for the system's last work).
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(seconds));
+            // What the loop says about a screen reader (running, quiet), when it changes: a loop that is quiet suggests nothing.
+            let end = Instant::now() + Duration::from_secs(seconds);
+            let mut last = None;
+            while Instant::now() < end {
+                let sr = handle.screen_reader();
+                let now = (sr.running, sr.quiet);
+                if last != Some(now) {
+                    last = Some(now);
+                    out(
+                        json!({ "kind": "loop_state", "t": t0.elapsed().as_millis() as u64, "screen_reader_running": now.0, "quiet": now.1 }),
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
             handle.quit();
             out(json!({ "kind": "end" }));
             std::process::exit(0);
