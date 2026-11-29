@@ -385,3 +385,24 @@ is written out to be run.
 `whoami.exe` is the one left that the product starts and does not make: a program of Windows, by an absolute path, with fixed arguments, run by the Node client only when the
 package is used from Node on Windows. A native way without a dependency was looked for (the SID is in no environment variable and Node has no call for it); `grayling paths --json` would
 give the pipe's name, but the client needs the data folder (which finds the program) before it can start one, so it stays.
+
+## Round five: no PowerShell, boxes that complete by themselves, the monitors
+
+* **The installer starts no shell** (see "What the installer and the app start", above): `grayling stop --wait --folder` and `grayling-desktop --quit` (which now come back only when the
+  process has ended) are the whole of the hooks; the data folder is not removed through a junction or a link. Proved in `e2e-app-windows`: the update over a running copy with `/S` and with
+  `/P /UPDATE`, the uninstall while it runs, and `--quit` and `stop --wait` coming back when the programs are gone.
+* **`BoxState::own_suggestions`** (a box that completes inline by itself: ARIA `autocomplete` `inline` or `both`; policy.rs leaves it alone). Found on the runners (windows-2022 and 2025, Edge,
+  Chrome and Firefox of the images), with a page that has `<textarea class="grayling-box" aria-autocomplete="inline">`, a `div role=textbox aria-autocomplete=both` and an
+  `input role=combobox aria-autocomplete=inline`:
+  - **Firefox**: UI Automation's `AriaProperties` is **empty** (`aria=[]`) and so is its class list (`ClassName` empty): both were holes. **IAccessible2's attributes carry them**: `text-model,display,tag,autocomplete,id,class`
+    with `autocomplete:inline`, and the class. The element's IAccessible comes from the LegacyIAccessible pattern (Firefox's bridge gives it), `QueryService` gives IAccessible2, and `get_attributes` is called by
+    its place in the interface (index 45: IAccessible2 is not in the headers the bindings are made from). All three boxes are read as `own_suggestions` and nothing shows in them. "Firefox gives no class list" is no longer a hole for `grayling/web`'s boxes.
+  - **Chromium (Edge, Chrome)**: `AriaProperties` has a short list of its own (`expanded,multiline,multiselectable,required,hasactions`, `haspopup` for a combobox) **without `autocomplete`**; the
+    LegacyIAccessible pattern gives no IAccessible, the window's client object does (`AccessibleObjectFromWindow`, `accFocus`), and its IAccessible2 attributes are `tag,name-from,explicit-name,text-align`,
+    its states `0x400`: **`aria-autocomplete` is in none of them**, for a textarea, a `role=textbox` or a `role=combobox`. So a Chromium box is told by its **class** (`grayling-box`, which UI Automation's
+    `ClassName` gives), as before; the e2e checks that a `grayling-box` textarea is known by its class or its ARIA and that nothing shows in it, and **skips** the ARIA-only boxes in Edge and Chrome, saying so.
+    Chromium is not asked for IAccessible2 (asking turns more of its accessibility on, for nothing).
+  - The fact of each read says what was found (`aria=[names | ia2 names states=0x..]`, `own_suggestions=`): names, never values.
+* **`System::screens()`**: the monitors' rectangles (`EnumDisplayMonitors`, physical pixels of the virtual screen: the same units as the boxes'), read again after `WM_DISPLAYCHANGE` (the hub's session window
+  bumps a counter). Checked in the harness: the loop was told the primary screen's rectangle, and after the resolution changed (the 150 % run) the new one.
+* **Edge** is left alone until let in (`OwnSuggestions`): the e2e scripts write `let_in: ["msedge"]` for their Edge parts (round four, item 9).
