@@ -112,7 +112,7 @@ export function Allow() {
       <h1 class="step-title" tabIndex={-1}>
         {t('Add the input source')}
       </h1>
-      <p class="step-lead">{t('On Linux, the way to help with typing is an input source. Grayling adds one: every key still passes through to your program, and it looks only at Tab, Esc and → while a word shows.')}</p>
+      <p class="step-lead">{t('On Linux, the way to help with typing is an input source. Grayling adds one: every key passes through it to your program, and it knows only the text of the box you are in, until you leave it.')}</p>
       <div class="card">
         <Row label={t('The Grayling input source')} hint={detail}>
           {installed ? (

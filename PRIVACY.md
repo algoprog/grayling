@@ -7,7 +7,10 @@ computer (nothing you type), and where in the code to check it.
 
 - The text box that has the focus: up to 2,000 characters before the cursor and 300 after it, the box's place on the screen and its font,
   and the program's name. macOS and Windows: through the accessibility interface (`crates/grayling-macos`, `crates/grayling-windows`).
-  Linux: what the program tells its input method (`apps/ibus`).
+  Linux: what the program tells its input method (`apps/ibus`); from a program that tells it no text (Chrome and what is built on it,
+  Electron) it puts the text together from the letters that pass, in memory only, for that box only, up to 2,000 characters, forgotten
+  when you leave the box, click, press an arrow key, paste, press Return or pause, and nothing is suggested from it before a word is
+  typed from its first letter.
 - **No keyboard hook.** It does not watch the keyboard. It takes Tab, Esc and → (Ctrl+Space if you choose it), only while a suggestion
   shows, as hotkeys. On Linux every key passes through the input method on to the program; it looks only at those keys and at dead keys
   and Compose, and keeps none.

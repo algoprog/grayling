@@ -7,7 +7,7 @@
 #
 #   docker build -t gray-ibus-apps -f tools/e2e/ibus-apps.Dockerfile tools/e2e
 #   docker run --rm --init -u $(id -u):$(id -g) -v /tmp:/tmp -v $PWD:$PWD -w $PWD -e HOME=/tmp/gray-home gray-ibus-apps \
-#       tools/e2e/ibus-apps.sh --binary /tmp/gray-target/debug/grayling-ibus --out /tmp/gray-apps-out [--programs gtk3,gtk4,qt5,qt6,firefox,chrome,writer,writer-x11,mousepad,gedit]
+#       tools/e2e/ibus-apps.sh --binary /tmp/gray-target/debug/grayling-ibus --out /tmp/gray-apps-out [--programs gtk3,gtk4,qt5,qt6,firefox,chrome,electron,writer,writer-x11,mousepad,gedit]
 #
 # Writes `<out>/apps.md` (the table), a picture of each program with the grey text showing and with a typo's word, and the engine's trace of each.
 set -u
@@ -16,7 +16,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out="$repo/target/e2e-apps"
 binary=""
-programs="gtk3,gtk4,qt5,qt6,firefox,chrome,writer,writer-x11,mousepad,gedit"
+programs="gtk3,gtk4,qt5,qt6,firefox,chrome,electron,writer,writer-x11,mousepad,gedit"
 inner=no
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -137,6 +137,25 @@ for l in open(sys.argv[2]):
 print(v)
 PY
   }
+  web_focus() { # the box the page said last got the focus
+    python3 - "$work/page-events.jsonl" <<'PY'
+import json, sys
+v = ''
+for l in open(sys.argv[1]):
+    try:
+        e = json.loads(l)
+    except ValueError:
+        continue
+    if e.get('k') == 'focus':
+        v = e.get('box', '')
+print(v)
+PY
+  }
+  focus_pw() { # Tab on until the page's password input has the focus
+    n=6
+    while [ "$n" -gt 0 ] && [ "$(web_focus)" != pw ]; do xdotool key Tab; sleep 0.5; n=$((n - 1)); done
+    [ "$(web_focus)" = pw ]
+  }
   web_pre() { # the last composition the page reported for a box
     python3 - "$1" "$work/page-events.jsonl" <<'PY'
 import json, sys
@@ -192,6 +211,8 @@ XCU
                  --user-data-dir="$work/chrome$boxn" --class=graychrome "$url" ;;
       chrome) LCLASS=graychrome launch "Grayling test page" google-chrome --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
                  --user-data-dir="$work/chrome$boxn" --class=graychrome "$url" ;;
+      electron) LCLASS=electron launch "Grayling test page" "${GRAYLING_ELECTRON:-/tmp/gray-electron/node_modules/electron/dist/electron}" --no-sandbox \
+                 --user-data-dir="$work/electron$boxn" "$here/electron-app" "$url" ;;
       writer) LCLASS=libreoffice-writer launch "LibreOffice Writer" env SAL_USE_VCLPLUGIN=gtk3 soffice --writer --norestore --nologo \
                  "-env:UserInstallation=file://$(office_profile)" ;;
       writer-x11) LCLASS=libreoffice-writer launch "LibreOffice Writer" env SAL_USE_VCLPLUGIN=gen soffice --writer --norestore --nologo \
@@ -274,7 +295,10 @@ XCU
     python3 "$here/xwd2png.py" "$out/$id-typo.png" 0 0 "$ww" "$wh" <"$work/c.xwd"
     xdotool key Tab; sleep 1.5
     got=$(trim "$(readback)")
-    if [ "$sentaux" -gt 0 ] && [ "$got" = "I world" ]; then typo="word sent; Tab puts it right"
+    blind=$(tr_new | grep -c 'blind=true' || true)
+    if [ "$blind" -gt 0 ] && [ "$sentaux" -eq 0 ] && [ "$got" = "I wrold" ]; then typo="no fix offered (the program tells no text), the word and Tab left alone"
+    elif [ "$sentaux" -eq 0 ] && [ "$got" = "I wrold" ] && case $id in writer*) true ;; *) false ;; esac; then typo="no fix offered (Writer deletes one character too many); suggestions stay"
+    elif [ "$sentaux" -gt 0 ] && [ "$got" = "I world" ]; then typo="word sent; Tab puts it right"
     elif [ "$got" = "I world" ]; then typo="put right, no word sent"
     elif [ "$sentaux" -gt 0 ]; then typo="word sent; Tab did not fix: [$got]"
     else typo="no: [$got]"; fi
@@ -286,17 +310,25 @@ XCU
       web)
         xdotool key ctrl+a; xdotool key BackSpace; sleep 0.3
         pmark=$(wc -c <"$trace")
-        xdotool key Tab; sleep 0.8
+        focus_pw || say "      (the password input did not get the focus)"
+        sleep 0.5
         webbox=pw
         mark=$(wc -c <"$trace")
+        kp0=$(tail -c +$((pmark + 1)) "$trace" | grep -o 'keys_passed=[0-9]*' | tail -1 | tr -dc 0-9)
         type_slowly "Hello ques"
         sleep 2
         shown=$(count_new 'preedit chars=')
+        kp1=$(tr_new | grep -o 'keys_passed=[0-9]*' | tail -1 | tr -dc 0-9)
+        asked=$(count_new 'host ask')
+        # Keys that reached the engine: how far its count of passed keys grew (a context without IBus: not one) and what it asked the host.
+        reached=$(( ${kp1:-${kp0:-0}} - ${kp0:-0} + asked ))
         purpose=$(tail -c +$((pmark + 1)) "$trace" | grep -c 'content purpose=8' || true)
         got=$(trim "$(web_value pw)")
         xdotool key Tab; sleep 0.5
         got2=$(trim "$(web_value pw)")
-        if [ "$shown" -eq 0 ] && [ "$got2" = "$got" ]; then pass="shows nothing, Tab not taken (purpose password sent: $purpose)"; else pass="WRONG: pre-edit $shown, [$got] → [$got2]"; fi ;;
+        if [ "$shown" -eq 0 ] && [ "$got2" = "$got" ]; then pass="shows nothing, Tab not taken (purpose password sent: $purpose; keys that reached the engine: $reached)"; else pass="WRONG: pre-edit $shown, [$got] → [$got2]"; fi
+        # Chromium (and Electron) take a context without IBus for a password input: not one key may reach the engine.
+        case $id in chrome*|electron) [ "$reached" -eq 0 ] || pass="WRONG: $reached keys reached the engine in a password input" ;; esac ;;
       flag)
         pmark=$(wc -c <"$trace")
         if start "$id" --password; then
@@ -314,6 +346,7 @@ XCU
         fi ;;
     esac
     say "      password: $pass"
+    cp "$trace" "$out/$id-trace.txt" 2>/dev/null || true
     echo "$name|$grey|$tab|$typo|$pass|$cursor" >>"$work/rows.txt"
   }
 
@@ -358,6 +391,7 @@ XCU
   want qt6 && drive qt6 "Qt 6 (PyQt6)" box flag
   want firefox && drive firefox "Firefox" web web
   want chrome && drive chrome "Google Chrome (X11)" web web
+  want electron && drive electron "Electron (npm electron, Chromium inside)" web web
   want chrome4 && drive chrome4 "Google Chrome (X11, --gtk-version=4)" web web
   want writer && drive writer "LibreOffice Writer (GTK 3 plugin)" office no
   want writer-x11 && drive writer-x11 "LibreOffice Writer (X11 plugin, XIM)" office no
