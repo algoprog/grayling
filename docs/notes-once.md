@@ -30,7 +30,7 @@ same time. This round made it a test that runs on Linux, macOS and Windows (`.gi
 
 1. **The Python `Client` and `grayling try` never connected again after the host was killed or replaced** (found by check 3). `grayling_protocol::Kept`
    keeps a client up (backoff 200 ms to 5 s); both use it. `try` is now a real client of the host also under `GRAYLING_FAKE` (`try --fake` is its own brain).
-2. **A killed host left its `llama-server` running**, for ever when no client came back (check 5). Linux: `PR_SET_PDEATHSIG`; Windows: a job object that
+2. **A killed host left its `llama-server` running**, for ever when no client came back (check 5). Linux: `PR_SET_PDEATHSIG` (forked from a thread that lives as long as the process, since the kernel signals when the forking *thread* ends; tested 30 s on an idle runtime); Windows: a job object that
    ends it with the host; macOS (no equivalent): a small guard process, `grayling __llama-guard HOST LLAMA`, in a group of its own, that ends the llama-server
    when the host has gone and itself when the llama-server has (`procs.rs`; tested on Linux too, `tests/lifecycle.rs`).
 3. **The input method and a page both showed their grey text, or the input method's stale word was put in by Tab.** The input method asks at the key, the page's

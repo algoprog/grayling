@@ -61,7 +61,8 @@ pub fn terminate(pid: u32) -> bool {
 
 /// Makes a child the host starts end when the host ends, however that comes (SIGKILL, a crash, the power of a service manager that
 /// kills only the main process): on Linux the kernel sends it SIGKILL when its parent dies. (macOS has no such thing: what the host
-/// leaves there is ended by the next host, `Procs::reap`; Windows: [`bind_to_host`].)
+/// leaves there is ended by the next host, `Procs::reap`; Windows: [`bind_to_host`].) Linux sends that signal when the *thread* that
+/// forked ends, not the process: so [`spawn_with_host`] forks from a thread that lives as long as the process.
 #[cfg(target_os = "linux")]
 pub fn die_with_host(cmd: &mut tokio::process::Command) {
     #[allow(unsafe_code)]
@@ -81,6 +82,29 @@ pub fn die_with_host(cmd: &mut tokio::process::Command) {
 
 #[cfg(not(target_os = "linux"))]
 pub fn die_with_host(_cmd: &mut tokio::process::Command) {}
+
+type SpawnJob = (tokio::process::Command, tokio::runtime::Handle, std::sync::mpsc::Sender<std::io::Result<tokio::process::Child>>);
+
+/// Starts a command from a thread that lives as long as this process (a thread of its own, made once): with `PR_SET_PDEATHSIG` the child
+/// ends when the thread that forked it ends, and a runtime's worker or blocking thread can end while the host lives on.
+pub fn spawn_with_host(cmd: tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+    static SPAWNER: std::sync::OnceLock<Mutex<std::sync::mpsc::Sender<SpawnJob>>> = std::sync::OnceLock::new();
+    let tx = SPAWNER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<SpawnJob>();
+        let _ = std::thread::Builder::new().name("grayling-spawner".into()).spawn(move || {
+            while let Ok((mut cmd, handle, reply)) = rx.recv() {
+                // (The runtime of whoever asked: a child is registered with its reactor.)
+                let _guard = handle.enter();
+                let _ = reply.send(cmd.spawn());
+            }
+        });
+        Mutex::new(tx)
+    });
+    let (rtx, rrx) = std::sync::mpsc::channel();
+    let handle = tokio::runtime::Handle::current();
+    tx.lock().unwrap().send((cmd, handle, rtx)).map_err(|_| std::io::Error::other("the spawner thread is gone"))?;
+    rrx.recv().map_err(|_| std::io::Error::other("the spawner thread is gone"))?
+}
 
 /// Where the kernel cannot end the llama-server with the host (macOS: there is no `PR_SET_PDEATHSIG`): a guard, a small process of its own
 /// (`grayling __llama-guard HOST LLAMA`, in a group of its own, so that it stays when the host is killed) that ends the llama-server
