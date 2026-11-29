@@ -158,6 +158,62 @@ order they were found:
   suggest in an empty box anyway.
 * **A hang of the whole step** was the dismisser loop holding the step's output open: its output goes to /dev/null and each step has a time limit.
 
+## Round 2: a chip at the box, Hydor's chip, Chrome without the flag, the packed app (branch `mac-e2e`)
+
+* **A chip at the box when the caret has no rectangle.** `System::draws_without_caret()` (default `false`; `true` for `MacSystem`) lets the loop hand over `Shown { caret:
+  None, bounds: Some(..) }` (`crates/grayling-app/src/run.rs`, documented in `system.rs` and `docs/desktop.md`). The overlay draws the suggestion as a chip
+  (the letters typed so far, the rest of the word in grey, the next word dimmer, the Tab key cap), anchored just under the box's bottom-left corner or, with no
+  room below, just above its top-left, inside the screen; a typo chip whose word has no rectangle is anchored the same way (else over the caret). The keys are held
+  exactly while something is drawn (the loop's `reconcile`, unchanged). Windows (`draws_without_caret` is its default `false`) shows nothing for such a box as
+  before; `crates/grayling-windows` was not touched. Tested in the loop (`tests/loop.rs`: a grey word, a typo chip, and a typo typed letter by letter after a
+  chip at the box was taken) and end to end: the harness drops the caret of every box read while `$OUT/no-caret` exists (`--no-caret-file`), and the script checks
+  that the chip is under the box's bottom edge, at its left edge, that Tab is held and takes the word, and that the typo chip's fix goes in.
+* **Hydor's look for the chips** (`overlay.rs`, `Op::Chip`): opaque ground (#1c2128 in the dark appearance, white in the light), 8 pt corners, a hairline border,
+  the system's soft window shadow; a 3 pt amber (#f0b429) bar at the left for a word typed wrong (none for a suggested word); then 13 pt text, the changed letters
+  semibold; then the Tab key cap (dim when Tab is not the chip's). Dark or light is read from the view's effective appearance when it draws. Pictures:
+  `textedit-chip-zoom`, `textedit-chip-dark-zoom`, `textedit-box-chip`, `chrome-plain-chip` in /tmp/gray-mac-shots/round2. Compared with
+  `packages/grayling/demo/screenshots/dark-3-typo.png`: same bar, word, key cap and ground; ours has no ×, and the corner and shadow are the system's.
+* **Chrome without `--force-renderer-accessibility`, looked at with real runs** (`--probe-ax` of the harness, a fresh Chrome that nothing else asks, and
+  `chrome://accessibility` photographed before and after):
+  * A fresh Chrome gives **no focused element inside the page** (`AXFocusedUIElement` = `kAXErrorNoValue`) and **no rectangles** however long and however often
+    it is asked (20 s, once a second: no change). `chrome://accessibility` says: *Native accessibility API support* and *Web accessibility* on, *Text metrics*
+    ("the bounding box of arbitrary character ranges"), *Extended properties* and *Screen reader* off.
+  * **Setting `AXEnhancedUserInterface` on the application element answers `kAXErrorNotImplemented` (-25208) and works** (Electron's switch does the same): the attribute
+    reads back `true` at once; the page's focused element is there after 1–3 s, and the rectangle of the last character before the caret is a real one. After
+    it `chrome://accessibility` shows *Text metrics*, *Extended properties* and *Screen reader* on ("Active assistive technology: None"). `AXManualAccessibility`
+    answers `AttributeUnsupported` and is not needed; walking the tree (`AXRole`, `AXChildren`) before or after changes nothing.
+  * So the system sets the switch once Chrome is the active program (retried until it reads back true, with the page's first seconds covered by the chip at the
+    box), and **no longer toggles it off and on** (an earlier attempt at that "repair" made it worse: off dropped the tree again). Result in Chrome without the flag:
+    textarea and contenteditable show a suggestion (at the caret, or as the chip at the box in the first seconds), Tab inserts, nothing shows in a password
+    field (`AXTextField` with subrole `AXSecureTextField`), `grayling-box` is read. A contenteditable's rectangles come through text markers (`marker-before`), the
+    ranges of the element answer zero rectangles.
+* **The packed app** (`.github/workflows/e2e-app-macos.yml`, `tools/e2e/macos-app.sh`, shared helpers in `tools/e2e/macos-lib.sh`). It builds the pages, stages the
+  engine host, builds `Grayling.app` with the pinned Tauri CLI as `release.yml` does (unsigned: ad hoc), grants Accessibility and PostEvent by the bundle identifier
+  `com.algoprog.grayling` (client_type 0, with the code requirement of the ad hoc signature, `csreq -r=`) in both TCC databases, starts it with `open --env
+  GRAYLING_FAKE=1 --env GRAYLING_HOME=… --env GRAYLING_E2E_REPORT=…` and repeats the main checks of `macos.sh` against it. `GRAYLING_E2E_REPORT` (added to
+  `apps/desktop/src-tauri/src/engine.rs`) makes the app write what its macOS system reports as JSON lines (technical facts only), which is how the script sees what
+  the app did. Checks: the real pages and host are in the bundle; first start without `desktop.json` shows the welcome window; a start by a person with `welcomed`
+  opens Settings, `--hidden` shows no window; the host is started and lists `desktop`; grey text, baseline, Tab, a typo chip and Tab, Esc, no key held with
+  nothing showing, Tab with nothing showing reaches TextEdit; nothing in Terminal; a password field is secure; `grayling-box`; pause by editing `desktop.json`
+  (`paused_until`: nothing shows, no key held; edited back: it shows again); `--settings general`; quit ends the app, and a Tab right after goes to the program
+  (no hotkey held). Costs and pictures below.
+* **What the app costs** (hidden, welcomed, 20 s after the start; `ps` RSS and `footprint`; CPU from `top -l`, first sample left out): macOS 15.8: app process
+  47 MB RSS (footprint about 10 MB), engine host 6 MB; CPU 0.24 % idle for 60 s (max 0.5), 0.32 % while typing (max 1.4); macOS 26.7: 65 MB RSS (footprint
+  11 MB), host 8.7 MB; idle 0.30 % (max 2.3), typing 0.24 % (max 0.7). With the Settings window open the app process is about 67 MB (15) and 90 MB (26).
+  The engine host is the fake brain here.
+* **Quit leaves the engine host running** (by design, docs/design.md: it ends after ten idle minutes, and it is shared); the app itself ends at `--quit`, nothing
+  of the app's bundle is left, and no hotkey is held. The script stops the host with `grayling stop`.
+* **A left click on the tray item** opens the menu on macOS (a real mouse event; System Events' `click at` and `AXShowMenu` do not open it: the tray's click handler
+  opens Settings then). The script posts one with `cliclick` (brew).
+* **The welcome window on macOS 15.8 is blank in the first step** (the heading, the picture and the try-it box are missing; the dots and *Next* are there), also
+  15 s after the start and with the app activated; macOS 26.7 draws it. Settings draws on both. The only thing in `welcome.css` that hides the content until
+  something runs is `.welcome-inner { animation: step-in 220ms ease-out both }` with `from { opacity: 0 }`: if the animation does not start in a window that is not the
+  active one, the content stays at `opacity: 0` (a fill mode of `forwards` or none would not). Not changed here (the pages are another author's); look at it.
+* **A fix is shown once per word and place in a session** (`shown_fixes` of the controller): the e2e tests use a word of their own for each place (definately,
+  teh, seperate, recieve); typing the same typo in the same context again shows no chip, by design.
+* **Typing speed.** The loop reads a box at most every 8 ms, and text that grows by several letters between two reads counts as pasted (never checked for a typo):
+  `System Events keystroke "text"` is faster than that, so the typo tests type a key at a time (`type_slow`, 60 ms).
+
 ## What to look at first on a real Mac
 
 1. `trusted: true` in the harness's first line; else the TCC rows.
