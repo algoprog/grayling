@@ -16,6 +16,7 @@ use crate::diag::{Diag, Problem};
 use crate::layout::{self, LineFont, NEXT_DIM, baseline_y, dots_row, grey_span, scale_of};
 use crate::win::a11y::{self, Look, Theme};
 use crate::win::com::{hr, wide};
+use crate::win::perf;
 use grayling_app::system::{Font, Rect};
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -511,6 +512,7 @@ impl Renderer {
             return false;
         }
         let area = RECT { left: 0, top: 0, right: w, bottom: h };
+        let t_paint = Instant::now();
         // SAFETY: COM calls on the render target, bound to our memory DC whose bitmap is at least `w` by `h`.
         let ended = unsafe {
             if rt.BindDC(surf.dc, &area).is_err() {
@@ -526,12 +528,13 @@ impl Renderer {
             self.rt = None; // D2DERR_RECREATE_TARGET and the like: a new target next time
             return false;
         }
+        perf::PAINT.add(t_paint.elapsed());
         let surf = match which {
             0 => &mut self.grey,
             1 => &mut self.chip,
             _ => &mut self.marks,
         };
-        surf.present(x, y, w, h)
+        perf::PRESENT.time(|| surf.present(x, y, w, h))
     }
 
     fn draw_grey(&mut self, g: &GreyDraw, opacity: f64, dark: bool, theme: Option<&Theme>) -> Option<Rect> {
@@ -546,7 +549,7 @@ impl Renderer {
         if all.is_empty() {
             return None;
         }
-        let t = self.text(&all, &family, px, None, g.rtl)?;
+        let t = perf::LAYOUT.time(|| self.text(&all, &family, px, None, g.rtl))?;
         let (left, vis_w) = grey_span(g.caret.x, t.w, g.rtl, g.bounds.as_ref())?;
         // The baseline on a whole pixel row (GDI's text stands on one; so do the browsers'), and the layout drawn so that its own baseline is there.
         let base = baseline_y(&g.caret, t.baseline, t.h, g.line.as_ref()).round();
@@ -926,14 +929,17 @@ fn run(
             if m.message == WM_FRAME {
                 // The newest frame wins; frames that were not drawn are dropped.
                 let frame = slot.lock().unwrap_or_else(|p| p.into_inner()).take();
+                perf::FRAMES.hit();
                 // A frame that is the one on the screen is not drawn again (the loop says the same thing every 100 ms while a caret is
                 // watched): a draw is a Direct2D pass and an UpdateLayeredWindow.
                 if let Some(f) = frame
                     && last.as_ref() != Some(&f)
                 {
+                    let t_draw = Instant::now();
                     if catch_unwind(AssertUnwindSafe(|| r.apply(&f))).is_err() {
                         diag.fact("overlay drawing panicked (ignored)");
                     }
+                    perf::DRAWS.add(t_draw.elapsed());
                     last = Some(f);
                 }
                 continue;

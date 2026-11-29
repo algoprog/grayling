@@ -212,10 +212,13 @@ public static class Ink {
         }
         if (peak < 24) return "none";
         double lim = peak * 0.45;
+        // A row that is ink from side to side is a line of the program's (the box's border, a ruler), not a letter's.
+        bool[] wide = new bool[h];
+        for (int y = 0; y < h; y++) { int n = 0; for (int x = 0; x < w; x++) if (d[x, y] >= lim) n++; wide[y] = n >= w * 0.85 && w >= 12; }
         int bottom = -1; List<int> tops = new List<int>();
         for (int x = 0; x < w; x++) {
             int top = -1, bot = -1;
-            for (int y = 0; y < h; y++) if (d[x, y] >= lim) { if (top < 0) top = y; bot = y; }
+            for (int y = 0; y < h; y++) if (!wide[y] && d[x, y] >= lim) { if (top < 0) top = y; bot = y; }
             if (top >= 0) { tops.Add(top + y0); if (y0 + bot > bottom) bottom = y0 + bot; }
         }
         if (tops.Count == 0) return "none";
@@ -223,10 +226,93 @@ public static class Ink {
         return bottom + "," + tops[tops.Count / 2] + "," + tops.Count;
     }
 
+    // The row most letters' bottoms are at in a stretch (the baseline: the mode of the columns' lowest ink rows), or -1.
+    public static int Baseline(Bitmap bmp, int ox, int oy, int x0, int x1, int y0, int y1) {
+        x0 = Math.Max(x0, ox); y0 = Math.Max(y0, oy); x1 = Math.Min(x1, ox + bmp.Width - 1); y1 = Math.Min(y1, oy + bmp.Height - 1);
+        if (x1 <= x0 || y1 <= y0) return -1;
+        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        int[,] d = new int[w, h];
+        Color bg = bmp.GetPixel(x0 - ox, y0 - oy);
+        int peak = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            Color c = bmp.GetPixel(x0 - ox + x, y0 - oy + y);
+            int dd = Math.Max(Math.Abs(c.R - bg.R), Math.Max(Math.Abs(c.G - bg.G), Math.Abs(c.B - bg.B)));
+            d[x, y] = dd; if (dd > peak) peak = dd;
+        }
+        if (peak < 24) return -1;
+        Dictionary<int, int> count = new Dictionary<int, int>();
+        for (int x = 0; x < w; x++) {
+            int bot = -1;
+            for (int y = 0; y < h; y++) if (d[x, y] >= peak * 0.45) bot = y;
+            if (bot >= 0) { int n; count.TryGetValue(bot + y0, out n); count[bot + y0] = n + 1; }
+        }
+        int best = -1, bn = 0;
+        foreach (KeyValuePair<int, int> kv in count) if (kv.Value > bn || (kv.Value == bn && kv.Key > best)) { bn = kv.Value; best = kv.Key; }
+        return best;
+    }
+
+    // How strong the letters of a chip's word are: the strongest column of the first quarter of its ink (letters that did not change come first) and the
+    // strongest of all (the letters that did), as "first quarter,all" (differences from the body's colour, 0-255), or "none".
+    public static string Contrast(Bitmap bmp, int ox, int oy, int x0, int x1, int y0, int y1) {
+        x0 = Math.Max(x0, ox); y0 = Math.Max(y0, oy); x1 = Math.Min(x1, ox + bmp.Width - 1); y1 = Math.Min(y1, oy + bmp.Height - 1);
+        if (x1 <= x0 + 8 || y1 <= y0) return "none";
+        Color bg = bmp.GetPixel(x0 - ox, y0 - oy);
+        int w = x1 - x0 + 1;
+        int[] col = new int[w];
+        int all = 0;
+        for (int x = 0; x < w; x++) for (int y = y0; y <= y1; y++) {
+            Color c = bmp.GetPixel(x0 - ox + x, y - oy);
+            int dd = Math.Max(Math.Abs(c.R - bg.R), Math.Max(Math.Abs(c.G - bg.G), Math.Abs(c.B - bg.B)));
+            if (dd > col[x]) col[x] = dd;
+            if (dd > all) all = dd;
+        }
+        if (all < 40) return "none";
+        List<int> ink = new List<int>();
+        for (int x = 0; x < w; x++) if (col[x] >= all * 0.4) ink.Add(x);
+        if (ink.Count < 8) return "none";
+        int q = 0;
+        for (int i = 0; i < ink.Count / 4; i++) if (col[ink[i]] > q) q = col[ink[i]];
+        return q + "," + all;
+    }
+
+    static bool Amber(Color c) { return c.R > 190 && c.G > 120 && c.G < 215 && c.B < 130 && c.R - c.B > 100; }
+
+    // The amber dots in a stretch: "first row,last row,shortest dot,longest dot,shortest gap,longest gap,dots" (along the first row; the ends of the
+    // line are not counted: a cut dot is not a different dot), or "none".
+    public static string Dots(Bitmap bmp, int ox, int oy, int x0, int y0, int w, int h) {
+        int top = -1, bot = -1;
+        for (int y = 0; y < h; y++) {
+            bool any = false;
+            for (int x = 0; x < w && !any; x++) {
+                int px = x0 - ox + x, py = y0 - oy + y;
+                if (px >= 0 && py >= 0 && px < bmp.Width && py < bmp.Height && Amber(bmp.GetPixel(px, py))) any = true;
+            }
+            if (any) { if (top < 0) top = y0 + y; bot = y0 + y; }
+        }
+        if (top < 0) return "none";
+        List<int> runs = new List<int>(), gaps = new List<int>();
+        int cur = 0, gap = 0; bool seen = false;
+        for (int x = 0; x < w; x++) {
+            int px = x0 - ox + x, py = top - oy;
+            bool on = px >= 0 && py >= 0 && px < bmp.Width && py < bmp.Height && Amber(bmp.GetPixel(px, py));
+            if (on) { if (cur == 0 && seen && gap > 0) gaps.Add(gap); cur++; gap = 0; seen = true; }
+            else { if (cur > 0) { runs.Add(cur); cur = 0; } if (seen) gap++; }
+        }
+        if (cur > 0) runs.Add(cur);
+        // The first and the last dot may be cut by the line's ends.
+        if (runs.Count > 2) { runs.RemoveAt(runs.Count - 1); runs.RemoveAt(0); }
+        if (runs.Count == 0) return "none";
+        int rmin = int.MaxValue, rmax = 0, gmin = int.MaxValue, gmax = 0;
+        foreach (int r in runs) { rmin = Math.Min(rmin, r); rmax = Math.Max(rmax, r); }
+        foreach (int g in gaps) { gmin = Math.Min(gmin, g); gmax = Math.Max(gmax, g); }
+        if (gaps.Count == 0) { gmin = 0; gmax = 0; }
+        return top + "," + bot + "," + rmin + "," + rmax + "," + gmin + "," + gmax + "," + runs.Count;
+    }
+
     // The letters before the caret (the last three or so of "ques": "ues" has no descender) and the grey ones after it ("tions" has none): "black;grey".
     public static string Measure(Bitmap bmp, int ox, int oy, int gx, int gy, int gw, int gh, double em) {
-        int y0 = gy - gh / 3, y1 = gy + gh + gh / 3;
-        string b = Stretch(bmp, ox, oy, gx - (int)Math.Round(1.4 * em), gx - (int)Math.Round(0.15 * em), y0, y1);
+        int y0 = gy - gh / 4, y1 = gy + gh + gh / 4;
+        string b = Stretch(bmp, ox, oy, gx - (int)Math.Round(1.0 * em), gx - (int)Math.Round(0.1 * em), y0, y1);
         string g = Stretch(bmp, ox, oy, gx + 2, gx + gw - 1, y0, y1);
         return b + ";" + g;
     }
@@ -402,7 +488,7 @@ function Set-Theme([int]$light) {
 function Check-Baseline([string]$name, $grey) {
     if ($grey -eq $null -or @($grey).Count -ne 4) { Fail "${name}: the grey text is on the text's baseline" 'the overlay did not say where the grey text is'; return $null }
     $gx = [int][Math]::Round([double]$grey[0]); $gy = [int][Math]::Round([double]$grey[1]); $gw = [int][Math]::Round([double]$grey[2]); $gh = [int][Math]::Round([double]$grey[3])
-    $em = $gh / 1.25
+    $em = $gh / 1.4
     $x0 = [int]($gx - 3 * $em); $y0 = [int]($gy - $gh); $w = [int](3 * $em + $gw + 8); $h = [int](3 * $gh)
     try {
         $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -425,4 +511,57 @@ function Check-Baseline([string]$name, $grey) {
     Check "${name}: the grey text's baseline is the typed text's (within 1 px)" ([Math]::Abs($dy) -le 1) ("grey is $dy px from the baseline of the typed letters")
     Check "${name}: the grey text is as tall as the typed text (x-height within 1 px)" ([Math]::Abs($dx) -le 1) ("x-height black $bx, grey $gxh")
     return @{ Dy = $dy; Dx = $dx }
+}
+
+# Is the dotted line under a word typed wrong below the letters' baseline (not through their feet), with dots that are all the same? From the screen, round the
+# rectangle the overlay placed the line in ($marks: x, y, w, h).
+function Check-Dots([string]$name, $marks) {
+    if ($marks -eq $null -or @($marks).Count -ne 4) { Fail "${name}: the dotted line is below the letters" 'the overlay did not say where the line is'; return }
+    $mx = [int][Math]::Round([double]$marks[0]); $my = [int][Math]::Round([double]$marks[1]); $mw = [int][Math]::Round([double]$marks[2]); $mh = [int][Math]::Round([double]$marks[3])
+    try {
+        $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $x0 = [Math]::Max($mx - 4, $v.Left); $y0 = [Math]::Max($my - 40, $v.Top)
+        $w = [Math]::Min($mw + 8, $v.Right - $x0); $h = [Math]::Min($mh + 48, $v.Bottom - $y0)
+        $bmp = New-Object System.Drawing.Bitmap($w, $h)
+        $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
+        $dots = [Ink]::Dots($bmp, $x0, $y0, $mx, $my, $mw, $mh)
+        if ($dots -eq 'none') { Fail "${name}: the dotted line is below the letters" 'no amber dots on the screen'; $bmp.Dispose(); return }
+        $d = $dots.Split(',') | ForEach-Object { [int]$_ }
+        # the letters' bottom: the first half of the word, in the rows just above the dots
+        $base = [Ink]::Baseline($bmp, $x0, $y0, $mx, $mx + [int]($mw * 0.45), $d[0] - 12, $d[0] - 1)
+        $script:Shots++
+        $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
+        $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
+        $big.Save((Join-Path $Out ("{0:00}-{1}-dots.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
+        $big.Dispose(); $bmp.Dispose()
+    } catch { Fail "${name}: the dotted line is below the letters" ("could not measure: " + $_.Exception.Message); return }
+    Say ("${name}: dots rows {0}-{1}, dot {2}-{3} px, gap {4}-{5} px, {6} dots; the letters' bottom row {7}" -f $d[0], $d[1], $d[2], $d[3], $d[4], $d[5], $d[6], $base)
+    Check "${name}: the dotted line is below the letters (not through their feet)" ($base -ge 0 -and $d[0] -gt $base) ("first dot row $($d[0]), the letters' bottom row $base")
+    Check "${name}: and close to them (within the line's descent)" ($base -ge 0 -and $d[0] - $base -le 6) ("first dot row $($d[0]), the letters' bottom row $base")
+    Check "${name}: the dots are all the same, a dot's size apart" (($d[2] -eq $d[3]) -and ($d[4] -eq $d[5]) -and $d[6] -ge 3) ("dots $($d[2])-$($d[3]) px, gaps $($d[4])-$($d[5]) px, $($d[6]) dots")
+}
+
+# Do the letters of a chip's word that changed stand out from the ones that did not ("definitely": "i" in the full colour and semibold, the rest muted)?
+# From the screen, in the middle of the chip placed at $chip (x, y, w, h), 100 % scale: the first letters (unchanged) must be clearly weaker than the strongest.
+function Check-ChipLetters([string]$name, $chip) {
+    if ($chip -eq $null -or @($chip).Count -ne 4) { return }
+    $cx = [int][Math]::Round([double]$chip[0]); $cy = [int][Math]::Round([double]$chip[1]); $cw = [int][Math]::Round([double]$chip[2]); $ch = [int][Math]::Round([double]$chip[3])
+    try {
+        $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $x0 = [Math]::Max($cx, $v.Left); $y0 = [Math]::Max($cy, $v.Top); $w = [Math]::Min($cw, $v.Right - $x0); $h = [Math]::Min($ch, $v.Bottom - $y0)
+        $bmp = New-Object System.Drawing.Bitmap($w, $h)
+        $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
+        $mid = $cy + [int]($ch / 2)
+        # the word: after the bar and the padding, before the key cap (about 52 px with its gap and padding)
+        $res = [Ink]::Contrast($bmp, $x0, $y0, $cx + 10 + 14, $cx + $cw - 10 - 52, $mid - 8, $mid + 8)
+        $script:Shots++
+        $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
+        $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
+        $big.Save((Join-Path $Out ("{0:00}-{1}-chipletters.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
+        $big.Dispose(); $bmp.Dispose()
+    } catch { Fail "${name}: the changed letters of the chip stand out" ("could not measure: " + $_.Exception.Message); return }
+    if ($res -eq 'none') { Fail "${name}: the changed letters of the chip stand out" 'no letters found to measure'; return }
+    $p = $res.Split(',') | ForEach-Object { [int]$_ }
+    Say ("${name}: the chip's letters: strength of the first (unchanged) ones $($p[0]), of the strongest $($p[1])")
+    Check "${name}: the changed letters of the chip stand out (the unchanged ones are muted)" ($p[1] -ge $p[0] * 1.12) ("first letters $($p[0]), strongest $($p[1])")
 }

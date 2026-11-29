@@ -9,6 +9,7 @@ mod gdi;
 mod hub;
 mod input;
 pub mod overlay;
+mod perf;
 mod proc;
 mod read;
 mod system;

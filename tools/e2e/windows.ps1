@@ -167,7 +167,11 @@ function Test-Completion($c, [bool]$Shorten = $false) {
     Check "${name}: Tab is armed" ($armed -ne $null) 'Tab was never armed'
     Start-Sleep -Milliseconds 400
     Shot-Placed "$name-grey"
-    if ($p -ne $null) { [void](Check-Baseline $name $p.grey) }
+    if ($p -ne $null) {
+        $rd = Last-Read $c.Exe
+        if ($rd -ne $null) { Say ("${name}: the program's line: caret=" + ($rd.caret -join ',') + " font=" + ($rd.font | ConvertTo-Json -Compress) + "; the grey window at " + ($p.grey -join ',')) }
+        [void](Check-Baseline $name $p.grey)
+    }
     if ($Shorten) {
         $m1 = Mark
         Send-Text 't'
@@ -214,6 +218,9 @@ function Test-Typo($c, [bool]$Esc = $true) {
         Check "${name}: the underline was placed" (@(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null }).Count -ge 1) 'no placed underline (the span rectangles were not found)'
         Start-Sleep -Milliseconds 400
         Shot-Placed "$name-chip"
+        $pms = @(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null })
+        if ($p -ne $null) { Check-ChipLetters $name $p.chip }
+        if ($pms.Count -gt 0) { Check-Dots $name $pms[$pms.Count - 1].marks } else { Fail "${name}: the dotted line is below the letters" 'no placed marks' }
         $m2 = Mark
         Send-Keys '{TAB}'
         $t = Read-Box $c { param($x) $x -match ('I ' + [regex]::Escape($right) + '\s*$') }

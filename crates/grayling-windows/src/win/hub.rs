@@ -369,6 +369,7 @@ unsafe extern "system" fn winevent_proc(
     _thread: u32,
     _time: u32,
 ) {
+    crate::win::perf::WINEVENTS.hit();
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let e = match event {
             EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_DESKTOPSWITCH => Some(Event::Focus),

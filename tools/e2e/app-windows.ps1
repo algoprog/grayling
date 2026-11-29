@@ -50,6 +50,9 @@ $host_ = Join-Path $installDir 'grayling.exe'
 $dataDir = Join-Path $env:USERPROFILE '.grayling'
 $settingsFile = Join-Path $dataDir 'desktop.json'
 $env:GRAYLING_FAKE = '1'
+# The facts of the system (counts and times of reads and draws, the line of a classic control: never a text) go to a file, for the report.
+$script:FactsPath = Join-Path $Out 'facts.jsonl'
+$env:GRAYLING_E2E_REPORT = $script:FactsPath
 
 function Number([string]$line) { [void]$script:Numbers.Add($line); Say $line }
 
@@ -411,6 +414,10 @@ try {
         $parts = @(); foreach ($k in $by1.Keys) { if ($by0.ContainsKey($k)) { $parts += ("{0} {1}%" -f $by1[$k][0], [math]::Round(($by1[$k][1] - $by0[$k][1]) / $el * 100, 2)) } }
         Number ("CPU while typing by process: " + ($parts -join ', '))
         Number ("CPU while typing (20 s, one key every 60 ms): " + [math]::Round($typing, 2) + " % of one core (the app's processes together)")
+        # Where it goes, from the app's own counters (the lines made while typing: the system says one every five seconds).
+        $facts = @(Get-Content $script:FactsPath -ErrorAction SilentlyContinue | ForEach-Object { try { ($_ | ConvertFrom-Json).fact } catch { } } | Where-Object { $_ -like 'perf over*' } | Select-Object -Last 4)
+        foreach ($f in $facts) { Number ("app counters: " + $f) }
+        if ($facts.Count -eq 0) { Number 'app counters: none said' }
         Number ("memory after typing, private bytes: " + (Private-MB @(App-Procs)) + " MB")
         Clear-Box
 

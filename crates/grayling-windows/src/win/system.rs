@@ -12,7 +12,7 @@ use crate::win::hub::Hub;
 use crate::win::input;
 use crate::win::overlay::{ChipDraw, Frame, GreyDraw, MarksFont, Overlay, Placed, Where};
 use crate::win::uia::Uia;
-use crate::win::{classic, gdi};
+use crate::win::{classic, gdi, perf};
 use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
@@ -299,7 +299,10 @@ impl System for WinSystem {
 
     fn read(&mut self) -> Option<BoxState> {
         let uia = self.uia.as_mut()?;
-        let b = uia.read(self.limit)?;
+        let b = perf::READS.time(|| uia.read(self.limit))?;
+        if let Some(line) = perf::report() {
+            self.diag.fact(&line);
+        }
         self.last = Some(Last { id: b.id, digest: digest_parts(&b.before, &b.picked, &b.after), typed_tail: word_tail(&b.before) });
         Some(b)
     }
