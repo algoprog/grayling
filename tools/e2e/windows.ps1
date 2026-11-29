@@ -407,7 +407,7 @@ function Wait-Text([scriptblock]$Pred, [double]$Sec = 6) {
 # Programs that put their text in their title ("T|<id>|<text>"): the test page, the WPF and the Win32 boxes.
 function Page-Text($win, [string]$id) {
     $t = [Win]::Title($win.Hwnd)
-    $t = $t -replace ' [—-] (Mozilla Firefox|Google Chrome|Microsoft.? Edge)$', ''
+    $t = $t -replace '\s\S+\s(Mozilla Firefox|Google Chrome|Microsoft.? Edge)$', ''
     if ($t.StartsWith('T|' + $id + '|')) { return $t.Substring(('T|' + $id + '|').Length).Replace('\n', "`n") }
     return $null
 }
