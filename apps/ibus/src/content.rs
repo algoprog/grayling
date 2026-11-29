@@ -1,9 +1,9 @@
 //! What the box says about itself (`ContentType`, `FocusInId`'s client name) and what Grayling does about it.
 //!
-//! * Purposes **password, PIN and terminal** leave the box alone (`secure`), as does a box whose program says nothing of the kind but
-//!   hides its text.
-//! * The hint **private** (GTK's "no history, no learning") keeps what is typed out of the bag: the window's title says "Private
-//!   window", which is what the policy of `grayling-app` reads.
+//! * Purposes **password, PIN and terminal** leave the box alone (`secure`), and so does the hint **private** ("no history, no learning, sensitive": what GNOME Shell
+//!   makes of a text-input's hidden-text and sensitive-data hints, which is all that Qt 6 sends for a password box on Wayland, with the purpose left at normal; Firefox
+//!   sets it in private windows). Seen with Qt 6 on Fedora 43: before this the engine suggested in a Qt password box.
+//! * The same hint keeps what is typed out of the bag: the window's title says "Private window", which is what the policy of `grayling-app` reads.
 //! * The program is told by the client's name: GTK says `gtk3-im:<program>` or `gtk4-im:<program>`, GNOME Shell `gnome-shell`; others
 //!   say nothing a person can use, and the program is unknown (the policy still works: it then goes by the box alone).
 
@@ -31,7 +31,7 @@ pub struct Content {
 impl Content {
     /// Grayling never reads or draws in it.
     pub fn secure(self) -> bool {
-        matches!(self.purpose, PURPOSE_PASSWORD | PURPOSE_PIN | PURPOSE_TERMINAL)
+        matches!(self.purpose, PURPOSE_PASSWORD | PURPOSE_PIN | PURPOSE_TERMINAL) || self.private()
     }
 
     /// What is typed in it is not kept.
@@ -81,6 +81,8 @@ mod tests {
             assert!(!Content { purpose, hints: 0 }.secure(), "{purpose}");
         }
         assert!(Content { purpose: 0, hints: HINT_PRIVATE | 1 }.private());
+        assert!(Content { purpose: 0, hints: HINT_PRIVATE }.secure(), "a hidden-text box that says only `private` (Qt 6 on Wayland)");
+        assert!(!Content { purpose: 0, hints: 0x7ff }.secure());
         assert!(!Content { purpose: 0, hints: 0x7ff }.private());
         assert!(!Content { purpose: 8, hints: 0 }.private());
     }
