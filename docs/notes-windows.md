@@ -158,8 +158,8 @@ Found, fixed, and why:
 
 | | 2022 | 2025 |
 |---|---|---|
-| a read of the box (median / 95th percentile / longest), 1,100–1,250 reads | 12 ms / 29 ms / 269 ms | 6 ms / 10 ms / 356 ms |
-| from the box's last change to the overlay being told, median (min–max over the tests, Firefox's first one apart) | 48 ms (25–54) | 37 ms (7–48) |
+| a read of the box (median / 95th percentile / longest), about 1,190 reads, last run | 8 ms / 17 ms / 413 ms | 9 ms / 14 ms / 469 ms |
+| from the box's last change to the overlay being told, median (min–max over the tests, Firefox's first one apart) | 47 ms (31–54; Firefox's first one 940 ms) | 41 ms (27–51) |
 | `RegisterHotKey` for Tab, →, Esc, Ctrl+Space (the `--probe-keys` run: each press arrives) | all four | all four |
 
 The 30–48 ms is mostly the loop's own pause (30 ms before it asks), the read (6–12 ms) and the drawing; the longest reads are the first one
