@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { Icon, Mark, type IconName } from '../components/icons';
+import { visibleProblems } from '../hostwords';
 import { appState } from '../ipc';
 import { t } from '../i18n';
 import { activityOf } from '../logic';
@@ -26,7 +27,7 @@ function attention(id: PageId): boolean {
   const s = appState.value;
   if (!s || id !== 'general') return false;
   const k = activityOf(s).kind;
-  return k === 'host-gone' || k === 'permission' || k === 'input' || k === 'failed' || s.problems.length > 0 || (!!s.update && s.update.progress === undefined);
+  return k === 'host-gone' || k === 'permission' || k === 'input' || k === 'failed' || visibleProblems(s.problems).length > 0 || (!!s.update && s.update.progress === undefined);
 }
 
 export function Settings() {

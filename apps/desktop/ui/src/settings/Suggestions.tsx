@@ -21,7 +21,7 @@ function Preview({ size, opacity }: { size: number; opacity: number }) {
       <span class="preview-text">{d.typed}</span>
       <span class="preview-grey" style={{ fontSize: size + 'em', opacity }}>
         {d.rest}
-        <span class="preview-next">{d.next}</span>
+        <span class="preview-next">{d.words[0]}</span>
       </span>
     </div>
   );

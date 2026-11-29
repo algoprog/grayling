@@ -69,7 +69,9 @@ ping-pong.
 `status`:
 ```
 state        "waiting" (never used: nothing downloaded yet) | "setting-up" | "starting" | "ready" | "failed" | "off" (GRAYLING=off)
-detail       text: progress, or why
+detail       text: progress, or why. A progress text is, for instance: "Downloading the small model: {a} of {b} MB", "Downloading the language model: {a} of {b} MB", "Downloading llama.cpp: {a} of {b} MB", "Checking …", "Unpacking …", "Looking for …", "Getting ready"
+setup        {what: "small"|"llm"|"llama", done, total}: while something is downloaded, the bytes of that download (the numbers beside the text; `done` ≤ `total`); else absent
+memory       {host_mb, llm_mb}: resident memory of the host and of llama-server (0 when it does not run), MB, looked at most every 5 s while someone watches
 llm          {state: "off"|"starting"|"ready"|"memory"|"failed", detail?, free_mb?, total_mb?, need_mb?}
 model        {kind: "base"|"personal", trained_at?, tokens?, languages?}
 training     {state: "idle"|"waiting"|"running"|"paused"|"failed", progress?: {done, total}, started_at?, last_at?, next?, detail?, device?: {kind: "cpu"|"cuda"|"mps", name?}, no_gpu?}

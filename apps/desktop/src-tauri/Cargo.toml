@@ -42,6 +42,10 @@ url = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 sys-locale = "0.3"
 
+# Linux: to let the web view write its console to the terminal (GRAYLING_WEB_CONSOLE=1), for looking at the pages in the real window.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "3", default-features = false, features = ["v2_40"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 grayling-macos = { path = "../../../crates/grayling-macos" }
 objc2 = "0.6"

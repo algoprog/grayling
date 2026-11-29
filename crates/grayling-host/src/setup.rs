@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use grayling_fetch::{Cancel, Quant as FetchQuant, Setup as Fetcher, SetupError, pins};
+use grayling_fetch::{Cancel, Fetching, Quant as FetchQuant, Setup as Fetcher, SetupError, pins};
 use grayling_learn::personal::{Layout, has_personal, personal_state};
-use grayling_protocol::messages::Quant;
+use grayling_protocol::messages::{Quant, SetupWhat};
 
 use crate::seams::*;
 
@@ -114,6 +114,16 @@ impl Setup for RealSetup {
 
     fn download_mb(&self, llm: Option<Quant>) -> Option<u64> {
         Some(self.fetcher.download_bytes(llm.map(quant_of)) >> 20)
+    }
+
+    fn downloading(&self) -> Option<(SetupWhat, u64, u64)> {
+        let b = self.fetcher.download_bytes_now()?;
+        let what = match b.what {
+            Fetching::Small => SetupWhat::Small,
+            Fetching::Llm => SetupWhat::Llm,
+            Fetching::Llama => SetupWhat::Llama,
+        };
+        Some((what, b.done, b.total))
     }
 }
 

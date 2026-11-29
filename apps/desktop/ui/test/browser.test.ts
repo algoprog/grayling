@@ -600,26 +600,166 @@ d('welcome: the four steps', () => {
   });
 });
 
+d('round two: words that follow the app', () => {
+  it('draws every window with Object.prototype frozen, as the app’s web view has it (freezePrototype)', async () => {
+    for (const o of [{ window: 'welcome' as const, scenario: 'first-mac' }, { window: 'welcome' as const, scenario: 'first-windows', status: 'ready' }, { scenario: 'learning', page: 'general' }, { scenario: 'bag', page: 'learning' }]) {
+      const { page, context, problems } = await open({ ...o, freeze: true });
+      try {
+        expect(await page.evaluate(() => Object.isFrozen(Object.prototype))).toBe(true);
+        expect(await page.evaluate(() => document.querySelectorAll('h1').length)).toBeGreaterThan(0);
+        expect(problems).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+  it('says "your input method" on Linux, and "the box, never the keyboard" elsewhere (and in the language)', async () => {
+    for (const [scenario, want] of [['first-linux', 'It is your input method: keys pass straight through, and none is kept.'], ['first-mac', 'It reads the box you are typing in, never the keyboard.'], ['first-windows', 'It reads the box you are typing in, never the keyboard.']] as const) {
+      const { page, context } = await open({ window: 'welcome', scenario });
+      try {
+        await next(page);
+        await ex(page.getByText(want)).visible();
+      } finally {
+        await context.close();
+      }
+    }
+    const { page, context } = await open({ window: 'welcome', scenario: 'first-linux', lang: 'de' });
+    try {
+      await next(page);
+      await ex(page.getByText('Es ist deine Eingabemethode: Tasten gehen direkt durch, und keine wird gespeichert.')).visible();
+    } finally {
+      await context.close();
+    }
+  });
+  it('shows the rest of the word and ONE next word in the preview of the grey words, in every language', async () => {
+    const want: Record<string, string> = { en: 'me to', de: 'mmen zu', es: 'nir a', fr: 'nir à', pt: 'ir à', el: 'θω στο', ja: '加したい', zh: '加你的' };
+    for (const [lang, text] of Object.entries(want)) {
+      const { page, context } = await open({ scenario: 'ready', page: 'suggestions', lang });
+      try {
+        expect(await page.locator('.preview-grey').evaluate((e) => e.textContent), lang).toBe(text);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+  it('pauses until tomorrow by asking the app (-2), which knows the hour', async () => {
+    const { page, context } = await open({ scenario: 'ready' });
+    try {
+      await page.getByRole('button', { name: 'Until tomorrow' }).click();
+      await ex(page.locator('.status-title')).contains('Paused until');
+      const until = await page.evaluate(() => (globalThis as any).__graylingMock.state().settings.paused_until);
+      const d = new Date(until);
+      expect([d.getHours(), d.getMinutes()]).toEqual([6, 0]);
+    } finally {
+      await context.close();
+    }
+  });
+  it('has the switch for the daily look for updates where the app updates itself, and says who does where it does not', async () => {
+    const a = await open({ scenario: 'ready' });
+    try {
+      const look = sw(a.page, 'Look for new versions');
+      await ex(look).attr('aria-checked', 'true');
+      await look.click();
+      await ex(look).attr('aria-checked', 'false');
+      expect(await a.page.evaluate(() => (globalThis as any).__graylingMock.state().settings.check_updates)).toBe(false);
+    } finally {
+      await a.context.close();
+    }
+    for (const [by, words] of [['package', 'Your package manager brings new versions.'], ['store', 'The Microsoft Store brings new versions.'], ['none', 'This copy does not update itself.']] as const) {
+      const b = await open({ scenario: 'ready', by });
+      try {
+        await ex(b.page.getByText(words)).visible();
+        expect(await b.page.getByRole('switch', { name: 'Look for new versions' }).count()).toBe(0);
+        expect(await b.page.getByRole('button', { name: 'Check for updates' }).count()).toBe(0);
+      } finally {
+        await b.context.close();
+      }
+    }
+  });
+  it('says a problem by its kind in the window’s language, and a reason by its code', async () => {
+    const { page, context } = await open({ scenario: 'problem', lang: 'de' });
+    try {
+      await ex(page.getByText('Ein anderes Programm verwendet die Taste Tab', { exact: false })).visible();
+      await page.getByRole('button', { name: 'Programme', exact: true }).click();
+      await ex(page.getByText('Terminals bleiben unberührt')).visible();
+      await ex(page.getByText('Passwortmanager bleiben immer unberührt')).visible();
+    } finally {
+      await context.close();
+    }
+  });
+  it('shows a download in bytes (a part, how much, of how much) and the time left only once its pace is seen', async () => {
+    const { page, context } = await open({ scenario: 'setting-up' });
+    try {
+      await ex(page.locator('.status-sub')).text('Downloading the small model');
+      await ex(page.locator('.status-meta')).contains('132 MB of 329 MB');
+      expect(await page.getByText(/left$/).count()).toBe(0); // no pace seen yet: no time left
+      const bar = page.getByRole('progressbar');
+      await ex(bar).attr('aria-valuenow', '40');
+    } finally {
+      await context.close();
+    }
+  });
+  it('translates a sentence of the engine host by its pattern, and shows another as it comes', async () => {
+    const { page, context } = await open({ scenario: 'failed', lang: 'de' });
+    try {
+      // The mock's failure detail is a sentence the pages do not know: it shows as it comes.
+      await ex(page.getByRole('alert')).contains('The download of the small model stopped');
+    } finally {
+      await context.close();
+    }
+    const b = await open({ window: 'welcome', scenario: 'first-windows', status: 'setting-up', lang: 'de' });
+    try {
+      await next(b.page);
+      await next(b.page);
+      await ex(b.page.getByText('Das kleine Modell wird heruntergeladen')).visible();
+    } finally {
+      await b.context.close();
+    }
+  });
+});
+
 d('the typing line on the first step', () => {
-  it('types itself, shows the grey word and Tab, takes it, and goes round again', async () => {
+  it('types itself, shows the rest of the word and ONE next word, and Tab takes a word at a time', async () => {
     const { page, context } = await open({ window: 'welcome', scenario: 'first-mac', motion: true });
     try {
-      const seen = { empty: false, typing: false, grey: false, key: false, taken: false };
+      type Frame = { accepted: string; grey: string; next: string; key: boolean };
+      const frame = () =>
+        page.evaluate((): Frame => {
+          const box = document.querySelector('.typing-text')!;
+          const grey = box.querySelector('.typing-grey');
+          const next = box.querySelector('.typing-next');
+          const own = (el: Element | null) => [...(el?.childNodes ?? [])].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('');
+          return { accepted: own(box), grey: own(grey), next: next?.textContent ?? '', key: document.querySelector('.typing-key')?.classList.contains('typing-key-down') ?? false };
+        });
+      const seen: Frame[] = [];
+      let sawKey = false;
       const t0 = Date.now();
-      while (Date.now() - t0 < 12000 && !(seen.typing && seen.grey && seen.key && seen.taken)) {
-        const s = await page.evaluate(() => ({
-          text: document.querySelector('.typing-text')?.textContent ?? '',
-          grey: !!document.querySelector('.typing-grey'),
-          key: document.querySelector('.typing-key')?.classList.contains('typing-key-down') ?? false,
-        }));
-        if (s.text === '') seen.empty = true;
-        if (s.text.length > 5 && !s.grey && !seen.grey) seen.typing = true;
-        if (s.grey) seen.grey = true;
-        if (s.key) seen.key = true;
-        if (!s.grey && s.text.endsWith('come') || s.text.endsWith('come')) seen.taken = true;
-        await page.waitForTimeout(60);
+      while (Date.now() - t0 < 16000) {
+        const f = await frame();
+        if (f.key) sawKey = true;
+        const last = seen.at(-1);
+        if (!last || last.accepted !== f.accepted || last.grey !== f.grey || last.next !== f.next) seen.push(f);
+        // The whole line was taken and nothing is grey: one round is done.
+        if (f.accepted.endsWith('party') && !f.grey) break;
+        await page.waitForTimeout(40);
       }
-      expect(seen).toMatchObject({ typing: true, grey: true, key: true, taken: true });
+      const typed = 'Thanks for the invitation, I would love to co';
+      const frames = seen.filter((f) => f.grey !== '' || f.next !== '').map((f) => `${f.accepted}|${f.grey}|${f.next}`);
+      // The first picture with a grey word: the rest of the word and one next word.
+      expect(frames).toContain(`${typed}|me| to`);
+      // Tab takes "me": "to" is the grey word now and one more is dimmer; and so on, a word at a time.
+      expect(frames).toContain(`${typed}me| to| your`);
+      expect(frames).toContain(`${typed}me to| your| party`);
+      expect(frames).toContain(`${typed}me to your| party|`);
+      expect(seen.some((f) => f.accepted === `${typed}me to your party` && f.grey === '' && f.next === '')).toBe(true);
+      // Never several words at once, in any picture.
+      for (const f of seen) {
+        expect(f.grey.trim().split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(1);
+        expect(f.next.trim().split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(1);
+      }
+      // The letters came one at a time before that.
+      expect(seen.some((f) => f.accepted.length > 5 && f.accepted.length < typed.length && !f.grey)).toBe(true);
+      expect(sawKey).toBe(true);
     } finally {
       await context.close();
     }
@@ -632,6 +772,7 @@ d('the typing line on the first step', () => {
       await page.waitForTimeout(1500);
       expect(await snap()).toBe(a);
       expect(a).toContain('Thanks for the invitation, I would love to co');
+      expect(await page.locator('.typing-grey').evaluate((e) => e.textContent)).toBe('me to'); // the rest of the word, and ONE next word
       await ex(page.locator('.typing-grey')).visible();
       await ex(page.locator('.typing-key')).css('opacity', '1');
       expect(await page.locator('.typing-caret').evaluate((e) => getComputedStyle(e).animationName)).toBe('none');

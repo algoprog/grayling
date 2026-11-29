@@ -40,7 +40,7 @@ Nothing you type, no counts, no identifier, no telemetry. The program opens thes
 sees text (`grayling fetch`, crates/grayling-fetch):
 
 - huggingface.co: the models, once (about 0.3 GB, or 1.1 GB with the language model).
-- github.com: llama.cpp, once; uv, the first time it learns; and a look for a newer version of the app, which you can turn off.
+- github.com: llama.cpp, once; uv, the first time it learns; and, once a day, a look for a newer version of the app, which you can turn off (Settings → General → Updates, `check_updates` in `desktop.json`). The Microsoft Store and the Linux packages bring new versions themselves, and the app looks for none there.
 - pypi.org, download.pytorch.org: PyTorch and its Python, the first time it learns.
 
 The process that sees your text talks only to llama.cpp on your own computer (127.0.0.1).

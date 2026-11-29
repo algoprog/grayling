@@ -255,6 +255,10 @@ export interface SuggestStatus {
   state: 'off' | 'waiting' | 'setting-up' | 'starting' | 'ready' | 'failed';
   /** Progress while setting up, or why it failed. */
   detail?: string;
+  /** While a download is under way (setting-up): which, and how many bytes of how many (the numbers beside `detail`'s text). */
+  setup?: { what: 'small' | 'llm' | 'llama'; done: number; total: number };
+  /** Resident memory, in MB, of the engine host and of llama-server (0 when it does not run); looked at most every 5 s. */
+  memory?: { hostMb: number; llmMb: number };
   /**
    * Qwen3.5-0.8B: running, not running (and why: turned off, too little memory, failed), or starting. Too little
    * memory: totalMb when the computer itself has too little (needMb: what a computer needs), freeMb when too little is free now (needMb: what it needs free).

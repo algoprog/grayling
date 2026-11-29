@@ -1,0 +1,33 @@
+the app started; theme light
+ok   the web view takes the system theme
+ok   the welcome window is 720 × 560
+ok   step 1: the line types itself (the program’s own, one next word)
+ok   step 2 says "your input method" on Linux
+ok   the learning switch is on and writes `learn`
+     after "Set it up": Add the input source | On Linux, the way to help with typing is an input source. Grayling adds one: every key still passes through to your program, and it looks only at Tab, Esc and → while a word sho
+ok   the input source step asks the app (set_up_input_source), which answers
+ok   step 4: with the fake engine host everything is ready at once (the downloads are looked at with the mock)
+     events: ["keydown:P:true:0","beforeinput:insertText:true:0","input:insertText:true:1","keyup:P:true:1","keydown:l:true:1","beforeinput:insertText:true:1","input:insertText:true:2","keyup:l:true:2"] … 156
+     try_suggest by hand: {"word":"tion","lang":"eng_Latn","confNext":0,"next":"","showNext":false,"ms":0.1,"model":"base","conf":0.9,"plan":"slm","show":true}
+     the box holds "Please let me know if you have any ques", the grey layer "Please let me know if you have any question"; the host says: {"word":"tion","next":"","conf":0.9,"conf_next":0.0,"theta":0.2,"show":true,"show_next":false,"plan":"slm","lang":"eng_L
+ok   the try-it box asks the real engine: grey rest of the word, Tab takes it
+ok   Done tells the app (welcomed in desktop.json) and the app closes the welcome window
+ok   the settings window is 860 × 640
+     General says: General | Add the Grayling input source | On Linux, Grayling works as an input source: every key still passes through to the program. | Set it up | Suggestions | Grey words in the text boxes of your programs. | Pause | Nothing is shown and nothing is read while it is paused. | For an hour | Until tomorrow | Until I turn it on | Start when I sign in | Today | 0 | Words taken | 0 | Keystrokes saved | –Not enough yet | 
+ok   General: the state, today’s numbers, the update line
+ok   General: pause until tomorrow (the app’s own 6 o’clock), and go on
+ok   General: start at sign-in and the language
+ok   Suggestions: the three choices write precision (0.2 / 0.4 / 0.5) and the preview has ONE next word
+ok   Suggestions: the switches and the sliders
+     Programs says: Programs | Grayling helps in every program except the ones that are off here. Switch one off and it is left completely alone. | No programs to show yet | Programs show here while they are running. | Add a program… | Pick a program to leave out. | What is always left alone | 
+ok   Programs: the list comes from the app (whatever runs here), why it is off, a switch
+ok   Learning: the switch writes learn; nothing kept yet; Show the sentences is off
+     host training: "training":{"state":"idle"}
+ok   Learning: Learn now asks the host
+ok   Learning: the schedule is the host’s setting
+     Model says: Model | Two models read what you have typed: a small one that is always there, and a language model beside it that makes the guesses better. | Language model | Language model | Automatic runs it when this computer has the memory for it. | Automatic | On | Off | Not running: you switched it off. | Size | 8-bit guesses a little better; 4-bit is smaller and quicker to load. | 8-bit | 4-bit | Threads | How many processor
+ok   Model: the language model, size and threads are the host’s settings
+ok   About: reset the numbers after asking
+ok   General in German: the words, the lang and the numbers
+ok   the page made no policy violation and no error (settings window)
+ALL OK

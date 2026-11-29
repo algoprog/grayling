@@ -181,12 +181,23 @@ pub fn saved_today(state: &AppState) -> u64 {
         .unwrap_or(0)
 }
 
-/// Minutes until the next midnight, local time.
-pub fn minutes_until_tomorrow() -> i64 {
-    use chrono::{Duration, Local, TimeZone};
-    let now = Local::now();
-    let tomorrow = (now.date_naive() + Duration::days(1)).and_hms_opt(0, 0, 0);
-    tomorrow.and_then(|t| Local.from_local_datetime(&t).earliest()).map_or(12 * 60, |t| (t - now).num_minutes().max(1))
+/// "Until tomorrow": 6 in the morning, local time (the next 6 o'clock when this one is less than an hour away). The tray and the pages'
+/// `pause({ minutes: -2 })` both use this one function, so that they never differ. Milliseconds since 1970.
+pub fn tomorrow_ms() -> u64 {
+    tomorrow_ms_from(chrono::Local::now())
+}
+
+pub fn tomorrow_ms_from(now: chrono::DateTime<chrono::Local>) -> u64 {
+    use chrono::{Duration, TimeZone};
+    let six = |days: i64| {
+        (now.date_naive() + Duration::days(days)).and_hms_opt(6, 0, 0).and_then(|t| chrono::Local.from_local_datetime(&t).earliest())
+    };
+    let mut at = six(0);
+    if at.is_none_or(|t| t <= now + Duration::hours(1)) {
+        at = six(1);
+    }
+    // (A day that has no 6 o'clock because the clocks changed: twelve hours from now.)
+    at.map_or(now.timestamp_millis() as u64 + 12 * 3_600_000, |t| t.timestamp_millis() as u64)
 }
 
 /// Makes the icon and its menu. Called once, in `setup`.
@@ -247,7 +258,7 @@ fn on_menu(app: &AppHandle, core: &Arc<Core>, id: &str) {
             let _ = core.update_settings(&serde_json::json!({ "paused_until": now + 3_600_000 }));
         }
         "pause_day" => {
-            let _ = core.update_settings(&serde_json::json!({ "paused_until": now + minutes_until_tomorrow() as u64 * 60_000 }));
+            let _ = core.update_settings(&serde_json::json!({ "paused_until": tomorrow_ms() }));
         }
         "leave" => {
             if let Some(p) = core.front.lock().unwrap_or_else(|e| e.into_inner()).clone() {
@@ -374,14 +385,19 @@ mod tests {
         assert_eq!(look_of(&off, false), Look::Paused);
         let first = state(json!({"welcomed": false}), None, false, vec![]);
         assert_eq!(status_line(&first, 0, 0, ""), "Finish setting up Grayling");
-        let sick = state(json!({"welcomed": true}), None, true, vec![Problem { kind: "hotkey".into(), text: "Another program…".into() }]);
+        let sick = state(
+            json!({"welcomed": true}),
+            None,
+            true,
+            vec![Problem { kind: "hotkey".into(), name: None, text: "Another program…".into() }],
+        );
         assert_eq!(status_line(&sick, 0, 0, ""), "Another program…");
         // The lock screen is not something to say in the tray.
         let secure = state(
             json!({"welcomed": true}),
             Some(json!({"state": "ready"})),
             true,
-            vec![Problem { kind: "secure-desktop".into(), text: "x".into() }],
+            vec![Problem { kind: "secure-desktop".into(), name: None, text: "x".into() }],
         );
         assert_eq!(status_line(&secure, 0, 0, ""), "Suggestions are on");
     }
@@ -390,6 +406,21 @@ mod tests {
     fn the_numbers() {
         let s = state(json!({}), Some(json!({"usage": {"today": {"saved": 1234}}})), true, vec![]);
         assert_eq!(saved_today(&s), 1234);
-        assert!(minutes_until_tomorrow() >= 1 && minutes_until_tomorrow() <= 25 * 60);
+        let ahead = tomorrow_ms() as i64 - chrono::Local::now().timestamp_millis();
+        assert!((60 * 60_000..=31 * 3_600_000).contains(&ahead), "{ahead}");
+    }
+
+    #[test]
+    fn tomorrow_is_six_in_the_morning() {
+        use chrono::{Local, TimeZone, Timelike};
+        let at = |h, m| Local.with_ymd_and_hms(2026, 11, 29, h, m, 0).earliest().unwrap();
+        let min = |h, m| (tomorrow_ms_from(at(h, m)) as i64 - at(h, m).timestamp_millis()) / 60_000;
+        assert_eq!(min(12, 0), 18 * 60);
+        assert_eq!(min(2, 0), 4 * 60);
+        assert_eq!(min(5, 30), 24 * 60 + 30, "6 is too near: the next one");
+        assert_eq!(min(23, 59), 6 * 60 + 1);
+        // Exactly 6 o'clock.
+        let t = chrono::DateTime::from_timestamp_millis(tomorrow_ms_from(at(12, 0)) as i64).unwrap().with_timezone(&Local);
+        assert_eq!((t.hour(), t.minute(), t.second()), (6, 0, 0));
     }
 }

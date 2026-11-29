@@ -77,6 +77,22 @@ impl Cancel {
 /// Where a detail line goes ("Downloading the small model: 12 of 195 MB").
 pub type Report = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// What is being downloaded, for [`Setup::download_bytes_now`]: the numbers beside the detail line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fetching {
+    Small,
+    Llm,
+    Llama,
+}
+
+/// The bytes of the download under way: which, how many are there, of how many.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FetchBytes {
+    pub what: Fetching,
+    pub done: u64,
+    pub total: u64,
+}
+
 /// Which size of the language model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Quant {
@@ -285,6 +301,8 @@ pub struct Setup {
     hydor_llama: Option<PathBuf>,
     stall_secs: u64,
     flights: Flights,
+    /// The bytes of the download under way (set where the detail line is, cleared when a set-up ends).
+    now: Arc<std::sync::Mutex<Option<FetchBytes>>>,
 }
 
 impl Setup {
@@ -304,7 +322,21 @@ impl Setup {
             hydor_llama: None,
             stall_secs: STALL_SECS,
             flights: Flights::default(),
+            now: Arc::default(),
         }
+    }
+
+    /// The bytes of the download under way (None when nothing is being downloaded).
+    pub fn download_bytes_now(&self) -> Option<FetchBytes> {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn note_bytes(&self, what: Fetching, done: u64, total: u64) {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner()) = Some(FetchBytes { what, done, total });
+    }
+
+    fn clear_bytes(&self) {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     pub fn with_fetch(mut self, f: FetchCommand) -> Setup {
         self.fetch = f;
@@ -569,7 +601,9 @@ impl Setup {
     /// of this cache or Hydor's cache has unchanged (same size and SHA-256) is linked or copied, so an update downloads only what
     /// changed; older folders of this cache are removed once no copy has used them for a week ([`Setup::tidy`]).
     pub fn prepare_release(&self, report: impl Fn(&str) + Send + Sync + 'static, cancel: &Cancel) -> Result<(), SetupError> {
-        self.single("release", report, cancel, |r| self.make_release(r, cancel))
+        let r = self.single("release", report, cancel, |r| self.make_release(r, cancel));
+        self.clear_bytes();
+        r
     }
 
     fn make_release(&self, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
@@ -628,6 +662,7 @@ impl Setup {
             let mut tally = Tally::new(base);
             run_child(&self.fetch, &self.plan(files), cancel, &mut |p| {
                 if let Some((done, _)) = tally.update(p) {
+                    self.note_bytes(Fetching::Small, done.min(total_all), total_all);
                     report(&if done >= total_all {
                         "Checking the small model".to_string()
                     } else {
@@ -647,7 +682,9 @@ impl Setup {
 
     /// The language model's GGUF file for a size.
     pub fn prepare_gguf(&self, q: Quant, report: impl Fn(&str) + Send + Sync + 'static, cancel: &Cancel) -> Result<(), SetupError> {
-        self.single(&format!("gguf-{}", q.as_str()), report, cancel, |r| self.make_gguf(q, r, cancel))
+        let r = self.single(&format!("gguf-{}", q.as_str()), report, cancel, |r| self.make_gguf(q, r, cancel));
+        self.clear_bytes();
+        r
     }
 
     fn make_gguf(&self, q: Quant, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
@@ -688,6 +725,7 @@ impl Setup {
         let mut tally = Tally::new(0);
         run_child(&self.fetch, &plan, cancel, &mut |p| {
             if let Some((done, _)) = tally.update(p) {
+                self.note_bytes(Fetching::Llm, done.min(f.bytes), f.bytes);
                 report(&if done >= f.bytes {
                     "Checking the language model".to_string()
                 } else {
@@ -700,7 +738,9 @@ impl Setup {
 
     /// llama.cpp's `llama-server` for this system, from the pinned release (not when `GRAYLING_LLAMA_SERVER` names one).
     pub fn prepare_llama(&self, report: impl Fn(&str) + Send + Sync + 'static, cancel: &Cancel) -> Result<(), SetupError> {
-        self.single("llama", report, cancel, |r| self.make_llama(r, cancel))
+        let r = self.single("llama", report, cancel, |r| self.make_llama(r, cancel));
+        self.clear_bytes();
+        r
     }
 
     fn make_llama(&self, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
@@ -780,6 +820,9 @@ impl Setup {
             if let Progress::File { phase: Some(Phase::Unpack), .. } = p {
                 report(&format!("Unpacking {label}"));
             } else if let Some((done, total)) = tally.update(p) {
+                if label == "llama.cpp" {
+                    self.note_bytes(Fetching::Llama, done.min(asset.bytes), asset.bytes);
+                }
                 report(&format!("Downloading {label}: {} of {} MB", mb(done), mb(if total == 0 { asset.bytes } else { total })));
             }
         })?;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PRECISION, acceptLabel, activityOf, isPaused, pauseMinutes, programPatch, sureness, todayNumbers, toneOf, trainingEta, welcomeSteps } from '../src/logic';
+import { PAUSE, PAUSED_FOR_EVER, PRECISION, RateMeter, acceptLabel, activityOf, isPaused, pausedForEver, programPatch, sureness, todayNumbers, toneOf, trainingEta, welcomeSteps } from '../src/logic';
 import { scenarioState } from '../src/mock';
 
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
@@ -21,15 +21,14 @@ describe('pausing', () => {
     expect(isPaused({ paused_until: NOW + 1000 }, NOW)).toBe(true);
     expect(isPaused({ paused_until: NOW - 1000 }, NOW)).toBe(false);
   });
-  it('gives minutes for an hour, until tomorrow, and for ever', () => {
-    expect(pauseMinutes('hour')).toBe(60);
-    expect(pauseMinutes('forever')).toBe(-1);
-    const noon = new Date(2026, 10, 29, 12, 0, 0);
-    expect(pauseMinutes('tomorrow', noon)).toBe(18 * 60); // to 6 the next morning
-    const night = new Date(2026, 10, 29, 2, 0, 0);
-    expect(pauseMinutes('tomorrow', night)).toBe(4 * 60); // 6 this morning
-    const nearly = new Date(2026, 10, 29, 5, 30, 0);
-    expect(pauseMinutes('tomorrow', nearly)).toBe(24 * 60 + 30); // too near: the 6 of the next morning
+  it('knows a pause with no end: the command says -1, the app writes a very large number', () => {
+    expect(pausedForEver(-1)).toBe(true);
+    expect(pausedForEver(PAUSED_FOR_EVER)).toBe(true);
+    expect(pausedForEver(NOW + 3600_000)).toBe(false);
+    expect(isPaused({ paused_until: PAUSED_FOR_EVER }, NOW)).toBe(true);
+  });
+  it('tells the app an hour, until tomorrow (the app knows when: 6 in the morning, as the tray does) and for ever', () => {
+    expect(PAUSE).toEqual({ hour: 60, tomorrow: -2, forever: -1 });
   });
 });
 
@@ -72,14 +71,15 @@ describe('what it is doing, in every scenario', () => {
     expect(kind('no-llm')).toBe('ready');
   });
   it('has a bar for set-up and learning, with the time left only where it is given', () => {
-    const up = activityOf(scenarioState('setting-up').state);
-    expect(up.progress).toBeCloseTo(0.4);
-    expect(up.eta).toBe(420);
+    const up = activityOf(scenarioState('setting-up').state, Date.now(), { setupEta: 420 });
+    expect(up.progress).toBeCloseTo(132 / 329, 3);
+    expect(up).toMatchObject({ what: 'small', done: 132_000_000, total: 329_000_000, eta: 420 });
+    expect(activityOf(scenarioState('setting-up').state).eta).toBeUndefined(); // no pace seen yet
     const learn = activityOf(scenarioState('learning').state);
     expect(learn.progress).toBeCloseTo(0.3);
     expect(learn.eta).toBeGreaterThan(0);
     const s = scenarioState('setting-up').state;
-    s.setup = null; // the host gave no numbers
+    s.host.status!.setup = undefined; // the host gave no numbers
     const unknown = activityOf(s);
     expect(unknown.progress).toBeNull();
     expect(unknown.eta).toBeUndefined();
@@ -89,6 +89,19 @@ describe('what it is doing, in every scenario', () => {
     expect(toneOf({ kind: 'failed' })).toBe('bad');
     expect(toneOf({ kind: 'permission' })).toBe('warn');
     expect(toneOf({ kind: 'paused' })).toBe('quiet');
+  });
+});
+
+describe('the pace of a download', () => {
+  it('says the time left only after 8 seconds of the same download, and forgets when it starts again', () => {
+    const m = new RateMeter();
+    expect(m.sample('small', 0, 1000, 0)).toBeUndefined();
+    expect(m.sample('small', 100, 1000, 4000)).toBeUndefined(); // too soon
+    expect(m.sample('small', 200, 1000, 8000)).toBe(32); // 800 left at 25 a second
+    expect(m.sample('small', 0, 1000, 9000)).toBeUndefined(); // started again
+    expect(m.sample('llm', 500, 1000, 20000)).toBeUndefined(); // another file
+    expect(m.sample('llm', 500, 1000, 30000)).toBeUndefined(); // no progress: no pace
+    expect(m.sample('llm', 1000, 1000, 40000)).toBeUndefined(); // nothing left
   });
 });
 

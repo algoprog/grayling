@@ -15,9 +15,12 @@ export interface PageOptions {
   scale?: number;
   platform?: string;
   status?: string;
+  by?: string;
   live?: number | string;
   size?: { width: number; height: number };
   motion?: boolean;
+  /** Freeze Object.prototype before the page starts (as the app's web view does). */
+  freeze?: boolean;
   dpr?: number;
 }
 export function pageUrl(port: number, o: PageOptions): string;

@@ -43,4 +43,4 @@ pub use fetch::run_fetch;
 pub use pins::Calibration;
 pub use plan::{Phase, Plan, PlanFile, Progress, Unpack};
 pub use run::FetchCommand;
-pub use setup::{Cancel, Overrides, Platform, Quant, Report, Setup, SetupError};
+pub use setup::{Cancel, FetchBytes, Fetching, Overrides, Platform, Quant, Report, Setup, SetupError};

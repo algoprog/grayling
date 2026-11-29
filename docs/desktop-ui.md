@@ -12,18 +12,20 @@ interface AppState {
   permission: { needed: boolean; granted: boolean };                       // macOS Accessibility
   input: { needed: boolean; installed: boolean; active: boolean; detail?: string };  // Linux input source
   bag: { sentences: number; months: { month: string; sentences: number }[]; key: 'keychain' | 'file' | 'none' };
-  problems: { kind: string; text: string }[];  // e.g. a hotkey another program holds
+  problems: { kind: string; name?: string; text: string }[];  // e.g. { kind: "hotkey", name: "Tab" }: the pages say each kind in words
   update: { version: string; notes?: string; progress?: number } | null;
   autostart: boolean;
+  update_by: 'app' | 'store' | 'package' | 'none';  // who brings new versions: the app itself, the Microsoft Store, a package manager, or nobody (no updater key)
 }
 app_state()                                  set_settings({ patch })            set_host_settings({ patch })
-pause({ minutes })            // 0 goes on, -1 until turned on again
+pause({ minutes })            // 0 goes on, -1 until turned on again, -2 until tomorrow morning (6 o'clock: the one function the tray uses too)
 ask_permission()              open_permission_settings()      set_up_input_source({ remove })
 set_up_models({ small_only }) // starts the downloads
 bag_list({ query, month, offset, limit }) -> { items: { id: string; text: string; month: string }[]; total: number }
 bag_delete({ ids?, month?, all? })           learn({ action })                  // now | pause | stop | forget
 forget_kept()                 reset_counts()                  set_autostart({ on })
-programs() -> { id: string; name: string; state: 'on' | 'off' | 'never'; why?: string; running: boolean }[]   // never: cannot be let in
+programs() -> { id: string; name: string; state: 'on' | 'off' | 'never'; why?: Why; running: boolean }[]   // never: cannot be let in
+// Why = terminal | editor | remote | vm | passwords | prompt | lock | claimed | left_out | own: a code; the pages say it in words
 pick_program() -> { id, name } | null        check_update()   install_update()
 open_url({ url })             finish_welcome()                quit()
 try_suggest({ request }) -> SuggestResponse | null    // not an AppState: the try-it box of the welcome (see below)
@@ -42,17 +44,19 @@ in the system's browser.
 `index.html?window=welcome` (the pages fall back to the window's label, `settings` or `welcome`, and else to `welcomed`). `finish_welcome()`
 answers, the pages say "You are all set" and the app closes the window when it likes. `?page=<page>` opens a settings page.
 
-**Added to `AppState`** (optional: the pages hide what is missing):
-```ts
-setup?: { done: number; total: number; label?: string; eta_seconds?: number } | null;   // the set-up in numbers (done/total 0..1); label: "Downloading the small model" in English
-memory?: { engine_mb?: number; llm_mb?: number } | null;                                  // memory in use, for the Model page
-```
-Without `setup`, a set-up shows a bar of unknown length and the host's `detail`. The time left is shown only when `eta_seconds` is given
-(set-up) or can be worked out (learning: `training.started_at` and `progress`, after a minute and 5 %).
+**Numbers of the set-up and of memory** come from the host's status (protocol.md): `host.status.setup` is `{ what: "small" | "llm" | "llama", done, total }` in
+bytes while something is downloaded (beside the `detail` text), `host.status.memory` is `{ host_mb, llm_mb }` (refreshed at most every 5 s). The host tells no
+time left: the pages work it out from the pace of the download after 8 seconds of the same one, and show none before. For learning it is worked out from
+`training.started_at` and `progress` after a minute and 5 %.
 
-**What a program's `why` says** (`programs()`): when it is one of these English sentences the pages say it in the window's language, else as it
-comes: "Terminals are left alone", "Code editors complete code by themselves", "Remote desktops are left alone", "Virtual machines are left
-alone", "Password managers are always left alone", "Shows suggestions of its own", "Left out by you".
+**Words from the app and the host.** What reaches the pages in English is put in the window's language where it is a known sentence, by pattern
+(`ui/src/hostwords.ts`): the host's progress ("Downloading the small model: {a} of {b} MB"…), `host.error`, `host.status.detail`, the language
+model's `detail`. Anything else shows as it comes. Problems are said by `kind` (`hotkey`, `elevated`, `secure-desktop`, `accessibility`, `hung`,
+`overlay`, `loop`, `autostart`; `permission`, `input` and `host` have banners of their own) with `name`; `text` is the app's own sentence (in the
+person's language, as the tray says it) for a kind the pages do not know. A program's `why` is a code (above).
+
+**`check_updates`** (a setting of `desktop.json`, true): the updater looks once a day, only where `update_by` is `app`; General → Updates has the switch. The
+person's own "Check for updates" works either way.
 
 **Words kept as typed, today's numbers.** "Words taken" is `taken + mid_taken + fix_taken` of `usage.today`, "keystrokes saved" is `saved + mid_saved`,
 "right of shown" is `(taken + typed_through + mid_taken + mid_through + fix_taken) / (shown + mid_shown + fix_shown)` (not shown until 5 were shown).
@@ -66,14 +70,15 @@ The tray's "Keystrokes saved today" is the same sum.
 ## The tray (menu bar)
 
 The fish; hollow while paused or off, with a dot while setting up or learning. Menu: what it is doing now (one line, not clickable) ·
-Suggestions on · Pause for an hour / until tomorrow · Leave out <the program in front> · Keystrokes saved today · Settings… · Quit Grayling.
+Suggestions on · Pause for an hour / until tomorrow (6 in the morning) · Leave out <the program in front> · Keystrokes saved today · Settings… · Quit Grayling.
 A left click opens Settings on Windows and Linux, the menu on macOS.
 
 ## Welcome (first start; a window of 720 × 560)
 
-1. **Hello.** The fish; "Small grey words that swim ahead of your cursor."; a line of text typing itself with the grey word and Tab
-   (respecting reduced motion); Next.
-2. **Your words stay yours.** Four short lines with icons: It reads the box you are typing in, never the keyboard · Never in password
+1. **Hello.** The fish; "Small grey words that swim ahead of your cursor."; a line of text typing itself as the program really does: the rest of the
+   word in grey and ONE next word, dimmer ("co" → "me" and " to"); Tab takes "me", then Tab takes "to" and the next one comes, a word at a time, never
+   several at once (the same in the live preview of the Suggestions page, in every language; stands still with reduced motion); Next.
+2. **Your words stay yours.** Four short lines with icons: It reads the box you are typing in, never the keyboard (on Linux, where the program is the input method: "It is your input method: keys pass straight through, and none is kept.") · Never in password
    fields, terminals or password managers · Nothing you type leaves this computer · One switch leaves out any program. Then a card with the
    learning switch, **on**: "**Learn how I write** Grayling keeps sentences you finish, encrypted and shuffled, on this computer, and
    learns your words from them at night. You can read and delete them any time." and a link "What exactly is kept". Next.
@@ -96,8 +101,10 @@ A left click opens Settings on Windows and Linux, the menu on macOS.
 
 ## Pages that are served
 
-`default-src 'self'` holds: static files with relative paths, no font (the system's), no request but the app's own `ipc:` / `http://ipc.localhost`
-(`connect-src`). The same policy goes into `tauri.conf.json`'s `app.security.csp` (styles are set through the CSSOM, never inline).
+Nothing is fetched from outside: `default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self'; object-src 'none'; base-uri 'none';
+form-action 'none'; frame-ancestors 'none'` (the same in the page's `<meta>` and in `tauri.conf.json`), fonts the system's, no inline script, style or
+style attribute (the styles are set through the CSSOM). The web view freezes `Object.prototype` (`freezePrototype`): the build rewrites two assignments
+of `@preact/signals-core` that a frozen prototype refuses (`vite.config.ts`), and a test draws every window with it frozen.
 
 ## Look and words
 

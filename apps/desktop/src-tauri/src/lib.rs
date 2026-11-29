@@ -130,7 +130,7 @@ pub fn run() {
     if args.version || args.help {
         attach_console();
         if args.version {
-            println!("grayling-desktop {VERSION}");
+            println!("grayling-desktop {VERSION} (pages: {})", env!("GRAYLING_PAGES"));
         } else {
             print!("{}", args::HELP);
         }

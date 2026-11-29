@@ -8,10 +8,13 @@ use crate::words::{fill, t};
 use serde::Serialize;
 use std::sync::Mutex;
 
-/// A thing that is wrong, as the pages show it.
+/// A thing that is wrong, as the pages get it: the `kind` (the pages say each kind in their own words, in their language), `name` (the key or
+/// the program it is about, where there is one) and `text`, the tray's sentence in the person's language, for a kind the pages do not know.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
     pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub text: String,
 }
 
@@ -68,6 +71,15 @@ impl Fact {
     /// Whether the person can do something about it (the tray's line shows only these).
     pub fn actionable(&self) -> bool {
         !matches!(self, Fact::SecureDesktop | Fact::Hung { .. })
+    }
+
+    /// The key or program it is about.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Fact::HotkeyTaken { key } => Some(key),
+            Fact::Elevated { exe } | Fact::Hung { exe } => Some(exe),
+            _ => None,
+        }
     }
 
     pub fn text(&self, lang: &str) -> String {
@@ -174,6 +186,8 @@ mod tests {
         assert!(f.text("").contains("Tab key"));
         assert!(f.text("de").contains("Taste Tab"));
         assert!(Fact::Elevated { exe: "Taskmgr".into() }.text("").starts_with("Taskmgr runs as administrator"));
+        assert_eq!(f.name(), Some("Tab"));
+        assert_eq!(Fact::Overlay.name(), None);
         assert!(!Fact::SecureDesktop.actionable());
         assert!(Fact::Overlay.actionable());
     }

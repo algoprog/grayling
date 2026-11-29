@@ -167,6 +167,8 @@ pub struct FakeSetup {
     pub llm: Mutex<Option<LlmFiles>>,
     pub llm_prepares: AtomicU64,
     pub personal: Mutex<Option<Personal>>,
+    /// What `prepare` is downloading now, in bytes (set while it runs).
+    pub bytes: Arc<Mutex<Option<(grayling_protocol::messages::SetupWhat, u64, u64)>>>,
 }
 
 impl FakeSetup {
@@ -180,6 +182,7 @@ impl FakeSetup {
             llm: Mutex::new(None),
             llm_prepares: AtomicU64::new(0),
             personal: Mutex::new(None),
+            bytes: Arc::default(),
         })
     }
 }
@@ -191,6 +194,10 @@ impl Setup for FakeSetup {
         } else {
             Err(Why("the small model is not set up".into()))
         }
+    }
+
+    fn downloading(&self) -> Option<(grayling_protocol::messages::SetupWhat, u64, u64)> {
+        *self.bytes.lock().unwrap()
     }
 
     fn llm_files(&self, _quant: Quant) -> Option<LlmFiles> {
@@ -205,10 +212,18 @@ impl Setup for FakeSetup {
             Prepare::Llm(_) => self.llm_prepares.fetch_add(1, Ordering::SeqCst),
         };
         let ready = self.ready.clone();
+        let bytes = self.bytes.clone();
+        let which = match what {
+            Prepare::Small => grayling_protocol::messages::SetupWhat::Small,
+            Prepare::Llm(_) => grayling_protocol::messages::SetupWhat::Llm,
+        };
         Box::pin(async move {
+            *bytes.lock().unwrap() = Some((which, 0, 300_000_000));
             progress("Downloading 0%".into());
             tokio::time::sleep(Duration::from_millis(ms)).await;
+            *bytes.lock().unwrap() = Some((which, 300_000_000, 300_000_000));
             progress("Downloading 100%".into());
+            *bytes.lock().unwrap() = None;
             match err {
                 Some(e) => Err(e),
                 None => {

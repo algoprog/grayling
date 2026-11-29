@@ -917,6 +917,8 @@ mod tests {
             status: Status {
                 state: State::Ready,
                 detail: None,
+                setup: None,
+                memory: None,
                 llm: LlmStatus::with(LlmState::Off, "Turned off in the settings"),
                 model: ModelStatus {
                     kind: "personal".into(),

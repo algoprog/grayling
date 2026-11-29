@@ -18,11 +18,11 @@ describe('the words', () => {
     expect(found.has('Your words stay yours')).toBe(true);
     expect(found.get('{n} sentence|{n} sentences')?.[0].plural).toBe(true);
   });
-  it('keeps the same letters in the three parts of the typing line and the three examples', () => {
+  it('keeps the same letters in the parts of the typing line and the three examples', () => {
     for (const l of LANGS) {
       const d = DICTS[l as keyof typeof DICTS];
-      const parts = d['Thanks for the invitation, I would love to co|me|to your party'].split('|');
-      expect(parts).toHaveLength(3);
+      const parts = d['Thanks for the invitation, I would love to co|me|to|your|party'].split('|');
+      expect(parts).toHaveLength(5);
       expect(parts[0].length).toBeGreaterThan(3);
       expect(d['Thank you very |mu'].split('|')).toHaveLength(2);
       expect(d['I would like to  you tomorrow.']).toContain('  '); // the gap, where the caret goes

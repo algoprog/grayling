@@ -237,6 +237,8 @@ pub struct Service {
     memory: Arc<dyn crate::memory::MemoryProbe>,
     /// The computer's memory does not change: asked once (on a Mac that is a program run).
     total_mb: std::sync::OnceLock<Option<u64>>,
+    /// What the host and llama-server hold (resident): looked at most every 5 s, however many statuses are asked for.
+    held_mb: Mutex<Option<(std::time::Instant, MemoryStatus)>>,
     worker: Worker,
     llama: Arc<Llama>,
     procs: Arc<Procs>,
@@ -318,6 +320,7 @@ impl Service {
                 adopt,
                 memory,
                 total_mb: std::sync::OnceLock::new(),
+                held_mb: Mutex::new(None),
                 worker,
                 llama,
                 procs,
@@ -640,7 +643,40 @@ impl Service {
         });
         let model = self.model_status(&g);
         drop(g);
-        Status { state, detail, llm: self.llm_status(s), model, training, stats, usage, thresholds, kept, engine: self.cfg.version.clone() }
+        let setup = if state == State::SettingUp {
+            self.setup.downloading().map(|(what, done, total)| SetupStatus { what, done, total })
+        } else {
+            None
+        };
+        let memory = self.held_memory();
+        Status {
+            state,
+            detail,
+            setup,
+            memory,
+            llm: self.llm_status(s),
+            model,
+            training,
+            stats,
+            usage,
+            thresholds,
+            kept,
+            engine: self.cfg.version.clone(),
+        }
+    }
+
+    /// The host's own resident memory and llama-server's, in MB; looked at again only when the last look is 5 s old.
+    fn held_memory(&self) -> Option<MemoryStatus> {
+        let mut at = self.held_mb.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((t, m)) = *at
+            && t.elapsed() < Duration::from_secs(5)
+        {
+            return Some(m);
+        }
+        let m =
+            MemoryStatus { host_mb: crate::memory::own_rss_mb()?, llm_mb: self.llama.pid().and_then(crate::memory::rss_mb).unwrap_or(0) };
+        *at = Some((std::time::Instant::now(), m));
+        Some(m)
     }
 
     // ---- failures ---------------------------------------------------------------------------------------------------------

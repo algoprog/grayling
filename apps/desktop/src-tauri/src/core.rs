@@ -307,13 +307,18 @@ impl Core {
         host_error: Option<&str>,
         lang: &str,
     ) -> Vec<Problem> {
-        let mut v: Vec<Problem> =
-            self.problems.facts().iter().map(|f| Problem { kind: f.kind().to_string(), text: f.text(lang) }).collect();
+        let mut v: Vec<Problem> = self
+            .problems
+            .facts()
+            .iter()
+            .map(|f| Problem { kind: f.kind().to_string(), name: f.name().map(str::to_string), text: f.text(lang) })
+            .collect();
         if welcomed && permission.needed && !permission.granted {
             v.insert(
                 0,
                 Problem {
                     kind: "permission".into(),
+                    name: None,
                     text: t(lang, "Grayling needs your permission to read the text box you type in. Open Settings to give it."),
                 },
             );
@@ -321,11 +326,15 @@ impl Core {
         if welcomed && input.needed && !input.installed {
             v.insert(
                 0,
-                Problem { kind: "input".into(), text: t(lang, "Grayling's input source is not set up yet. Open Settings to set it up.") },
+                Problem {
+                    kind: "input".into(),
+                    name: None,
+                    text: t(lang, "Grayling's input source is not set up yet. Open Settings to set it up."),
+                },
             );
         }
         if let Some(_e) = host_error {
-            v.push(Problem { kind: "host".into(), text: t(lang, "Grayling's engine is not running.") });
+            v.push(Problem { kind: "host".into(), name: None, text: t(lang, "Grayling's engine is not running.") });
         }
         v
     }

@@ -121,6 +121,10 @@ pub trait Setup: Send + Sync + 'static {
     fn download_mb(&self, _llm: Option<Quant>) -> Option<u64> {
         None
     }
+    /// The bytes of the download under way, in bytes: which, how many, of how many. None: nothing, or not known.
+    fn downloading(&self) -> Option<(grayling_protocol::messages::SetupWhat, u64, u64)> {
+        None
+    }
 }
 
 // ---- stores ---------------------------------------------------------------------------------------------------------------

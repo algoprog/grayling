@@ -1,10 +1,11 @@
 import { Icon } from '../components/icons';
 import { Announce, Banner, Button, Check, Progress } from '../components/ui';
-import { fmtGB, fmtPercent, fmtSpan } from '../format';
+import { downloading, plain } from '../hostwords';
+import { fmtGB, fmtMB, fmtPercent, fmtSpan } from '../format';
 import { t } from '../i18n';
 import { appState, ipc } from '../ipc';
 import { DOWNLOAD_GB, activityOf } from '../logic';
-import { quietly } from '../store';
+import { quietly, setupEta } from '../store';
 import { useSignal } from '@preact/signals';
 import { TryBox } from './TryBox';
 
@@ -12,7 +13,7 @@ export function Ready() {
   const s = appState.value!;
   const small = useSignal(false);
   const st = s.host.status?.state;
-  const a = activityOf(s);
+  const a = activityOf(s, Date.now(), { setupEta: setupEta.value });
   const working = st === 'setting-up' || st === 'starting';
   const done = st === 'ready';
   const failed = st === 'failed';
@@ -28,11 +29,11 @@ export function Ready() {
       <div class="card get">
         {gone ? (
           <Banner tone="bad" title={t("Grayling's engine is not running")} actions={<Button small icon="refresh" onClick={() => void quietly(ipc.appState())}>{t('Try again')}</Button>}>
-            {s.host.error}
+            {plain(s.host.error)}
           </Banner>
         ) : failed ? (
           <Banner tone="bad" title={t('Getting ready did not work')} actions={<Button small icon="refresh" onClick={start}>{t('Try again')}</Button>}>
-            {s.host.status?.detail}
+            {plain(s.host.status?.detail)}
           </Banner>
         ) : done ? (
           <div class="get-done">
@@ -44,10 +45,10 @@ export function Ready() {
           </div>
         ) : working ? (
           <div class="get-work">
-            <div class="get-title">{a.label ?? t('Downloading what it needs')}</div>
+            <div class="get-title">{a.what ? downloading(a.what) : (plain(a.detail) ?? t('Downloading what it needs'))}</div>
             <Progress value={typeof a.progress === 'number' ? a.progress : null} label={t('Getting ready')} />
             <div class="status-meta">
-              <span>{pct !== null ? fmtPercent(pct / 100) : ''}</span>
+              <span>{a.what && a.total ? t('{done} of {total}', { done: fmtMB((a.done ?? 0) / 1e6), total: fmtMB(a.total / 1e6) }) : pct !== null ? fmtPercent(pct / 100) : ''}</span>
               {a.eta !== undefined && <span>{t('About {time} left', { time: fmtSpan(a.eta) })}</span>}
             </div>
             <div class="get-sub">{t('You can finish now: the download goes on in the background.')}</div>

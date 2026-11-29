@@ -1,4 +1,5 @@
 import { Dot, Group, PageTitle, Row, Segmented, Slider } from '../components/ui';
+import { plain } from '../hostwords';
 import { fmtMB, fmtMs, fmtNum } from '../format';
 import { t } from '../i18n';
 import { appState, ipc } from '../ipc';
@@ -19,12 +20,12 @@ function llmLine(llm: HostStatus['llm'] | undefined, mode: HostSettings['llm']):
         why:
           llm.need_mb && llm.free_mb !== undefined
             ? t('It needs about {need}, and {free} is free right now. The small model alone still works.', { need: fmtMB(llm.need_mb), free: fmtMB(llm.free_mb) })
-            : llm.detail,
+            : plain(llm.detail),
       };
     case 'failed':
       return { tone: 'bad', text: t('Not running: it did not start.'), why: llm.detail };
     default:
-      return { tone: 'quiet', text: t('Not running yet.'), why: llm?.detail ?? t('It starts after the first download.') };
+      return { tone: 'quiet', text: t('Not running yet.'), why: plain(llm?.detail) ?? t('It starts after the first download.') };
   }
 }
 
@@ -44,7 +45,7 @@ export function Model() {
     );
   }
   const l = llmLine(status?.llm, host.llm);
-  const mem = s.memory;
+  const mem = status?.memory;
   const stats = status?.stats;
   return (
     <>
@@ -79,9 +80,9 @@ export function Model() {
         </Row>
       </Group>
       <Group title={t('In use')}>
-        {mem && (mem.engine_mb || mem.llm_mb) ? (
-          <Row label={t('Memory')} hint={mem.llm_mb ? t('The engine {engine}, the language model {llm}.', { engine: fmtMB(mem.engine_mb ?? 0), llm: fmtMB(mem.llm_mb) }) : t('The engine {engine}.', { engine: fmtMB(mem.engine_mb ?? 0) })}>
-            <span class="value">{fmtMB((mem.engine_mb ?? 0) + (mem.llm_mb ?? 0))}</span>
+        {mem && (mem.host_mb || mem.llm_mb) ? (
+          <Row label={t('Memory')} hint={mem.llm_mb ? t('The engine {engine}, the language model {llm}.', { engine: fmtMB(mem.host_mb), llm: fmtMB(mem.llm_mb) }) : t('The engine {engine}.', { engine: fmtMB(mem.host_mb) })}>
+            <span class="value">{fmtMB(mem.host_mb + mem.llm_mb)}</span>
           </Row>
         ) : (
           <Row label={t('Memory')}>

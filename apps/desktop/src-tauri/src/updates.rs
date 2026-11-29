@@ -90,6 +90,9 @@ impl UpdateState {
     }
 }
 
+/// How long between the looks of the updater.
+pub const CHECK_EVERY_SECS: u64 = 24 * 3600;
+
 /// Looks for a newer version. A failure is not an error the person needs to see: no network is the usual cause.
 pub async fn check(app: &AppHandle, core: &Arc<Core>) -> Result<(), String> {
     if !core.updater_on.load(Ordering::SeqCst) {
@@ -150,7 +153,8 @@ pub async fn install(app: &AppHandle, core: &Arc<Core>) -> Result<(), String> {
     }
 }
 
-/// Checks now and then, for as long as the app runs: a minute after the start, then every 12 hours.
+/// Checks now and then, for as long as the app runs: a minute after the start, then once a day. Only while `check_updates` is on (the
+/// setting is looked at each time); the person's own "Check for updates" works either way.
 pub fn start_checking(app: AppHandle, core: Arc<Core>) {
     let _ = std::thread::Builder::new().name("grayling-updates".into()).spawn(move || {
         let mut wait = 60;
@@ -161,8 +165,10 @@ pub fn start_checking(app: AppHandle, core: Arc<Core>) {
                 }
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
-            wait = 12 * 3600;
-            let _ = tauri::async_runtime::block_on(check(&app, &core));
+            wait = CHECK_EVERY_SECS;
+            if core.settings_value().check_updates {
+                let _ = tauri::async_runtime::block_on(check(&app, &core));
+            }
         }
     });
 }

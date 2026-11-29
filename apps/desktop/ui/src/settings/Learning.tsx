@@ -1,6 +1,7 @@
 import { useSignal } from '@preact/signals';
 import { WhatIsKept } from '../components/Kept';
 import { Banner, Button, confirmAction, Group, PageTitle, Progress, Row, Select, Switch } from '../components/ui';
+import { plain } from '../hostwords';
 import { fmtPercent, fmtSpan, fmtWhen } from '../format';
 import { t, tn } from '../i18n';
 import { appState, ipc } from '../ipc';
@@ -75,7 +76,7 @@ export function Learning() {
       </Group>
       <Group title={t('Learning from them')}>
         {(running || paused) && (
-          <Row label={running ? t('Learning now') : t('Learning is paused')} hint={tr?.detail} stack>
+          <Row label={running ? t('Learning now') : t('Learning is paused')} hint={plain(tr?.detail)} stack>
             <div class="learn-progress">
               <Progress value={pct} label={t('Learning now')} />
               <div class="status-meta">

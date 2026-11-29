@@ -189,7 +189,10 @@ jobs:
         run: |
           npm ci
           npm run build
-          test -f dist/index.html
+          npm run i18n
+          # The real pages (the stand-in of a debug build has no #app), and nothing in them that asks for an address outside.
+          grep -q 'id="app"' dist/index.html
+          ! grep -rEq '(src|href)="https?:' dist/index.html
       - uses: actions/upload-artifact@v4
         with:
           name: ui-dist

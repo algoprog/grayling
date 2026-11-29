@@ -21,6 +21,15 @@ export const SCENARIOS = [
 export type Scenario = (typeof SCENARIOS)[number];
 
 const DAY = 86400000;
+const PAUSED_FOR_EVER = 9_007_199_254_740_991;
+
+/** Until 6 in the morning, local time (the next one when it is less than an hour away): what the app's tray does too. Milliseconds since 1970. */
+function tomorrowMs(now = new Date()): number {
+  const six = new Date(now);
+  six.setHours(6, 0, 0, 0);
+  if (six.getTime() <= now.getTime() + 3600000) six.setDate(six.getDate() + 1);
+  return six.getTime();
+}
 
 const defaults = (): DesktopSettings => ({
   enabled: true,
@@ -36,6 +45,7 @@ const defaults = (): DesktopSettings => ({
   size: 1,
   opacity: 0.55,
   autostart: true,
+  check_updates: true,
   language: '',
   welcomed: false,
 });
@@ -67,6 +77,7 @@ export function scenarioState(name: string, platformParam?: string | null): { st
       total: { shown: 9120, taken: 2300, saved: 33800 },
     },
     kept: 7,
+    memory: { host_mb: 168, llm_mb: 940 },
     engine: '0.1.0',
   };
   const state: AppState = {
@@ -81,8 +92,7 @@ export function scenarioState(name: string, platformParam?: string | null): { st
     problems: [],
     update: null,
     autostart: true,
-    setup: null,
-    memory: { engine_mb: 168, llm_mb: 940 },
+    update_by: 'app',
   };
   switch (name) {
     case 'first-mac':
@@ -92,7 +102,7 @@ export function scenarioState(name: string, platformParam?: string | null): { st
       status.stats = undefined;
       status.usage = undefined;
       state.bag = { sentences: 0, months: [], key: 'keychain' };
-      state.memory = null;
+      status.memory = undefined;
       break;
     case 'first-windows':
     case 'first-linux':
@@ -101,15 +111,15 @@ export function scenarioState(name: string, platformParam?: string | null): { st
       status.stats = undefined;
       status.usage = undefined;
       state.bag = { sentences: 0, months: [], key: name === 'first-linux' ? 'file' : 'keychain' };
-      state.memory = null;
+      status.memory = undefined;
       if (name === 'first-linux') state.input = { needed: true, installed: false, active: false, detail: 'The input source is not set up yet.' };
       break;
     case 'setting-up':
       status.state = 'setting-up';
-      status.detail = 'Downloading the small model';
+      status.detail = 'Downloading the small model: 126 of 314 MB';
       status.llm = { state: 'off' };
-      state.setup = { done: 0.4, total: 1, label: 'Downloading the small model', eta_seconds: 7 * 60 };
-      state.memory = null;
+      status.setup = { what: 'small', done: 132_000_000, total: 329_000_000 };
+      status.memory = undefined;
       break;
     case 'paused':
       state.settings.paused_until = now + 52 * 60000;
@@ -128,7 +138,7 @@ export function scenarioState(name: string, platformParam?: string | null): { st
       break;
     case 'no-llm':
       status.llm = { state: 'memory', total_mb: 4096, free_mb: 410, need_mb: 1100, detail: 'Not enough free memory for the language model.' };
-      state.memory = { engine_mb: 151 };
+      status.memory = { host_mb: 151, llm_mb: 0 };
       break;
     case 'bag':
       state.bag = { sentences: 1240, months: bagMonths(1240), key: 'keychain' };
@@ -137,7 +147,7 @@ export function scenarioState(name: string, platformParam?: string | null): { st
       state.update = { version: '0.2.0', notes: 'Suggestions inside a text are quicker and ignore more kinds of boxes. Fixes for the Linux input source.' };
       break;
     case 'problem':
-      state.problems = [{ kind: 'hotkey', text: 'Tab is held by another program (Keyboard Maestro), so Grayling cannot take it there.' }];
+      state.problems = [{ kind: 'hotkey', name: 'Tab', text: 'Another program is using the Tab key, so Grayling cannot take suggestions with it. Close that program, or choose another key in Settings.' }];
       break;
     default:
       break;
@@ -197,10 +207,10 @@ const PROGRAMS: Record<Platform, Program[]> = {
     { id: 'com.apple.Notes', name: 'Notes', state: 'on', running: true },
     { id: 'com.apple.mail', name: 'Mail', state: 'on', running: true },
     { id: 'com.tinyspeck.slackmacgap', name: 'Slack', state: 'on', running: true },
-    { id: 'com.apple.Terminal', name: 'Terminal', state: 'off', why: 'Terminals are left alone', running: true },
-    { id: 'com.microsoft.VSCode', name: 'Visual Studio Code', state: 'off', why: 'Code editors complete code by themselves', running: true },
-    { id: 'com.agilebits.onepassword7', name: '1Password', state: 'never', why: 'Password managers are always left alone', running: true },
-    { id: 'com.hydor.app', name: 'Hydor', state: 'never', why: 'Shows suggestions of its own', running: false },
+    { id: 'com.apple.Terminal', name: 'Terminal', state: 'off', why: 'terminal', running: true },
+    { id: 'com.microsoft.VSCode', name: 'Visual Studio Code', state: 'off', why: 'editor', running: true },
+    { id: 'com.agilebits.onepassword7', name: '1Password', state: 'never', why: 'passwords', running: true },
+    { id: 'com.hydor.app', name: 'Hydor', state: 'never', why: 'claimed', running: false },
     { id: 'com.apple.TextEdit', name: 'TextEdit', state: 'on', running: false },
   ],
   windows: [
@@ -208,26 +218,26 @@ const PROGRAMS: Record<Platform, Program[]> = {
     { id: 'msedge', name: 'Microsoft Edge', state: 'on', running: true },
     { id: 'WINWORD', name: 'Microsoft Word', state: 'on', running: true },
     { id: 'OUTLOOK', name: 'Outlook', state: 'on', running: false },
-    { id: 'WindowsTerminal', name: 'Windows Terminal', state: 'off', why: 'Terminals are left alone', running: true },
-    { id: 'Code', name: 'Visual Studio Code', state: 'off', why: 'Code editors complete code by themselves', running: false },
-    { id: 'mstsc', name: 'Remote Desktop Connection', state: 'off', why: 'Remote desktops are left alone', running: false },
-    { id: 'KeePass', name: 'KeePass', state: 'never', why: 'Password managers are always left alone', running: true },
+    { id: 'WindowsTerminal', name: 'Windows Terminal', state: 'off', why: 'terminal', running: true },
+    { id: 'Code', name: 'Visual Studio Code', state: 'off', why: 'editor', running: false },
+    { id: 'mstsc', name: 'Remote Desktop Connection', state: 'off', why: 'remote', running: false },
+    { id: 'KeePass', name: 'KeePass', state: 'never', why: 'passwords', running: true },
   ],
   linux: [
     { id: 'firefox', name: 'Firefox', state: 'on', running: true },
     { id: 'org.gnome.TextEditor', name: 'Text Editor', state: 'on', running: true },
     { id: 'thunderbird', name: 'Thunderbird', state: 'on', running: false },
-    { id: 'gnome-terminal', name: 'Terminal', state: 'off', why: 'Terminals are left alone', running: true },
-    { id: 'code', name: 'Visual Studio Code', state: 'off', why: 'Code editors complete code by themselves', running: true },
-    { id: 'virt-manager', name: 'Virtual Machine Manager', state: 'off', why: 'Virtual machines are left alone', running: false },
-    { id: 'keepassxc', name: 'KeePassXC', state: 'never', why: 'Password managers are always left alone', running: true },
+    { id: 'gnome-terminal', name: 'Terminal', state: 'off', why: 'terminal', running: true },
+    { id: 'code', name: 'Visual Studio Code', state: 'off', why: 'editor', running: true },
+    { id: 'virt-manager', name: 'Virtual Machine Manager', state: 'off', why: 'vm', running: false },
+    { id: 'keepassxc', name: 'KeePassXC', state: 'never', why: 'passwords', running: true },
   ],
 };
 
 function programsOf(s: AppState, extra: Program[]): Program[] {
   return [...PROGRAMS[s.platform], ...extra].map((p) => {
     if (p.state === 'never') return p;
-    if (s.settings.left_out.includes(p.id)) return { ...p, state: 'off', why: 'Left out by you' };
+    if (s.settings.left_out.includes(p.id)) return { ...p, state: 'off', why: 'left_out' };
     const defaultOff = PROGRAMS[s.platform].find((q) => q.id === p.id)?.state === 'off';
     if (defaultOff && !s.settings.let_in.includes(p.id)) return { ...p, state: 'off' };
     return { ...p, state: 'on', why: undefined };
@@ -317,14 +327,17 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
   const params = new URLSearchParams(search);
   const { state: initial } = scenarioState(name, params.get('platform'));
   let state = structuredClone(initial);
+  // `&by=package|store|none` says who brings new versions (the app's `update_by`).
+  const by = params.get('by');
+  if (by === 'package' || by === 'store' || by === 'none' || by === 'app') state.update_by = by;
   // `&status=` puts the engine in another state whatever the scenario (for the welcome, to see its set-up).
   const forced = params.get('status');
   if (forced === 'setting-up') {
     hostStatus(state).state = 'setting-up';
-    state.setup = { done: 0.4, total: 1, label: 'Downloading the small model', eta_seconds: 7 * 60 };
+    hostStatus(state).setup = { what: 'small', done: 132_000_000, total: 329_000_000 };
   } else if (forced === 'ready') {
     hostStatus(state).state = 'ready';
-    state.setup = null;
+    hostStatus(state).setup = undefined;
   } else if (forced === 'failed') {
     hostStatus(state).state = 'failed';
     hostStatus(state).detail = 'The download of the small model stopped: huggingface.co did not answer (connection timed out).';
@@ -359,17 +372,26 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
     }, ms);
     timers.push(id);
   };
+  // The download moves on in bytes, the small model first and then the language model, as the host tells it.
+  let smallOnly = false;
+  const SMALL = 329_000_000;
+  const LLM = 810_000_000;
   const startSetup = (from: number) => {
     const s = hs();
     s.state = 'setting-up';
-    state.setup = { done: from, total: 1, label: 'Downloading the small model', eta_seconds: 300 };
+    s.setup = { what: 'small', done: Math.round(SMALL * from), total: SMALL };
     tick(() => {
-      const u = state.setup!;
-      u.done = Math.min(1, u.done + 0.05);
-      u.eta_seconds = Math.round((1 - u.done) * 600);
-      u.label = u.done < 0.5 ? 'Downloading the small model' : 'Downloading the language model';
-      if (u.done >= 1) {
-        state.setup = null;
+      const u = s.setup;
+      if (!u) return false;
+      u.done = Math.min(u.total, u.done + u.total / 20);
+      s.detail = `Downloading the ${u.what === 'small' ? 'small' : 'language'} model: ${Math.round(u.done / 1e6)} of ${Math.round(u.total / 1e6)} MB`;
+      if (u.done >= u.total) {
+        if (u.what === 'small' && !smallOnly) {
+          s.setup = { what: 'llm', done: 0, total: LLM };
+          return true;
+        }
+        s.setup = undefined;
+        s.detail = undefined;
         s.state = 'ready';
         s.llm = { state: 'ready', total_mb: 16384, free_mb: 8000, need_mb: 1100 };
         return false;
@@ -394,7 +416,7 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
       return true;
     }, 3000);
   };
-  if (live && state.host.status?.state === 'setting-up') startSetup(state.setup?.done ?? 0.4);
+  if (live && state.host.status?.state === 'setting-up') startSetup(0.4);
   if (live && state.host.status?.training?.state === 'running') startLearning();
 
   const handlers: Record<string, (a: Record<string, any>) => unknown> = {
@@ -406,7 +428,8 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
       return reply();
     },
     pause: ({ minutes }) => {
-      state.settings.paused_until = minutes === 0 ? 0 : minutes < 0 ? -1 : Date.now() + minutes * 60000;
+      // 0 goes on; -1 until turned on again (the app writes a very large number); -2 until tomorrow morning (6 o'clock); else minutes.
+      state.settings.paused_until = minutes === 0 ? 0 : minutes === -1 ? PAUSED_FOR_EVER : minutes === -2 ? tomorrowMs() : Date.now() + minutes * 60000;
       return reply();
     },
     ask_permission: () => {
@@ -425,7 +448,7 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
       return reply();
     },
     set_up_models: ({ small_only }) => {
-      void small_only;
+      smallOnly = !!small_only;
       startSetup(0.02);
       return reply();
     },

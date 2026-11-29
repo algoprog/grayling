@@ -537,11 +537,44 @@ pub struct Stats {
     pub p90_ms: Option<u64>,
 }
 
+/// What is being downloaded while the state is `setting-up`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SetupWhat {
+    /// The small model.
+    Small,
+    /// The language model's file.
+    Llm,
+    /// llama.cpp.
+    Llama,
+}
+
+/// The download under way, in bytes: the numbers beside the status's `detail` text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetupStatus {
+    pub what: SetupWhat,
+    pub done: u64,
+    pub total: u64,
+}
+
+/// What the host and llama-server hold in memory (resident, in MB).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryStatus {
+    pub host_mb: u64,
+    pub llm_mb: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub state: State,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// While something is downloaded: which, and how many bytes of how many.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<SetupStatus>,
+    /// Refreshed at most every 5 s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<MemoryStatus>,
     pub llm: LlmStatus,
     pub model: ModelStatus,
     pub training: TrainingStatus,

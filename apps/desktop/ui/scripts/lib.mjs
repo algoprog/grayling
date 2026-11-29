@@ -62,7 +62,7 @@ export function pageUrl(port, o) {
   const q = new URLSearchParams();
   q.set('mock', o.scenario ?? 'ready');
   q.set('window', o.window ?? 'settings');
-  for (const k of ['page', 'theme', 'lang', 'scale', 'platform', 'status', 'live']) if (o[k] !== undefined) q.set(k, String(o[k]));
+  for (const k of ['page', 'theme', 'lang', 'scale', 'platform', 'status', 'live', 'by']) if (o[k] !== undefined) q.set(k, String(o[k]));
   return `http://127.0.0.1:${port}/index.html?${q}`;
 }
 
@@ -75,6 +75,8 @@ export const SIZES = { welcome: { width: 720, height: 560 }, settings: { width: 
 export async function openPage(browser, port, o) {
   const size = o.size ?? SIZES[o.window ?? 'settings'];
   const context = await browser.newContext({ viewport: size, colorScheme: o.theme === 'light' ? 'light' : 'dark', reducedMotion: o.motion ? 'no-preference' : 'reduce', deviceScaleFactor: o.dpr ?? 2, locale: o.lang && o.lang !== 'en' ? o.lang : 'en-US' });
+  // The app's web view freezes Object.prototype (`freezePrototype` of tauri.conf.json): the pages must work with it frozen.
+  if (o.freeze) await context.addInitScript(() => Object.freeze(Object.prototype));
   await context.addInitScript(() => {
     window.__violations = [];
     document.addEventListener('securitypolicyviolation', (e) => window.__violations.push(`${e.violatedDirective} ${e.blockedURI}`));

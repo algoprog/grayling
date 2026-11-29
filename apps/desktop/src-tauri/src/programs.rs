@@ -4,7 +4,6 @@
 //! A program is its `id`: the bundle identifier on macOS, the program's file name without `.exe` on Windows, the file name of the program
 //! on Linux. It is what `left_out` and `let_in` of the settings hold.
 
-use crate::words::t;
 use grayling_app::Settings;
 use grayling_app::policy::{Kind, kind_of, norm};
 use grayling_app::system::App;
@@ -23,8 +22,9 @@ pub struct Entry {
     pub name: String,
     /// `on`, `off`, or `never`: it cannot be let in.
     pub state: &'static str,
+    /// A code the pages say in words: `terminal`, `editor`, `remote`, `vm`, `passwords`, `prompt`, `lock`, `claimed`, `left_out`, `own`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub why: Option<String>,
+    pub why: Option<&'static str>,
     pub running: bool,
 }
 
@@ -44,36 +44,41 @@ fn claimed(id: &str, claims: &[Claimed]) -> bool {
     claims.iter().any(|c| [&c.bundle, &c.exe, &c.wm_class].into_iter().flatten().any(|x| norm(x) == id))
 }
 
-fn why_kind(k: Kind, lang: &str) -> String {
-    t(
-        lang,
-        match k {
-            Kind::Terminal => "Terminals are left alone unless you let them in.",
-            Kind::Remote => "Remote desktops and virtual machines are left alone unless you let them in.",
-            Kind::CodeEditor => "Editors that complete code by themselves are left alone unless you let them in.",
-            Kind::PasswordManager => "Password managers are always left alone.",
-            Kind::PasswordPrompt => "Password prompts are always left alone.",
-            Kind::LockScreen => "The lock screen is always left alone.",
-        },
-    )
+/// Why a kind of program is left alone: the code the pages say in words.
+fn why_kind(k: Kind) -> &'static str {
+    match k {
+        Kind::Terminal => "terminal",
+        // A remote desktop or a virtual machine: one kind of the policy, one code (`vm` is for the pages to use when a system tells them apart).
+        Kind::Remote => "remote",
+        Kind::CodeEditor => "editor",
+        Kind::PasswordManager => "passwords",
+        Kind::PasswordPrompt => "prompt",
+        Kind::LockScreen => "lock",
+    }
+}
+
+/// Grayling's own windows (the try-it box and the settings are claimed so that the loop leaves them alone).
+fn own(id: &str) -> bool {
+    matches!(norm(id).as_str(), "com.algoprog.grayling" | "grayling-desktop" | "grayling")
 }
 
 /// What Grayling does with a program, and why.
-pub fn entry(p: &Program, running: bool, s: &Settings, claims: &[Claimed], lang: &str) -> Entry {
+pub fn entry(p: &Program, running: bool, s: &Settings, claims: &[Claimed]) -> Entry {
     let id = norm(&p.id);
     let listed = kind_of(&app_of(p));
     let (state, why) = match listed {
-        Some(k) if !k.can_be_let_in() => ("never", Some(why_kind(k, lang))),
-        _ if s.left_out.iter().any(|x| norm(x) == id) => ("off", Some(t(lang, "You left it out."))),
-        Some(k) if !s.let_in.iter().any(|x| norm(x) == id) => ("off", Some(why_kind(k, lang))),
-        _ if claimed(&p.id, claims) => ("off", Some(t(lang, "This program shows suggestions of its own."))),
+        Some(k) if !k.can_be_let_in() => ("never", Some(why_kind(k))),
+        _ if own(&p.id) => ("never", Some("own")),
+        _ if s.left_out.iter().any(|x| norm(x) == id) => ("off", Some("left_out")),
+        Some(k) if !s.let_in.iter().any(|x| norm(x) == id) => ("off", Some(why_kind(k))),
+        _ if claimed(&p.id, claims) => ("off", Some("claimed")),
         _ => ("on", None),
     };
     Entry { id: p.id.clone(), name: p.name.clone(), state, why, running }
 }
 
 /// The list the Programs page shows: running programs first (by name), then those the person named that are not running.
-pub fn entries(s: &Settings, claims: &[Claimed], running: &[Program], lang: &str) -> Vec<Entry> {
+pub fn entries(s: &Settings, claims: &[Claimed], running: &[Program]) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     let mut run: Vec<&Program> = running.iter().collect();
@@ -82,14 +87,14 @@ pub fn entries(s: &Settings, claims: &[Claimed], running: &[Program], lang: &str
         let k = norm(&p.id);
         if !seen.contains(&k) {
             seen.push(k);
-            out.push(entry(p, true, s, claims, lang));
+            out.push(entry(p, true, s, claims));
         }
     }
     for id in s.left_out.iter().chain(&s.let_in) {
         let k = norm(id);
         if !seen.contains(&k) {
             seen.push(k);
-            out.push(entry(&Program { id: id.clone(), name: id.clone() }, false, s, claims, lang));
+            out.push(entry(&Program { id: id.clone(), name: id.clone() }, false, s, claims));
         }
     }
     out
@@ -365,26 +370,29 @@ mod tests {
     #[test]
     fn what_is_decided_and_why() {
         let s = Settings::default().merged(&json!({"left_out": ["Slack"], "let_in": ["iTerm2"]})).unwrap();
-        let e = |id: &str| entry(&program(id), true, &s, &[], "");
+        let e = |id: &str| entry(&program(id), true, &s, &[]);
         assert_eq!(e("Slack").state, "off");
-        assert_eq!(e("Slack").why.as_deref(), Some("You left it out."));
+        assert_eq!(e("Slack").why, Some("left_out"));
         assert_eq!(e("TextEdit").state, "on");
         assert_eq!(e("TextEdit").why, None);
         // A password manager cannot be let in, a terminal can.
-        let pm = entry(&Program { id: "com.1password.1password".into(), name: "1Password".into() }, true, &s, &[], "");
-        let term = entry(&Program { id: "com.apple.Terminal".into(), name: "Terminal".into() }, true, &s, &[], "");
+        let pm = entry(&Program { id: "com.1password.1password".into(), name: "1Password".into() }, true, &s, &[]);
+        let term = entry(&Program { id: "com.apple.Terminal".into(), name: "Terminal".into() }, true, &s, &[]);
         if cfg!(target_os = "macos") {
-            assert_eq!(pm.state, "never");
+            assert_eq!((pm.state, pm.why), ("never", Some("passwords")));
+            assert_eq!(term.why, Some("terminal"));
             assert_eq!(term.state, "off");
         }
-        assert_eq!(entry(&program("Hydor"), true, &s, &[Claimed { exe: Some("hydor".into()), ..Claimed::default() }], "").state, "off");
+        assert_eq!(entry(&program("Hydor"), true, &s, &[Claimed { exe: Some("hydor".into()), ..Claimed::default() }]).state, "off");
+        assert_eq!(entry(&program("Hydor"), true, &s, &[Claimed { exe: Some("hydor".into()), ..Claimed::default() }]).why, Some("claimed"));
+        assert_eq!(entry(&program("grayling-desktop"), true, &s, &[]).why, Some("own"));
     }
 
     #[test]
     fn the_list_has_running_programs_then_the_named_ones() {
         let s = Settings::default().merged(&json!({"left_out": ["Slack", "Zoom"]})).unwrap();
         let running = vec![program("Zoom"), program("Alpha"), program("Zoom")];
-        let l = entries(&s, &[], &running, "");
+        let l = entries(&s, &[], &running);
         let ids: Vec<_> = l.iter().map(|e| (e.id.as_str(), e.running)).collect();
         assert_eq!(ids, [("Alpha", true), ("Zoom", true), ("Slack", false)]);
     }

@@ -5,7 +5,8 @@
 #   tools/smoke/desktop-smoke.sh <grayling-desktop> <grayling>
 #
 # What it checks, in order:
-#   1. `grayling --version` of the program the app carries.
+#   1. `grayling --version` of the program the app carries, and that the app carries the real pages (its `--version` says `pages: real`; a
+#      build made before `npm run build` of apps/desktop/ui has the debug build's stand-in page).
 #   2. The app starts (`--hidden`, with GRAYLING_FAKE=1 and a data folder of its own in a temporary place).
 #   3. The engine host was started BY THE APP (its engine.json appears before this script has run a single `grayling` command), and the app
 #      is connected to it (`grayling status` names the client `desktop`).
@@ -30,8 +31,14 @@ mkdir -p "$tmp/home" "$tmp/xdg/data" "$tmp/xdg/config" "$tmp/xdg/cache"
 export GRAYLING_FAKE=1 GRAYLING_HOME="$tmp/home" XDG_DATA_HOME="$tmp/xdg/data" XDG_CONFIG_HOME="$tmp/xdg/config" XDG_CACHE_HOME="$tmp/xdg/cache" NO_AT_BRIDGE=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
 unset GRAYLING_PROGRAM
 
-echo "== 1. the program the app carries"
+echo "== 1. the program the app carries, and the pages"
 "$program" --version || fail "grayling --version"
+version_line="$("$app" --version 2>&1)" || fail "$app --version"
+echo "$version_line"
+case "$version_line" in
+  *"pages: real"*) ;;
+  *) fail "the app carries the stand-in page, not the real ones: build the pages first (cd apps/desktop/ui && npm ci && npm run build), then the app" ;;
+esac
 
 echo "== 2. the app starts"
 "$app" --hidden >"$tmp/app.log" 2>&1 &

@@ -169,7 +169,7 @@ describe('the names on the wire', () => {
       return [...m[1].matchAll(/^\s*pub (\w+):/gm)].map((x) => x[1]);
     };
     const counts = (/counts!\(([^)]*)\)/.exec(src)?.[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-    const all = ['Status', 'LlmStatus', 'ModelStatus', 'TrainingStatus', 'Device', 'Stats', 'Usage', 'Thresholds', 'TrainProgress'].flatMap(fields).concat(counts);
+    const all = ['Status', 'SetupStatus', 'MemoryStatus', 'LlmStatus', 'ModelStatus', 'TrainingStatus', 'Device', 'Stats', 'Usage', 'Thresholds', 'TrainProgress'].flatMap(fields).concat(counts);
     const missing = all.filter((k) => !differs.has(k) && !new RegExp(`\\b${camel(k)}\\??:`).test(ts));
     assert.deepEqual(missing, []);
   });
