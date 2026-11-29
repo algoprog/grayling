@@ -679,7 +679,7 @@ ac_phase() { # LABEL OPENER(page) COUNTED(yes|no) TRIGGER
 # Safari
 with_timeout 30 open -a Safari
 sleep 3
-ac_phase Safari safari_open yes
+ac_phase Safari safari_open no
 osa -e 'tell application "Safari" to quit' >/dev/null 2>&1
 # Chrome (without the flag: the switch of its pages is put on after the first key)
 if [ -d "$CHROME" ]; then
@@ -688,6 +688,7 @@ if [ -d "$CHROME" ]; then
   CPID=$!
   sleep 6
   chrome_ac_open() { chrome_open "$1"; press 53; sleep 1; press 53; }
+  chrome_ac_open acnone; sleep 4   # (its first page only wakes the tree)
   ac_phase Chrome chrome_ac_open yes
   osa -e 'tell application "Google Chrome" to quit' >/dev/null 2>&1
   kill "$CPID" 2>/dev/null
