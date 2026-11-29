@@ -397,7 +397,39 @@ impl Worker {
         None
     }
 
+    /// The text around the caret by ranges. A provider in another process applies a keystroke to its text and to its selection at
+    /// different moments, so a read that straddles one is torn (the caret one character behind the text): the selection is asked again
+    /// at the end, and when it moved the read is done again (three times at most).
     fn read_uia(&mut self, el: &IUIAutomationElement, tp: &IUIAutomationTextPattern) -> Option<(Window, IUIAutomationTextRange, StepMode)> {
+        for attempt in 0..3 {
+            let got = self.read_uia_once(el, tp)?;
+            // SAFETY: COM calls on a pattern and ranges this thread holds.
+            let steady = unsafe {
+                match tp.GetSelection().ok().filter(|a| a.Length().unwrap_or(0) > 0).and_then(|a| a.GetElement(0).ok()) {
+                    Some(now) => got
+                        .1
+                        .CompareEndpoints(TextPatternRangeEndpoint_Start, &now, TextPatternRangeEndpoint_Start)
+                        .map(|v| v == 0)
+                        .unwrap_or(true),
+                    None => true,
+                }
+            };
+            if steady || attempt == 2 {
+                if !steady {
+                    self.diag.fact("a read of the text stayed torn after three tries");
+                }
+                return Some(got);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+        None
+    }
+
+    fn read_uia_once(
+        &mut self,
+        el: &IUIAutomationElement,
+        tp: &IUIAutomationTextPattern,
+    ) -> Option<(Window, IUIAutomationTextRange, StepMode)> {
         // SAFETY: COM calls on a pattern and ranges this thread holds; `active` is a valid out-pointer.
         unsafe {
             let selection = tp.GetSelection().ok().and_then(|a| if a.Length().unwrap_or(0) > 0 { a.GetElement(0).ok() } else { None });

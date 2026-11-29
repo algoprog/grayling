@@ -510,7 +510,7 @@ function Test-Typo($c, [bool]$Esc = $true) {
         Shot-Placed "$name-chip"
         $m2 = Mark
         Send-Keys '{TAB}'
-        $t = Read-Box $c { param($x) $x -match [regex]::Escape($right) }
+        $t = Read-Box $c { param($x) $x -match ('I ' + [regex]::Escape($right) + '\s*$') }
         Check "${name}: Tab puts the right word in" ($t -ne $null -and $t -match ('I ' + [regex]::Escape($right) + '\s*$')) ("text: '" + $t + "'")
         $rep = Wait-Ev { param($e) $e.ev -eq 'replace' } $m2 5
         Check "${name}: the harness replaced" ($rep -ne $null -and $rep.ok -eq $true) 'no successful replace'
@@ -782,6 +782,23 @@ go(0);
     if ($firefox) {
         $ffp = Join-Path $Out 'firefox-profile'
         New-Item -ItemType Directory -Force -Path $ffp | Out-Null
+        # No first-run pages or dialogs (they take the focus), and UI Automation support on.
+        @'
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("startup.homepage_welcome_url", "");
+user_pref("startup.homepage_welcome_url.additional", "");
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.page", 0);
+user_pref("browser.preonboarding.enabled", false);
+user_pref("termsofuse.bypassNotification", true);
+user_pref("browser.termsofuse.prefMigrationCheck", true);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("accessibility.uia.enable", true);
+'@ | Set-Content -Path (Join-Path $ffp 'user.js') -Encoding ASCII
         Test-Browser 'firefox' $firefox '(?i)firefox' @('-no-remote', '-profile', "`"$ffp`"", '-new-window', $url)
     } else { Skip 'firefox' 'firefox.exe is not installed' }
 

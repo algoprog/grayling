@@ -18,9 +18,10 @@ const LIMIT_MS: u32 = 120;
 /// `Some(false)` for an `Edit`, `Some(true)` for a RichEdit (any version), `None` for any other class.
 pub fn edit_kind(class: &str) -> Option<bool> {
     let c = class.to_ascii_lowercase();
-    if c == "edit" {
+    // `Edit`, and the classes made from it: WinForms' `WindowsForms10.EDIT.app...` and `WindowsForms10.RichEdit20W...`.
+    if c == "edit" || c.contains(".edit.") {
         Some(false)
-    } else if c.starts_with("richedit") {
+    } else if c.starts_with("richedit") || c.contains("richedit") {
         Some(true)
     } else {
         None
@@ -121,5 +122,7 @@ mod tests {
         assert_eq!(edit_kind("RichEditD2DPT"), Some(true));
         assert_eq!(edit_kind("Chrome_RenderWidgetHostHWND"), None);
         assert_eq!(edit_kind("TextBox"), None);
+        assert_eq!(edit_kind("WindowsForms10.EDIT.app.0.34f5582_r7_ad1"), Some(false));
+        assert_eq!(edit_kind("WindowsForms10.RichEdit20W.app.0.1"), Some(true));
     }
 }
