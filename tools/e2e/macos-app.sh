@@ -131,6 +131,17 @@ osa -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningAppl
 sleep 3
 say "frontmost now: $(osa -e 'tell application "System Events" to get name of first process whose frontmost is true')"
 pic app-welcome-front
+# The same pages in Safari (this system's WebKit, an active window, the mock backend of the pages): does the first step draw there?
+if [ -d "$ROOT/apps/desktop/ui/dist" ]; then
+  python3 -m http.server 8766 --bind 127.0.0.1 --directory "$ROOT/apps/desktop/ui/dist" >"$OUT/http-ui.log" 2>&1 &
+  UISRV=$!
+  sleep 1
+  with_timeout 30 open -a Safari "http://127.0.0.1:8766/index.html?window=welcome&mock=ready"
+  sleep 8
+  pic welcome-in-safari
+  osa -e 'tell application "Safari" to quit' >/dev/null 2>&1
+  kill "$UISRV" 2>/dev/null
+fi
 quit_app "$HOMEA"
 [ -z "$(app_pid)" ] && ok "the app ended on --quit (welcome)" || fail "the app is still running after --quit"
 pkill -f "$HOST" 2>/dev/null
