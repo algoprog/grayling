@@ -263,6 +263,12 @@ pub trait System: Send {
     fn screens(&self) -> Vec<Rect> {
         Vec::new()
     }
+    /// How many keys that change the text were passed on to the program so far (a counter that only grows; a system that sees keys before the
+    /// program's text changes, as the Linux input method does). An answer to a request made when this was `n` is dropped if it is more than
+    /// `n` now: it was made for text from before a key. Systems that read the text after each change leave it at 0.
+    fn key_serial(&self) -> u64 {
+        0
+    }
     /// Types `text` at the caret, as typing would (so that Undo takes it out).
     fn insert(&mut self, text: &str) -> bool;
     /// Puts `word` in place of the bytes `start..end` of `before + picked + after` of `b`, as one change that can be undone, and leaves

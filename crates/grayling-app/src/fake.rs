@@ -96,6 +96,8 @@ pub struct FakeInner {
     pub screen_reader: bool,
     pub screen_reader_asks: u64,
     pub announced: Vec<String>,
+    /// The counter of [`System::key_serial`]: a test moves it to say that a key was passed on.
+    pub key_serial: u64,
 }
 
 /// A system with one text box. Clones are the same system: the loop owns one, the test another.
@@ -147,6 +149,7 @@ impl FakeSystem {
             screen_reader: false,
             screen_reader_asks: 0,
             announced: Vec::new(),
+            key_serial: 0,
         })))
     }
 
@@ -392,6 +395,11 @@ impl FakeSystem {
         self.with(|s| s.passed.clone())
     }
 
+    /// A key that changes the text was passed on to the program (and the text has not changed yet in what the system reads).
+    pub fn pass_key_on(&self) {
+        self.with(|s| s.key_serial += 1);
+    }
+
     pub fn stopped(&self) -> bool {
         self.with(|s| s.stopped)
     }
@@ -448,6 +456,10 @@ impl System for FakeSystem {
 
     fn draws_without_caret(&self) -> bool {
         self.with(|s| s.anchors_at_box)
+    }
+
+    fn key_serial(&self) -> u64 {
+        self.with(|s| s.key_serial)
     }
 
     fn insert(&mut self, text: &str) -> bool {

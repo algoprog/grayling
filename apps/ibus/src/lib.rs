@@ -24,6 +24,7 @@
 #![deny(unsafe_code)]
 
 pub mod a11y;
+pub mod ahead;
 pub mod bus;
 pub mod compose;
 pub mod content;

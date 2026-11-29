@@ -81,6 +81,32 @@ impl Surround {
         self.anchor = self.cursor;
     }
 
+    /// What the program holds after BackSpace: the selection, or the character before the caret, is gone.
+    pub fn backspace(&mut self) {
+        if !self.is_sane() {
+            return;
+        }
+        if self.cursor == self.anchor {
+            if self.cursor > 0 {
+                self.delete(-1, 1);
+            }
+        } else {
+            self.commit("");
+        }
+    }
+
+    /// What the program holds after Delete: the selection, or the character after the caret, is gone.
+    pub fn delete_forward(&mut self) {
+        if !self.is_sane() {
+            return;
+        }
+        if self.cursor == self.anchor {
+            self.delete(0, 1);
+        } else {
+            self.commit("");
+        }
+    }
+
     /// The text split at the selection (the caret alone when there is none), cut to what the loop wants.
     pub fn split(&self) -> Split {
         let (a, b) = (self.cursor.min(self.anchor), self.cursor.max(self.anchor));

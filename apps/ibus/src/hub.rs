@@ -9,6 +9,7 @@
 //! Signals leave in the order they were queued, and a key's answer is sent after the signals that came with it, so that the pre-edit is
 //! hidden or shortened *before* the program is told to handle the key itself.
 
+use crate::ahead::{Ahead, Op};
 use crate::compose::{self, Composer, Feed, Table};
 use crate::content::{self, Content};
 use crate::keys::{self, Swallowed, Verdict};
@@ -18,7 +19,7 @@ use crate::wire::{self, Attr, Prop};
 use grayling_app::settings::{Accept, SettingsFile};
 use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -104,7 +105,8 @@ struct Engine {
     /// None: the program has not said (all are assumed).
     caps: Option<u32>,
     content: Content,
-    surround: Option<Surround>,
+    /// The text the program sent and what was done to it since (the box is ahead of what the program says).
+    ahead: Ahead,
     caret: Option<Rect>,
     /// When the first key came while no surrounding text had.
     first_key: Option<Instant>,
@@ -145,6 +147,8 @@ pub struct Hub {
     wakes: async_channel::Receiver<()>,
     /// The Compose table, read by a thread of its own when the hub is made (or by the first dead key, if that comes first).
     table: Arc<OnceLock<Arc<Table>>>,
+    /// Keys that change the text and were passed on to the program.
+    keys_passed: AtomicU64,
     /// A screen reader runs (a11y.rs keeps it true; false where nothing says).
     screen_reader: AtomicBool,
     /// Where what is to be said to a screen reader goes (a11y.rs).
@@ -189,6 +193,20 @@ fn is_modifier(keyval: u32) -> bool {
     matches!(keyval, 0xffe1..=0xffee | 0xff7f | 0xff7e | 0xfe01..=0xfe13 | 0xff14)
 }
 
+/// What a key passed on does to the text, as far as it can be told: a letter is typed, BackSpace and Delete remove a character; Return, Tab,
+/// the arrows, shortcuts and the rest do what the program makes of them.
+fn op_of(keyval: u32, state: u32) -> Op {
+    let shortcut = state & (keys::CONTROL | (1 << 3) | (1 << 26) | (1 << 27) | (1 << 28)) != 0;
+    if shortcut {
+        return Op::Unknown;
+    }
+    match keyval {
+        0xff08 => Op::Backspace,
+        0xffff => Op::DeleteForward,
+        k => char_of_keyval(k).map_or(Op::Unknown, |c| Op::Insert(c.to_string())),
+    }
+}
+
 impl Hub {
     pub fn new(config: Config) -> Arc<Hub> {
         Hub::with_clocks(config, Arc::new(Instant::now), Arc::new(wall_ms))
@@ -225,6 +243,7 @@ impl Hub {
             wake,
             wakes,
             table,
+            keys_passed: AtomicU64::new(0),
             screen_reader: AtomicBool::new(false),
             speaker: Mutex::new(None),
         })
@@ -383,7 +402,7 @@ impl Hub {
             _ => {}
         }
         e.focus = None;
-        e.surround = None;
+        e.ahead.clear();
         e.caret = None;
         e.preedit = None;
         e.aux = None;
@@ -428,14 +447,31 @@ impl Hub {
 
     pub fn set_surrounding(&self, eid: EngineId, text: &str, cursor: u32, anchor: u32) {
         let mut g = self.lock();
+        let now = (self.now)();
+        let next = g.next_box;
         let Some(e) = g.engines.get_mut(&eid) else { return };
         let s = Surround::new(text, cursor as usize, anchor as usize);
         e.requested = None;
-        if e.surround.as_ref() == Some(&s) {
-            return;
+        let (changed, jumped) = e.ahead.confirm(now, s);
+        let mut outs = Vec::new();
+        let mut renewed = false;
+        if jumped && let Some(f) = e.focus.as_mut() {
+            // A browser has one input context for all the boxes of a page: text that has nothing of the box's beginning is another box.
+            // It is a new box for the loop (what was known of the old one, as `elsewhere`, does not hold), and what showed is gone.
+            f.id = next;
+            renewed = true;
+            if e.preedit.take().is_some() {
+                outs.push((eid, Out::HidePreedit));
+            }
+            if e.aux.take().is_some() {
+                outs.push((eid, Out::HideAux));
+            }
         }
-        e.surround = Some(s);
-        if g.focused == Some(eid) {
+        if renewed {
+            g.next_box += 1;
+        }
+        self.flush(&mut g, outs);
+        if (changed || renewed) && g.focused == Some(eid) {
             Hub::tell(&g, Event::Changed);
         }
     }
@@ -473,7 +509,10 @@ impl Hub {
         let focused = g.focused == Some(eid);
         let held_now = if focused { g.held.filter(|(_, released)| !released).map(|(s, _)| s) } else { None };
         // A screen reader runs and the setting is off: every key passes (the dead keys and Compose are the input method's job, as always).
-        let armed = if focused && !self.quiet(&g) { g.armed.clone() } else { Vec::new() };
+        // Something must show: after a key the grey text may be hidden already (the loop has not heard of it yet), and then the keys are the
+        // program's.
+        let shown = g.engines.get(&eid).is_some_and(|e| e.preedit.is_some() || e.aux.is_some());
+        let armed = if focused && shown && !self.quiet(&g) { g.armed.clone() } else { Vec::new() };
         if focused {
             let release = state & keys::RELEASE != 0;
             // Read already by the thread that began it, or now (the first dead key waits for it: a few milliseconds, once).
@@ -487,7 +526,7 @@ impl Hub {
                         return true;
                     }
                 } else {
-                    let (fed, outs) = Hub::compose_step(eid, e, &table, keyval, state);
+                    let (fed, outs) = Hub::compose_step(eid, e, now, &table, keyval, state);
                     match fed {
                         Feed::Taken { .. } => {
                             e.compose_release = Some(keyval);
@@ -521,13 +560,19 @@ impl Hub {
                     return false;
                 }
                 let mut outs = Vec::new();
+                let mut changed = false;
                 if let Some(e) = g.engines.get_mut(&eid)
                     && e.focus.is_some()
                 {
-                    if e.surround.is_none() && e.first_key.is_none() {
+                    if !e.ahead.is_known() && e.first_key.is_none() {
                         e.first_key = Some(now);
                     }
                     if !is_modifier(keyval) {
+                        // The box is ahead of what the program says from here on: the loop reads the text as this key makes it, and an answer
+                        // asked before it is not shown (the serial) nor taken.
+                        self.keys_passed.fetch_add(1, Ordering::SeqCst);
+                        e.ahead.push(now, op_of(keyval, state));
+                        changed = true;
                         // The key will change the text (or the caret): the grey text must not stay in its way. What is typed through is
                         // cut off the grey text at once; anything else hides it, before the program is told to handle the key.
                         let ctrl = state & (keys::CONTROL | (1 << 3) | (1 << 26) | (1 << 27) | (1 << 28)) != 0;
@@ -565,13 +610,16 @@ impl Hub {
                     }
                 }
                 self.flush(&mut g, outs);
+                if changed {
+                    Hub::tell(&g, Event::Changed);
+                }
                 false
             }
         }
     }
 
     /// Feeds a key press to the sequence of the engine and gives the signals that come of it.
-    fn compose_step(eid: EngineId, e: &mut Engine, table: &Table, keyval: u32, state: u32) -> (Feed, Vec<(EngineId, Out)>) {
+    fn compose_step(eid: EngineId, e: &mut Engine, now: Instant, table: &Table, keyval: u32, state: u32) -> (Feed, Vec<(EngineId, Out)>) {
         let fed = e.compose.feed(table, keyval, state);
         let mut outs = Vec::new();
         let (pre, commit) = match &fed {
@@ -583,9 +631,7 @@ impl Hub {
             if e.preedit.take().is_some() {
                 outs.push((eid, Out::HidePreedit));
             }
-            if let Some(s) = e.surround.as_mut() {
-                s.commit(&c);
-            }
+            e.ahead.push(now, Op::Insert(c.clone()));
             outs.push((eid, Out::Commit(c)));
         }
         if e.aux.take().is_some() {
@@ -626,9 +672,17 @@ impl Hub {
         Some((id, e, f))
     }
 
-    /// The box with the focus, as the loop reads it.
+    /// The box with the focus, as the loop reads it: the text as it is after the keys passed on, whether or not the program has said so.
     pub fn read(&self) -> Option<BoxState> {
-        let g = self.lock();
+        let mut g = self.lock();
+        let now = (self.now)();
+        let id = g.focused?;
+        if let Some(e) = g.engines.get_mut(&id)
+            && e.ahead.settle(now)
+        {
+            // Edits that were never confirmed were given up: the text the loop reads is the program's again.
+            Hub::tell(&g, Event::Changed);
+        }
         let (_, e, f) = Hub::focused_engine(&g)?;
         let mut b = BoxState::new(content::app_of(&f.client), f.id, "", "");
         b.caret = e.caret;
@@ -638,10 +692,9 @@ impl Hub {
         if e.content.private() {
             b.title = content::PRIVATE_TITLE.to_string();
         }
-        let now = (self.now)();
         let no_text = e.caps.is_some_and(|c| c & content::CAP_SURROUNDING_TEXT == 0);
-        let deaf = e.surround.is_none() && e.first_key.is_some_and(|t| now.duration_since(t) >= DEAF_AFTER);
-        match &e.surround {
+        let deaf = !e.ahead.is_known() && e.first_key.is_some_and(|t| now.duration_since(t) >= DEAF_AFTER);
+        match e.ahead.model() {
             Some(s) if s.is_sane() => {
                 let p = s.split();
                 b.before = p.before;
@@ -650,12 +703,19 @@ impl Hub {
             }
             // Counts that do not fit the text: another unit, or out of date. Left alone until they do.
             Some(_) => b.editable = false,
+            // A key whose effect is not known: left alone until the program says its text.
+            None if e.ahead.is_unknown() => b.editable = false,
             None => {}
         }
         if no_text || deaf {
             b.editable = false;
         }
         Some(b)
+    }
+
+    /// How many keys that change the text were passed on: the loop notes it when it reads, and drops an answer asked before the last one.
+    pub fn keys_passed(&self) -> u64 {
+        self.keys_passed.load(Ordering::SeqCst)
     }
 
     fn check_settings(&self, g: &mut Inner) {
@@ -774,8 +834,9 @@ impl System for IbusSystem {
         if text.is_empty() {
             return true;
         }
-        if let Some(sur) = g.engines.get_mut(&eid).and_then(|e| e.surround.as_mut()) {
-            sur.commit(text);
+        let now = (h.now)();
+        if let Some(e) = g.engines.get_mut(&eid) {
+            e.ahead.push(now, Op::Insert(text.to_string()));
         }
         h.flush(&mut g, vec![(eid, Out::Commit(text.to_string()))]);
         Hub::tell(&g, Event::Changed);
@@ -787,7 +848,7 @@ impl System for IbusSystem {
         let mut g = h.lock();
         let Some((eid, e, f)) = Hub::focused_engine(&g) else { return false };
         // The box must still be the one the loop read, with the same text around the caret.
-        let Some(s) = e.surround.as_ref().filter(|s| s.is_sane()) else { return false };
+        let Some(s) = e.ahead.model().filter(|s| s.is_sane()) else { return false };
         let p = s.split();
         if f.id != b.id || p.before != b.before || p.picked != b.picked || p.after != b.after {
             return false;
@@ -800,11 +861,12 @@ impl System for IbusSystem {
             outs.push((eid, Out::Delete { offset, n: delete }));
         }
         // What the program holds now: the loop reads it at once (the program says the same a moment later).
-        if let Some(sur) = g.engines.get_mut(&eid).and_then(|e| e.surround.as_mut()) {
+        let now = (h.now)();
+        if let Some(e) = g.engines.get_mut(&eid) {
             if delete > 0 {
-                sur.delete(offset, delete);
+                e.ahead.push(now, Op::Delete { offset, n: delete });
             }
-            sur.commit(&commit);
+            e.ahead.push(now, Op::Insert(commit.clone()));
         }
         outs.push((eid, Out::Commit(commit)));
         h.flush(&mut g, outs);
@@ -881,7 +943,18 @@ impl System for IbusSystem {
             outs.push((eid, Out::Forward { keyval: sw.keyval, keycode: sw.keycode, state: sw.state | keys::RELEASE }));
         }
         g.held = None;
+        // The program does with the key what it does: the box is ahead by something that cannot be worked out.
+        let now = (h.now)();
+        if let Some(e) = g.engines.get_mut(&eid) {
+            e.ahead.push(now, Op::Unknown);
+        }
+        h.keys_passed.fetch_add(1, Ordering::SeqCst);
         h.flush(&mut g, outs);
+        Hub::tell(&g, Event::Changed);
+    }
+
+    fn key_serial(&self) -> u64 {
+        self.hub.keys_passed()
     }
 
     fn permission(&self) -> bool {
@@ -1018,6 +1091,34 @@ mod tests {
         t.hub.set_surrounding(t.eid, "one two three", 3, 7);
         let b = t.sys.read().unwrap();
         assert_eq!((b.before.as_str(), b.picked.as_str(), b.after.as_str()), ("one", " two", " three"));
+    }
+
+    #[test]
+    fn text_with_nothing_of_the_boxs_beginning_is_another_box_of_the_same_context() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:firefox");
+        t.sur("Hello wor", 9);
+        let id = t.sys.read().unwrap().id;
+        // Typing on, deleting, a click inside the text: the same box.
+        t.sur("Hello worl", 10);
+        t.sur("Hello", 5);
+        assert_eq!(t.sys.read().unwrap().id, id);
+        t.outs();
+        t.events();
+        let g = t.grey(id, "d", "");
+        t.sys.show(&g);
+        // Another box of the page, the same input context: a new box for the loop, and what showed is gone.
+        t.sur("A plain textarea", 16);
+        let b = t.sys.read().unwrap();
+        assert_ne!(b.id, id);
+        assert_eq!(b.before, "A plain textarea");
+        assert!(t.outs().contains(&Out::HidePreedit));
+        assert!(t.events().contains(&Event::Changed));
+        // A box that starts empty and the first letters are not "another box".
+        t.sur("", 0);
+        let id2 = t.sys.read().unwrap().id;
+        t.sur("H", 1);
+        assert_eq!(t.sys.read().unwrap().id, id2);
     }
 
     #[test]
@@ -1225,8 +1326,17 @@ mod tests {
         t.outs();
         // Not held: passes.
         assert!(!t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
+        t.sur("Hello ques", 10);
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", ""));
         t.outs();
+        // Held, but nothing shows (the grey text was hidden by a key): the key is the program's.
         t.sys.arm(&[Key::Tab, Key::Escape]);
+        t.sys.show(&Shown::default());
+        assert!(!t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
+        t.sur("Hello ques", 10);
+        t.sys.show(&t.grey(id, "tions", ""));
+        t.outs();
         assert!(t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
         assert!(t.events().contains(&Event::Key(Key::Tab)));
         // The loop finds it was not for the suggestion and types the key into the program: its press now, its release passes by itself.
