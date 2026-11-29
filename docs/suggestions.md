@@ -18,7 +18,7 @@ port that gives the same answers (engine.md). Both models read the same Qwen3.5 
   tokens it uses most (from the pretraining text), and a floor; naive Bayes over the context's token ids.
 - `calibration.json`: for each plan (`mix`, `llm`, `slm`), the confidence threshold θ that gives 30%, 40% and 50% of
   shown suggestions right in the research's real decoding (FLORES-200). The host's pin of the release
-  (`crates/grayling-fetch/src/pins.rs`) adds the thresholds for 20% (the app's More), 25%, 55% and 60%
+  (`crates/grayling-pins/src/lib.rs`) adds the thresholds for 20% (the app's More), 25%, 55% and 60%
   (the most an agent can set), measured the same way on the same events (the small model alone never reaches 60%: its
   60% is the lowest threshold where it is surest, about 56% right); the release's own points come first, so a release that lists them needs none.
 - `replay/`: public pretraining text (FineWeb-2 and the OpenAssistant / Aya chats only), already tokenised

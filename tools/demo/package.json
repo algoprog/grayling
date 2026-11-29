@@ -1,0 +1,11 @@
+{
+  "name": "grayling-demo-pictures",
+  "private": true,
+  "description": "Makes the pictures of the GitHub page (docs/images, brand/social.png). Not published.",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/inter": "^5.2.0",
+    "@fontsource/noto-sans-jp": "^5.2.0",
+    "playwright-core": "^1.50.0"
+  }
+}

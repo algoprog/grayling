@@ -2,7 +2,8 @@
 //!
 //! `--settings` is what the input method's menu and the IBus setup button start; `--hidden` is what autostart adds (no window opens:
 //! the tray is enough); `--quit` asks the copy that runs to end (a second start tells the first, see `single-instance`); `--version`
-//! prints the version and ends, before anything else starts.
+//! prints the version and ends, before anything else starts. `--updates check|install` is the app's own: the process that looks for a
+//! newer version and installs it (updates.rs).
 
 /// What a start was asked for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13,6 +14,8 @@ pub struct Args {
     pub quit: bool,
     pub version: bool,
     pub help: bool,
+    /// `--updates`: this is the updater's process, and its job (`check`, `install`).
+    pub updates: Option<String>,
 }
 
 /// The pages of the Settings window (docs/desktop-ui.md).
@@ -35,6 +38,10 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Args {
             "--quit" => a.quit = true,
             "--version" | "-V" => a.version = true,
             "--help" | "-h" => a.help = true,
+            "--updates" => {
+                let job = it.next().unwrap_or_default();
+                a.updates = Some(if job == "install" { job } else { "check".to_string() });
+            }
             _ => {}
         }
     }
@@ -72,5 +79,9 @@ mod tests {
         assert!(p(&["--quit"]).quit);
         assert!(p(&["-V"]).version);
         assert!(p(&["/some/file", "--unknown"]).settings.is_none());
+        assert_eq!(p(&["--updates", "install"]).updates.as_deref(), Some("install"));
+        assert_eq!(p(&["--updates", "check"]).updates.as_deref(), Some("check"));
+        assert_eq!(p(&["--updates"]).updates.as_deref(), Some("check"));
+        assert!(p(&["--hidden"]).updates.is_none());
     }
 }

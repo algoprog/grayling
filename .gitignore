@@ -8,3 +8,10 @@
 /e2e-out
 
 /apps/desktop/ui/shots
+
+# The Python package (bindings/python): what `maturin develop` puts beside the sources, and its environments
+/bindings/python/python/grayling/*.so
+/bindings/python/python/grayling/*.pyd
+/bindings/python/.venv
+/bindings/python/.pytest_cache
+/bindings/python/.mypy_cache

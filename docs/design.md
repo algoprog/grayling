@@ -14,7 +14,7 @@ and marks words typed wrong. Everything runs on the person's own computer. It is
 | What | Decision |
 |---|---|
 | Name, home | Grayling, github.com/algoprog/grayling, public |
-| Licence | AGPL-3.0-only with a contributor agreement, like Hydor |
+| Licence | AGPL-3.0-only, all of it, with a contributor agreement for open-source licences |
 | Engine | Rust (no Python for suggesting; PyTorch, fetched on first use, only for learning) |
 | Desktop app | suggests in every program; a tray app |
 | Learning in the app | on from the start, and the welcome screen says so with the switch beside it |
@@ -28,14 +28,19 @@ and marks words typed wrong. Everything runs on the person's own computer. It is
 crates/grayling            the engine: library (crates.io)
 crates/grayling-protocol   what is said between a client and the engine host: types, where the socket is, the client
 crates/grayling-host       the engine host and the command line: the `grayling` program
+crates/grayling-store      what the host keeps: settings, counts, thresholds, kept words
+crates/grayling-pins       which models and programs are downloaded: their addresses, sizes and checksums
 crates/grayling-fetch      downloads: `grayling fetch` (the child that touches the network) and the host's set-up of models, llama.cpp, uv and Python
 crates/grayling-learn      learning: the schedule, the texts from the clients, the run of python/grayling_train, the device, the swap
 crates/grayling-typing     one text box's suggestions: the rules of when to ask, what shows, what keys do (a port of packages/grayling/src/web)
-apps/desktop               the desktop app (Tauri): tray, settings, and each system's text boxes
+crates/grayling-app        the desktop app's loop: which boxes, what shows, the bag of sentences; the same on every system
+crates/grayling-macos      text boxes, overlay and hotkeys on macOS
+crates/grayling-windows    the same on Windows
+apps/desktop               the desktop app (Tauri): tray, welcome and settings, updates
 apps/ibus                  the Linux input method
 bindings/python            PyPI `grayling`
-bindings/wasm              the engine in a web page (small model only)
 packages/grayling          npm `grayling`: node (client), web (plain JavaScript), react
+packaging                  Homebrew, winget, the Microsoft Store
 python/grayling_train      learning (PyTorch), run by the engine host
 training                   how the model was trained
 ```
@@ -89,7 +94,8 @@ Reading what people type, everywhere, is what a keylogger does, so the app is bu
 - **Never** in password fields or while the system says input is secure, in terminals, password managers, private browser
   windows, or programs the person leaves out.
 - **No network where the text is.** The engine host and the app open no connection but to the language model on this
-  computer (a loopback address). Downloads run in a process of their own (`grayling fetch`), which never sees text.
+  computer (a loopback address). Downloads run in a process of their own (`grayling fetch`), which never sees text; so does the app's look
+  for a newer version (`grayling-desktop --updates`).
 - **Visible.** The tray icon always shows, with a pause switch; the settings show what is kept, word for word, and delete it.
 - **Signed and checked.** No packers, no obfuscation. macOS: Developer ID, hardened runtime, notarized. Every release is
   built in public CI with a build attestation and checksums, and scanned; false alarms are reported to the vendors.

@@ -1,0 +1,103 @@
+{
+ "seed": 7,
+ "typing": {
+  "min": 60,
+  "max": 100,
+  "after_space": 20
+ },
+ "pause": {
+  "min": 350,
+  "max": 440
+ },
+ "after_tab": {
+  "min": 220,
+  "max": 300
+ },
+ "hold_start": 600,
+ "fade_ms": 400,
+ "scenes": [
+  {
+   "card": {
+    "id": "mail",
+    "kind": "mail",
+    "rows": [
+     [
+      "To",
+      "Maria"
+     ],
+     [
+      "Subject",
+      "Thank you"
+     ]
+    ],
+    "place": "other",
+    "lang": "en"
+   },
+   "ops": [
+    "Thank ",
+    "TAB",
+    " so ",
+    "TAB",
+    ", I really app",
+    "TAB"
+   ],
+   "hold_out": 300
+  },
+  {
+   "card": {
+    "id": "chat",
+    "kind": "chat",
+    "who": "Maria",
+    "bubble": "Should we move the meeting?",
+    "place": "chat",
+    "lang": "en"
+   },
+   "ops": [
+    "I definately ",
+    "FIX",
+    "think we sh",
+    "TAB"
+   ],
+   "hold_in": 200,
+   "hold_out": 300
+  },
+  {
+   "card": {
+    "id": "note",
+    "kind": "note",
+    "title": "Notes",
+    "place": "notes",
+    "lang": "el"
+   },
+   "ops": [
+    "おは",
+    "TAB",
+    "\n",
+    "Θα σε δω αύριο στο σπητι ",
+    "FIX"
+   ],
+   "hold_in": 200,
+   "hold_out": 300
+  },
+  {
+   "card": {
+    "id": "mid",
+    "kind": "note",
+    "title": "Notes",
+    "place": "notes",
+    "lang": "en"
+   },
+   "set": {
+    "text": "Could you send me the schedule when you can?",
+    "at": 22
+   },
+   "ops": [
+    "upd",
+    "MID",
+    " "
+   ],
+   "hold_in": 200,
+   "hold_out": 300
+  }
+ ]
+}

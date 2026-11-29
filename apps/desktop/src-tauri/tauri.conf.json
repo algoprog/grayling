@@ -24,7 +24,7 @@
     "longDescription": "Grayling shows the rest of the word you are typing, and the next one, in grey, in the text boxes of any program. Tab takes it. It also marks words typed wrong. Everything runs on your own computer; nothing you type leaves it.",
     "homepage": "https://github.com/algoprog/grayling",
     "license": "AGPL-3.0-only",
-    "licenseFile": "../../../LICENSE",
+    "resources": { "../../../LICENSE": "LICENSE", "../../../NOTICE": "NOTICE" },
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico", "icons/icon.png"],
     "createUpdaterArtifacts": false
   },

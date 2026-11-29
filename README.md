@@ -34,7 +34,8 @@ Reading what you type is what a keylogger does, so Grayling is built not to be o
 - **Offline.** Models are downloaded once, by a separate process. The part that sees your text opens no connection outside your computer.
 - **One copy.** Apps that use Grayling share one engine, so it never runs twice.
 
-[PRIVACY.md](PRIVACY.md) says all of it, with where to look in the code.
+[PRIVACY.md](PRIVACY.md) says all of it, with where to look in the code. How the downloads are signed, and by whom:
+[code signing policy](docs/code-signing.md).
 
 ## How good is it?
 
@@ -57,7 +58,7 @@ How these were measured, and where it is weak, is in [docs/results.md](docs/resu
 |---|---|
 | A web page | `npm install grayling`: `attach(textarea, { url })`, plain JavaScript, or `useTextareaSuggest` for React |
 | Node.js | `import { connect } from 'grayling/node'` |
-| Python | `pip install grayling` |
+| Python | `pip install grayling`: [the engine in your process, and a client of the host](bindings/python/README.md) |
 | Rust | `cargo add grayling` |
 | Anything else | `grayling http`: a small HTTP API on your own computer |
 | A terminal | `grayling try` |
@@ -92,5 +93,5 @@ Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURI
 
 ## Licence
 
-[AGPL-3.0-only](LICENSE), with a [contributor agreement](CLA.md); other terms, such as a commercial licence, from
-[Chris Samarinas](https://algoprog.com). The small model is AGPL-3.0-only too; its tokenizer, and Qwen3.5, are Apache-2.0.
+[AGPL-3.0-only](LICENSE), with the additional terms in its [NOTICE](NOTICE); contributions come in under the
+[contributor agreement](CLA.md). The small model is AGPL-3.0-only too; its tokenizer, and Qwen3.5, are Apache-2.0.

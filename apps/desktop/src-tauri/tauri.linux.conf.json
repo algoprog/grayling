@@ -9,6 +9,7 @@
         "recommends": ["ibus"],
         "desktopTemplate": "linux/grayling.desktop",
         "files": {
+          "/usr/bin/grayling": "linux/grayling.sh",
           "/usr/lib/grayling/grayling": "binaries/linux/grayling",
           "/usr/lib/grayling/grayling-ibus": "binaries/linux/grayling-ibus",
           "/usr/share/ibus/component/grayling.xml": "../../ibus/data/grayling.xml",
@@ -24,6 +25,7 @@
         "recommends": ["ibus"],
         "desktopTemplate": "linux/grayling.desktop",
         "files": {
+          "/usr/bin/grayling": "linux/grayling.sh",
           "/usr/lib/grayling/grayling": "binaries/linux/grayling",
           "/usr/lib/grayling/grayling-ibus": "binaries/linux/grayling-ibus",
           "/usr/share/ibus/component/grayling.xml": "../../ibus/data/grayling.xml",

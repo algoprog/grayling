@@ -8,14 +8,16 @@ members = [
     "crates/grayling-host",
     "crates/grayling-learn",
     "crates/grayling-macos",
+    "crates/grayling-pins",
     "crates/grayling-protocol",
     "crates/grayling-store",
     "crates/grayling-typing",
     "crates/grayling-windows",
 ]
 
-# Tauri needs WebKitGTK on Linux: the app has a workspace and a lock of its own (apps/desktop/README.md).
-exclude = ["apps/desktop/src-tauri"]
+# Tauri needs WebKitGTK on Linux: the app has a workspace and a lock of its own (apps/desktop/README.md). The Python package needs Python's
+# headers and maturin: it has a workspace and a lock of its own too (bindings/python/README.md).
+exclude = ["apps/desktop/src-tauri", "bindings/python"]
 
 [workspace.package]
 version = "0.1.0"

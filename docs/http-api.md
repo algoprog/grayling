@@ -28,7 +28,7 @@ TOKEN=$(cat ~/.local/share/grayling/http-token)
 A="Authorization: Bearer $TOKEN"
 
 # The rest of the word at the caret, the next word, and a fix of a word typed wrong.
-curl -s -H "$A" -d '{"text": "Dear Anna, I hope you are we", "fix": true}' http://127.0.0.1:4774/v1/suggest
+curl -s -H "$A" -d '{"text": "Dear Anna, I hope you are we"}' http://127.0.0.1:4774/v1/suggest
 # {"word":"ll","next":" and","conf":0.93,"conf_next":0.41,"theta":0.1,"show":true,"show_next":true,"plan":"mix","lang":"eng_Latn",…}
 
 # 204 with no body when there is none; the header says why: starting, dropped, memory, failed, off, elsewhere.
@@ -54,14 +54,14 @@ def suggest(text, **more):
                                  {"Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(req) as r:
         return json.load(r) if r.status == 200 else None
-print(suggest("Thanks for your help, I will definately re", fix=True))
+print(suggest("Thanks for your help, I will definately re"))
 ```
 
 ## Routes
 
 | | | |
 |---|---|---|
-| `POST /v1/suggest` | the request (`SuggestRequest` of docs/protocol.md: `text`, `after`, `surface`, `reply`, `prev`, `doc`, `session`, `fix`, `precision`, `tab`…) | `200` the answer, or `204` |
+| `POST /v1/suggest` | the request (`SuggestRequest` of docs/protocol.md: `text`, `after`, `surface`, `reply`, `prev`, `doc`, `session`, `fix`, `precision`, `tab`…). A word typed wrong is looked for unless `fix` is `false` | `200` the answer, or `204` |
 | `POST /v1/warm` | | the state |
 | `GET /v1/state` | | `{"settings", "status"}` |
 | `PUT /v1/settings` | the settings to change (`{"llm": "off"}`); every field is checked, one bad one changes nothing | the state |

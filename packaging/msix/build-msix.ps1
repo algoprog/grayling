@@ -39,7 +39,7 @@ param(
   [string]$Out = 'out'
 )
 $ErrorActionPreference = 'Stop'
-$here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Definition }
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version: not a version such as 1.2.3: $Version" }
 if (-not $X64Dir -and -not $Arm64Dir) { throw 'Give -X64Dir, -Arm64Dir, or both.' }
@@ -65,8 +65,9 @@ function Find-MakeAppx {
 }
 $makeappx = Find-MakeAppx
 
-$outDir = New-Item -ItemType Directory -Force -Path $Out
-$work = Join-Path $outDir.FullName 'work'
+# (PowerShell's names have no case: `$out` would be the parameter `$Out`, a string.)
+$outDir = (New-Item -ItemType Directory -Force -Path $Out).FullName
+$work = Join-Path $outDir 'work'
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 $msixDir = Join-Path $work 'msix'
@@ -97,10 +98,10 @@ foreach ($build in @(@{ Arch = 'x64'; Dir = $X64Dir }, @{ Arch = 'arm64'; Dir = 
   & $makeappx pack /d $stage /p $msix /o /nv
   if ($LASTEXITCODE -ne 0) { throw "makeappx pack failed for $($build.Arch)" }
   $packages += $msix
-  Copy-Item $msix $outDir.FullName
+  Copy-Item $msix $outDir
 }
 
-$bundle = Join-Path $outDir.FullName "Grayling-$Version.msixbundle"
+$bundle = Join-Path $outDir "Grayling-$Version.msixbundle"
 & $makeappx bundle /d $msixDir /bv "$Version.0" /p $bundle /o
 if ($LASTEXITCODE -ne 0) { throw 'makeappx bundle failed' }
 Remove-Item -Recurse -Force $work

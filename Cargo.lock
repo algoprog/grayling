@@ -1032,6 +1032,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "fs4",
+ "grayling-pins",
  "serde",
  "serde_json",
  "sha2",
@@ -1111,6 +1112,10 @@ dependencies = [
  "tempfile",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "grayling-pins"
+version = "0.1.0"
 
 [[package]]
 name = "grayling-protocol"
