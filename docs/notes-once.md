@@ -46,7 +46,18 @@ same time. This round made it a test that runs on Linux, macOS and Windows (`.gi
 
 ## Results
 
-See the end of this file (filled in from the last runs).
+GitHub, branch `once`, commit a652d54, run 46281842101 (`e2e-once`, all four jobs green; checks 1–6 as numbered above; 20 rounds of check 1 = 60 runs each):
+
+| | desktop | python | try | result |
+|---|---|---|---|---|
+| ubuntu-24.04 | yes | yes | yes | 6 passed, 0 failed, 0 skipped, 199 s |
+| macos-15 (arm64) | yes | yes | yes (Python pty) | 6 passed, 0 failed, 0 skipped, 241 s |
+| windows-2025 | yes | yes | no (no pty) | 6 passed, 0 failed, 1 skipped (`try`), 1861 s |
+| ubuntu-24.04, Firefox + IBus (`once-ibus.mjs`) | | | | 19 passed, 0 failed |
+
+Earlier runs of the same branch found what is listed above (the Windows SID, the macOS llama-server, `try` on macOS, a Windows tree kill that took the host with its client).
+With the real models (once-real.mjs, this computer, PSS in MB): the engine alone (host + llama-server) 342 + 998; with Hydor, the desktop app (in a container) and the command line
+against it: still one `grayling serve` (the same pid) and one `llama-server` (the same pid), 344 + 1000; Hydor's node server adds 162, the desktop app 138. A second engine would have added about 1340.
 
 ## Open questions / things I did not do
 
