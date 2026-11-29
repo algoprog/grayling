@@ -282,8 +282,7 @@ task (`State=2`) work with the new folder.
 - *Ending a process takes a moment* (packaged ones sometimes two tries): `Kill-All` waits until the processes are gone.
 
 **Open (for the person to decide or check)**
-1. `/S` and `/P /UPDATE` leave the app **not running** after an update (the template does not start it; for `/P /UPDATE` Tauri's updater starts it itself, which the test cannot see because it
-   runs the installer by hand). If a silent update should relaunch the app, the hook's `NSIS_HOOK_POSTINSTALL` could start it (only when it ran before: the script could leave a marker).
+1. `/S` and `/P /UPDATE` leave the app **not running** after an update (the template does not start it; whether Tauri's updater starts the app after `/P /UPDATE` was not observed: the test runs the installer by hand). If a silent update should relaunch the app, the hook's `NSIS_HOOK_POSTINSTALL` could start it (only when it ran before: the script could leave a marker).
 2. Tauri's own uninstall page: the box "Delete the application data" now also deletes `%USERPROFILE%\.grayling` (settings, sentences, personal model, models). Its label is Tauri's and says nothing
    about that folder: worth a line on the page (a custom page in the installer) before the first release.
 3. Updating while a *Store copy* runs is the Store's to do (it ends the app itself); the hook only concerns the setup program's copy. Not tested with a Store update (needs a second signed package).
