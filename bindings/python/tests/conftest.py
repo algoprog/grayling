@@ -10,9 +10,10 @@ import pytest
 REPO = Path(__file__).resolve().parents[3]
 GOLDEN = REPO / "crates" / "grayling" / "tests" / "golden"
 
-#: The real release of this computer (read only): the tests that use it are skipped where it is not.
-REAL_RELEASE = Path(os.environ.get("GRAYLING_REAL_RELEASE", "/home/chris/.cache/hydor/suggest/hydor-suggest-49m-db7f41395e51"))
-REAL_JSON = Path(os.environ.get("GRAYLING_REAL_JSON", "/home/chris/grayling/dev/real/real.json"))
+#: A real release on this computer (read only), and the Python engine's answers on real requests: the tests that use them are skipped
+#: where the two are not given.
+REAL_RELEASE = Path(os.environ.get("GRAYLING_REAL_RELEASE") or "no-real-release")
+REAL_JSON = Path(os.environ.get("GRAYLING_REAL_JSON") or REPO / "dev" / "real" / "real.json")
 
 needs_unix_sockets = pytest.mark.skipif(sys.platform == "win32", reason="the fake host listens on a Unix socket")
 
