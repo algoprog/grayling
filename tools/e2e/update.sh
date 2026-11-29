@@ -45,7 +45,11 @@ FAIL=0
 
 say() { printf '%s\n' "$*"; }
 ok() { PASS=$((PASS + 1)); say "ok   $*"; }
-bad() { FAIL=$((FAIL + 1)); say "FAIL $*"; }
+bad() {
+  FAIL=$((FAIL + 1)); say "FAIL $*"
+  # What runs of ours, to read the failure by.
+  ps -eo pid=,ppid=,stat=,args= 2>/dev/null | grep -i grayling | grep -v -e grep -e 'update.sh' | cut -c1-220 | sed 's/^/     ps: /'
+}
 check() { # description, command...
   local d="$1"; shift
   if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi
@@ -155,7 +159,12 @@ start_app() { # extra environment: NAME=value ...
 quit_app() {
   "$APP" --quit >/dev/null 2>&1 &
   local q=$!
-  wait_for 20 count_is app 0 || { for p in $(pids_of app); do kill -9 "$p" 2>/dev/null; done; bad "the app did not end after --quit"; }
+  wait_for 20 count_is app 0 || {
+    # (On macOS: where the stuck process is, before it is ended.)
+    if [ "$os" = "macos" ]; then for p in $(pids_of app); do sample "$p" 1 2>/dev/null | head -80 | sed 's/^/     sample: /'; done; fi
+    bad "the app did not end after --quit"
+    for p in $(pids_of app); do kill -9 "$p" 2>/dev/null; done
+  }
   kill "$q" 2>/dev/null
   wait_for 10 count_is updater 0
 }
