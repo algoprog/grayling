@@ -33,7 +33,7 @@ pub const USAGE: &str = "grayling: word suggestions as you type, on this compute
   grayling serve [--idle-exit SECONDS] [--or-fail]
                                               run the engine host (clients start it themselves)
   grayling info                               the host's process, folders and clients, as JSON
-  grayling stop                               end the engine host
+  grayling stop [--wait] [--folder]           end the engine host (--wait: until its process has ended; --folder: Windows, then the rest of this folder's programs)
   grayling uninstall-data [--yes]             stop the host and remove Grayling's data and downloaded models
   grayling version
 
@@ -50,7 +50,7 @@ fn help_of(cmd: &str) -> Option<&'static str> {
         }
         "info" => "grayling info\n\nThe host's process id, folders and connected clients, as JSON. Exit code 1 when no host is running.",
         "stop" => {
-            "grayling stop\n\nEnds the engine host (a client that still wants it starts it again). Exit code 0 also when none was running."
+            "grayling stop [--wait] [--folder]\n\nEnds the engine host (a client that still wants it starts it again). Exit code 0 also when none was running.\n  --wait    waits, up to 10 s, until the host's process has ended; exit code 1 when it has not\n  --folder  Windows, for the installer: after that, as a last resort, ends every program whose file is in the folder of this one (never this\n            program, never one of the same name in another folder, never the uninstaller), so that the folder can be replaced or removed"
         }
         "suggest" => {
             "grayling suggest TEXT [--after TEXT] [--json] [--wait SECONDS]\n\nThe rest of the word at the end of TEXT, then the next word. Starts the host when it is not running, and waits up to\n--wait seconds (60) for it to be set up and loaded. Exit code 1 when there is nothing to show.\n--json prints the whole answer."
@@ -468,23 +468,98 @@ fn info(rest: &[String]) -> ExitCode {
 }
 
 fn stop(rest: &[String]) -> ExitCode {
-    if let Err(e) = Args::new(rest).words() {
+    let mut a = Args::new(rest);
+    let wait = a.flag("--wait");
+    let folder = a.flag("--folder");
+    if let Err(e) = a.words() {
         return usage_error("stop", &e);
     }
-    match stop_host() {
-        Ok(true) => println!("Stopped."),
-        Ok(false) => println!("The engine host is not running."),
-        Err(e) => return fail(e),
+    if folder && !cfg!(windows) {
+        return usage_error("stop", "--folder is for Windows");
     }
-    ExitCode::SUCCESS
+    let pid = match stop_host_pid() {
+        Ok(Some(pid)) => {
+            println!("Stopped.");
+            Some(pid)
+        }
+        Ok(None) => {
+            println!("The engine host is not running.");
+            None
+        }
+        Err(e) => return fail(e),
+    };
+    let mut ended = true;
+    if (wait || folder)
+        && let Some(pid) = pid.filter(|p| *p != 0)
+    {
+        ended = wait_ended(pid, Duration::from_secs(10));
+        if !ended {
+            eprintln!("grayling stop: the host (process {pid}) is still running after 10 s");
+        }
+    }
+    #[cfg(windows)]
+    if folder {
+        ended = end_folder_programs() && ended;
+    }
+    if ended { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}
+
+/// Whether the process has ended within `limit`.
+fn wait_ended(pid: u32, limit: Duration) -> bool {
+    #[cfg(windows)]
+    {
+        grayling_protocol::winproc::wait_gone(&[pid], limit)
+    }
+    #[cfg(unix)]
+    {
+        let t0 = std::time::Instant::now();
+        loop {
+            #[allow(unsafe_code)]
+            // SAFETY: signal 0 only asks whether the process exists.
+            let exists = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
+            // (A host that has ended and is not yet collected by its parent is a zombie: gone.)
+            let alive = exists && !std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| s.contains(") Z"));
+            if !alive {
+                return true;
+            }
+            if t0.elapsed() >= limit {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// Windows, as a last resort: ends the programs whose file is in the folder of this one (the app, a second host, a llama.cpp server beside them), but not this
+/// program, not the uninstaller, and not a program of the same name in another folder. True when none is left.
+#[cfg(windows)]
+fn end_folder_programs() -> bool {
+    use grayling_protocol::winproc;
+    let Some(folder) = std::env::current_exe().ok().and_then(|p| p.parent().map(|f| f.to_path_buf())) else {
+        eprintln!("grayling stop: this program's folder is not known");
+        return false;
+    };
+    let left = winproc::others_in_folder(&folder, &["uninstall.exe"]);
+    for (pid, img) in &left {
+        println!("Ending {} (process {pid})", img.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+        winproc::terminate(*pid);
+    }
+    let pids: Vec<u32> = left.iter().map(|(p, _)| *p).collect();
+    winproc::wait_gone(&pids, Duration::from_secs(3))
 }
 
 /// Ends the host when one runs: Ok(true) when it was running (and has ended, or was asked to), Ok(false) when none was.
 fn stop_host() -> Result<bool, ClientError> {
+    stop_host_pid().map(|p| p.is_some())
+}
+
+/// The same, with the process id of the host that was asked to end (0 when it did not say).
+fn stop_host_pid() -> Result<Option<u32>, ClientError> {
     let c = match Client::connect(&options(), |_| {}) {
         Ok(c) => c,
-        Err(_) => return Ok(false),
+        Err(_) => return Ok(None),
     };
+    let pid = c.info().ok().map(|i| i.pid);
     let (tx, rx) = std::sync::mpsc::channel();
     c.on_close(move || {
         let _ = tx.send(());
@@ -492,7 +567,7 @@ fn stop_host() -> Result<bool, ClientError> {
     c.stop()?;
     // It ends within a few seconds: the connection closing is the sign.
     let _ = rx.recv_timeout(Duration::from_secs(10));
-    Ok(true)
+    Ok(Some(pid.unwrap_or(0)))
 }
 
 // ---- suggest ------------------------------------------------------------------------------------------------------------

@@ -139,6 +139,24 @@ fn updater_key_in(config: &tauri::Config) -> bool {
     config.plugins.0.get("updater").and_then(|u| u.get("pubkey")).and_then(|k| k.as_str()).is_some_and(|k| !k.trim().is_empty())
 }
 
+/// Windows: `--quit`. The word is carried to the first copy by the single-instance plugin, whose second copy ends as soon as it has said it; so the copies of this
+/// program that run are noted first, a helper (this program again, marked) says the word, and this one waits for them to be gone. 0 when they are (or none ran),
+/// 1 when one still runs after 5 s.
+#[cfg(windows)]
+fn quit_and_wait() -> i32 {
+    use grayling_protocol::winproc;
+    let Ok(me) = std::env::current_exe() else { return 1 };
+    let first = winproc::others_with_image(&me);
+    if first.is_empty() {
+        return 0;
+    }
+    let Ok(mut sender) = std::process::Command::new(&me).arg("--quit").env("GRAYLING_QUIT_SENDER", "1").spawn() else { return 1 };
+    let gone = winproc::wait_gone(&first, Duration::from_secs(5));
+    let _ = sender.kill();
+    let _ = sender.wait();
+    if gone { 0 } else { 1 }
+}
+
 pub fn run() {
     let args = args::parse(std::env::args().skip(1));
     if args.version || args.help {
@@ -153,6 +171,11 @@ pub fn run() {
     if let Some(job) = args.updates {
         updates::run_process(job, context());
         return;
+    }
+    // `--quit` asks the copy that runs to end, and comes back only when it has (up to 5 s): the installer's hooks start it and go on to replace the file.
+    #[cfg(windows)]
+    if args.quit && std::env::var_os("GRAYLING_QUIT_SENDER").is_none() {
+        std::process::exit(quit_and_wait());
     }
     let data = match grayling_protocol::paths::Paths::resolve() {
         Ok(p) => p.data,

@@ -247,11 +247,15 @@ folder; `engine.json` is at the real `%USERPROFILE%\.grayling` and names that ve
 the app is its client. (c) The setup program's copy and the Store copy both installed, in either order: the second one ends, the first shows its window (the
 single-instance rule holds across the two: the named objects are shared by a full-trust package), one host, and a suggestion shows once (one `grayling-grey` window).
 
-**Update and uninstall while it runs** (`apps/desktop/src-tauri/windows/hooks.nsh`, made by `make-hooks.py` from `stop-grayling.ps1`). Tauri's NSIS template runs
+**Update and uninstall while it runs** (`apps/desktop/src-tauri/windows/hooks.nsh`). Tauri's NSIS template runs
 `NSIS_HOOK_PREINSTALL` and `NSIS_HOOK_PREUNINSTALL` **before** its own `CheckIfAppIsRunning` (which looks for the app's exe by path in `$INSTDIR`, and
-asks or kills), so the hook can be gentle first: it writes a small PowerShell script into `%TEMP%` (NSIS strings are short, so line by line) and runs it:
-`grayling-desktop.exe --quit` when an app runs from the folder, `grayling.exe stop`, up to 10 s until both files can be opened for writing, and only then ends
-the processes **whose image is in the install folder** (never by name alone; the uninstaller itself is spared). Tested: 0.1.0 installed and running with its host,
+asks or kills), so the hook can be gentle first. **It starts no shell and no script** (an installer that writes a script into `%TEMP%` and runs it with
+`-ExecutionPolicy Bypass` is what malware does, and scanners score it): two plain `nsExec::Exec` calls of the program's own files. `grayling-desktop.exe --quit` (when
+it exists) ends the copy that runs and **comes back only when that has happened**, up to 5 s (the second copy that the single-instance plugin makes ends as soon as it
+has said the word, so the copies that run are noted first, a marked helper says it, and the waiting is done on their handles); `grayling.exe stop --wait --folder` asks
+the host to end, waits up to 10 s until its process has ended, and then, as a last resort, ends every process whose program file is **in the install folder** (found with
+`CreateToolhelp32Snapshot`, its file with `QueryFullProcessImageNameW`, ended with `TerminateProcess`; never by name alone, never itself, never `uninstall.exe`).
+Tested: 0.1.0 installed and running with its host,
 0.1.1 (another host: 4 KB appended to the program) installed over it with `/S` and with `/P /UPDATE`: exit 0; no window for `/S`, only the passive "Grayling Setup" progress
 window (class `#32770`, closes by itself) for `/P /UPDATE`; the new app and host are the installed files, Add/Remove Programs says 0.1.1, the old host process is gone, the new
 version starts and starts one host. After the installer **the app is not running** (the template does not restart it for `/S`; the updater's code starts it), which the test notes.
@@ -361,3 +365,23 @@ bounds (0.3 s) of a box instead of asking at each key. Open: a UI Automation rea
    the link thread and the rest were not registered.
 4. The chip's letters check measures contrast by columns, not by letter; a fix that changes a thin letter ("l", "i") can pass or fail by a column. It uses the first typo
    that has a changed letter.
+
+## What the installer and the app start on Windows (and why)
+
+None of it is a shell (`cmd`, `powershell`), a script, `schtasks`, `reg`, `taskkill` or `wmic`. Everything below is a program started by its own file, with arguments, and nothing
+is written out to be run.
+
+| Who | What | Why |
+|---|---|---|
+| the installer (hooks) | `grayling-desktop.exe --quit`, `grayling.exe stop --wait --folder` (of the folder being replaced or removed) | the running program cannot be replaced; see above |
+| the installer (Tauri's template) | `WebView2` bootstrapper (downloaded, silent), nothing else | the app's web view |
+| the uninstaller | `RMDir /r` of `%USERPROFILE%\.grayling`, only when "Delete the application data" is ticked and the folder is not a junction or a link (`GetFileAttributesW`, `FILE_ATTRIBUTE_REPARSE_POINT`) | NSIS itself, no program |
+| the app | `grayling.exe serve` (the engine host, by its file beside the app), `grayling.exe version`, `grayling.exe fetch` (downloads), `grayling-desktop.exe --updates` (the update check, itself) | the engine, its version, models, updates |
+| the app (autostart) | nothing: the registry value `HKCU\...\Run\Grayling` is written with the registry API (the autostart plugin); the Store package has a startup task in its manifest | start at sign-in |
+| the host | `llama-server` (llama.cpp, a program downloaded from github.com), `nvidia-smi.exe` by its System32 path (is there a GPU), `uv` and the Python it makes, which runs the learning script `train.py` of the personal model **only when learning is on** (the one case that is an interpreter with a file of ours as its argument; it is never started by the installer) | suggestions, learning |
+| the app's links | the system's default browser through `ShellExecute` of the address (the opener plugin), for the privacy page and the like | opening a page |
+| the Node client | `grayling.exe` (a copy under `<data>\bin\<version>`), `whoami.exe` by its System32 path (the user's SID, for the pipe's name) | the client's program; the SID |
+
+`whoami.exe` is the one left that the product starts and does not make: a program of Windows, by an absolute path, with fixed arguments, run by the Node client only when the
+package is used from Node on Windows. A native way without a dependency was looked for (the SID is in no environment variable and Node has no call for it); `grayling paths --json` would
+give the pipe's name, but the client needs the data folder (which finds the program) before it can start one, so it stays.
