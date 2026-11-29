@@ -107,7 +107,7 @@ pub fn refresh(mtm: MainThreadMarker) {
     };
     if METHOD_COMPOSES.swap(on, Ordering::Relaxed) != on || kind.is_none() {
         report::emit_with(|| {
-            Report::new("input_source").name("kind", kind.map_or("unknown", SourceKind::name)).flag("ascii", ascii).flag("composes", on)
+            Report::new("input_source").name("source", kind.map_or("unknown", SourceKind::name)).flag("ascii", ascii).flag("composes", on)
         });
     }
 }

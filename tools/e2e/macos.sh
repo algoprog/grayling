@@ -415,7 +415,7 @@ if [ -n "$HIRA" ]; then
       # Typing with the input method: the box holds marked text (kana). Nothing may show; what the program publishes is measured.
       text_fresh
       M=$(mark)
-      type_text "ka"
+      ime_ka
       sleep 2.5
       say "TextEdit, Hiragana, after 'ka': $(marked_seen "$M"); the document reads '$(doc)'"
       pic textedit-hiragana
@@ -425,7 +425,7 @@ if [ -n "$HIRA" ]; then
       # Its Roman mode is ASCII-capable: it shows again.
       if [ -n "$ROMAN" ]; then
         M=$(mark)
-        R="$(input_source select "$ROMAN")"
+        R="$(input_source enable "$ROMAN")"
         say "select Roman: $(echo "$R" | jq -c '[.result, .current]')"
         wait_for "$M" '.kind=="input_source" and .composes==false' 5 >/dev/null
         text_fresh
@@ -475,28 +475,35 @@ if [ -n "$USINT" ]; then
   fi
   input_source select "$ORIG_SOURCE" >/dev/null
 fi
-# Press and hold: the accent menu of the key held (e), with grey text showing (Tab and Esc are then ours). What the screen has while the key is
-# held is said; Esc and Tab are looked at after.
-text_fresh
-M=$(mark)
-type_text "Please let me know if you have any ques"
-if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
-  W0="$(hold_key 14 0.1)"
+# Press and hold: the accent menu of the key held (i), with grey text showing for the word ("quest" + i: "ions" is the rest of the word, so the
+# grey text stays while the menu is open). Esc and Tab are ours while grey text shows: what happens to the menu is said, and what the screen
+# has (the menu is a window of TextEdit above the normal layer).
+menu_windows() { # JSON of the windows that the hold printed, those of TextEdit above layer 0 and wider than 150 points
+  jq -c '[.[]? | select(.[0]=="TextEdit" and .[1] > 0 and .[2] > 150)]' 2>/dev/null
+}
+for KEYNAME in Esc Tab; do
+  text_fresh
   M=$(mark)
-  hold_key 14 3 >"$OUT/hold.txt" &
-  HOLD=$!
-  sleep 2.2
-  pic textedit-accent-menu
-  wait "$HOLD"
-  say "windows before the hold: $(echo "$W0" | jq -c '[.[] | select(.[1] > 0 or .[0] != "TextEdit")] | length') (of $(echo "$W0" | jq 'length')); at the end of the hold: $(jq -c '.' "$OUT/hold.txt" | head -c 1500)"
-  say "text while holding: $(doc | head -c 80 | od -c | head -n 3 | tr '\n' ' ')"
-  say "shown while the key was held: $(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"
-  M=$(mark)
-  press 53
-  sleep 1
-  pic textedit-accent-esc
-  say "after Esc: hotkey lines $(count_since "$M" '.kind=="hotkey"'); shown: $(since "$M" | jq -c 'select(.kind=="tap_show") | [.yes,.chip]' | tail -n 1); the document reads '$(doc)'"
-fi
+  type_text "Please let me know if you have any quest"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
+    M=$(mark)
+    hold_key 34 3 >"$OUT/hold.txt" &
+    HOLD=$!
+    sleep 2.3
+    pic "textedit-accent-menu-$KEYNAME"
+    LASTSHOW="$(since "$M" | jq -c 'select(.kind=="tap_show") | [.yes,.chip]' | tail -n 1)"
+    wait "$HOLD"
+    say "accent menu ($KEYNAME): menu windows at the end of the hold: $(menu_windows <"$OUT/hold.txt"); the last show: ${LASTSHOW:-none}; the document reads '$(doc)'; held keys: $(jq -c 'select(.kind=="tap_arm") | .keys' "$LOG" | tail -n 1)"
+    M=$(mark)
+    if [ "$KEYNAME" = Esc ]; then press 53; else press 48; fi
+    sleep 1
+    pic "textedit-accent-after-$KEYNAME"
+    say "after $KEYNAME: hotkey lines $(count_since "$M" '.kind=="hotkey"'); the document reads '$(doc)'"
+    press 53
+  else
+    say "accent menu ($KEYNAME): no grey text to start with"
+  fi
+done
 osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
 
 # ---------------------------------------------------------------------------------------------------------------------------------

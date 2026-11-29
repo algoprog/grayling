@@ -213,6 +213,11 @@ overlay_windows() {
 input_source() {
   with_timeout 25 "$HARNESS" --input-source "$1" ${2:+--input-source-id "$2"} 2>/dev/null
 }
+# "ka" as key codes (k, a), so that the input method gets them as key presses (System Events' `keystroke` sends characters, which a
+# composing input method does not take: the document read "ka" and not か).
+ime_ka() {
+  osa -e 'tell application "System Events"' -e 'key code 40' -e 'delay 0.15' -e 'key code 0' -e 'end tell' >/dev/null
+}
 # The marked text a program publishes while an input method composes: the lengths of AXMarkedTextRange in the reads since MARK ("-1": the
 # program has no such attribute), and whether the loop took the box as composing.
 marked_seen() { # MARK
@@ -225,7 +230,7 @@ ime_measure() { # LABEL
   sleep 2
   local m
   m=$(mark)
-  type_text "ka"
+  ime_ka
   sleep 2.5
   say "$1, Hiragana, after 'ka': $(marked_seen "$m")"
   press 36
@@ -237,7 +242,7 @@ ime_measure() { # LABEL
 # hold_key KEYCODE SECONDS: a key held down with auto-repeat (as the keyboard sends it; press-and-hold shows the accent menu), then let go.
 # Prints the windows on the screen at the end of the hold as [[owner, layer, width, height]…].
 hold_key() {
-  with_timeout $(($2 + 20)) osascript -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.import('Foundation');
+  with_timeout 30 osascript -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.import('Foundation');
     function ev(down, rep) { var e = \$.CGEventCreateKeyboardEvent(null, $1, down); if (rep) \$.CGEventSetIntegerValueField(e, 8, 1); \$.CGEventPost(0, e); }
     ev(true, false);
     var t0 = Date.now();
