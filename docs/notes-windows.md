@@ -266,3 +266,29 @@ system; README and docs/protocol.md say so); `npm test` now also runs on windows
 
 **The manifest asks for `runFullTrust` and nothing else** (checked by the test, which reads `AppxManifest.xml`); the app, its settings (pause by editing `desktop.json` in `.grayling`) and the startup
 task (`State=2`) work with the new folder.
+
+### Round three: what else the runs showed, and what is open
+
+**Found by the runs**
+- *Git's bash has another `whoami`.* On GitHub's Windows computers `whoami` in a bash step is GNU's (no `/user`), so the Node client's SID lookup failed and fell back. The client now
+  runs `%SystemRoot%\System32\whoami.exe`. (The Rust side asks the system itself and is not affected.)
+- *Node tests on Windows.* The fake host of the test suite listens on the named pipe there, so the client's tests run on windows-2025 (`ci.yml`, `npm (windows-2025)`). Two assertions
+  need Unix: the executable bit of the platform package's program and the `0600` mode of the texts file; both are skipped on Windows. Still skipped there, by design: the tests that
+  start a *real* program or a shell-script stand-in over a Unix socket (`node-real`, `node-real-models`, `node-fake`, `node-example`, `node-install`, `node-spawn`); the real thing on
+  Windows is covered by `tools/e2e/node-client.mjs` inside `e2e-app-windows`.
+- *The installed `grayling-desktop.exe` is not byte-equal to the 0.1.1 build copied from `target/release`* (the host is). The version resource says 0.1.1 and the update test accepts
+  that (it prints all three hashes). Probably Tauri embeds the frontend/bundle in a second link; not looked into.
+- *A first `grayling-desktop.exe --settings general` with no app running starts the first instance* and does not return: the test starts the app first, and every call that may block has a time limit.
+- *Ending a process takes a moment* (packaged ones sometimes two tries): `Kill-All` waits until the processes are gone.
+
+**Open (for the person to decide or check)**
+1. `/S` and `/P /UPDATE` leave the app **not running** after an update (the template does not start it; for `/P /UPDATE` Tauri's updater starts it itself, which the test cannot see because it
+   runs the installer by hand). If a silent update should relaunch the app, the hook's `NSIS_HOOK_POSTINSTALL` could start it (only when it ran before: the script could leave a marker).
+2. Tauri's own uninstall page: the box "Delete the application data" now also deletes `%USERPROFILE%\.grayling` (settings, sentences, personal model, models). Its label is Tauri's and says nothing
+   about that folder: worth a line on the page (a custom page in the installer) before the first release.
+3. Updating while a *Store copy* runs is the Store's to do (it ends the app itself); the hook only concerns the setup program's copy. Not tested with a Store update (needs a second signed package).
+4. A person with two accounts on one computer has two `.grayling` folders (one per profile) and two hosts, as designed; Remote Desktop / fast user switching were not tried.
+5. If `%USERPROFILE%` is on a network or redirected folder (company computers), a named pipe is still local but the data folder is not: not tried; `GRAYLING_HOME` moves it.
+6. The Node client leaves `<data>\bin\<version>` folders of the *current* version behind on purpose; older ones are removed only when nothing holds them. Whether a person should get a way to remove
+   them (`grayling uninstall-data` does, with the rest) was left as is.
+7. windows-11-arm: `e2e-windows` ran there in earlier rounds; `e2e-app-windows` is on windows-2022 and windows-2025 only (the app build for arm64 is not in the workflow).
