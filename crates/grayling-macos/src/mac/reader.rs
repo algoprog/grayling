@@ -359,6 +359,14 @@ pub fn caret_rect(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<Rect
             let _ = write!(why, "linenumber:{} ", e.0);
         }
     }
+    // Web content whose ranges have no rectangles (Chrome's contenteditable answers a zero rectangle) may have them for text markers.
+    if let Some(m) = fetch_markers(el) {
+        let (r, how) = caret_by_markers(el, &m, bounds);
+        if r.is_some() {
+            return (r, how);
+        }
+        why.push_str("markers:none ");
+    }
     report::emit_with(|| Report::new("caret_none").name("why", why.trim()).rect("bounds", bounds.copied()));
     (None, "none")
 }
@@ -370,8 +378,15 @@ fn marker_bounds(el: &Element, a: &Value, b: &Value) -> Option<Rect> {
     ax::as_rect(&v).map(ax::rect_of)
 }
 
-fn caret_rect_markers(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<Rect>, &'static str) {
-    let Some(m) = &t.markers else { return (None, "none") };
+fn fetch_markers(el: &Element) -> Option<Markers> {
+    let selection = el.attr(names::SELECTED_TEXT_MARKER_RANGE).ok()?;
+    let start = el.param(names::START_MARKER_FOR_RANGE, &selection).ok()?;
+    let end = el.param(names::END_MARKER_FOR_RANGE, &selection).ok()?;
+    Some(Markers { selection, start, end })
+}
+
+/// The caret by text markers: the character after it (left edge), else the one before (right edge).
+fn caret_by_markers(el: &Element, m: &Markers, bounds: Option<&Rect>) -> (Option<Rect>, &'static str) {
     let next = el.param(names::NEXT_MARKER, &m.start).ok();
     if let Some(n) = &next
         && let Some(r) = marker_bounds(el, &m.start, n)
@@ -391,6 +406,13 @@ fn caret_rect_markers(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<
         }
     }
     (None, "none")
+}
+
+fn caret_rect_markers(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<Rect>, &'static str) {
+    match &t.markers {
+        Some(m) => caret_by_markers(el, m, bounds),
+        None => (None, "none"),
+    }
 }
 
 // ---- how the text looks

@@ -627,7 +627,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------------------------------------------
-say "== Notes (what it does, not counted)"
+say "== Notes (a native rich text view)"
 M=$(mark)
 with_timeout 30 open -a Notes
 sleep 5
@@ -637,30 +637,33 @@ sleep 1
 osa -e 'tell application "System Events" to click button "Continue" of window 1 of process "Notes"' >/dev/null
 sleep 2
 dismiss_dialogs
-pic notes-open
 osa -e 'tell application "Notes" to make new note' >"$OUT/notes-new.txt"
 cat "$OUT/notes-new.txt"
 osa -e 'tell application "Notes" to activate' >/dev/null
 sleep 2
-# "Turn On iCloud" sheet: Cancel.
-osa -e 'tell application "System Events" to click button "Cancel" of sheet 1 of window 1 of process "Notes"' >/dev/null
+# "Turn On iCloud" sheet (a sheet of the window on macOS 15, another kind of window on 26): Cancel by name, else Escape.
+osa -e 'tell application "System Events" to click button "Cancel" of sheet 1 of window 1 of process "Notes"' >/dev/null || true
 sleep 1
+if [ "$(osa -e 'tell application "System Events" to tell process "Notes" to get count of sheets of window 1')" != "0" ]; then press 53; sleep 1; fi
 osa -e 'tell application "System Events" to keystroke "n" using command down' >/dev/null
 sleep 2
+pic notes-before
 type_text "A title"
 press 36
 sleep 0.5
+M=$(mark)
 type_text "Please let me know if you have any ques"
 if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
-  say "Notes: grey text shows"
+  ok "grey text shows in Notes"
   sleep 0.7
   pic notes-grey
   zoom notes-grey
   press 48
   sleep 1.5
-  say "Notes: the note reads: $(osa -e 'tell application "Notes" to get plaintext of note 1' | head -c 200)"
+  NOTE="$(osa -e 'tell application "Notes" to get plaintext of note 1' | tr '\n' '|')"
+  if echo "$NOTE" | grep -q "any questions"; then ok "Tab took the word in Notes ($NOTE)"; else fail "Tab in Notes: the note reads '$NOTE'"; fi
 else
-  say "Notes: no grey text (the note reads: $(osa -e 'tell application "Notes" to get plaintext of note 1' | head -c 100)); focus lines: $(since "$M" | jq -c 'select(.kind=="focus")' | tail -n 2 | tr '\n' ' ')"
+  fail "no grey text in Notes" "focus lines: $(since "$M" | jq -c 'select(.kind=="focus")' | tail -n 2 | tr '\n' ' ')"
   pic notes-nothing
 fi
 osa -e 'tell application "Notes" to quit' >/dev/null 2>&1
