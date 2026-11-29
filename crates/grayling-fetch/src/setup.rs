@@ -1,0 +1,743 @@
+//! The engine host's side of setting things up: where things are, what is already on the computer, and the plans for what is not. No
+//! network code: every download is a plan given to the `grayling fetch` child ([`crate::run`]).
+//!
+//! A port of Hydor's `server/suggest/setup.ts` (the small model's release, llama.cpp, the language model's GGUF) with uv in place of a
+//! system Python (python.rs). All the `prepare_*` functions block the calling thread (the host calls them from threads of its own),
+//! report what they are doing as a line of text through a callback, can be cancelled, and are single-flight: a second call for what
+//! is already being made waits for the first and gets its result.
+
+use crate::download::{DISK_MARGIN, free_bytes, sha256_file};
+use crate::flight::{Flights, single};
+use crate::pins::{PinFile, Pins, system_key};
+use crate::plan::{Phase, Plan, PlanFile, Progress, STALL_SECS, Unpack};
+use crate::run::{FetchCommand, run_child};
+use std::collections::HashMap;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime};
+
+/// How long an older release's folder is kept after the last time any copy of the app used it (two copies on other revisions can
+/// share one cache).
+pub const RELEASE_KEEP: Duration = Duration::from_secs(7 * 24 * 3600);
+
+/// Why something was not set up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetupError {
+    /// Cancelled.
+    Stopped,
+    /// A sentence for the person.
+    Failed(String),
+}
+
+impl SetupError {
+    pub fn failed(s: impl Into<String>) -> SetupError {
+        SetupError::Failed(s.into())
+    }
+}
+
+impl fmt::Display for SetupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SetupError::Stopped => f.write_str("Stopped"),
+            SetupError::Failed(s) => f.write_str(s),
+        }
+    }
+}
+
+impl std::error::Error for SetupError {}
+
+impl From<crate::download::FetchError> for SetupError {
+    fn from(e: crate::download::FetchError) -> Self {
+        match e {
+            crate::download::FetchError::Stopped => SetupError::Stopped,
+            crate::download::FetchError::Failed(s) => SetupError::Failed(s),
+        }
+    }
+}
+
+/// Stops a set-up (clone it to cancel from another thread).
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn new() -> Cancel {
+        Cancel::default()
+    }
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// Where a detail line goes ("Downloading the small model: 12 of 195 MB").
+pub type Report = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Which size of the language model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Quant {
+    Q8,
+    Q4,
+}
+
+impl Quant {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Quant::Q8 => "q8",
+            Quant::Q4 => "q4",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Quant> {
+        match s {
+            "q8" => Some(Quant::Q8),
+            "q4" => Some(Quant::Q4),
+            _ => None,
+        }
+    }
+}
+
+/// The environment variables that put something of the person's own in place of what is downloaded (Hydor's `HYDOR_SUGGEST_*`).
+#[derive(Clone, Debug, Default)]
+pub struct Overrides {
+    /// `GRAYLING_MODEL_DIR`: a folder that holds the small model's files, used as it is (nothing is downloaded, linked or removed in it).
+    pub model_dir: Option<PathBuf>,
+    /// `GRAYLING_GGUF`: the language model's file, used as it is.
+    pub gguf: Option<PathBuf>,
+    /// `GRAYLING_LLAMA_SERVER`: a `llama-server` program, used as it is.
+    pub llama_server: Option<PathBuf>,
+    /// `GRAYLING_PYTHON`: a Python for learning, used as it is (for both the processor and the graphics card).
+    pub python: Option<PathBuf>,
+    /// `HF_ENDPOINT`: a mirror of Hugging Face (`https://…`).
+    pub hf_endpoint: Option<String>,
+}
+
+impl Overrides {
+    pub fn from_env() -> Overrides {
+        Overrides::from_lookup(|k| std::env::var(k).ok())
+    }
+
+    /// The same from any lookup (an empty value is no value).
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Overrides {
+        let get = |k: &str| lookup(k).filter(|v| !v.is_empty());
+        Overrides {
+            model_dir: get("GRAYLING_MODEL_DIR").map(PathBuf::from),
+            gguf: get("GRAYLING_GGUF").map(PathBuf::from),
+            llama_server: get("GRAYLING_LLAMA_SERVER").map(PathBuf::from),
+            python: get("GRAYLING_PYTHON").map(PathBuf::from),
+            hf_endpoint: get("HF_ENDPOINT"),
+        }
+    }
+}
+
+/// The system, as Rust names it (`std::env::consts`): `linux`, `macos`, `windows`; `x86_64`, `aarch64`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Platform {
+    pub os: String,
+    pub arch: String,
+}
+
+impl Platform {
+    pub fn current() -> Platform {
+        Platform { os: std::env::consts::OS.into(), arch: std::env::consts::ARCH.into() }
+    }
+    pub fn new(os: &str, arch: &str) -> Platform {
+        Platform { os: os.into(), arch: arch.into() }
+    }
+    pub fn windows(&self) -> bool {
+        self.os == "windows"
+    }
+    /// `linux-x64`, `darwin-arm64`, `win32-x64`: how the pins name a system.
+    pub fn key(&self) -> String {
+        system_key(&self.os, &self.arch)
+    }
+    pub(crate) fn exe(&self, name: &str) -> String {
+        if self.windows() { format!("{name}.exe") } else { name.to_string() }
+    }
+}
+
+/// Hydor's cache for models (`~/.cache/hydor/suggest`, `~/Library/Caches/hydor/suggest`, `%LOCALAPPDATA%\hydor\cache\suggest`): where an earlier
+/// Hydor left the small model and the language model. Read, never written.
+pub fn hydor_cache_dir(p: &Platform) -> Option<PathBuf> {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let home = || var("HOME").or_else(|| var("USERPROFILE"));
+    let base = if p.windows() {
+        var("LOCALAPPDATA").or_else(|| home().map(|h| h.join("AppData").join("Local")))?.join("hydor").join("cache")
+    } else if p.os == "macos" {
+        home()?.join("Library").join("Caches").join("hydor")
+    } else {
+        var("XDG_CACHE_HOME").or_else(|| home().map(|h| h.join(".cache")))?.join("hydor")
+    };
+    Some(base.join("suggest"))
+}
+
+const RELEASE_PREFIX: &str = "suggest-49m-";
+const HYDOR_RELEASE_PREFIX: &str = "hydor-suggest-49m-";
+const GGUF_PREFIX: &str = "qwen3.5-0.8b-base-";
+
+pub(crate) fn mb(n: u64) -> u64 {
+    (n as f64 / (1u64 << 20) as f64).round() as u64
+}
+
+pub(crate) fn gb(n: u64) -> f64 {
+    n as f64 / (1u64 << 30) as f64
+}
+
+fn read_text(p: &Path) -> Option<String> {
+    fs::read_to_string(p).ok()
+}
+
+/// The folders in `dir` whose names start with `prefix`, other than `except`.
+fn siblings(dir: &Path, prefix: &str, except: Option<&Path>) -> Vec<PathBuf> {
+    let Ok(rd) = fs::read_dir(dir) else { return vec![] };
+    let mut v: Vec<PathBuf> = rd
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && e.file_name().to_string_lossy().starts_with(prefix))
+        .map(|e| e.path())
+        .filter(|p| Some(p.as_path()) != except)
+        .collect();
+    v.sort();
+    v
+}
+
+/// The file of one of `sources` that is the same as `f` (the same size and SHA-256), or None.
+fn same_file_in(sources: &[PathBuf], f: &PinFile, cancel: &Cancel) -> Option<PathBuf> {
+    for s in sources {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        let p = s.join(&f.name);
+        if fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == f.bytes)
+            && sha256_file(&p).is_ok_and(|h| h.eq_ignore_ascii_case(&f.sha256))
+        {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Puts the file `from` at `dest` without downloading it: a hard link (no room needed), else a copy under a temporary name that takes its
+/// own only when whole (a name ending in `.part` would be taken for a download cut short). False when neither worked.
+pub fn bring_in(from: &Path, dest: &Path) -> bool {
+    if let Some(d) = dest.parent() {
+        let _ = fs::create_dir_all(d);
+    }
+    if fs::hard_link(from, dest).is_err() {
+        let mut t = dest.as_os_str().to_owned();
+        t.push(".copying");
+        let tmp = PathBuf::from(t);
+        if fs::copy(from, &tmp).and_then(|_| fs::rename(&tmp, dest)).is_err() {
+            let _ = fs::remove_file(&tmp);
+            return false;
+        }
+    }
+    let mut part = dest.as_os_str().to_owned();
+    part.push(".part");
+    let _ = fs::remove_file(PathBuf::from(part));
+    true
+}
+
+/// A folder's files, linked (else copied) into `to`; symbolic links are made again.
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for e in fs::read_dir(from)? {
+        let e = e?;
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        let t = e.file_type()?;
+        if t.is_dir() {
+            copy_tree(&src, &dst)?;
+        } else if t.is_symlink() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(fs::read_link(&src)?, &dst)?;
+            #[cfg(not(unix))]
+            let _ = &dst;
+        } else if fs::hard_link(&src, &dst).is_err() {
+            fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+/// The newest time of a release folder's use: the latest of its own, its `.used` and its `.complete` (a folder being downloaded into
+/// counts as in use).
+fn last_used(dir: &Path) -> SystemTime {
+    ["", ".used", ".complete"]
+        .iter()
+        .filter_map(|f| fs::metadata(dir.join(f)).and_then(|m| m.modified()).ok())
+        .max()
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
+/// Where things are, and the means to bring them.
+#[derive(Clone)]
+pub struct Setup {
+    data: PathBuf,
+    cache: PathBuf,
+    fetch: FetchCommand,
+    pins: Arc<Pins>,
+    env: Overrides,
+    platform: Platform,
+    hydor_cache: Option<PathBuf>,
+    hydor_llama: Option<PathBuf>,
+    stall_secs: u64,
+    flights: Flights,
+}
+
+impl Setup {
+    /// `data`: the data folder (the llama.cpp and uv programs, the Python environments, downloads in progress); `cache`: the cache
+    /// (the small model's release and the language model, which several data folders can share). The child is this very program
+    /// run as `grayling fetch` ([`Setup::with_fetch`] says another).
+    pub fn new(data: impl Into<PathBuf>, cache: impl Into<PathBuf>) -> Setup {
+        let platform = Platform::current();
+        Setup {
+            data: data.into(),
+            cache: cache.into(),
+            fetch: FetchCommand::current(),
+            pins: Arc::new(Pins::real()),
+            env: Overrides::from_env(),
+            hydor_cache: hydor_cache_dir(&platform),
+            platform,
+            hydor_llama: None,
+            stall_secs: STALL_SECS,
+            flights: Flights::default(),
+        }
+    }
+    pub fn with_fetch(mut self, f: FetchCommand) -> Setup {
+        self.fetch = f;
+        self
+    }
+    pub fn with_pins(mut self, p: Pins) -> Setup {
+        self.pins = Arc::new(p);
+        self
+    }
+    pub fn with_overrides(mut self, o: Overrides) -> Setup {
+        self.env = o;
+        self
+    }
+    pub fn with_platform(mut self, p: Platform) -> Setup {
+        self.platform = p;
+        self
+    }
+    /// Where an earlier Hydor left its models (see [`hydor_cache_dir`]); None: nowhere.
+    pub fn with_hydor_cache(mut self, d: Option<PathBuf>) -> Setup {
+        self.hydor_cache = d;
+        self
+    }
+    /// Hydor's `<DATA_DIR>/suggest/llama/<tag>`, when the caller knows it: a llama.cpp that is there is taken instead of downloaded.
+    pub fn with_hydor_llama(mut self, d: Option<PathBuf>) -> Setup {
+        self.hydor_llama = d;
+        self
+    }
+    /// No data for this many seconds is a stalled download (60).
+    pub fn with_stall_secs(mut self, s: u64) -> Setup {
+        self.stall_secs = s;
+        self
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data
+    }
+    pub fn cache_dir(&self) -> &Path {
+        &self.cache
+    }
+    pub fn platform(&self) -> &Platform {
+        &self.platform
+    }
+    pub fn pins(&self) -> &Pins {
+        &self.pins
+    }
+    pub(crate) fn overrides(&self) -> &Overrides {
+        &self.env
+    }
+
+    // ---- where things are --------------------------------------------------------------------------------------
+
+    /// The small model's folder: `GRAYLING_MODEL_DIR`, else the pinned release in the cache.
+    pub fn release_dir(&self) -> PathBuf {
+        match &self.env.model_dir {
+            Some(d) => d.clone(),
+            None => self.cache.join(format!("{RELEASE_PREFIX}{}", &self.pins.small_revision[..12.min(self.pins.small_revision.len())])),
+        }
+    }
+
+    /// What the personal model is learnt from: the release's revision, or `dir:<path>` for a folder of one's own.
+    pub fn base_id(&self) -> String {
+        match &self.env.model_dir {
+            Some(d) => format!("dir:{}", d.display()),
+            None => self.pins.small_revision.clone(),
+        }
+    }
+
+    /// Whether the small model is a folder of one's own (`GRAYLING_MODEL_DIR`): the pinned thresholds were not measured for it.
+    pub fn own_release(&self) -> bool {
+        self.env.model_dir.is_some()
+    }
+
+    /// Why the small model cannot run: its folder lacks a file or it is not downloaded whole; None when it is there.
+    pub fn problem(&self) -> Option<String> {
+        let dir = self.release_dir();
+        if self.env.model_dir.is_some() {
+            let miss = self.pins.small_needs.iter().find(|f| !dir.join(f).exists())?;
+            return Some(format!("The model folder (GRAYLING_MODEL_DIR) has no {miss}"));
+        }
+        let whole = read_text(&dir.join(".complete")).as_deref() == Some(self.pins.small_revision.as_str())
+            && self.pins.small_files.iter().all(|f| dir.join(&f.name).exists());
+        if whole { None } else { Some("The word-suggestion model is not downloaded yet".into()) }
+    }
+
+    /// The small model is there.
+    pub fn ready(&self) -> bool {
+        self.problem().is_none()
+    }
+
+    pub fn gguf_dir(&self) -> PathBuf {
+        let r = &self.pins.gguf_revision;
+        self.cache.join(format!("{GGUF_PREFIX}{}", &r[..12.min(r.len())]))
+    }
+
+    fn gguf_pin(&self, q: Quant) -> &PinFile {
+        match q {
+            Quant::Q8 => &self.pins.gguf_q8,
+            Quant::Q4 => &self.pins.gguf_q4,
+        }
+    }
+
+    /// The language model's file for a size: `GRAYLING_GGUF`, else the pinned file in the cache; None when it is not there.
+    pub fn gguf_path(&self, q: Quant) -> Option<PathBuf> {
+        if let Some(own) = &self.env.gguf {
+            return own.exists().then(|| own.clone());
+        }
+        let p = self.gguf_dir().join(&self.gguf_pin(q).name);
+        p.exists().then_some(p)
+    }
+
+    pub fn llama_folder(&self) -> PathBuf {
+        self.data.join("llama").join(&self.pins.llama_tag)
+    }
+
+    /// `llama-server`: `GRAYLING_LLAMA_SERVER`, else the pinned build in the data folder; None when there is none yet.
+    pub fn llama_binary(&self) -> Option<PathBuf> {
+        if let Some(own) = &self.env.llama_server {
+            return own.exists().then(|| own.clone());
+        }
+        let p = self.llama_folder().join(self.platform.exe("llama-server"));
+        p.exists().then_some(p)
+    }
+
+    /// Why there is no `llama-server` for this system (llama.cpp has no ready-made build for it and none is given); None when there is.
+    pub fn llama_unavailable(&self) -> Option<String> {
+        if self.env.llama_server.is_some() || self.pins.llama_assets.contains_key(&self.platform.key()) {
+            return None;
+        }
+        Some(format!("llama.cpp has no ready-made build for {} {}: set GRAYLING_LLAMA_SERVER to one", self.platform.os, self.platform.arch))
+    }
+
+    pub fn uv_folder(&self) -> PathBuf {
+        self.data.join("uv").join(&self.pins.uv_version)
+    }
+
+    /// The pinned uv program, when it is there.
+    pub fn uv(&self) -> Option<PathBuf> {
+        let p = self.uv_folder().join(self.platform.exe("uv"));
+        p.exists().then_some(p)
+    }
+
+    fn downloads_dir(&self) -> PathBuf {
+        self.data.join("downloads")
+    }
+
+    fn hf_base(&self) -> String {
+        self.env.hf_endpoint.as_deref().unwrap_or("https://huggingface.co").trim_end_matches('/').to_string()
+    }
+
+    fn hf_url(&self, repo: &str, revision: &str, from: &str) -> String {
+        format!("{}/{repo}/resolve/{revision}/{from}", self.hf_base())
+    }
+
+    fn plan(&self, files: Vec<PlanFile>) -> Plan {
+        Plan { files, stall_secs: self.stall_secs }
+    }
+
+    // ---- the cache's housekeeping -------------------------------------------------------------------------------
+
+    /// The folders of other revisions of the small model beside `dir`, in the cache.
+    fn other_releases(&self, dir: &Path) -> Vec<PathBuf> {
+        siblings(dir.parent().unwrap_or(&self.cache), RELEASE_PREFIX, Some(dir))
+    }
+
+    /// Marks the release folder in use (the time in its `.used`; its modification time is what counts), then removes the folders of other
+    /// releases that no copy of the app has used for a week, each on its own (a file in use refuses on Windows: the folder stays until
+    /// a later start). Nothing for a folder of one's own or a release that is not downloaded whole; never anything in Hydor's cache.
+    pub fn tidy(&self) {
+        self.tidy_at(SystemTime::now())
+    }
+
+    pub fn tidy_at(&self, now: SystemTime) {
+        let dir = self.release_dir();
+        if self.env.model_dir.is_some() || !dir.join(".complete").exists() {
+            return;
+        }
+        let secs = now.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let _ = fs::write(dir.join(".used"), secs.to_string());
+        for o in self.other_releases(&dir) {
+            if now.duration_since(last_used(&o)).is_ok_and(|age| age > RELEASE_KEEP) {
+                let _ = fs::remove_dir_all(&o);
+            }
+        }
+    }
+
+    // ---- setting up ---------------------------------------------------------------------------------------------
+
+    pub(crate) fn single(
+        &self,
+        key: &str,
+        report: impl Fn(&str) + Send + Sync + 'static,
+        cancel: &Cancel,
+        work: impl Fn(&Report) -> Result<(), SetupError>,
+    ) -> Result<(), SetupError> {
+        single(&self.flights, key, Arc::new(report), cancel, work)
+    }
+
+    /// The small model's release (nothing to do for a folder of one's own: it is an error when it lacks a file). What an older release
+    /// of this cache or Hydor's cache has unchanged (same size and SHA-256) is linked or copied, so an update downloads only what
+    /// changed; older folders of this cache are removed once no copy has used them for a week ([`Setup::tidy`]).
+    pub fn prepare_release(&self, report: impl Fn(&str) + Send + Sync + 'static, cancel: &Cancel) -> Result<(), SetupError> {
+        self.single("release", report, cancel, |r| self.make_release(r, cancel))
+    }
+
+    fn make_release(&self, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
+        let Some(problem) = self.problem() else {
+            self.tidy();
+            return Ok(());
+        };
+        if self.env.model_dir.is_some() {
+            return Err(SetupError::Failed(problem));
+        }
+        let dir = self.release_dir();
+        let mut sources = self.other_releases(&dir);
+        if let Some(h) = &self.hydor_cache {
+            sources.extend(siblings(h, HYDOR_RELEASE_PREFIX, None));
+        }
+        let missing: Vec<&PinFile> = self.pins.small_files.iter().filter(|f| !dir.join(&f.name).exists()).collect();
+        let mut reuse: Vec<(&PinFile, PathBuf)> = vec![];
+        if !sources.is_empty() {
+            report("Looking for what an older small model has");
+            for f in &missing {
+                if let Some(from) = same_file_in(&sources, f, cancel) {
+                    reuse.push((f, from));
+                }
+            }
+            if cancel.is_cancelled() {
+                return Err(SetupError::Stopped);
+            }
+        }
+        let total_all: u64 = self.pins.small_files.iter().map(|f| f.bytes).sum();
+        let need: u64 = missing.iter().filter(|f| !reuse.iter().any(|(r, _)| r.name == f.name)).map(|f| f.bytes).sum();
+        if free_bytes(&self.cache) < need.saturating_add(DISK_MARGIN) {
+            return Err(SetupError::failed(format!("Not enough disk space for the small model ({} MB).", mb(need))));
+        }
+        fs::create_dir_all(&dir).map_err(|e| SetupError::failed(format!("Could not make the folder {}: {e}", dir.display())))?;
+        for f in &self.pins.small_files {
+            if let Some(d) = dir.join(&f.name).parent() {
+                let _ = fs::create_dir_all(d);
+            }
+        }
+        for (f, from) in &reuse {
+            bring_in(from, &dir.join(&f.name));
+        }
+        let todo: Vec<&PinFile> = missing.into_iter().filter(|f| !dir.join(&f.name).exists()).collect();
+        if !todo.is_empty() {
+            let files = todo
+                .iter()
+                .map(|f| PlanFile {
+                    url: self.hf_url(&self.pins.small_repo, &self.pins.small_revision, &f.from),
+                    dest: dir.join(&f.name).to_string_lossy().into_owned(),
+                    bytes: Some(f.bytes),
+                    sha256: Some(f.sha256.clone()),
+                    unpack: None,
+                })
+                .collect();
+            let base: u64 = self.pins.small_files.iter().filter(|f| !todo.iter().any(|t| t.name == f.name)).map(|f| f.bytes).sum();
+            let mut tally = Tally::new(base);
+            run_child(&self.fetch, &self.plan(files), cancel, &mut |p| {
+                if let Some((done, _)) = tally.update(p) {
+                    report(&if done >= total_all {
+                        "Checking the small model".to_string()
+                    } else {
+                        format!("Downloading the small model: {} of {} MB", mb(done), mb(total_all))
+                    });
+                }
+            })?;
+        }
+        if let Some(f) = self.pins.small_files.iter().find(|f| !dir.join(&f.name).exists()) {
+            return Err(SetupError::failed(format!("The small model's {} is missing after the download", f.name)));
+        }
+        fs::write(dir.join(".complete"), &self.pins.small_revision)
+            .map_err(|e| SetupError::failed(format!("Could not write in {}: {e}", dir.display())))?;
+        self.tidy();
+        Ok(())
+    }
+
+    /// The language model's GGUF file for a size.
+    pub fn prepare_gguf(&self, q: Quant, report: impl Fn(&str) + Send + Sync + 'static, cancel: &Cancel) -> Result<(), SetupError> {
+        self.single(&format!("gguf-{}", q.as_str()), report, cancel, |r| self.make_gguf(q, r, cancel))
+    }
+
+    fn make_gguf(&self, q: Quant, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
+        if self.gguf_path(q).is_some() {
+            return Ok(());
+        }
+        if let Some(own) = &self.env.gguf {
+            return Err(SetupError::failed(format!("GRAYLING_GGUF ({}) does not exist", own.display())));
+        }
+        let f = self.gguf_pin(q);
+        let dir = self.gguf_dir();
+        let mut sources = siblings(&self.cache, GGUF_PREFIX, Some(&dir));
+        if let Some(h) = &self.hydor_cache {
+            sources.extend(siblings(h, GGUF_PREFIX, None));
+        }
+        if !sources.is_empty() {
+            report("Looking for the language model on this computer");
+            if let Some(from) = same_file_in(&sources, f, cancel)
+                && bring_in(&from, &dir.join(&f.name))
+            {
+                return Ok(());
+            }
+            if cancel.is_cancelled() {
+                return Err(SetupError::Stopped);
+            }
+        }
+        if free_bytes(&self.cache) < f.bytes.saturating_add(DISK_MARGIN) {
+            return Err(SetupError::failed(format!("Not enough disk space for the language model ({} MB).", mb(f.bytes))));
+        }
+        let dest = dir.join(&f.name);
+        let plan = self.plan(vec![PlanFile {
+            url: self.hf_url(&self.pins.gguf_repo, &self.pins.gguf_revision, &f.from),
+            dest: dest.to_string_lossy().into_owned(),
+            bytes: Some(f.bytes),
+            sha256: Some(f.sha256.clone()),
+            unpack: None,
+        }]);
+        let mut tally = Tally::new(0);
+        run_child(&self.fetch, &plan, cancel, &mut |p| {
+            if let Some((done, _)) = tally.update(p) {
+                report(&if done >= f.bytes {
+                    "Checking the language model".to_string()
+                } else {
+                    format!("Downloading the language model: {} of {} MB", mb(done), mb(f.bytes))
+                });
+            }
+        })?;
+        if dest.exists() { Ok(()) } else { Err(SetupError::failed("The language model is missing after the download")) }
+    }
+
+    /// llama.cpp's `llama-server` for this system, from the pinned release (not when `GRAYLING_LLAMA_SERVER` names one).
+    pub fn prepare_llama(&self, report: impl Fn(&str) + Send + Sync + 'static, cancel: &Cancel) -> Result<(), SetupError> {
+        self.single("llama", report, cancel, |r| self.make_llama(r, cancel))
+    }
+
+    fn make_llama(&self, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
+        if self.llama_binary().is_some() {
+            return Ok(());
+        }
+        if let Some(own) = &self.env.llama_server {
+            return Err(SetupError::failed(format!("GRAYLING_LLAMA_SERVER ({}) does not exist", own.display())));
+        }
+        if let Some(why) = self.llama_unavailable() {
+            return Err(SetupError::Failed(why));
+        }
+        let folder = self.llama_folder();
+        let exe = self.platform.exe("llama-server");
+        // An earlier Hydor's copy of the same release.
+        if let Some(h) = self.hydor_llama.as_ref().filter(|h| h.join(&exe).is_file()) {
+            report("Taking llama.cpp from an earlier Hydor");
+            let mut stage = folder.as_os_str().to_owned();
+            stage.push(".partial");
+            let stage = PathBuf::from(stage);
+            let _ = fs::remove_dir_all(&stage);
+            if copy_tree(h, &stage).and_then(|_| fs::remove_dir_all(&folder).or(Ok(()))).and_then(|_| fs::rename(&stage, &folder)).is_ok() {
+                return Ok(());
+            }
+            let _ = fs::remove_dir_all(&stage);
+        }
+        let asset = &self.pins.llama_assets[&self.platform.key()];
+        let url = format!("{}/{}/{}", self.pins.llama_url_base, self.pins.llama_tag, asset.name);
+        self.fetch_program("llama.cpp", &url, asset, &folder, "llama-server", report, cancel)?;
+        if self.llama_binary().is_some() { Ok(()) } else { Err(SetupError::failed("The llama.cpp download has no llama-server in it")) }
+    }
+
+    /// The pinned uv program (what makes the private Python).
+    pub fn prepare_uv(&self, report: impl Fn(&str) + Send + Sync + 'static, cancel: &Cancel) -> Result<(), SetupError> {
+        self.single("uv", report, cancel, |r| self.make_uv(r, cancel))
+    }
+
+    fn make_uv(&self, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
+        if self.uv().is_some() {
+            return Ok(());
+        }
+        let key = self.platform.key();
+        let Some(asset) = self.pins.uv_assets.get(&key) else {
+            return Err(SetupError::failed(format!("uv has no ready-made build for {} {}", self.platform.os, self.platform.arch)));
+        };
+        let url = format!("{}/{}/{}", self.pins.uv_url_base, self.pins.uv_version, asset.name);
+        self.fetch_program("uv", &url, asset, &self.uv_folder(), "uv", report, cancel)?;
+        if self.uv().is_some() { Ok(()) } else { Err(SetupError::failed("The uv download has no uv in it")) }
+    }
+
+    /// An archive of a program, downloaded, checked, unpacked so that the folder holding `find` is `folder`.
+    #[allow(clippy::too_many_arguments)]
+    fn fetch_program(
+        &self,
+        label: &str,
+        url: &str,
+        asset: &crate::pins::Archive,
+        folder: &Path,
+        find: &str,
+        report: &Report,
+        cancel: &Cancel,
+    ) -> Result<(), SetupError> {
+        let dir = self.downloads_dir();
+        let dest = dir.join(&asset.name);
+        if free_bytes(&self.data) < asset.bytes.saturating_add(DISK_MARGIN) {
+            return Err(SetupError::failed(format!("Not enough disk space for {label} ({} MB).", mb(asset.bytes))));
+        }
+        let plan = self.plan(vec![PlanFile {
+            url: url.to_string(),
+            dest: dest.to_string_lossy().into_owned(),
+            bytes: Some(asset.bytes),
+            sha256: Some(asset.sha256.clone()),
+            unpack: Some(Unpack { to: folder.to_string_lossy().into_owned(), strip: 0, find: find.to_string() }),
+        }]);
+        let mut tally = Tally::new(0);
+        run_child(&self.fetch, &plan, cancel, &mut |p| {
+            if let Progress::File { phase: Some(Phase::Unpack), .. } = p {
+                report(&format!("Unpacking {label}"));
+            } else if let Some((done, total)) = tally.update(p) {
+                report(&format!("Downloading {label}: {} of {} MB", mb(done), mb(if total == 0 { asset.bytes } else { total })));
+            }
+        })?;
+        let _ = fs::remove_dir(&dir); // when nothing else is being downloaded
+        Ok(())
+    }
+}
+
+/// Adds up the bytes of the files of a plan as the child reports them.
+struct Tally {
+    base: u64,
+    done: HashMap<String, (u64, u64)>,
+}
+
+impl Tally {
+    fn new(base: u64) -> Tally {
+        Tally { base, done: HashMap::new() }
+    }
+    /// A progress line of a file in transfer (not a phase's): all the bytes there are, and the file's total. None for other lines.
+    fn update(&mut self, p: &Progress) -> Option<(u64, u64)> {
+        let Progress::File { file, done, total, .. } = p else { return None };
+        self.done.insert(file.clone(), (*done, *total));
+        Some((self.base + self.done.values().map(|d| d.0).sum::<u64>(), *total))
+    }
+}
