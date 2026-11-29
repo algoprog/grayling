@@ -5,7 +5,7 @@
 
 use crate::diag::{Diag, Problem};
 use crate::geom::union;
-use crate::layout::LineFont;
+use crate::layout::{LineFont, Spread};
 use crate::text::digest_parts;
 use crate::win::emit::Emitter;
 use crate::win::hub::Hub;
@@ -62,7 +62,7 @@ pub struct WinSystem {
     last: Option<Last>,
     cache: HashMap<RectsKey, (Instant, Vec<Vec<Rect>>)>,
     /// The line of the classic control last asked (its window, when, the line), and the fact last said about it.
-    native: Option<(isize, Instant, Option<LineFont>)>,
+    native: Option<(isize, Instant, Option<LineFont>, Spread)>,
     native_fact: String,
     cap: Arc<Mutex<String>>,
     limit: Duration,
@@ -170,16 +170,19 @@ impl WinSystem {
 
     /// The line of the classic control (Edit, RichEdit) that has the focus, as GDI draws its text: its font from the control or, when Windows does
     /// not give a program's font handle to another, made from what the program told UI Automation at the same whole pixels. `None` for any other box.
-    fn native_line(&mut self, v: &Shown) -> Option<LineFont> {
-        let hwnd = crate::win::read::gui_thread_info().map(|g| g.hwndFocus).filter(|h| !h.is_invalid())?;
+    fn native_line(&mut self, v: &Shown) -> (Option<LineFont>, Spread) {
+        let hwnd = crate::win::read::gui_thread_info().map(|g| g.hwndFocus).filter(|h| !h.is_invalid());
+        let Some(hwnd) = hwnd else { return (None, Spread::Half) };
         let key = hwnd.0 as isize;
-        if let Some((k, t, l)) = &self.native
+        if let Some((k, t, l, sp)) = &self.native
             && *k == key
             && t.elapsed() < NATIVE_TTL
         {
-            return *l;
+            return (*l, *sp);
         }
         let class = classic::class_of(hwnd);
+        // The new Notepad's RichEdit (drawn by DirectWrite) puts its text at the bottom of its tall lines.
+        let spread = if class.to_ascii_lowercase().contains("richeditd2d") { Spread::Above } else { Spread::Half };
         let (line, how) = if classic::draws_with_gdi(&class) {
             match gdi::control_logfont(hwnd) {
                 (Some(lf), _) => (gdi::line_of(&lf), format!("the control's font ({} {})", gdi::face(&lf), lf.lfHeight)),
@@ -203,14 +206,14 @@ impl WinSystem {
             }
             self.native_fact = fact;
         }
-        self.native = Some((key, Instant::now(), line));
-        line
+        self.native = Some((key, Instant::now(), line, spread));
+        (line, spread)
     }
 
     fn frame_of(&mut self, v: &Shown) -> Frame {
         let mut f = Frame { opacity: v.opacity, ..Frame::default() };
-        let line = self.native_line(v);
-        f.marks_font = MarksFont { font: v.font.clone(), line };
+        let (line, spread) = self.native_line(v);
+        f.marks_font = MarksFont { font: v.font.clone(), line, spread };
         let cap = self.cap_text();
         let caret = v.caret;
         // Where a chip goes when it has no word or caret to stand over: under the box's corner.
@@ -232,6 +235,7 @@ impl WinSystem {
                     size: if v.size > 0.0 { v.size } else { 1.0 },
                     rtl: v.rtl,
                     line,
+                    spread,
                 });
             } else if let Some(b) = v.bounds {
                 // The program did not say where the caret is: the letters typed, the rest dim, the key, under the box.

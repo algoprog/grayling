@@ -13,7 +13,7 @@
 //! too ([`Overlay::announce`]): a UI Automation notification of the grey window.
 
 use crate::diag::{Diag, Problem};
-use crate::layout::{self, LineFont, NEXT_DIM, baseline_y, dots_row, grey_span, scale_of};
+use crate::layout::{self, LineFont, NEXT_DIM, Spread, baseline_y, dots_row, grey_span, scale_of};
 use crate::win::a11y::{self, Look, Theme};
 use crate::win::com::{hr, wide};
 use crate::win::perf;
@@ -73,6 +73,8 @@ pub struct GreyDraw {
     pub rtl: bool,
     /// The program's own line, when it is a classic control that says (GDI's ascent and whole-pixel size).
     pub line: Option<LineFont>,
+    /// Where the room of a line taller than the text goes.
+    pub spread: Spread,
 }
 
 /// Where a chip goes.
@@ -118,6 +120,7 @@ pub struct Frame {
 pub struct MarksFont {
     pub font: Option<Font>,
     pub line: Option<LineFont>,
+    pub spread: Spread,
 }
 
 /// Counts only: a frame holds words that were typed.
@@ -552,7 +555,7 @@ impl Renderer {
         let t = perf::LAYOUT.time(|| self.text(&all, &family, px, None, g.rtl))?;
         let (left, vis_w) = grey_span(g.caret.x, t.w, g.rtl, g.bounds.as_ref())?;
         // The baseline on a whole pixel row (GDI's text stands on one; so do the browsers'), and the layout drawn so that its own baseline is there.
-        let base = baseline_y(&g.caret, t.baseline, t.h, g.line.as_ref()).round();
+        let base = baseline_y(&g.caret, t.baseline, t.h, g.line.as_ref(), g.spread).round();
         let top = (base - t.baseline).floor();
         let dy = base - t.baseline - top;
         let (w, h) = (vis_w.ceil() as i32 + 1, (t.h + dy).ceil() as i32 + 1);
@@ -775,11 +778,11 @@ impl Renderer {
         for r in marks {
             // The baseline of the line the word stands on: a classic control's own, else our font's laid in the word's rectangle.
             let base = match &mf.line {
-                Some(l) => baseline_y(r, l.ascent, l.height, Some(l)),
+                Some(l) => baseline_y(r, l.ascent, l.height, Some(l), mf.spread),
                 None => {
                     let px = layout::font_px(mf.font.as_ref(), r.h, 1.0);
                     let (b, h) = self.text("x", &family, px, None, false).map_or((r.h * 0.8, r.h), |t| (t.baseline, t.h));
-                    baseline_y(r, b, h, None)
+                    baseline_y(r, b, h, None, mf.spread)
                 }
             };
             rows.push(dots_row(r, base, s));

@@ -275,7 +275,8 @@ public static class Ink {
         return q + "," + all;
     }
 
-    static bool Amber(Color c) { return c.R > 190 && c.G > 120 && c.G < 215 && c.B < 130 && c.R - c.B > 100; }
+    // The overlay's amber, #f0b429, drawn without anti-aliasing: exactly that (the orange fringes of ClearType's letters are not).
+    static bool Amber(Color c) { return Math.Abs(c.R - 240) <= 12 && Math.Abs(c.G - 180) <= 12 && Math.Abs(c.B - 41) <= 12; }
 
     // The amber dots in a stretch: "first row,last row,shortest dot,longest dot,shortest gap,longest gap,dots" (along the first row; the ends of the
     // line are not counted: a cut dot is not a different dot), or "none".

@@ -703,16 +703,8 @@ user_pref("accessibility.uia.enable", true);
                 }
             }
             Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-            if ($wpfExe -ne $null) {
-                $dp = Start-Process $wpfExe -PassThru
-                $dw = Find-Window { param($w) $w.Title -like 'T|wpf|*' } 40
-                if ($dw -ne $null -and (Focus-Program $dw '(?i)wpfbox' 0.5 0.5)) {
-                    $c = @{ Name = 'wpf 150%'; Win = $dw; Exe = '(?i)wpfbox'; Kind = 'title'; Id = 'wpf' }
-                    [void](Test-Completion $c $false)
-                    Test-Typo $c $false
-                } else { Fail 'wpf at 150 %: the window opens and is read' 'no window or not read' }
-                try { Stop-Process -Id $dp.Id -Force -ErrorAction SilentlyContinue } catch { }
-            }
+            # (A WPF box made here is not tried at 150 %: it wraps its text while Windows tells it the scale, and the position it reports then is not the text's: a WPF program that
+            # follows the scale is another matter. Win32 boxes, Notepad and the browsers are.)
             if ($winExe -ne $null) {
                 $dp = Start-Process $winExe -PassThru
                 $dw = Find-Window { param($w) $w.Title -like 'T|win*' } 40
