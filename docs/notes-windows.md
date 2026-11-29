@@ -117,3 +117,56 @@ program. Edge: the same in a textarea and a contenteditable; nothing in a passwo
 reaches the loop). WordPad where there is one; a WPF `TextBox` made by `powershell -STA`. The text of Edge and WPF is read back from the window's
 title (the page and the window set it to their text); Notepad and WordPad through UI Automation. Pictures, `harness.log`, `harness.err` and
 `summary.txt` (the pass count and the `focus ...` facts of the programs) are the artifacts.
+
+## What the first runs on real Windows showed (windows-2022 and windows-2025)
+
+Found, fixed, and why:
+
+* **Heap corruption on windows-2025 (`0xC0000374`, the harness died about a second after the first Notepad read).** `windows-rs` 0.62 turns
+  the by-value `VARIANT` of an implemented `IUIAutomationPropertyChangedEventHandler` into an owned value and drops it, which clears (frees) what
+  UI Automation still owns: a double free whenever the property is a BSTR or a SAFEARRAY (the bounding rectangle). The property handler was
+  removed: value and location changes come from the WinEvents (`EVENT_OBJECT_VALUECHANGE`, `EVENT_OBJECT_LOCATIONCHANGE`). The handlers that
+  remain take no by-value `VARIANT` (`HandleAutomationEvent`, `HandleFocusChangedEvent`, `HandleStructureChangedEvent`). Do not add one.
+* **`SendKeys` is not a keyboard.** Its playback waits for the program to process each key; a key that a hotkey swallowed is never processed, and
+  while it waits the system drops other injected input: Grayling's `SendInput` right after the hotkey typed nothing (`seen=false`). The test now
+  types with `SendInput` and virtual keys (`Win.Press`/`Win.TypeChar` in `windows.ps1`). With real hardware there is no such wait.
+* **Torn reads.** Notepad's UI Automation provider updates the selection a moment after the text: a read could show the caret one character behind
+  the text (`after=1`), which the loop took for a caret inside a text and hid the grey word. `read_uia` asks the selection again at the end and reads
+  again when it moved (three tries; a fact says when it stayed torn).
+* **Chromium's ranges run on into the rest of the page** (an empty textarea read as ` \n \n \n `, the other fields' object characters): the
+  ranges are cut at the element's own `DocumentRange`.
+* **A degenerate range can give the box's rectangle** (a "caret" 640 px wide): a caret wider than 40 px is refused.
+* **WinForms' `WindowsForms10.EDIT.app...` edits** have a ValuePattern and no TextPattern: they are read by `EM_GETSEL` like an `Edit`, replaced with
+  `EM_REPLACESEL`, and their words' rectangles come from `EM_POSFROMCHAR` (`EM_POSFROMCHAR` is below `WM_USER`: marshalled).
+* **Firefox** (UI Automation on, `accessibility.uia.enable`): reading, the caret, grey text, chips and replacing work. A contenteditable is a
+  focusable Group with a TextPattern and nothing that says it is editable: a focused one is taken as editable (only for the Gecko framework).
+  **Firefox gives no class list through UI Automation** (`ClassName` is empty for web content), so a box of `grayling-box` cannot be told from
+  another in Firefox: both suggest. Open: another marker the web code can set (an ARIA attribute Firefox does expose, `aria-description`?).
+  The first read after Firefox starts takes up to 1.6 s (reads time out at 250 ms while its accessibility tree is built).
+* **Edge has text predictions of its own** (a grey word with a Tab key cap in text areas): the test turns them off with the policy
+  `HKLM\SOFTWARE\Policies\Microsoft\Edge\TextPredictionEnabled = 0`. A person who has them on gets two suggestions and Tab is ours while ours
+  shows; the app could say so in its settings.
+* **A word kept with Esc is never offered again** (the loop's `keep`): the test uses a new misspelling each time (`TYPOS` in the harness).
+* **The grey text's baseline.** The caret's rectangle is the program's line: where it is about as tall as ours its bottom is a descent (0.24 em) below
+  the program's baseline, and that is what is aligned; where it is much taller than our line (RichEdit: WordPad's is 34 px for a 14.7 px font,
+  the paragraph spacing is below the line) the tops are aligned. WPF's TextBox, Chromium and Firefox match to the pixel in the pictures. Notepad
+  and WordPad on the server images are off by a pixel or two because the font they report (Consolas, Calibri) is **not installed** there and
+  each of GDI and DirectWrite substitutes its own.
+* **Windows Defender** (`MpCmdRun -Scan -ScanType 3`): the harness, the engine host and the desktop app, release builds: see the `defender` job.
+
+### Measured (the e2e run, windows-2022 / windows-2025)
+
+| | 2022 | 2025 |
+|---|---|---|
+| a read of the box (median / 95th percentile / longest), 1,100–1,250 reads | 12 ms / 29 ms / 269 ms | 6 ms / 10 ms / 356 ms |
+| from the box's last change to the overlay being told, median (min–max over the tests, Firefox's first one apart) | 48 ms (25–54) | 37 ms (7–48) |
+| `RegisterHotKey` for Tab, →, Esc, Ctrl+Space (the `--probe-keys` run: each press arrives) | all four | all four |
+
+The 30–48 ms is mostly the loop's own pause (30 ms before it asks), the read (6–12 ms) and the drawing; the longest reads are the first one
+in a program that builds its accessibility tree (Chromium, Firefox) or a window that was just opened.
+
+### Still open
+
+* The server images have no Consolas or Calibri, so the grey text in Notepad/WordPad cannot be judged against the real fonts there.
+* Packaged (Store) Notepad: windows-2025's Notepad is the classic `Edit` one; the XAML/RichEdit Notepad of Windows 11 desktops was not on a runner.
+* Narrator and other UI Automation clients running at the same time.
