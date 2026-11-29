@@ -834,7 +834,7 @@ impl Hub {
                         // A suggestion in the popup stays while the letters follow it (the whole word does not change), else it goes.
                         let typed = if ctrl { None } else { char_of_keyval(keyval) };
                         let follows = match (&e.aux_grey, typed) {
-                            (Some(rest), Some(t)) if e.aux.is_some() && rest.chars().next() == Some(t) && rest.chars().count() > 1 => {
+                            (Some(rest), Some(t)) if e.aux.is_some() && rest.starts_with(t) && rest.chars().count() > 1 => {
                                 Some(rest.chars().skip(1).collect::<String>())
                             }
                             _ => None,
