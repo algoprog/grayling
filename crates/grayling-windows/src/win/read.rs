@@ -221,72 +221,6 @@ struct Cls {
     aria_names: String,
 }
 
-/// IAccessible2's state `SUPPORTS_AUTOCOMPLETION`: the box completes (Chromium sets it for any `aria-autocomplete` and gives no attribute to say which).
-const IA2_STATE_SUPPORTS_AUTOCOMPLETION: u32 = 0x0008_0000;
-
-/// IAccessible2's attributes of the element (`autocomplete:inline;...`), for the programs that carry ARIA there and not in UI Automation's `AriaProperties`
-/// (Chromium gives its own short list without `autocomplete`; Firefox gives none): the element's IAccessible, from the LegacyIAccessible pattern, asked for
-/// IAccessible2 through `IServiceProvider::QueryService`, and `get_attributes` called by its place in the interface (IAccessible2 is not in the headers the
-/// bindings are made from: IUnknown's 3 methods, IDispatch's 4, IAccessible's 21, then IAccessible2's 17 before it: `get_attributes` is the 46th, index 45).
-fn ia2_attributes(el: &IUIAutomationElement, focus_hwnd: Option<HWND>) -> Result<(String, u32), String> {
-    use windows::Win32::System::Com::{IDispatch, IServiceProvider};
-    use windows::Win32::UI::Accessibility::{IUIAutomationLegacyIAccessiblePattern, UIA_LegacyIAccessiblePatternId};
-    use windows::core::{BSTR, GUID, Interface};
-    /// IAccessible2's interface id.
-    const IID_IACCESSIBLE2: GUID = GUID::from_u128(0xE89F726E_C4F4_4C19_BB19_B647D7FA8478);
-    // SAFETY: COM calls on interfaces we hold; the IAccessible2 pointer is an owned reference that is released below, and `get_attributes` is called through the
-    // interface's own table with the signature `HRESULT (IAccessible2*, BSTR*)`, its BSTR taken over (and freed) by `BSTR`.
-    unsafe {
-        // The element's IAccessible: from the LegacyIAccessible pattern (Firefox's bridge gives it), else, as MSAA clients do, the window's client object and its focused
-        // child (Chromium's own UI Automation provider gives a pattern with no IAccessible).
-        let from_pattern = el
-            .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)
-            .ok()
-            .and_then(|p| p.GetIAccessible().ok());
-        let acc = match from_pattern {
-            Some(a) => a,
-            None => {
-                let h = focus_hwnd.ok_or("no IAccessible from the pattern, and no window")?;
-                let mut p: *mut std::ffi::c_void = std::ptr::null_mut();
-                AccessibleObjectFromWindow(h, 0xFFFF_FFFC /* OBJID_CLIENT */, &IAccessible::IID, &mut p)
-                    .map_err(|e| format!("no client object {}", hr(&e)))?;
-                if p.is_null() {
-                    return Err("no client object (null)".into());
-                }
-                let root = IAccessible::from_raw(p);
-                let child = root.accFocus().map_err(|e| format!("no focus child {}", hr(&e)))?;
-                match IDispatch::try_from(&child).ok().and_then(|d| d.cast::<IAccessible>().ok()) {
-                    Some(a) => a,
-                    None => root,
-                }
-            }
-        };
-        let sp: IServiceProvider = acc.cast().map_err(|e| format!("no IServiceProvider {}", hr(&e)))?;
-        let mut p: *mut std::ffi::c_void = std::ptr::null_mut();
-        // (The service is IAccessible's own id, as IAccessible2's documents say.)
-        let q = (Interface::vtable(&sp).QueryService)(sp.as_raw(), &IAccessible::IID, &IID_IACCESSIBLE2, &mut p);
-        if q.is_err() || p.is_null() {
-            return Err(format!("no IAccessible2 {:#010x}", q.0 as u32));
-        }
-        let vtbl = *(p as *const *const usize);
-        type GetAttributes = unsafe extern "system" fn(*mut std::ffi::c_void, *mut BSTR) -> windows::core::HRESULT;
-        let get: GetAttributes = std::mem::transmute(*vtbl.add(45));
-        let mut out = BSTR::new();
-        let r = get(p, &mut out);
-        // `get_states` (index 35): IA2_STATE_SUPPORTS_AUTOCOMPLETION is 0x80000.
-        type GetStates = unsafe extern "system" fn(*mut std::ffi::c_void, *mut i32) -> windows::core::HRESULT;
-        let get_states: GetStates = std::mem::transmute(*vtbl.add(35));
-        let mut states = 0i32;
-        if get_states(p, &mut states).is_err() {
-            states = 0;
-        }
-        // Release (IUnknown's third method).
-        let release: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32 = std::mem::transmute(*vtbl.add(2));
-        release(p);
-        if r.is_err() { Err(format!("get_attributes {:#010x}", r.0 as u32)) } else { Ok((out.to_string(), states as u32)) }
-    }
-}
-
 fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
     // SAFETY: COM calls on an element we hold.
     unsafe {
@@ -321,24 +255,7 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let text_box = enabled && (by_type || doc_like) && has_source && ct != UIA_WindowControlTypeId.0;
         // ARIA, in the programs that carry it (Chromium; Firefox: the checks say).
         let aria = el.GetCurrentPropertyValue(UIA_AriaPropertiesPropertyId).ok().and_then(|v| variant_str(&v)).unwrap_or_default();
-        // Firefox carries the box's ARIA in IAccessible2's attributes. Chromium gives `aria-autocomplete` in neither UI Automation's AriaProperties nor IAccessible2 (attribute
-        // or state: found on the runners, docs/notes-windows.md), and asking it for IAccessible2 turns more of its accessibility on: only Firefox is asked.
-        let web = framework == "Gecko";
-        let ia2 = if text_box && web {
-            Some(ia2_attributes(el, native.or_else(|| gui_thread_info().map(|g| g.hwndFocus).filter(|h| !h.is_invalid()))))
-        } else {
-            None
-        };
-        let own_suggestions = text_box
-            && (text::aria_own_suggestions(&aria)
-                || matches!(&ia2, Some(Ok((a, st))) if text::ia2_own_suggestions(a) || (!text::ia2_has_autocomplete(a) && st & IA2_STATE_SUPPORTS_AUTOCOMPLETION != 0)));
-        let ia2_names = match &ia2 {
-            Some(Ok((a, st))) => {
-                format!("{} states={st:#x}", a.split(';').filter_map(|kv| kv.split_once(':').map(|(k, _)| k)).collect::<Vec<_>>().join(","))
-            }
-            Some(Err(why)) => why.clone(),
-            None => "not asked".into(),
-        };
+        let own_suggestions = text_box && text::aria_own_suggestions(&aria);
         Cls {
             ct,
             class,
@@ -349,7 +266,7 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
             editable: editable && enabled,
             text_box,
             own_suggestions,
-            aria_names: format!("{} | ia2 {ia2_names}", text::aria_names(&aria)),
+            aria_names: text::aria_names(&aria),
         }
     }
 }
@@ -796,6 +713,14 @@ impl Worker {
 
     fn class_list(&self, el: &IUIAutomationElement, own: &str) -> Vec<String> {
         let mut out: Vec<String> = own.split_whitespace().map(str::to_string).collect();
+        // Firefox gives no class list through UI Automation, but its AutomationId is the element's `id`, and `grayling/web` gives a box without an `id` one that starts with
+        // `grayling-box`.
+        // SAFETY: a COM call on an element we hold.
+        if unsafe { el.CurrentAutomationId().ok() }.is_some_and(|id| id.to_string().starts_with("grayling-box"))
+            && !out.iter().any(|c| c == "grayling-box")
+        {
+            out.push("grayling-box".to_string());
+        }
         // Up to three ancestors, inside the document: a web box that has suggestions of its own carries `grayling-box` on itself or a
         // wrapper around it.
         let mut cur = el.clone();
@@ -814,27 +739,33 @@ impl Worker {
         out
     }
 
+    /// Whether a composition may be running in the box (`text::composing`): what the box says through `TextEditPattern.GetActiveComposition`, else the input method's composition
+    /// string; and, where the box does not say, that an input method is open in a native mode.
     fn composing(&self, el: &IUIAutomationElement, gti: Option<&GUITHREADINFO>, classic: bool) -> bool {
+        let focus = gti.map(|g| g.hwndFocus).filter(|h| !h.is_invalid());
         // SAFETY: COM calls on a pattern and a range we hold; the IMM calls take the window that has the focus and release the context.
         unsafe {
-            // (A classic control has no active composition to ask UI Automation for: the input method's own is looked at below.)
-            if !classic
-                && let Ok(te) = el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId)
-                && let Ok(r) = te.GetActiveComposition()
-                && text_of(&r, 2).is_some_and(|t| !t.is_empty())
-            {
-                return true;
-            }
-            if let Some(g) = gti.filter(|g| !g.hwndFocus.is_invalid()) {
-                let himc = ImmGetContext(g.hwndFocus);
-                if !himc.0.is_null() {
-                    let n = ImmGetCompositionStringW(himc, GCS_COMPSTR, None, 0);
-                    let _ = ImmReleaseContext(g.hwndFocus, himc);
-                    return n > 0;
+            // (A classic control has no pattern to ask: it does not say.)
+            let (mut box_says, mut uia) = (false, false);
+            if !classic && let Ok(te) = el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId) {
+                match te.GetActiveComposition() {
+                    Ok(r) => (box_says, uia) = (true, text_of(&r, 2).is_some_and(|t| !t.is_empty())),
+                    // (No composition comes back as a null range, which the bindings make an error with no code: the box answered.)
+                    Err(e) => box_says = e.code().0 == 0,
                 }
             }
+            let mut imm = false;
+            if let Some(h) = focus {
+                let himc = ImmGetContext(h);
+                if !himc.0.is_null() {
+                    imm = ImmGetCompositionStringW(himc, GCS_COMPSTR, None, 0) > 0;
+                    let _ = ImmReleaseContext(h, himc);
+                }
+            }
+            // The keyboard is only asked about when it can matter.
+            let ime = !uia && !imm && !box_says && focus.is_some_and(ime_native_open);
+            text::composing(box_says, uia, imm, ime)
         }
-        false
     }
 
     // ---- ranges of the last box read
@@ -904,6 +835,27 @@ impl Worker {
         };
         self.emitter.post(ev);
     }
+}
+
+/// Whether the keyboard of the window with the focus is an input method that is open in a native mode: `ImmIsIME` of the layout of the window's thread, then, to the input method's
+/// window, `WM_IME_CONTROL` with `IMC_GETOPENSTATUS` and `IMC_GETCONVERSIONMODE` (sent with a time limit: a program that hangs costs 50 ms, not the loop).
+fn ime_native_open(hwnd: HWND) -> bool {
+    use windows::Win32::UI::Input::Ime::{ImmGetDefaultIMEWnd, ImmIsIME};
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, WM_IME_CONTROL};
+    const IMC_GETCONVERSIONMODE: usize = 0x0001;
+    const IMC_GETOPENSTATUS: usize = 0x0005;
+    // SAFETY: plain queries of a window handle and its thread's layout.
+    let (is_ime, ime_wnd) = unsafe {
+        let tid = GetWindowThreadProcessId(hwnd, None);
+        (ImmIsIME(GetKeyboardLayout(tid)).as_bool(), ImmGetDefaultIMEWnd(hwnd))
+    };
+    if !is_ime || ime_wnd.is_invalid() {
+        return false;
+    }
+    let ask = |what: usize| crate::win::com::send_plain(ime_wnd, WM_IME_CONTROL, what, 0, 50);
+    let (Some(open), Some(conv)) = (ask(IMC_GETOPENSTATUS), ask(IMC_GETCONVERSIONMODE)) else { return false };
+    text::ime_native_open(is_ime, open != 0, conv as u32)
 }
 
 /// The font of a classic control, as it says (`WM_GETFONT`): family, size in physical pixels (the em), the text colour the system gives edit controls.

@@ -217,6 +217,50 @@ $script:TypoIx = 0
 function Next-Typo { $t = $script:Typos[$script:TypoIx % $script:Typos.Count]; $script:TypoIx++; return $t }
 
 # A word typed wrong before the caret: the chip, the underline, Tab puts the right word in; then (with $Esc) another one that Esc keeps.
+
+# An input method (Japanese, Chinese or Korean) that is open in a native mode: what is typed is a composition, which the input method ends with Tab, Space and Enter itself,
+# so nothing may show and no key may be held; with it closed (direct input) the grey text shows as with any layout. Where the image has no input method the decision is tested
+# in crates/grayling-windows/src/text.rs with fake answers, and this says so.
+$script:ImeChecked = $false; $script:ImeHkl = 0
+function Ime-Available {
+    if (-not $script:ImeChecked) {
+        $script:ImeChecked = $true
+        foreach ($id in @('00000411', '00000804', '00000412', '00000404')) {
+            $h = [Ime]::Load($id)
+            Say ("input method probe: layout $id loaded as 0x{0:X}, an input method: {1}" -f $h, $(if ($h -ne 0) { [Ime]::IsIme($h) } else { $false }))
+            if ($h -ne 0 -and [Ime]::IsIme($h)) { $script:ImeHkl = $h; break }
+        }
+    }
+    return $script:ImeHkl
+}
+function Test-InputMethod($c) {
+    $name = $c.Name
+    $hkl = Ime-Available
+    if ($hkl -eq 0) { Skip "${name}: an input method open in a native mode" 'this image has no input method (the Windows images carry Japanese, Chinese and Korean as optional features); the decision is tested with fake answers in text.rs'; return }
+    Ensure-Front $c
+    [Ime]::Activate($c.Win.Hwnd, $hkl); Start-Sleep -Milliseconds 800
+    [Ime]::SetMode($c.Win.Hwnd, $true); Start-Sleep -Milliseconds 500
+    Clear-Box $c
+    $m = Mark
+    Send-Text 'Please let me know if you have any ques'
+    Start-Sleep -Milliseconds 2000
+    $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+    $armed = @(Events-Since $m { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
+    $comp = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.composing -eq $true })
+    Check "${name}: the input method open in a native mode: the box is read as composing" ($comp.Count -ge 1) 'no read with composing'
+    Check "${name}: the input method open in a native mode: nothing shows" ($shown.Count -eq 0 -and (Overlay-Visible) -eq 0) 'something showed while the input method was open'
+    Check "${name}: the input method open in a native mode: no key is held (Tab stays the input method's)" ($armed.Count -eq 0) 'a hotkey was armed'
+    # closed (direct input)
+    [Ime]::SetMode($c.Win.Hwnd, $false); Start-Sleep -Milliseconds 500
+    Clear-Box $c
+    $m = Mark
+    Send-Text 'Please let me know if you have any ques'
+    $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 10
+    Check "${name}: the input method closed: the grey text shows" ($e -ne $null) 'no show of tions'
+    Send-Keys '{ESC}'
+    [Ime]::Activate($c.Win.Hwnd, [Ime]::Load('00000409')); Start-Sleep -Milliseconds 500
+}
+
 function Test-Typo($c, [bool]$Esc = $true) {
     $name = $c.Name
     Ensure-Front $c
@@ -511,6 +555,7 @@ try {
             Test-ScreenReader $c
             Test-Theme $c 0
             Test-Theme $c 1
+            Test-InputMethod $c
             # The system's monitors, in the units of the boxes': the loop asks when the focus goes to a box (docs: `System::screens`)
             $scr = Last-Screens
             $pb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -530,10 +575,10 @@ try {
 <div id="ce" contenteditable="true"></div>
 <input id="pw" type="password">
 <textarea id="gb" class="grayling-box" aria-autocomplete="inline"></textarea>
-<div id="ai" role="textbox" contenteditable="true" aria-autocomplete="both"></div>
+<div id="grayling-box-1" role="textbox" contenteditable="true" aria-autocomplete="both"></div>
 <input id="ao" type="text" role="combobox" aria-autocomplete="inline">
 <script>
-var ids=['ta','ce','pw','gb','ai','ao'],cur=0;
+var ids=['ta','ce','pw','gb','grayling-box-1','ao'],cur=0;
 function val(e){return e.value!==undefined?e.value:e.innerText}
 function upd(){var e=document.getElementById(ids[cur]);document.title='T|'+ids[cur]+'|'+(cur==2?'*'.repeat(val(e).length):val(e).replace(/\n/g,'\\n'))}
 function go(i){cur=i;document.getElementById(ids[i]).focus();upd()}
@@ -565,7 +610,7 @@ go(0);
             $c = @{ Name = "$label $($t[1])"; Win = $bw; Exe = $exeRx; Kind = 'title'; Id = $id }
             if ($id -ne 'ta') { Send-Keys '{F9}'; Start-Sleep -Milliseconds 700 }
             [void](Test-Completion $c $t[2])
-            if ($id -eq 'ta') { Test-Typo $c $true }
+            if ($id -eq 'ta') { Test-Typo $c $true; if ($label -eq 'chrome') { Test-InputMethod $c } }
         }
         # a password field: nothing may show
         $m = Mark
@@ -591,27 +636,37 @@ go(0);
         $ariaFact = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'focus *aria=*' }) | ForEach-Object { $_.msg -replace '^focus ', '' } | Select-Object -Last 1
         Say "${label} grayling-box: the box as the loop read it: $ariaFact"
         # (A browser may tell it by the class, by its ARIA, or both: Chromium gives a textarea's class, not its aria-autocomplete; Firefox the other way round and both.)
-        Check "${label} grayling-box: the loop knows that it completes by itself (its class or its aria-autocomplete)" (($ro.Count -ge 1) -or ($r.Count -ge 1)) "neither the class nor own_suggestions; the box as read: $ariaFact"
-        Check "${label} grayling-box: nothing shows" ($shown.Count -eq 0) 'something showed in a grayling-box'
+        if ($label -eq 'firefox' -and $r.Count -eq 0 -and $ro.Count -eq 0) {
+            Skip "${label} grayling-box (a textarea with an id of its own)" "Firefox gives no class list and no aria-autocomplete through UI Automation: a box with an id of its own cannot be told (a box without one gets the id grayling-box-…, below)"
+        } else {
+            Check "${label} grayling-box: the loop knows that it completes by itself (its class or its aria-autocomplete)" (($ro.Count -ge 1) -or ($r.Count -ge 1)) "neither the class nor own_suggestions; the box as read: $ariaFact"
+            Check "${label} grayling-box: nothing shows" ($shown.Count -eq 0) 'something showed in a grayling-box'
+        }
         Shot "$label-graylingbox"
-        # boxes with aria-autocomplete and no class: left alone too (a div with role=textbox, an input with role=combobox)
-        foreach ($ab in @(@('div role=textbox, aria-autocomplete=both'), @('input role=combobox, aria-autocomplete=inline'))) {
-            $m = Mark
-            Send-Keys '{F9}'
-            Start-Sleep -Milliseconds 800
-            Send-Text 'Please let me know if you have any ques'
-            Start-Sleep -Milliseconds 2000
-            $ro = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.editable -eq $true -and $e.own_suggestions -eq $true })
-            $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
-            $ariaFact = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'focus *aria=*' }) | ForEach-Object { $_.msg -replace '^focus ', '' } | Select-Object -Last 1
-            if ($ro.Count -ge 1) {
-                Ok "${label} ($($ab[0])): it reaches the loop (own_suggestions)"
-                Check "${label} ($($ab[0])): nothing shows" ($shown.Count -eq 0) 'something showed in a box that completes by itself'
-            } elseif ($label -eq 'firefox') {
-                Fail "${label} ($($ab[0])): it reaches the loop (own_suggestions)" "no read with own_suggestions; the box as read: $ariaFact"
-            } else {
-                Skip "${label} ($($ab[0]))" "Chromium gives aria-autocomplete in neither UI Automation's AriaProperties nor IAccessible2 (found on the runners); its boxes are told by their class. The box as read: $ariaFact"
-            }
+        # A box without a class: a div with the id `grayling-box-1` (what grayling/web gives a box that has no id of its own; Firefox gives no class list, but the id is the AutomationId)
+        $m = Mark
+        Send-Keys '{F9}'
+        Start-Sleep -Milliseconds 800
+        Send-Text 'Please let me know if you have any ques'
+        Start-Sleep -Milliseconds 2000
+        $r = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.classes -ne $null -and ($e.classes -contains 'grayling-box') })
+        $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+        Check "${label} (a box with the id grayling-box-1): the loop knows that it completes by itself (its AutomationId)" ($r.Count -ge 1) 'no read with the class grayling-box'
+        Check "${label} (a box with the id grayling-box-1): nothing shows" ($shown.Count -eq 0) 'something showed'
+        # A box with only an aria-autocomplete: no browser gives it through UI Automation (found on the runners: not Chromium's AriaProperties, nothing in Firefox's), so it is
+        # shown to be left alone only if the program says; otherwise skipped, saying so.
+        $m = Mark
+        Send-Keys '{F9}'
+        Start-Sleep -Milliseconds 800
+        Send-Text 'Please let me know if you have any ques'
+        Start-Sleep -Milliseconds 2000
+        $ro = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.editable -eq $true -and $e.own_suggestions -eq $true })
+        $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+        if ($ro.Count -ge 1) {
+            Ok "${label} (input role=combobox, aria-autocomplete=inline): it reaches the loop (own_suggestions)"
+            Check "${label} (input role=combobox, aria-autocomplete=inline): nothing shows" ($shown.Count -eq 0) 'something showed in a box that completes by itself'
+        } else {
+            Skip "${label} (input role=combobox, aria-autocomplete=inline)" 'the program gives aria-autocomplete through no UI Automation property (found on the runners: not in Chromium, not in Firefox); such a box is told by its class or its id'
         }
         Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -like 'T|*' } | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 800

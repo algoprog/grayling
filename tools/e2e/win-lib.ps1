@@ -444,6 +444,30 @@ function Set-DpiScale([int]$percent) {
     return $true
 }
 
+
+# Input methods (Japanese, Chinese, Korean): a keyboard layout loaded, put on a window, and opened in a native mode or closed, the way a person does with the language bar.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class Ime {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+    [DllImport("imm32.dll")] static extern bool ImmIsIME(IntPtr hkl);
+    [DllImport("imm32.dll")] static extern IntPtr ImmGetDefaultIMEWnd(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    public static long Load(string id) { return LoadKeyboardLayout(id, 0).ToInt64(); }
+    public static bool IsIme(long hkl) { return ImmIsIME(new IntPtr(hkl)); }
+    public static void Activate(IntPtr hwnd, long hkl) { PostMessage(hwnd, 0x50, IntPtr.Zero, new IntPtr(hkl)); }   // WM_INPUTLANGCHANGEREQUEST
+    // Open in a native mode (hiragana/hangul/chinese, full shape), or closed with the conversion mode of direct input.
+    public static void SetMode(IntPtr hwnd, bool native) {
+        IntPtr w = ImmGetDefaultIMEWnd(hwnd);
+        if (w == IntPtr.Zero) return;
+        SendMessage(w, 0x283, new IntPtr(6), new IntPtr(native ? 1 : 0));          // WM_IME_CONTROL, IMC_SETOPENSTATUS
+        SendMessage(w, 0x283, new IntPtr(2), new IntPtr(native ? 9 : 0));          // IMC_SETCONVERSIONMODE: NATIVE | FULLSHAPE, or none
+    }
+}
+'@
+
 # The pictures need real pixels.
 [Win]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 
