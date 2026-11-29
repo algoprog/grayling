@@ -97,7 +97,7 @@ zoom() {
   local f x y w h sc
   f="$(jq -c 'select(.kind=="grey_frame" or .kind=="chip_frame")' "$LOG" | tail -n 1)"
   [ -z "$f" ] && return
-  sc="$(jq -r 'select(.kind=="harness") | .scale // 1' "$LOG" | head -n 1)"
+  sc="$(jq -r 'select(.kind=="harness") | .scale // 1' "$LOG" | head -n 1)"; sc="${sc:-1}"
   read -r x y w h < <(echo "$f" | jq -r --argjson sc "$sc" '.frame | "\(((.[0]-70)*$sc)|floor|if .<0 then 0 else . end) \(((.[1]-14)*$sc)|floor|if .<0 then 0 else . end) \(((.[2]+140)*$sc)|floor) \(((.[3]+28)*$sc)|floor)"')
   [ -s "$OUT/pics/$1.png" ] || return
   sips -c "$h" "$w" --cropOffset "$y" "$x" "$OUT/pics/$1.png" --out "$OUT/pics/$1-crop.png" >/dev/null 2>&1 &&
@@ -121,7 +121,7 @@ baseline() {
   fi
   if ! "$OUT/venv/bin/python" -c 'import PIL' 2>/dev/null; then say "skipped: no PIL for the baseline measure of $1 ($(tail -n 2 "$OUT/venv.log" 2>/dev/null | tr '\n' ' '))"; return; fi
   f="$(jq -c 'select(.kind=="grey_frame")' "$LOG" | tail -n 1)"
-  sc="$(jq -r 'select(.kind=="harness") | .scale // 1' "$LOG" | head -n 1)"
+  sc="$(jq -r 'select(.kind=="harness") | .scale // 1' "$LOG" | head -n 1)"; sc="${sc:-1}"
   [ -s "$OUT/pics/$1.png" ] && [ -n "$f" ] || { say "skipped: no picture or frame for the baseline of $1"; return; }
   r="$("$OUT/venv/bin/python" "$ROOT/tools/e2e/baseline.py" "$OUT/pics/$1.png" "$sc" $(echo "$f" | jq -r '.caret | "\(.[0]) \(.[1]) \(.[3])"'))"
   say "baseline $1: $r"

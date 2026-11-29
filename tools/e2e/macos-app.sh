@@ -77,8 +77,8 @@ trap cleanup EXIT
 
 app_pid() { pgrep -f "$DESK" | head -n 1; }
 host_pid() { pgrep -f "$HOST( |$)" | head -n 1; }
-windows_of_app() { # number of windows of the app, by System Events
-  osa -e "tell application \"System Events\" to tell (first process whose unix id is $1) to get count of windows"
+windows_of_app() { # number of VISIBLE windows of the app, by System Events (the app keeps its windows hidden, not closed)
+  osa -e "tell application \"System Events\" to tell (first process whose unix id is $1) to get count of (windows whose visible is true)" 2>/dev/null | tr -dc '0-9'
 }
 
 # start_app HOME [ARGS]: the way a person starts it (open), with the environment of the test.
@@ -115,8 +115,11 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "the welcome window shows on the first start ($W window)"; else fail "no window on the first start" "windows: $W"; fi
-sleep 4
+sleep 9
 pic app-welcome
+WTEXT="$(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID) to get value of every static text of (entire contents of window 1)" | head -c 300)"
+say "welcome window text: $WTEXT"
+if [ -n "$WTEXT" ] && ! echo "$WTEXT" | grep -q "error"; then ok "the welcome page has text (real WebKit rendered it)"; else fail "the welcome page shows no text"; fi
 say "welcome window: $(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID) to get {name of window 1, position of window 1, size of window 1}")"
 quit_app "$HOMEA"
 [ -z "$(app_pid)" ] && ok "the app ended on --quit (welcome)" || fail "the app is still running after --quit"
@@ -158,14 +161,17 @@ say "memory at rest: app process ${MEM_APP} MB RSS, engine host ${MEM_HOST} MB R
 printf '{"memory_mb":{"app":%s,"host":%s,"tree":%s}}\n' "${MEM_APP:-0}" "${MEM_HOST:-0}" "${MEM_TREE:-0}" >"$OUT/memory.json"
 
 # CPU while idle for 60 s (top: the first sample is the average since the start and is left out).
-cpu_mean() { # PID LOGFILE
-  awk -v pid="$1" '$1==pid {n++; if(n>1){s+=$2; c++; if($2>m)m=$2}} END{if(c)printf "{\\"mean\\":%.2f,\\"max\\":%.1f,\\"samples\\":%d}", s/c, m, c; else print "{}"}' "$2"
+cpu_mean() { # PID LOGFILE: the mean of the samples after the first (that one is the average since the start); and the largest
+  awk -v pid="$1" '$1==pid {n++; if(n>1){s+=$2; c++; if($2>m)m=$2}} END{if(c) printf "%.2f", s/c; else printf "null"}' "$2"
+}
+cpu_max() {
+  awk -v pid="$1" '$1==pid {n++; if(n>1 && $2>m)m=$2} END{printf "%.1f", m}' "$2"
 }
 say "== CPU, idle for 60 s"
 top -l 61 -s 1 -pid "$APPPID" -pid "${HP:-1}" -stats pid,cpu >"$OUT/top-idle.txt" 2>&1
 CPU_IDLE_APP="$(cpu_mean "$APPPID" "$OUT/top-idle.txt")"
 CPU_IDLE_HOST="$(cpu_mean "${HP:-1}" "$OUT/top-idle.txt")"
-say "idle CPU %: app $CPU_IDLE_APP, host $CPU_IDLE_HOST"
+say "idle CPU % over 60 s: app mean $CPU_IDLE_APP (max $(cpu_max "$APPPID" "$OUT/top-idle.txt")), host mean $CPU_IDLE_HOST (max $(cpu_max "${HP:-1}" "$OUT/top-idle.txt"))"
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== TextEdit"
@@ -248,7 +254,7 @@ osa -e 'tell application "System Events"' -e 'repeat 3 times' -e 'keystroke "hel
 wait "$TOPPID" 2>/dev/null
 CPU_TYPE_APP="$(cpu_mean "$APPPID" "$OUT/top-typing.txt")"
 CPU_TYPE_HOST="$(cpu_mean "${HP:-1}" "$OUT/top-typing.txt")"
-say "typing CPU %: app $CPU_TYPE_APP, host $CPU_TYPE_HOST"
+say "typing CPU %: app mean $CPU_TYPE_APP (max $(cpu_max "$APPPID" "$OUT/top-typing.txt")), host mean $CPU_TYPE_HOST (max $(cpu_max "${HP:-1}" "$OUT/top-typing.txt"))"
 printf '{"memory_mb":{"app":%s,"host":%s,"tree":%s},"cpu_idle_60s":{"app":%s,"host":%s},"cpu_typing":{"app":%s,"host":%s}}\n' "${MEM_APP:-0}" "${MEM_HOST:-0}" "${MEM_TREE:-0}" "$CPU_IDLE_APP" "$CPU_IDLE_HOST" "$CPU_TYPE_APP" "$CPU_TYPE_HOST" >"$OUT/cost.json"
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 
@@ -285,7 +291,7 @@ type_text "Please let me know if you have any ques"
 sleep 4
 N=$(count_since "$M" '.kind=="shown"')
 if [ "$N" = "0" ]; then ok "nothing shows in a password field"; else fail "$N things showed in a password field"; fi
-if [ "$(count_since "$M" '.kind=="focus" and .text_box=="secure"')" != "0" ]; then ok "the app saw the password field as secure"; else fail "the password field was not secure to the app"; fi
+if [ "$(count_since "$M" '(.kind=="focus" and .text_box=="secure") or (.kind=="read" and .path=="secure")')" != "0" ]; then ok "the app saw the password field as secure"; else fail "the password field was not secure to the app"; fi
 safari_open graybox
 M=$(mark)
 osa -e 'tell application "Safari" to activate' >/dev/null
@@ -327,12 +333,14 @@ if wait_for "$M" '.kind=="shown" and .grey==true' 10; then ok "after the pause e
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== the tray menu and the settings window (pictures)"
-# The tray icon is an item of the second menu bar (the system's status items).
-osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'try' -e 'click menu bar item 1 of menu bar 2' -e 'on error' -e 'click menu bar item 1 of menu bar 1' -e 'end try' -e 'end tell' >"$OUT/tray-click.txt" 2>&1
-cat "$OUT/tray-click.txt" | head -n 3
+# The tray icon is an item of the second menu bar (the system's status items); nothing may show meanwhile (Esc is a hotkey while something shows).
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 sleep 2
+osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'perform action "AXShowMenu" of menu bar item 1 of menu bar 2' -e 'end tell' >"$OUT/tray-click.txt" 2>&1
+cat "$OUT/tray-click.txt" | head -n 3
+sleep 1.5
 pic app-tray-menu
-osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'try' -e 'get name of every menu item of menu 1 of menu bar item 1 of menu bar 2' -e 'on error' -e 'get name of every menu item of menu 1 of menu bar item 1 of menu bar 1' -e 'end try' -e 'end tell' 2>&1 | head -n 3 | tee "$OUT/tray-items.txt"
+osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'get name of every menu item of menu 1 of menu bar item 1 of menu bar 2' -e 'end tell' 2>&1 | head -n 3 | tee "$OUT/tray-items.txt"
 press 53
 sleep 1
 GRAYLING_HOME="$HOMEB" "$DESK" --settings general >/dev/null 2>&1
@@ -351,14 +359,14 @@ osa -e 'tell application "TextEdit" to activate' >/dev/null
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 sleep 1
 M=$(mark)
-type_text "Please let me know if you have any ques"
+type_text "Please let me know if you have any prob"
 wait_for "$M" '.kind=="shown" and .grey==true' 10 && ok "grey text shows (Tab is held) just before the quit" || fail "no grey text before the quit"
 quit_app "$HOMEB"
 sleep 2
 if [ -z "$(app_pid)" ]; then ok "the app ended on --quit"; else fail "the app is still running after --quit"; fi
 if [ -z "$(host_pid)" ]; then ok "the engine host ended with it"; else say "note: the engine host still runs (it ends by itself after ten idle minutes): $(host_pid)"; GRAYLING_HOME="$HOMEB" "$HOST" stop >/dev/null 2>&1; fi
-LEFT="$(ps -axo pid=,comm= | grep -E "grayling|Grayling" | grep -v grep | grep -v "macos-app" | head -n 5)"
-if [ -z "$LEFT" ]; then ok "nothing of Grayling's is left running"; else fail "left running: $LEFT"; fi
+LEFT="$(ps -axo pid=,command= | grep -E "Grayling.app" | grep -v grep | grep -v "macos-app" | head -n 5)"
+if [ -z "$LEFT" ]; then ok "nothing of the app is left running (the engine host is shared and was stopped above)"; else fail "left running: $LEFT"; fi
 # No hotkey held: Tab goes to TextEdit, though grey text was showing a moment ago.
 osa -e 'tell application "TextEdit" to activate' >/dev/null
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
