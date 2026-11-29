@@ -18,7 +18,8 @@ is only checked with clippy; the end-to-end runs are arm64.
   (VoiceOver), `predictions.rs`, `input_source.rs` (the keyboard input source, main thread, read into an atomic), `popup.rs` (the accent
   menu, from the window list), `report.rs` (technical facts as JSON lines for the harness, never a text), `main_thread.rs`.
 - `examples/harness.rs` (the real loop and `MacSystem` with a fake brain; flags such as `--probe-ax`, `--dump-ax`, `--predictions
-  get|on|off`, `--input-source get|list|select|enable` with `--input-source-id ID`, `--no-caret-file`) and `tests/smoke.rs` (what can be checked without permission).
+  get|on|off`, `--input-source get|list|select|enable` with `--input-source-id ID`, `--no-caret-file`) and `tests/smoke.rs` (what can be
+  checked without permission).
 
 Threads: the loop's thread calls `System`; the **main thread** (the one running `NSApplication`) holds the overlay, the hotkeys and the
 `NSWorkspace` observers; the **Accessibility thread** holds the observer and answers through a queue. Work for the main thread goes through
@@ -53,33 +54,36 @@ when the loop gets to them. Text Input Sources are called on the main thread onl
 - **`AXAutocompleteValue`** (`aria-autocomplete`) comes through in Chrome for textarea and input ("inline", "both", "list", none), and fills
   `BoxState::own_suggestions`. **Safari does not have the attribute at all** (not among the 376–411 names; `AXDOMClassList` is there), so
   for WebKit `own_suggestions` is always false. **Firefox's textarea has neither `AXDOMClassList` nor `AXAutocompleteValue`**; what reaches
-  an AX client is the `id` (`AXDOMIdentifier`), `aria-label` (`AXDescription`), `aria-roledescription`, the placeholder and the language. The
-  `id` is how a Firefox box carries the mark: `reader::classes` takes an `AXDOMIdentifier` that starts with `grayling-box` (what `grayling/web`
-  gives a box without an `id`) as the class `grayling-box`, and a `<textarea id="grayling-box-1">` is left alone (checked on 15 and 26 with a
-  plain textarea showing grey text in the same Firefox).
+  an AX client is the `id` (`AXDOMIdentifier`), `aria-label` (`AXDescription`), `aria-roledescription`, the placeholder and the language.
+  The `id` is how a Firefox box carries the mark: `reader::classes` takes an `AXDOMIdentifier` that starts with `grayling-box` (what
+  `grayling/web` gives a box without an `id`) as the class `grayling-box`, and a `<textarea id="grayling-box-1">` is left alone (checked on
+  15 and 26 with a plain textarea showing grey text in the same Firefox).
 - Safari: a password field is `AXTextField` with subrole `AXSecureTextField` (also in Chrome); a contenteditable is `AXTextArea`. An empty
   TextEdit document has no caret rectangle (the zero-length range is 14 pt above the box); nothing to suggest there anyway.
-- **Composing** is true for a box when any of three things holds (`worker.rs::read`, `logic::composing`), and then nothing shows, no key is held
-  and nothing is asked:
-  1. *Marked text.* The attribute is **`AXTextInputMarkedRange`** (`AXTextInputMarkedTextMarkerRange` as well in web content); `AXMarkedTextRange`,
-     which this system read at first, does not exist in any program, so composing was never seen. A pending dead key (U.S. International: ´ before
-     the letter) is marked text and gives a length of 1 in TextEdit and Safari; with nothing marked TextEdit gives a range of length 0 and Safari no
-     value. Chrome published nothing for it (one read, no value), so there the attribute cannot be relied on. The attribute counts as real in a
-     program once a marked range with a length has been seen there (`marked_seen`, per pid); only then does "nothing marked" mean "not composing".
+- **Composing** is true for a box when any of three things holds (`worker.rs::read`, `logic::composing`), and then nothing shows, no key is
+  held and nothing is asked:
+  1. *Marked text.* The attribute is **`AXTextInputMarkedRange`** (`AXTextInputMarkedTextMarkerRange` as well in web content);
+     `AXMarkedTextRange`, which this system read at first, does not exist in any program, so composing was never seen. A pending dead key
+     (U.S. International: ´ before the letter) is marked text and gives a length of 1 in TextEdit and Safari; with nothing marked TextEdit
+     gives a range of length 0 and Safari no value. Chrome published nothing for it (one read, no value), so there the attribute cannot be
+     relied on. The attribute counts as real in a program once a marked range with a length has been seen there (`marked_seen`, per pid);
+     only then does "nothing marked" mean "not composing".
   2. *The input source composes.* `TISCopyCurrentKeyboardInputSource` has a type of `kTISTypeKeyboardInputMode` or an input method
      (`…InputMethodWithoutModes`, `…InputMethodModeEnabled`) and is not ASCII-capable (`logic::source_composes`): Japanese Hiragana, Pinyin,
      Korean. Its Roman mode (ASCII-capable), the U.S. layout and layouts with dead keys (U.S. International, Greek, Cyrillic: type
-     `kTISTypeKeyboardLayout`) do not count. Text Input Sources must be called on the main thread only: `input_source.rs` reads the source at start
-     and again on the distributed notification `kTISNotifySelectedKeyboardInputSourceChanged` (an observer on `NSDistributedNotificationCenter`;
-     the notification came within a second of `TISSelectInputSource` from another process), keeps the answer in an atomic and the Accessibility
-     thread reads that. It reports the kind and whether it types ASCII (`input_source`, `source`, `ascii`, `composes`), never the identifier. Until
-     marked text has been seen in a program (rule 1), the source decides alone for every box there.
+     `kTISTypeKeyboardLayout`) do not count. Text Input Sources must be called on the main thread only: `input_source.rs` reads the source
+     at start and again on the distributed notification `kTISNotifySelectedKeyboardInputSourceChanged` (an observer on
+     `NSDistributedNotificationCenter`; the notification came within a second of `TISSelectInputSource` from another process), keeps the
+     answer in an atomic and the Accessibility thread reads that. It reports the kind and whether it types ASCII (`input_source`, `source`,
+     `ascii`, `composes`), never the identifier. Until marked text has been seen in a program (rule 1), the source decides alone for every
+     box there.
   3. *The accent menu is open* (below).
 
-  The Japanese input method does not compose what the runners type to it: after `TISSelectInputSource` of `…Kotoeri.RomajiTyping.Japanese` the menu
-  bar shows あ, but System Events' `keystroke` and `key code` both left "ka" in the document, so a composition itself was never measured; what is
-  checked is the switch (the grey text goes away within seconds of selecting Hiragana, no key is held, Tab fires no hotkey, Roman mode and U.S. show
-  again). `TISSelectInputSource` needs `TISEnableInputSource` first for a mode not yet enabled (it answered -50 otherwise).
+  The Japanese input method does not compose what the runners type to it: after `TISSelectInputSource` of `…Kotoeri.RomajiTyping.Japanese`
+  the menu bar shows あ, but System Events' `keystroke` and `key code` both left "ka" in the document, so a composition itself was never
+  measured; what is checked is the switch (the grey text goes away within seconds of selecting Hiragana, no key is held, Tab fires no
+  hotkey, Roman mode and U.S. show again). `TISSelectInputSource` needs `TISEnableInputSource` first for a mode not yet enabled (it answered
+  -50 otherwise).
 - **Which element is secure.** `AXSecureTextField` (subrole or role) and `IsSecureEventInputEnabled`: in both the box is reported `secure`
   with no text read at all.
 - **Observing.** `AXFocusedUIElementChanged`, `AXFocusedWindowChanged`, `AXMainWindowChanged` on the application; `AXValueChanged`,
@@ -119,15 +123,15 @@ when the loop gets to them. Text Input Sources are called on the main thread onl
   `predictions::state()` is `None` before macOS 14; `set(on)` writes the preference for the current user and checks it reads back. Open
   programs follow when they are started again. The runners show no inline predictions even with it on: the feature needs the on-device
   language model, which a VM without Apple Intelligence lacks.
-- **The accent menu** of press-and-hold (hold `i`: ì í î ï…) is a window of the program that has the text, at the dock window level (layer 20),
-  216 points wide and 54–62 high on macOS 15 and 26, in TextEdit, Safari and Chrome alike; it is gone from the window list after Esc. The first key
-  down types the letter, so a suggestion for the rest of the word shows and its Tab and Esc were taken from the menu (Esc left it open, Tab typed
-  the rest of the word into the box while the menu stayed). `popup::accent_menu_open(pid)` looks in `CGWindowListCopyWindowInfo` (on screen,
-  desktop elements excluded) for a window of that pid at layer 20, at least 60 wide and at most 120 high; if there is one the box counts as
-  composing. The menu opens a moment after the key and tells the box nothing, so the safety poll (350 ms) looks too, and a difference is a
-  change; `read` keeps the answer for 100 ms. The owner, level and size of a window need no permission (names and pictures of other programs'
-  windows are what Screen Recording guards); a read costs 0.4–0.6 ms more (median 1.4 ms before, 1.8–2.0 after). A dead key is a layout's:
-  ´ then `e` gave é and the suggestion was not disturbed.
+- **The accent menu** of press-and-hold (hold `i`: ì í î ï…) is a window of the program that has the text, at the dock window level (layer
+  20), 216 points wide and 54–62 high on macOS 15 and 26, in TextEdit, Safari and Chrome alike; it is gone from the window list after Esc.
+  The first key down types the letter, so a suggestion for the rest of the word shows and its Tab and Esc were taken from the menu (Esc left
+  it open, Tab typed the rest of the word into the box while the menu stayed). `popup::accent_menu_open(pid)` looks in
+  `CGWindowListCopyWindowInfo` (on screen, desktop elements excluded) for a window of that pid at layer 20, at least 60 wide and at most 120
+  high; if there is one the box counts as composing. The menu opens a moment after the key and tells the box nothing, so the safety poll
+  (350 ms) looks too, and a difference is a change; `read` keeps the answer for 100 ms. The owner, level and size of a window need no
+  permission (names and pictures of other programs' windows are what Screen Recording guards); a read costs 0.4–0.6 ms more (median 1.4 ms
+  before, 1.8–2.0 after). A dead key is a layout's: ´ then `e` gave é and the suggestion was not disturbed.
 - The tray's left click opens the menu on macOS (a real mouse event; System Events' `click at` and `AXShowMenu` do not open it).
 
 ## Why it is done this way
@@ -211,13 +215,13 @@ after 2 s, off when paused or left or at quit) and Quit. Facts about the scripts
   comes up, even with `open -g`.
 - The overlay is found with `CGWindowListCopyWindowInfo` through JXA (a window of the harness at level 8); where JXA does not run the check
   says `skipped`. The left click on the tray item is posted with `cliclick`. `E2E_SKIP=cost,firefox,probe` leaves the long phases out.
-- **Input sources and the accent menu.** The harness's `--input-source list|get|select ID|enable ID` (`--input-source-id`) is what the script
-  uses: it enables and selects `com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese` (Hiragana), then `…Roman`, then U.S., then
-  `com.apple.keylayout.USInternational-PC`, and checks that the app saw each change, that the grey text goes away, no key is held and Tab fires
-  no hotkey, and that it shows again. A pending dead key is typed with `keystroke "'"`. Press and hold is a key down repeated with
-  `kCGKeyboardEventAutorepeat` set every 40 ms (JXA `CGEventPost`) for 2.5–3 s: it opens the accent menu, and `CGWindowListCopyWindowInfo` in JXA
-  lists it. (A key down held without repeats opens nothing.) The accent-menu checks hold `i` after "…any quest", so that a suggestion ("ons")
-  shows when the menu opens, then press Esc and then Tab.
+- **Input sources and the accent menu.** The harness's `--input-source list|get|select ID|enable ID` (`--input-source-id`) is what the
+  script uses: it enables and selects `com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese` (Hiragana), then `…Roman`, then U.S., then
+  `com.apple.keylayout.USInternational-PC`, and checks that the app saw each change, that the grey text goes away, no key is held and Tab
+  fires no hotkey, and that it shows again. A pending dead key is typed with `keystroke "'"`. Press and hold is a key down repeated with
+  `kCGKeyboardEventAutorepeat` set every 40 ms (JXA `CGEventPost`) for 2.5–3 s: it opens the accent menu, and `CGWindowListCopyWindowInfo`
+  in JXA lists it. (A key down held without repeats opens nothing.) The accent-menu checks hold `i` after "…any quest", so that a suggestion
+  ("ons") shows when the menu opens, then press Esc and then Tab.
 - Test texts: "Please let me know if you have any ques…", "definately", "teh", "seperate", "recieve". They are printed only with
   `GRAYLING_E2E=1`.
 
@@ -229,16 +233,16 @@ set).
 
 ## Known limits and open questions
 
-- Composition by a real input method was not run (above): the rule for a program where marked text has been seen (none marked, so not composing,
-  even with Hiragana selected) rests on the dead key's marked text. Between two compositions such a program may show a suggestion, and a key
-  that begins a composition in the milliseconds before the next read finds Tab held.
-- The accent menu is recognised by its window level and size (layer 20, 60–120 points high), which was the same on both versions and in three
-  programs; a program with its own small window at the dock level would be left alone while it is open.
+- Composition by a real input method was not run (above): the rule for a program where marked text has been seen (none marked, so not
+  composing, even with Hiragana selected) rests on the dead key's marked text. Between two compositions such a program may show a
+  suggestion, and a key that begins a composition in the milliseconds before the next read finds Tab held.
+- The accent menu is recognised by its window level and size (layer 20, 60–120 points high), which was the same on both versions and in
+  three programs; a program with its own small window at the dock level would be left alone while it is open.
 - Chrome in the first 1–3 s after it becomes the active program has no tree: the chip at the box covers it if the box's frame is known; a
   person who types in the first second sees nothing yet.
 - Firefox gives no class list and no autocomplete value: only a box with the `id` mark is left alone there; a `class="grayling-box"` box
-  without it gets two sets of grey words unless the page's client claims the program. Safari tells nothing about `aria-autocomplete`; whether the grey text in the DOM or a selected tail could tell is not
-  looked into.
+  without it gets two sets of grey words unless the page's client claims the program. Safari tells nothing about `aria-autocomplete`;
+  whether the grey text in the DOM or a selected tail could tell is not looked into.
 - `AXStringForRange` on very long text is cheap in NSTextView and may be O(n) in some Electron programs (the `ms` field of `read` shows it).
 - Stage Manager, full-screen Spaces and a second display: the collection behaviour is set but untested. Programs whose window level is above
   8 hide the suggestion.
