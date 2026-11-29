@@ -331,7 +331,8 @@ programs are told (`WM_DPICHANGED`) as when a person does it. The test boxes are
 scale correctly is another matter, and a real one should be tried).
 
 **Where the processor time went** (`perf.rs`, a fact every five seconds with the counts and milliseconds; `GRAYLING_E2E_REPORT=<file>` has the app write its facts as JSON
-lines, as on macOS; the app's e2e prints the lines made while typing, and `-Quick` stops there). Typing into Notepad for 20 s, one key every 60 ms, Server 2025 / 2022:
+lines, as on macOS; the app's e2e prints the lines made while typing, and `-Quick` stops there). Typing into Notepad for 20 s, one key every 60 ms, Server 2025 / 2022 (the app's processes together; a runner's numbers vary by a point from run to run, so the e2e
+checks the better 10 s of the 20 against the goal of 4 %):
 
 | | reads | read | draws | CPU (2025) | CPU (2022) |
 |---|---|---|---|---|---|
@@ -339,6 +340,7 @@ lines, as on macOS; the app's e2e prints the lines made while typing, and `-Quic
 | Edit read by its messages | 28/s | 2.0 ms | 9/s at 0.6 ms | 5.9 % | 0.9 % |
 | and no `GetFocusedElement` for it | 28/s | 0.7 ms | 9/s at 0.6 ms | 5.5 % | 0.3 % |
 | and no UI Automation handlers on it | 17/s | 1.0 ms | 9/s at 0.8 ms | 4.0 % | 0 % |
+| and no composition question | 17/s | 0.9 ms | 9/s at 0.8 ms | 3.2 %, then 2.9 % (halves 3.6 and 2.0) | 0–0.1 % |
 
 The draws were never the cost (Direct2D into a DIB, 0.6 ms, under 1 %). The cost was **UI Automation**: the TextPattern of an Edit control is a proxy in our own
 process that sends dozens of `EM_` messages for one read, `GetFocusedElement` is over a millisecond on Server 2025, and its event handlers (text changed, selection
@@ -354,5 +356,8 @@ bounds (0.3 s) of a box instead of asking at each key. Open: a UI Automation rea
 2. A WPF box at 150 % was not measured (see above).
 3. The new Notepad (arm runner, packaged): the baseline is within 1 px at 100 % and 150 %; its checks of the dotted line, the chip's letters, and replacing fail on that runner
    (its own autocorrect and the focus taken by other windows, as in round three), so those are not shown to hold there.
+5. What the other processor time of the app is (about 2 of the 3 %: the engine link, the Tauri side, the WinEvent hooks' callbacks, 86 a second while typing). `perf.rs`
+   says the loop's, the UI Automation worker's, the overlay's and the hub's thread times in each line (a runner's clock ticks every 15.6 ms, so they are coarse);
+   the link thread and the rest were not registered.
 4. The chip's letters check measures contrast by columns, not by letter; a fix that changes a thin letter ("l", "i") can pass or fail by a column. It uses the first typo
    that has a changed letter.
