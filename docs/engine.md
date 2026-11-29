@@ -7,8 +7,8 @@ them); `dev/real/` (not in git) holds them for the real models (`tools/golden/re
 
 | Rust | Python | What |
 |---|---|---|
-| `api.rs` | `worker.py` (the protocol) | requests and answers (written) |
-| `rows.rs` | | `Row`, `Rows`, `Cancel`, small helpers (written) |
+| `api.rs` | `worker.py` (the protocol) | requests and answers |
+| `rows.rs` | | `Row`, `Rows`, `Cancel`, small helpers |
 | `text.rs` | | Python's string rules that the port relies on (`str.isspace`, `rstrip`, categories, NFC) |
 | `vocab.rs` | `vocab.py` | the small model's ids, prefixes, the cut of a typed text, `spread` |
 | `tokbytes.rs` | `tokbytes.py` | the bytes of every token; `PrefixIndex` |
@@ -27,7 +27,7 @@ them); `dev/real/` (not in git) holds them for the real models (`tools/golden/re
 
 ## Signatures
 
-Modules are written apart and have to fit: keep to these names and types (add what else you need as private items).
+The public surface of each module, abridged (the code is the reference; keep these names and types stable, other crates and the Python and Node bindings use them).
 
 ```rust
 // text.rs

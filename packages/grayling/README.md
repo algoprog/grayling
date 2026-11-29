@@ -125,7 +125,7 @@ attach(document.querySelector('textarea'), { url: '/api/suggest', warm: () => fe
 ```
 
 `node examples/server.mjs` (after `npm run build`) is this, whole: a page with a textarea that has suggestions, at
-http://localhost:4775. The first suggestion asked for sets the engine up (about 1.2 GB of downloads); until then the answer is
+http://localhost:4775. The first suggestion asked for sets the engine up (about 1.1 GB of downloads); until then the answer is
 `204`, and `grayling.state()` says how far it is.
 
 **`handler(grayling, options)`** is a `(req, res) => Promise<void>` for `node:http` and for frameworks (Express: `app.post(path,

@@ -81,7 +81,7 @@ download failed), 2 not understood, 3 `serve --or-fail` found another host.
 | `info`, `stop`, `version` | |
 | `fetch` (hidden) | the child of the host's downloads: a plan on stdin, progress on stdout |
 
-## Choices where this file left room
+## Choices
 
 - A change of the language model's address is `Brain::set_llm` (cheap), not a full `load`; a new personal model or other threads load again.
 - `grayling status`, `info` and `stop` only connect; `suggest` starts a host. A new host answers `starting` until loaded; `suggest` asks again.
@@ -103,5 +103,5 @@ download failed), 2 not understood, 3 `serve --or-fail` found another host.
 ## Tests
 
 `cargo test -p grayling-host` (a host on a thread of its own with fakes; the program itself with `GRAYLING_FAKE`). With the real models,
-not in the normal run: `tests/real.rs` (its header says how: `GRAYLING_REAL_HOME` in /tmp, `GRAYLING_REAL_JSON`, `GRAYLING_LLAMA_SERVER`).
+not in the normal run: `tests/real.rs` (its header says how: `GRAYLING_REAL_HOME`, a scratch folder, `GRAYLING_REAL_JSON`, `GRAYLING_LLAMA_SERVER`; what it measured is in [notes-host.md](notes-host.md)). Clients of the host are tested together in [notes-once.md](notes-once.md).
 The Node client against the program: `GRAYLING_TEST_PROGRAM=<program> npm test` in packages/grayling.
