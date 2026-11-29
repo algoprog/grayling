@@ -37,6 +37,7 @@ pub mod panel;
 pub mod service;
 pub mod setup;
 pub mod surround;
+pub mod typed;
 pub mod wire;
 
 use std::path::PathBuf;

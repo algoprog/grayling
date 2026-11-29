@@ -269,6 +269,17 @@ pub trait System: Send {
     fn key_serial(&self) -> u64 {
         0
     }
+    /// The text of the box that `read` gives is only what the system could put together (the Linux input method, for a program that tells it no
+    /// text): it begins somewhere in the box's text, and nothing after the caret is known. The requests say so (`partial`), words typed
+    /// wrong are not fixed, and the bag learns only the sentences that were typed from their first letter. Default: false.
+    fn partial(&self) -> bool {
+        false
+    }
+    /// Whether a word typed wrong can be put right in the box that has the focus (a program whose way of deleting text around the caret is
+    /// wrong, as LibreOffice's, says no: no fix is offered there). Default: true.
+    fn fixes(&self) -> bool {
+        true
+    }
     /// Types `text` at the caret, as typing would (so that Undo takes it out).
     fn insert(&mut self, text: &str) -> bool;
     /// Puts `word` in place of the bytes `start..end` of `before + picked + after` of `b`, as one change that can be undone, and leaves

@@ -194,6 +194,10 @@ pub struct SuggestRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
     pub apart: bool,
+    /// The text is only what the client could put together (the Linux input method in a box whose program says no text): it may begin in the
+    /// middle of the box's text. Older hosts ignore it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
     pub want: Want,
     pub fix: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

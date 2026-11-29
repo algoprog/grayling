@@ -52,7 +52,7 @@ fn start_link(paths: &Paths) -> (HostLink, Receiver<LinkEvent>) {
 
 /// Asks until the host has loaded and answers (one that has just started says `starting`).
 fn ask_until_answered(link: &mut HostLink, rx: &Receiver<LinkEvent>, first_id: u64, text: &str) -> String {
-    let o = AskOptions { precision: 0.2, next_word: true, fix_typos: true };
+    let o = AskOptions { precision: 0.2, next_word: true, fix_typos: true, partial: false };
     for id in first_id..first_id + 150 {
         link.ask(id, 1, &Request { text: text.into(), ..Request::default() }, &o);
         let reply = wait_for(rx, |e| match e {
@@ -95,7 +95,7 @@ fn connects_asks_counts_and_connects_again_after_the_host_died() {
     link.warm();
     wait_for(&rx, |e| matches!(e, LinkEvent::State(State::Ready)).then_some(()));
     // A request: the answer comes with its id.
-    let o = AskOptions { precision: 0.2, next_word: true, fix_typos: true };
+    let o = AskOptions { precision: 0.2, next_word: true, fix_typos: true, partial: false };
     assert_eq!(ask_until_answered(&mut link, &rx, 100, "Hello w"), "ans:Hello w");
     // Counts and kept words reach the host.
     link.count(Counts { shown: 3, ..Counts::default() });
@@ -132,7 +132,7 @@ fn no_host_and_no_program_to_start_one_is_a_link_that_keeps_trying() {
     let (mut link, rx) = start_link(&paths);
     // Nothing connects, and nothing is said; asking is answered with no answer, and the loop is never blocked.
     let t = Instant::now();
-    link.ask(1, 1, &Request::default(), &AskOptions { precision: 0.2, next_word: true, fix_typos: true });
+    link.ask(1, 1, &Request::default(), &AskOptions { precision: 0.2, next_word: true, fix_typos: true, partial: false });
     link.count(Counts { shown: 1, ..Counts::default() });
     assert!(t.elapsed() < Duration::from_millis(200));
     let reply = wait_for(&rx, |e| match e {

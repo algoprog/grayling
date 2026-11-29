@@ -61,6 +61,13 @@ pub fn app_of(client: &str) -> App {
     }
 }
 
+/// Whether a word typed wrong can be put right in the program: LibreOffice's way of deleting around the caret (`DeleteSurroundingText`) deletes one
+/// character too many (measured, docs/notes-linux.md), so there no fix is offered: no auxiliary text, Tab passes, suggestions stay.
+pub fn fixes_allowed(client: &str) -> bool {
+    let exe = app_of(client).exe.unwrap_or_default().to_ascii_lowercase();
+    !(exe.starts_with("soffice") || exe.starts_with("libreoffice") || exe.starts_with("oosplash"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +83,16 @@ mod tests {
         assert!(Content { purpose: 0, hints: HINT_PRIVATE | 1 }.private());
         assert!(!Content { purpose: 0, hints: 0x7ff }.private());
         assert!(!Content { purpose: 8, hints: 0 }.private());
+    }
+
+    #[test]
+    fn libreoffice_is_known_by_its_name() {
+        for no in ["gtk3-im:soffice", "gtk3-im:soffice.bin", "gtk3-im:libreoffice-writer", "gtk4-im:oosplash"] {
+            assert!(!fixes_allowed(no), "{no}");
+        }
+        for yes in ["gtk3-im:gedit", "gtk3-im:firefox", "gnome-shell", "", "gtk3-im:google-chrome"] {
+            assert!(fixes_allowed(yes), "{yes}");
+        }
     }
 
     #[test]

@@ -443,7 +443,9 @@ impl Looper {
 
     fn ask_options(&self) -> AskOptions {
         let s = self.s();
-        AskOptions { precision: s.precision, next_word: s.next_word, fix_typos: s.fix_typos }
+        let partial = self.sys.partial();
+        // In a box whose text is put together from keys nothing can be deleted safely: no fixing of words typed wrong.
+        AskOptions { precision: s.precision, next_word: s.next_word, fix_typos: s.fix_typos && !partial && self.sys.fixes(), partial }
     }
 
     /// The suggester, for tests and for whoever draws.
@@ -717,7 +719,17 @@ impl Looper {
             return;
         }
         let own = std::mem::replace(&mut self.own, Own::Nothing);
-        let done = self.follower.observe(now, b.id, &b.before, &b.after, &own);
+        // A text put together from keys begins in the middle of a sentence, in general: only what follows its first sentence mark was typed from
+        // a first letter.
+        let before = if self.sys.partial() {
+            match b.before.find(['.', '!', '?']) {
+                Some(i) => &b.before[i + 1..],
+                None => "",
+            }
+        } else {
+            b.before.as_str()
+        };
+        let done = self.follower.observe(now, b.id, before, &b.after, &own);
         self.bag_add(done);
     }
 

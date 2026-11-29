@@ -25,3 +25,7 @@ RUN install -d /usr/lib/firefox/distribution \
     && printf '%s\n' '{"policies":{"SkipTermsOfUse":true,"DontCheckDefaultBrowser":true,"OverrideFirstRunPage":"","OverridePostUpdatePage":"","DisableTelemetry":true,"DisableFirefoxStudies":true,"NoDefaultBookmarks":true,"DisableAppUpdate":true,"Preferences":{"browser.aboutwelcome.enabled":{"Value":false,"Status":"locked"}}}}' > /usr/lib/firefox/distribution/policies.json
 # LibreOffice's GTK 3 plugin (the one a GNOME desktop uses: the input method then comes through GTK); the default of the image above is the X11 one (XIM).
 RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-gtk3 && rm -rf /var/lib/apt/lists/*
+# Electron (from npm, mounted: the binary needs these) and a headless Wayland compositor (weston) with Qt 6's and GTK 4's Wayland support.
+RUN apt-get update && apt-get install -y --no-install-recommends libnss3 libasound2t64 libgbm1 libxss1 libatk-bridge2.0-0t64 libdrm2 libcups2t64 libxkbcommon0 \
+      libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 weston qt6-wayland libwayland-client0 wl-clipboard xclip \
+    && rm -rf /var/lib/apt/lists/*

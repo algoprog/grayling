@@ -61,7 +61,7 @@ print(suggest("Thanks for your help, I will definately re"))
 
 | | | |
 |---|---|---|
-| `POST /v1/suggest` | the request (`SuggestRequest` of docs/protocol.md: `text`, `after`, `surface`, `reply`, `prev`, `doc`, `session`, `fix`, `precision`, `tab`…). A word typed wrong is looked for unless `fix` is `false` | `200` the answer, or `204` |
+| `POST /v1/suggest` | the request (`SuggestRequest` of docs/protocol.md: `text`, `after`, `surface`, `reply`, `prev`, `doc`, `session`, `fix`, `precision`, `partial`, `tab`…). A word typed wrong is looked for unless `fix` is `false` | `200` the answer, or `204` |
 | `POST /v1/warm` | | the state |
 | `GET /v1/state` | | `{"settings", "status"}` |
 | `PUT /v1/settings` | the settings to change (`{"llm": "off"}`); every field is checked, one bad one changes nothing | the state |
