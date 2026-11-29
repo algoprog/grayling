@@ -732,7 +732,9 @@ user_pref("accessibility.uia.enable", true);
                 Check 'notepad at 150 %: in front and read by the harness' $ok 'not read'
                 if ($changedRes) {
                     # (WM_DISPLAYCHANGE: the monitors are read again)
-                    $dpb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                    # (what the display is now, from the system: .NET's own `Screen` keeps the size it had when this script began)
+                    $curRes = [Resolution]::Current().Split('x')
+                    $dpb = [pscustomobject]@{ Width = [int]$curRes[0]; Height = [int]$curRes[1] }
                     $t0 = Get-Date; $now = $false
                     while (-not $now -and ((Get-Date) - $t0).TotalSeconds -lt 8) {
                         if (@(Last-Screens) | Where-Object { $_ -match "^-?\d+,-?\d+,$($dpb.Width),$($dpb.Height)$" }) { $now = $true }

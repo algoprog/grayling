@@ -225,7 +225,7 @@ struct Cls {
 /// (Chromium gives its own short list without `autocomplete`; Firefox gives none): the element's IAccessible, from the LegacyIAccessible pattern, asked for
 /// IAccessible2 through `IServiceProvider::QueryService`, and `get_attributes` called by its place in the interface (IAccessible2 is not in the headers the
 /// bindings are made from: IUnknown's 3 methods, IDispatch's 4, IAccessible's 21, then IAccessible2's 17 before it: `get_attributes` is the 46th, index 45).
-fn ia2_attributes(el: &IUIAutomationElement) -> Option<String> {
+fn ia2_attributes(el: &IUIAutomationElement) -> Result<String, String> {
     use windows::Win32::System::Com::IServiceProvider;
     use windows::Win32::UI::Accessibility::{IUIAutomationLegacyIAccessiblePattern, UIA_LegacyIAccessiblePatternId};
     use windows::core::{BSTR, GUID, Interface};
@@ -234,24 +234,26 @@ fn ia2_attributes(el: &IUIAutomationElement) -> Option<String> {
     // SAFETY: COM calls on interfaces we hold; the IAccessible2 pointer is an owned reference that is released below, and `get_attributes` is called through the
     // interface's own table with the signature `HRESULT (IAccessible2*, BSTR*)`, its BSTR taken over (and freed) by `BSTR`.
     unsafe {
-        let pat = el.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId).ok()?;
-        let acc = pat.GetIAccessible().ok()?;
-        let sp: IServiceProvider = acc.cast().ok()?;
+        let pat = el
+            .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)
+            .map_err(|e| format!("no LegacyIAccessible pattern {}", hr(&e)))?;
+        let acc = pat.GetIAccessible().map_err(|e| format!("no IAccessible {}", hr(&e)))?;
+        let sp: IServiceProvider = acc.cast().map_err(|e| format!("no IServiceProvider {}", hr(&e)))?;
         let mut p: *mut std::ffi::c_void = std::ptr::null_mut();
         // (The service is IAccessible's own id, as IAccessible2's documents say.)
-        (Interface::vtable(&sp).QueryService)(sp.as_raw(), &IAccessible::IID, &IID_IACCESSIBLE2, &mut p).ok().ok()?;
-        if p.is_null() {
-            return None;
+        let q = (Interface::vtable(&sp).QueryService)(sp.as_raw(), &IAccessible::IID, &IID_IACCESSIBLE2, &mut p);
+        if q.is_err() || p.is_null() {
+            return Err(format!("no IAccessible2 {:#010x}", q.0 as u32));
         }
         let vtbl = *(p as *const *const usize);
         type GetAttributes = unsafe extern "system" fn(*mut std::ffi::c_void, *mut BSTR) -> windows::core::HRESULT;
         let get: GetAttributes = std::mem::transmute(*vtbl.add(45));
         let mut out = BSTR::new();
-        let hr = get(p, &mut out);
+        let r = get(p, &mut out);
         // Release (IUnknown's third method).
         let release: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32 = std::mem::transmute(*vtbl.add(2));
         release(p);
-        hr.ok().ok().map(|()| out.to_string())
+        if r.is_err() { Err(format!("get_attributes {:#010x}", r.0 as u32)) } else { Ok(out.to_string()) }
     }
 }
 
@@ -291,12 +293,14 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let aria = el.GetCurrentPropertyValue(UIA_AriaPropertiesPropertyId).ok().and_then(|v| variant_str(&v)).unwrap_or_default();
         // Chromium and Firefox carry the box's ARIA in IAccessible2's attributes (asked only of a web box).
         let web = framework == "Chrome" || framework == "Gecko";
-        let ia2 = if text_box && web { ia2_attributes(el) } else { None };
-        let own_suggestions = text_box && (text::aria_own_suggestions(&aria) || ia2.as_deref().is_some_and(text::ia2_own_suggestions));
-        let ia2_names = ia2
-            .as_deref()
-            .map(|a| a.split(';').filter_map(|kv| kv.split_once(':').map(|(k, _)| k)).collect::<Vec<_>>().join(","))
-            .unwrap_or_else(|| "none".into());
+        let ia2 = if text_box && web { Some(ia2_attributes(el)) } else { None };
+        let own_suggestions =
+            text_box && (text::aria_own_suggestions(&aria) || matches!(&ia2, Some(Ok(a)) if text::ia2_own_suggestions(a)));
+        let ia2_names = match &ia2 {
+            Some(Ok(a)) => a.split(';').filter_map(|kv| kv.split_once(':').map(|(k, _)| k)).collect::<Vec<_>>().join(","),
+            Some(Err(why)) => why.clone(),
+            None => "not asked".into(),
+        };
         Cls {
             ct,
             class,
