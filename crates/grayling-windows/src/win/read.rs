@@ -221,6 +221,40 @@ struct Cls {
     aria_names: String,
 }
 
+/// IAccessible2's attributes of the element (`autocomplete:inline;...`), for the programs that carry ARIA there and not in UI Automation's `AriaProperties`
+/// (Chromium gives its own short list without `autocomplete`; Firefox gives none): the element's IAccessible, from the LegacyIAccessible pattern, asked for
+/// IAccessible2 through `IServiceProvider::QueryService`, and `get_attributes` called by its place in the interface (IAccessible2 is not in the headers the
+/// bindings are made from: IUnknown's 3 methods, IDispatch's 4, IAccessible's 21, then IAccessible2's 17 before it: `get_attributes` is the 46th, index 45).
+fn ia2_attributes(el: &IUIAutomationElement) -> Option<String> {
+    use windows::Win32::System::Com::IServiceProvider;
+    use windows::Win32::UI::Accessibility::{IUIAutomationLegacyIAccessiblePattern, UIA_LegacyIAccessiblePatternId};
+    use windows::core::{BSTR, GUID, Interface};
+    /// IAccessible2's interface id.
+    const IID_IACCESSIBLE2: GUID = GUID::from_u128(0xE89F726E_C4F4_4c19_BB19_B647D7FA8478);
+    // SAFETY: COM calls on interfaces we hold; the IAccessible2 pointer is an owned reference that is released below, and `get_attributes` is called through the
+    // interface's own table with the signature `HRESULT (IAccessible2*, BSTR*)`, its BSTR taken over (and freed) by `BSTR`.
+    unsafe {
+        let pat = el.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId).ok()?;
+        let acc = pat.GetIAccessible().ok()?;
+        let sp: IServiceProvider = acc.cast().ok()?;
+        let mut p: *mut std::ffi::c_void = std::ptr::null_mut();
+        // (The service is IAccessible's own id, as IAccessible2's documents say.)
+        (Interface::vtable(&sp).QueryService)(sp.as_raw(), &IAccessible::IID, &IID_IACCESSIBLE2, &mut p).ok().ok()?;
+        if p.is_null() {
+            return None;
+        }
+        let vtbl = *(p as *const *const usize);
+        type GetAttributes = unsafe extern "system" fn(*mut std::ffi::c_void, *mut BSTR) -> windows::core::HRESULT;
+        let get: GetAttributes = std::mem::transmute(*vtbl.add(45));
+        let mut out = BSTR::new();
+        let hr = get(p, &mut out);
+        // Release (IUnknown's third method).
+        let release: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32 = std::mem::transmute(*vtbl.add(2));
+        release(p);
+        hr.ok().ok().map(|()| out.to_string())
+    }
+}
+
 fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
     // SAFETY: COM calls on an element we hold.
     unsafe {
@@ -255,7 +289,14 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let text_box = enabled && (by_type || doc_like) && has_source && ct != UIA_WindowControlTypeId.0;
         // ARIA, in the programs that carry it (Chromium; Firefox: the checks say).
         let aria = el.GetCurrentPropertyValue(UIA_AriaPropertiesPropertyId).ok().and_then(|v| variant_str(&v)).unwrap_or_default();
-        let own_suggestions = text_box && text::aria_own_suggestions(&aria);
+        // Chromium and Firefox carry the box's ARIA in IAccessible2's attributes (asked only of a web box).
+        let web = framework == "Chrome" || framework == "Gecko";
+        let ia2 = if text_box && web { ia2_attributes(el) } else { None };
+        let own_suggestions = text_box && (text::aria_own_suggestions(&aria) || ia2.as_deref().is_some_and(text::ia2_own_suggestions));
+        let ia2_names = ia2
+            .as_deref()
+            .map(|a| a.split(';').filter_map(|kv| kv.split_once(':').map(|(k, _)| k)).collect::<Vec<_>>().join(","))
+            .unwrap_or_else(|| "none".into());
         Cls {
             ct,
             class,
@@ -266,7 +307,7 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
             editable: editable && enabled,
             text_box,
             own_suggestions,
-            aria_names: text::aria_names(&aria),
+            aria_names: format!("{} | ia2 {ia2_names}", text::aria_names(&aria)),
         }
     }
 }

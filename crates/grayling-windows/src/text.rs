@@ -346,6 +346,26 @@ pub fn aria_own_suggestions(aria: &str) -> bool {
         .any(|(k, v)| k.trim().eq_ignore_ascii_case("autocomplete") && matches!(v.trim().to_ascii_lowercase().as_str(), "inline" | "both"))
 }
 
+/// IAccessible2's attributes of an object: `name:value` pairs, `;` between them, `\` before a `;`, `:` or `\` in a name or value (`autocomplete:inline;tag:textarea;`).
+/// Whether the box completes inline by itself (`autocomplete` `inline` or `both`).
+pub fn ia2_own_suggestions(attrs: &str) -> bool {
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut chars = attrs.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => cur.extend(chars.next()),
+            ';' => parts.push(std::mem::take(&mut cur)),
+            c => cur.push(c),
+        }
+    }
+    parts.push(cur);
+    parts
+        .iter()
+        .filter_map(|p| p.split_once(':'))
+        .any(|(k, v)| k.trim().eq_ignore_ascii_case("autocomplete") && matches!(v.trim().to_ascii_lowercase().as_str(), "inline" | "both"))
+}
+
 /// The names of the pairs of `AriaProperties`, without their values (a value may be a label that was typed or written: facts never say text).
 pub fn aria_names(aria: &str) -> String {
     aria.split(';').filter_map(|kv| kv.split_once('=').map(|(k, _)| k.trim())).filter(|k| !k.is_empty()).collect::<Vec<_>>().join(",")
@@ -354,6 +374,15 @@ pub fn aria_names(aria: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ia2_attributes_say_it_too() {
+        assert!(ia2_own_suggestions("autocomplete:inline;tag:textarea;"));
+        assert!(ia2_own_suggestions("tag:textarea;autocomplete:both"));
+        assert!(!ia2_own_suggestions("autocomplete:list;"));
+        assert!(!ia2_own_suggestions("placeholder:autocomplete\\:inline;"));
+        assert!(!ia2_own_suggestions(""));
+    }
 
     #[test]
     fn aria_autocomplete_says_whether_a_box_completes_by_itself() {
