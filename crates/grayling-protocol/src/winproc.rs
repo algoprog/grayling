@@ -64,10 +64,11 @@ mod imp {
             e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
             let mut ok = Process32FirstW(snap, &mut e) != 0;
             while ok {
-                if e.th32ProcessID != me && e.th32ProcessID != 0 {
-                    if let Some(img) = image_of(e.th32ProcessID) {
-                        out.push((e.th32ProcessID, img));
-                    }
+                if e.th32ProcessID != me
+                    && e.th32ProcessID != 0
+                    && let Some(img) = image_of(e.th32ProcessID)
+                {
+                    out.push((e.th32ProcessID, img));
                 }
                 ok = Process32NextW(snap, &mut e) != 0;
             }
