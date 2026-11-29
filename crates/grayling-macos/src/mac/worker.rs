@@ -11,6 +11,7 @@
 use super::ax::{self, AxError, Element, Observer, Value, names};
 use super::hotkeys;
 use super::input_source;
+use super::popup;
 use super::post::Typist;
 use super::reader::{self, Path};
 use super::report::{self, Report};
@@ -346,7 +347,7 @@ struct Core {
     active_since: Instant,
     /// The programs whose accessibility switch we put on (and take off again), with the last moment each was the active program.
     switched: HashMap<i32, Instant>,
-    /// Programs in which `AXMarkedTextRange` has been seen with a length (so that an empty one there means that nothing is being composed).
+    /// Programs in which `AXTextInputMarkedRange` has been seen with a length (so that none there means that nothing is being composed).
     marked_seen: HashSet<i32>,
     /// The active program is a Chromium browser or an Electron program (it has a switch).
     has_switch: bool,
@@ -923,14 +924,16 @@ impl Core {
         b.own_suggestions = own_suggestions;
         b.bounds = multi.get(3).and_then(|v| v.as_deref().and_then(ax::as_rect)).map(ax::rect_of).filter(|r| r.w > 0.0 && r.h > 0.0);
         // Composing: marked text in the box, or an input method that composes is the input source (the box cannot be trusted to say, except
-        // in a program where it has been seen to publish marked text: there an empty range means that nothing is being composed).
+        // in a program where it has been seen to publish marked text: there none means that nothing is being composed).
         let marked_len = multi.get(2).and_then(|v| v.as_deref().and_then(ax::as_range)).map(|r| r.length.max(0) as usize);
         if marked_len.is_some_and(|n| n > 0) {
             self.marked_seen.insert(info.pid);
         }
         let marked_real = self.marked_seen.contains(&info.pid);
         let method = input_source::method_composes();
-        b.composing = logic::composing(marked_len, method, marked_real);
+        // The accent menu of press-and-hold owns Esc, Tab and the arrows while it is open.
+        let menu = popup::accent_menu_open(info.pid);
+        b.composing = logic::composing(marked_len, method, marked_real) || menu;
         let (caret, caret_path) = reader::caret_rect(&el, &text, b.bounds.as_ref());
         b.caret = caret;
         b.font = reader::font_at(&el, &text);
@@ -962,6 +965,7 @@ impl Core {
                 .flag("composing", b.composing)
                 .int("marked", marked_len.map_or(-1, |n| n as i64))
                 .flag("method_composes", method)
+                .flag("accent_menu", menu)
                 .flag("editable", b.editable)
                 .int("classes", b.classes.len() as i64)
                 .flag("font", b.font.is_some())

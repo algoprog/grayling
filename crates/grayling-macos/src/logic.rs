@@ -514,13 +514,13 @@ pub fn source_composes(kind: SourceKind, ascii_capable: bool) -> bool {
     matches!(kind, SourceKind::Mode | SourceKind::Method) && !ascii_capable
 }
 
-/// Whether a box is composing. The box's own marked text (`AXMarkedTextRange` with a length) says so. When an input method that composes is
-/// the input source, the box is composing too, unless it says it is not by publishing an empty marked range in a program where that
-/// attribute is known to be real (`marked_is_real`: marked text has been seen there).
-pub fn composing(marked_len: Option<usize>, method_composes: bool, marked_is_real: bool) -> bool {
+/// Whether a box is composing. The box's own marked text (`AXTextInputMarkedRange` with a length) says so. When an input method that composes
+/// is the input source, the box is composing too, unless the program is one in which marked text has been seen (`marked_real`: it publishes the
+/// attribute truly), where no marked text means that nothing is being composed.
+pub fn composing(marked_len: Option<usize>, method_composes: bool, marked_real: bool) -> bool {
     match marked_len {
         Some(n) if n > 0 => true,
-        Some(_) if marked_is_real => false,
+        _ if marked_real => false,
         _ => method_composes,
     }
 }
@@ -693,9 +693,10 @@ mod tests {
         // No attribute: the input source decides.
         assert!(composing(None, true, false));
         assert!(!composing(None, false, false));
-        // An empty range counts only in a program where the attribute is known to be real.
+        // Nothing marked counts only in a program where marked text has been seen (the attribute is real there).
         assert!(composing(Some(0), true, false));
         assert!(!composing(Some(0), true, true));
+        assert!(!composing(None, true, true));
         assert!(!composing(Some(0), false, false));
     }
 

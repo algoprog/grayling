@@ -470,14 +470,26 @@ if [ -n "$USINT" ]; then
     sleep 1
     GOT="$(doc)"
     if [ "$GOT" = "qé" ]; then ok "the dead key (acute, then e) gave é"; else say "the dead key gave '$GOT' (wanted qé; System Events may not send dead keys as a person's keyboard does)"; fi
+    # The dead key left pending: the box holds the accent as marked text. A suggestion shown meanwhile would take the key that finishes it.
+    text_fresh
+    type_text "Please let me know if you have any ques"
+    wait_for "$(mark)" '.kind=="tap_show" and .yes==true' 1 >/dev/null 2>&1
+    M=$(mark)
+    osa -e 'tell application "System Events" to keystroke "'"'"'"' >/dev/null
+    sleep 2.5
+    say "TextEdit, a pending dead key: $(marked_seen "$M"); the document reads '$(doc)'"
+    pic textedit-dead-key
+    osa -e 'tell application "System Events" to keystroke "e"' >/dev/null
+    sleep 1
+    say "TextEdit, after the letter: the document reads '$(doc)'"
   else
     say "skipped: U.S. International could not be made the input source ($R)"
   fi
   input_source select "$ORIG_SOURCE" >/dev/null
 fi
-# Press and hold: the accent menu of the key held (i), with grey text showing for the word ("quest" + i: "ions" is the rest of the word, so the
-# grey text stays while the menu is open). Esc and Tab are ours while grey text shows: what happens to the menu is said, and what the screen
-# has (the menu is a window of TextEdit above the normal layer).
+# Press and hold: the accent menu of the key held (i) opens over the text of "quest" + i, which has a rest of the word ("ons") to suggest. The menu is a
+# window of TextEdit at the dock level; Esc, Tab and the arrows are its own while it is open: nothing may show, no key may be held, and neither Esc nor
+# Tab may be taken.
 menu_windows() { # JSON of the windows that the hold printed, those of TextEdit above layer 0 and wider than 150 points
   jq -c '[.[]? | select(.[0]=="TextEdit" and .[1] > 0 and .[2] > 150)]' 2>/dev/null
 }
@@ -491,14 +503,25 @@ for KEYNAME in Esc Tab; do
     HOLD=$!
     sleep 2.3
     pic "textedit-accent-menu-$KEYNAME"
-    LASTSHOW="$(since "$M" | jq -c 'select(.kind=="tap_show") | [.yes,.chip]' | tail -n 1)"
     wait "$HOLD"
-    say "accent menu ($KEYNAME): menu windows at the end of the hold: $(menu_windows <"$OUT/hold.txt"); the last show: ${LASTSHOW:-none}; the document reads '$(doc)'; held keys: $(jq -c 'select(.kind=="tap_arm") | .keys' "$LOG" | tail -n 1)"
+    sleep 0.5
+    MENU="$(menu_windows <"$OUT/hold.txt")"
+    LASTSHOW="$(since "$M" | jq -c 'select(.kind=="tap_show") | [.yes,.chip]' | tail -n 1)"
+    LASTARM="$(jq -c 'select(.kind=="tap_arm")' "$LOG" | tail -n 1)"
+    say "accent menu ($KEYNAME): menu windows at the end of the hold: $MENU; the last show: ${LASTSHOW:-none}; the document reads '$(doc)'; held keys: $LASTARM; reads with the menu: $(count_since "$M" '.kind=="read" and .accent_menu==true')"
+    if [ "$MENU" = "[]" ] || [ -z "$MENU" ]; then
+      say "skipped: no accent menu was seen on the screen (press-and-hold is off here?)"
+    else
+      if [ "$(count_since "$M" '.kind=="read" and .accent_menu==true')" != "0" ]; then ok "the accent menu ($KEYNAME case) was seen as open"; else fail "the accent menu was not seen" "$MENU"; fi
+      if [ "$LASTSHOW" = "[false,false]" ]; then ok "nothing shows while the accent menu is open"; else fail "grey text shows while the accent menu is open: $LASTSHOW"; fi
+      if echo "$LASTARM" | jq -e '.keys|length==0' >/dev/null 2>&1; then ok "no key is held while the accent menu is open"; else fail "keys are held while the accent menu is open" "$LASTARM"; fi
+    fi
     M=$(mark)
     if [ "$KEYNAME" = Esc ]; then press 53; else press 48; fi
     sleep 1
     pic "textedit-accent-after-$KEYNAME"
-    say "after $KEYNAME: hotkey lines $(count_since "$M" '.kind=="hotkey"'); the document reads '$(doc)'"
+    say "after $KEYNAME: the windows of TextEdit above layer 0: $(windows_now | menu_windows); the document reads '$(doc)'"
+    if [ "$(count_since "$M" '.kind=="hotkey"')" = "0" ]; then ok "$KEYNAME with the accent menu open was not taken"; else fail "$KEYNAME was taken while the accent menu was open"; fi
     press 53
   else
     say "accent menu ($KEYNAME): no grey text to start with"

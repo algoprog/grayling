@@ -213,32 +213,47 @@ overlay_windows() {
 input_source() {
   with_timeout 25 "$HARNESS" --input-source "$1" ${2:+--input-source-id "$2"} 2>/dev/null
 }
-# "ka" as key codes (k, a), so that the input method gets them as key presses (System Events' `keystroke` sends characters, which a
-# composing input method does not take: the document read "ka" and not か).
+# "ka" as key codes (k, a), so that an input method gets them as key presses. (On the runners the Japanese input method does not compose
+# what is typed to it: the document read "ka" with System Events' `keystroke` and with key codes alike.)
 ime_ka() {
   osa -e 'tell application "System Events"' -e 'key code 40' -e 'delay 0.15' -e 'key code 0' -e 'end tell' >/dev/null
 }
-# The marked text a program publishes while an input method composes: the lengths of AXMarkedTextRange in the reads since MARK ("-1": the
-# program has no such attribute), and whether the loop took the box as composing.
+# The marked text a program publishes: the lengths of AXTextInputMarkedRange in the reads since MARK ("-1": no value), and whether the loop
+# took the box as composing.
 marked_seen() { # MARK
   since "$1" | jq -r 'select(.kind=="read" and .path!="failed") | "marked=\(.marked) composing=\(.composing)"' | sort | uniq -c | tr '\n' ' '
 }
-# A web box with a composing input method: what the program publishes (a measurement, said), and that nothing shows meanwhile.
+# A pending dead key (U.S. International: the acute accent, before the letter that takes it) is marked text in the box, as an input method's
+# composition is: what the program publishes for it is measured and said. The key is finished with a letter; the source goes back.
 ime_measure() { # LABEL
-  [ -n "${HIRA:-}" ] || return 0
-  input_source select "$HIRA" >/dev/null
-  sleep 2
+  [ -n "${USINT:-}" ] || return 0
+  input_source select "$USINT" >/dev/null
+  sleep 1.5
   local m
   m=$(mark)
-  ime_ka
+  osa -e 'tell application "System Events" to keystroke "'"'"'"' >/dev/null
   sleep 2.5
-  say "$1, Hiragana, after 'ka': $(marked_seen "$m")"
-  press 36
+  say "$1, a pending dead key: $(marked_seen "$m")"
+  osa -e 'tell application "System Events" to keystroke "e"' >/dev/null
+  sleep 1
+  say "$1, after the letter: $(marked_seen "$m" | head -c 300)"
+  # And a key held: the accent menu of a web box (a window of the browser at the dock level, as in TextEdit?).
+  m=$(mark)
+  local h
+  h="$(hold_key 34 2.5)"
+  say "$1, a key held 2.5 s: windows at the dock level (not the Dock's): $(echo "$h" | jq -c '[.[]? | select(.[1]==20 and .[0]!="Dock")]' 2>/dev/null); reads that saw an accent menu: $(count_since "$m" '.kind=="read" and .accent_menu==true')"
+  press 53
   sleep 0.5
   input_source select "${ORIG_SOURCE:-com.apple.keylayout.US}" >/dev/null
   sleep 2
 }
 
+# windows_now: the windows on the screen as [[owner, layer, width, height]…].
+windows_now() {
+  osa -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.import('Foundation');
+    var l = ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0)));
+    JSON.stringify(l.map(function(w){return [w.kCGWindowOwnerName, w.kCGWindowLayer, Math.round(w.kCGWindowBounds.Width), Math.round(w.kCGWindowBounds.Height)];}))"
+}
 # hold_key KEYCODE SECONDS: a key held down with auto-repeat (as the keyboard sends it; press-and-hold shows the accent menu), then let go.
 # Prints the windows on the screen at the end of the hold as [[owner, layer, width, height]…].
 hold_key() {
