@@ -321,8 +321,9 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let text_box = enabled && (by_type || doc_like) && has_source && ct != UIA_WindowControlTypeId.0;
         // ARIA, in the programs that carry it (Chromium; Firefox: the checks say).
         let aria = el.GetCurrentPropertyValue(UIA_AriaPropertiesPropertyId).ok().and_then(|v| variant_str(&v)).unwrap_or_default();
-        // Chromium and Firefox carry the box's ARIA in IAccessible2's attributes (asked only of a web box).
-        let web = framework == "Chrome" || framework == "Gecko";
+        // Firefox carries the box's ARIA in IAccessible2's attributes. Chromium gives `aria-autocomplete` in neither UI Automation's AriaProperties nor IAccessible2 (attribute
+        // or state: found on the runners, docs/notes-windows.md), and asking it for IAccessible2 turns more of its accessibility on: only Firefox is asked.
+        let web = framework == "Gecko";
         let ia2 = if text_box && web {
             Some(ia2_attributes(el, native.or_else(|| gui_thread_info().map(|g| g.hwndFocus).filter(|h| !h.is_invalid()))))
         } else {
