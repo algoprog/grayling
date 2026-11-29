@@ -39,19 +39,32 @@ pub struct BoxState {
     pub bounds: Option<Rect>,      // the box: the grey text is cut at its right edge
     pub font: Option<Font>,        // family, size, colour, when the program says
     pub rtl: bool,
+    pub editable: bool,            // added: a box that cannot be typed in is left alone
 }
+pub enum Key { Tab, Right, Escape, CtrlSpace }   // CtrlSpace added: the setting `accept` may name it
 pub enum Event { Focus, Changed, Blur, Moved, Key(Key), Permission(bool), Sleep, Quit }
 pub trait System: Send {
     fn start(&mut self, events: Sender<Event>) -> Result<(), String>;   // Changed and Moved may come often: the loop merges them
     fn read(&mut self) -> Option<BoxState>;                             // the box with the focus, now; None when there is none to read
+    fn read_limit(&self) -> Duration { 250 ms }                         // added: a read takes at most this; longer is a hung program
     fn insert(&mut self, text: &str) -> bool;                           // at the caret, as typing would (so that Undo takes it out)
     fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool;   // byte offsets in before+picked+after
-    fn show(&mut self, v: &Shown);                                      // grey text, chip, marks; nothing to show hides it all
+    fn show(&mut self, v: &Shown);                                      // grey text, chip, marks; Shown::default() hides it all
     fn arm(&mut self, keys: &[Key]);                                    // the hotkeys held now: [] releases them
+    fn pass(&mut self, key: Key);                                       // added: types a swallowed hotkey into the program after all
     fn permission(&self) -> bool;
     fn ask_permission(&mut self);
+    fn stop(&mut self) {}                                               // added: release everything (hidden and disarmed already)
 }
 ```
+
+`Shown` (`system.rs`) carries what to draw: the grey word and the next one (`mid`: a chip over the caret), the underlined marks and the
+chip of a word typed wrong (as byte spans of `before + picked + after`), the caret, the box, the font, `size` and `opacity`. A system
+whose program does not answer a read within `read_limit` returns `None`; the loop also times each read, hides everything after a slow one
+and waits (0.25 s, doubling to 4 s) before it reads again. A hotkey press is swallowed by the system; when the loop finds that the
+suggestion is gone it calls `pass`, and the system types the key into the program (releasing its own hotkey meanwhile, so it does not
+come back as an event). `grayling-app`'s `fake` module (feature `fake`) has a system and a link for tests, and a `Rig` that drives the
+loop on a manual clock.
 
 The loop runs on a thread of its own. Events are merged (at most one read every 8 ms); after a read it calls `Suggester::sync` and carries
 out the effects: `Show` becomes `show` and `arm` (Tab when there is something to take, Esc and → as `Suggester` says), `Ask` a request to

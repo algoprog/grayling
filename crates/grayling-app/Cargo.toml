@@ -1,0 +1,44 @@
+[package]
+name = "grayling-app"
+description = "Everything of Grayling's desktop app that is the same on macOS, Windows and Linux: the loop, settings, which boxes are left alone, the bag of sentences, the provider of texts. Pure Rust, tested with a fake system."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = ["keyring"]
+# The system's keychain as the bag's key store (`SystemKeyStore`). Without it only the file and in-memory key stores exist.
+keyring = ["dep:keyring"]
+# The fake system and link, for the tests of this crate (always built under `cfg(test)`) and of other crates.
+fake = []
+
+[dependencies]
+grayling-protocol = { path = "../grayling-protocol" }
+grayling-typing = { path = "../grayling-typing" }
+serde.workspace = true
+serde_json.workspace = true
+chacha20poly1305 = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"], optional = true }
+
+# Linux and the other Unixes: the Secret Service over D-Bus, in Rust (zbus), so that no C library (libdbus) is needed.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring = { version = "3", default-features = false, features = ["async-secret-service", "crypto-rust", "async-io"], optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+# The integration tests use the fake system and link.
+grayling-app = { path = ".", features = ["fake"] }
+
+# The real link is tested against the real host (in this process, with fake brains); sockets are Unix's.
+[target.'cfg(unix)'.dev-dependencies]
+grayling-host = { path = "../grayling-host" }
