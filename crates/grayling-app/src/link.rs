@@ -73,6 +73,8 @@ pub struct AskOptions {
     pub precision: f64,
     pub next_word: bool,
     pub fix_typos: bool,
+    /// The text is partial (see `System::partial`): the host matches it with another client's text by its end.
+    pub partial: bool,
 }
 
 /// The host, as the loop sees it. No method waits.
@@ -170,6 +172,7 @@ pub fn request_of(r: &typing::Request, tab: u64, o: &AskOptions) -> wire::Sugges
             _ => wire::Want::All,
         },
         fix: o.fix_typos,
+        partial: o.partial,
         precision: Some(o.precision),
         next: Some(o.next_word),
         tab: Some(tab.to_string()),
