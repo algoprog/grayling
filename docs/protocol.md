@@ -51,7 +51,11 @@ ping-pong.
   tab drops the one before). The host adds `theta`, fitted for this client, and gives the client's sessions names of their own.
   → `Answer`, or `{"id", "none": "<why>"}`: `starting` (loading or setting up: it starts now), `dropped` (a newer request of the
   tab, a cancel, or it waited 2 s), `memory`, `failed`, `off` (`GRAYLING=off`), `elsewhere` (to `desktop` only: another client asked
-  about the same text in the last 2 s: the last 40 characters before the caret are the same and there are at least 8).
+  about the same text in the last 2 s: the last 40 characters before the caret are the same, or one is the other with up to six letters
+  more, as an input method hears of a box a key behind it; a short text has to be the same). The input method asks at the key and a page's
+  box 30 ms later, so while a box of another client (not `desktop`, not `cli`) is in use (it asked, or got the focus with `warm`, in the
+  last 5 s), the `desktop` request waits up to 120 ms for that client's request about the same text: the box is the page's before the input
+  method has shown anything in it (the first letters of a box too). A box that was answered `elsewhere` is left alone until the focus moves.
 - `cancel` `{"target": <id>}` → `{"id", "ok": true}`.
 - `session` `{"session", "texts": [..], "own"?: [..]}` → `{"id", "ok": true}`.
 
