@@ -92,6 +92,7 @@ export class FakeHost {
   settings: Frame = {};
   private server!: Server;
   readonly socketPath: string;
+  private readonly isPipe: boolean;
   onEnd?: () => void;
   onFrame?: (f: Frame) => void;
 
@@ -102,8 +103,9 @@ export class FakeHost {
     this.engine = o.engine ?? '0.1.0';
     this.pid = o.pid ?? process.pid;
     const s = paths({ home }).socket;
-    if (s.kind !== 'unix') throw new Error('unix only');
-    this.socketPath = s.path;
+    // A Unix socket file, or (Windows) the named pipe's full name.
+    this.socketPath = s.kind === 'unix' ? s.path : s.name;
+    this.isPipe = s.kind !== 'unix';
   }
 
   static async start(home: string, o: FakeOptions = {}): Promise<FakeHost> {
@@ -113,8 +115,8 @@ export class FakeHost {
   }
 
   listen(): Promise<void> {
-    mkdirSync(dirname(this.socketPath), { recursive: true, mode: 0o700 });
-    rmSync(this.socketPath, { force: true });
+    mkdirSync(this.isPipe ? this.home : dirname(this.socketPath), { recursive: true, mode: 0o700 });
+    if (!this.isPipe) rmSync(this.socketPath, { force: true });
     this.server = createServer((s) => {
       const c = new FakeConn(this, s);
       this.conns.add(c);
@@ -134,7 +136,7 @@ export class FakeHost {
   async stop(): Promise<void> {
     this.drop();
     await new Promise<void>((r) => this.server.close(() => r()));
-    rmSync(this.socketPath, { force: true });
+    if (!this.isPipe) rmSync(this.socketPath, { force: true });
   }
 
   frames(op: string): Frame[] {
