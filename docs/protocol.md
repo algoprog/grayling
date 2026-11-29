@@ -108,8 +108,21 @@ engine       the version
 ## Bringing things in
 
 - `adopt` `{"usage"?, "judged"?, "kept"?, "settings"?, "personal"?: dir, "llama"?: dir, "venv"?: dir, "venv_gpu"?: dir,
-  "models"?: [dir]}` → `{"id", "adopted": [..]}`: what an earlier Hydor kept for itself, once, each only where the host has none:
-  folders are renamed into place (linked or copied across file systems), counts and words are merged.
+  "models"?: [dir]}` → `{"id", "adopted": [..]}`: what an earlier Hydor kept for itself, once, each only where the host has none.
+  In the order of need, and **the answer comes after the first two steps**:
+  1. `models` (the folder that holds the earlier cache's model folders): the pinned files are hard-linked (else copied) in; the small
+     model is checked at once (a few files at a time, and what was hashed before is remembered by size, time and inode in
+     `<cache>/.verified.json`); the language model's file is checked and linked in a thread of its own, and a request for it waits
+     for that instead of downloading. `personal`: copied (the weights as a second name, the rest copied) beside `<data>/personal`
+     and renamed in. `llama`: the pinned build is copied (hard links, symbolic links made again) beside its place and renamed in.
+  2. `usage`, `judged`, `kept`, `settings`: merged.
+  3. `venv`, `venv_gpu`, in the background, last: each is **moved** (renamed into place) when its Python still runs, and only when it is a
+     real folder, not a symbolic link, whose real path is inside the folder it sits in two levels up (`<data>/suggest/venv`). They are not
+     in the answer; `<data>/adopted.json` says when they are in.
+
+  Nothing else is ever taken out of the folders given: they are only read, whatever they are reached through, so that an older
+  Hydor that still runs from them goes on, and a crash in the middle leaves both sides whole (a copy is made under a temporary name
+  and renamed; the marker of a moved environment is made inside it before the rename).
 
 ## The host itself
 

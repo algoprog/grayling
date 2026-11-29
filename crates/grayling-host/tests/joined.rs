@@ -160,6 +160,8 @@ fn what_an_earlier_hydor_kept_is_adopted_once_into_the_real_stores() {
     std::fs::create_dir_all(llama.join("b1")).unwrap();
     let venv = hydor.path().join("suggest/venv");
     std::fs::create_dir_all(&venv).unwrap();
+    let models = hydor.path().join("suggest/models-cache");
+    std::fs::create_dir_all(&models).unwrap();
 
     let host = TestHost::start(h.path(), "0.1.0", quiet(), Parts::build(&paths, true)).unwrap();
     let c = client(&host.paths, "hydor");
@@ -173,7 +175,7 @@ fn what_an_earlier_hydor_kept_is_adopted_once_into_the_real_stores() {
         "personal": personal.display().to_string(),
         "llama": llama.display().to_string(),
         "venv": venv.display().to_string(),
-        "models": [hydor.path().join("suggest/models-cache").display().to_string()],
+        "models": [models.display().to_string()],
     });
     let done = |v: &Value| -> Vec<String> {
         let mut d: Vec<String> = v["adopted"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
@@ -198,13 +200,14 @@ fn what_an_earlier_hydor_kept_is_adopted_once_into_the_real_stores() {
     // The personal model moved into place (not the run's work), and what it says of itself came with it.
     assert_eq!(std::fs::read_to_string(h.path().join("personal/model.safetensors")).unwrap(), "weights");
     assert!(!h.path().join("personal/train").exists());
-    assert!(!personal.exists(), "the source goes once the copy is whole");
+    assert_eq!(std::fs::read_to_string(personal.join("model.safetensors")).unwrap(), "weights", "the source is copied from, never moved");
+    assert!(personal.join("train/job.json").exists());
     let state: Value = serde_json::from_slice(&std::fs::read(h.path().join("personal/state.json")).unwrap()).unwrap();
     assert_eq!((state["trainedAt"].clone(), state["base"].clone()), (json!(1_700_000_000_000u64), json!("oldrev")));
     assert!(!h.path().join("personal.adopting").exists());
     // llama.cpp: the pinned build's folder, whole.
     assert!(h.path().join("llama/b12498/llama-server").is_file() && h.path().join("llama/b12498/libggml.so").is_file());
-    assert!(!llama.join("b12498").exists());
+    assert!(llama.join("b12498/llama-server").is_file(), "llama.cpp is copied from, never moved");
     // Again: nothing is adopted twice, and nothing that was moved is missed (no error either).
     let r = c.request("adopt", body.clone()).unwrap();
     assert_eq!(done(&r), Vec::<String>::new(), "{r}");
@@ -247,4 +250,115 @@ fn a_personal_model_that_is_not_whole_is_refused_and_one_of_ours_is_kept() {
     assert_eq!(r["adopted"], json!([]));
     assert_eq!(std::fs::read_to_string(ours.join("config.json")).unwrap(), "ours");
     assert_eq!(std::fs::read_to_string(personal.join("config.json")).unwrap(), "theirs");
+}
+
+/// The folders an earlier Hydor kept that a live Hydor may still be using, as far as a test can make them.
+fn old_hydor(root: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let personal = root.join("suggest/personal");
+    std::fs::create_dir_all(&personal).unwrap();
+    for (f, c) in [
+        ("model.safetensors", "weights"),
+        ("config.json", "{}"),
+        ("meta.json", "{}"),
+        ("state.json", "{\"trainedAt\": 1700000000000, \"since\": 5, \"base\": \"r\", \"tokens\": 1}"),
+    ] {
+        std::fs::write(personal.join(f), c).unwrap();
+    }
+    let llama = root.join("suggest/llama");
+    std::fs::create_dir_all(llama.join("b12498")).unwrap();
+    std::fs::write(llama.join("b12498/llama-server"), "#!/bin/sh\n").unwrap();
+    (personal, llama)
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> =
+        std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_folder_reached_through_a_symbolic_link_is_never_taken_from_and_llama_is_copied() {
+    use std::os::unix::fs::symlink;
+    let h = home();
+    let paths = Paths::for_home(h.path()).unwrap();
+    // A live app's folders, and a scratch Hydor folder whose llama is a link to the live app's (the mistake that was met).
+    let live = tempfile::Builder::new().prefix("live-app-").tempdir().unwrap();
+    let (live_personal, live_llama) = old_hydor(live.path());
+    let scratch = tempfile::Builder::new().prefix("scratch-").tempdir().unwrap();
+    std::fs::create_dir_all(scratch.path().join("suggest")).unwrap();
+    symlink(&live_llama, scratch.path().join("suggest/llama")).unwrap();
+    symlink(&live_personal, scratch.path().join("suggest/personal")).unwrap();
+    let before = (names(&live_llama), names(&live_llama.join("b12498")), names(&live_personal));
+    let host = TestHost::start(h.path(), "0.1.0", quiet(), Parts::build(&paths, true)).unwrap();
+    let c = client(&host.paths, "hydor");
+    let r = c
+        .request("adopt", json!({"llama": scratch.path().join("suggest/llama").display().to_string(), "personal": scratch.path().join("suggest/personal").display().to_string()}))
+        .unwrap();
+    let mut done: Vec<&str> = r["adopted"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    done.sort();
+    assert_eq!(done, ["llama", "personal"], "{r}");
+    // What was brought in is here; what it came from is as it was, link and all.
+    assert!(h.path().join("llama/b12498/llama-server").is_file());
+    assert_eq!(std::fs::read_to_string(h.path().join("personal/model.safetensors")).unwrap(), "weights");
+    assert_eq!(before, (names(&live_llama), names(&live_llama.join("b12498")), names(&live_personal)));
+    assert!(live_llama.join("b12498/llama-server").is_file() && live_personal.join("model.safetensors").is_file());
+    assert!(std::fs::symlink_metadata(scratch.path().join("suggest/llama")).unwrap().file_type().is_symlink());
+    // Nothing of a half-made copy is left beside the places.
+    assert!(!h.path().join("personal.adopting").exists() && !h.path().join("llama/b12498.partial").exists());
+}
+
+/// A Python environment as an earlier Hydor made it, whose python takes `secs` to run (as an import of PyTorch does).
+fn fake_venv(dir: &Path, secs: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    let py = dir.join("bin/python");
+    std::fs::write(&py, format!("#!/bin/sh\nsleep {secs}\nexit 0\n")).unwrap();
+    std::fs::set_permissions(&py, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(dir.join(".packages"), grayling_fetch::pins::HYDOR_TRAIN_PACKAGES).unwrap();
+}
+
+#[test]
+fn the_python_environments_are_moved_last_in_the_background_and_only_real_folders() {
+    use std::os::unix::fs::symlink;
+    let h = home();
+    let paths = Paths::for_home(h.path()).unwrap();
+    let hydor = tempfile::Builder::new().prefix("hydor-data-").tempdir().unwrap();
+    let (personal, _llama) = old_hydor(hydor.path());
+    let venv = hydor.path().join("suggest/venv");
+    fake_venv(&venv, 2);
+    // The graphics card's one is a link to an environment that is somebody else's: it is never taken.
+    let theirs = tempfile::Builder::new().prefix("live-venv-").tempdir().unwrap();
+    fake_venv(&theirs.path().join("venv-gpu"), 0);
+    symlink(theirs.path().join("venv-gpu"), hydor.path().join("suggest/venv-gpu")).unwrap();
+    let host = TestHost::start(h.path(), "0.1.0", quiet(), Parts::build(&paths, true)).unwrap();
+    let c = client(&host.paths, "hydor");
+    let t = std::time::Instant::now();
+    let r = c
+        .request(
+            "adopt",
+            json!({"personal": personal.display().to_string(), "usage": {"total": {"shown": 2}}, "venv": venv.display().to_string(), "venv_gpu": hydor.path().join("suggest/venv-gpu").display().to_string()}),
+        )
+        .unwrap();
+    let took = t.elapsed();
+    let mut done: Vec<&str> = r["adopted"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    done.sort();
+    assert_eq!(done, ["personal", "usage"], "{r}");
+    assert!(took < Duration::from_millis(1500), "the answer does not wait for the python of the environment ({took:?})");
+    assert!(venv.exists() && !h.path().join("venv").exists(), "still where it was when the answer comes");
+    // A moment later it has moved, whole, with this version's marker.
+    for _ in 0..200 {
+        let marker = std::fs::read_to_string(h.path().join("venv/.packages")).unwrap_or_default();
+        if marker.trim() == grayling_fetch::pins::LEARN_PACKAGES && !h.path().join("venv/.packages.new").exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(h.path().join("venv/bin/python").is_file(), "moved in");
+    assert!(!venv.exists());
+    assert_eq!(std::fs::read_to_string(h.path().join("venv/.packages")).unwrap().trim(), grayling_fetch::pins::LEARN_PACKAGES);
+    assert!(!h.path().join("venv/.packages.new").exists());
+    // The link was left as it was, and so was what it points to.
+    assert!(std::fs::symlink_metadata(hydor.path().join("suggest/venv-gpu")).unwrap().file_type().is_symlink());
+    assert!(theirs.path().join("venv-gpu/bin/python").is_file() && !h.path().join("venv-gpu").exists());
 }

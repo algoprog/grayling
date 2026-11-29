@@ -1,0 +1,106 @@
+import { Icon } from '../components/icons';
+import { Button, Dot, Row } from '../components/ui';
+import { Logo } from '../components/icons';
+import { t } from '../i18n';
+import { appState, ipc } from '../ipc';
+import { quietly } from '../store';
+
+/** What the switch in System Settings looks like: a row with the app and a switch that turns on (and stays on with reduced motion). */
+function SwitchPicture({ on }: { on: boolean }) {
+  return (
+    <div class={'pic' + (on ? ' pic-on' : '')} aria-hidden="true">
+      <div class="pic-bar">
+        <span /> <span /> <span />
+      </div>
+      <div class="pic-body">
+        <div class="pic-title">{t('Accessibility')}</div>
+        <div class="pic-row">
+          <Logo size={26} />
+          <span class="pic-name">Grayling</span>
+          <span class="pic-switch">
+            <span class="pic-knob" />
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Allow() {
+  const s = appState.value!;
+  if (s.platform === 'macos') {
+    const granted = s.permission.granted;
+    return (
+      <div class="step step-allow">
+        <h1 class="step-title" tabIndex={-1}>
+          {t('Allow it to help')}
+        </h1>
+        <p class="step-lead">{t('To show a word after your cursor, Grayling has to read the text box you are in. macOS calls that Accessibility, and asks you once.')}</p>
+        <SwitchPicture on={granted} />
+        <ol class="how">
+          <li>{t('Press Allow, then Open System Settings.')}</li>
+          <li>{t('Under Privacy & Security → Accessibility, switch Grayling on.')}</li>
+        </ol>
+        <div class="allow-actions">
+          <Button kind="primary" disabled={granted} onClick={() => void quietly(ipc.askPermission())}>
+            {t('Allow…')}
+          </Button>
+          <Button disabled={granted} onClick={() => void quietly(ipc.openPermissionSettings())}>
+            {t('Open System Settings')}
+          </Button>
+        </div>
+        <div class="allow-state" role="status">
+          {granted ? (
+            <>
+              <Icon name="check" class="ok" size={18} />
+              <span>{t('Allowed. Thank you.')}</span>
+            </>
+          ) : (
+            <>
+              <Dot tone="busy" />
+              <span>{t('Waiting for the switch…')}</span>
+            </>
+          )}
+        </div>
+        <p class="step-note">{t('That is the only permission it asks for: no Input Monitoring, no Screen Recording.')}</p>
+      </div>
+    );
+  }
+  // Linux: the input source.
+  const { installed, active, detail } = s.input;
+  return (
+    <div class="step step-allow">
+      <h1 class="step-title" tabIndex={-1}>
+        {t('Add the input source')}
+      </h1>
+      <p class="step-lead">{t('On Linux, the way to help with typing is an input source. Grayling adds one: every key still passes through to your program, and it looks only at Tab, Esc and → while a word shows.')}</p>
+      <div class="card">
+        <Row label={t('The Grayling input source')} hint={detail}>
+          {installed ? (
+            <span class="value value-dot">
+              <Icon name={active ? 'check' : 'info'} class={active ? 'ok' : 'quiet-icon'} size={18} />
+              <span>{active ? t('Ready') : t('Added')}</span>
+            </span>
+          ) : (
+            <Button kind="primary" onClick={() => void quietly(ipc.setUpInputSource())}>
+              {t('Set it up')}
+            </Button>
+          )}
+        </Row>
+      </div>
+      <div class="allow-state" role="status">
+        {active ? (
+          <>
+            <Icon name="check" class="ok" size={18} />
+            <span>{t('It is on. Thank you.')}</span>
+          </>
+        ) : installed ? (
+          <>
+            <Dot tone="busy" />
+            <span>{t('Choose Grayling in your input sources: it shows up in the keyboard menu of the top bar.')}</span>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}

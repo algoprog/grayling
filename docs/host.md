@@ -34,7 +34,7 @@ the place of any one of them (`testing.rs` has them).
 | `Setup` | `setup.rs` | `ready()` is the small model whole in the cache (or `GRAYLING_MODEL_DIR`), with the personal model of `<data>/personal` and what it is learnt from (`base`); `prepare` runs the child; the waiting text says what will be downloaded (computed from the pins and what is there: about 1.1 GB, or about 0.3 GB without the language model: off, no llama.cpp for this system, or a computer under 8 GB with `auto`) |
 | `Store` | `store.rs` | the judged guesses are kept under `<published or personal>:<release revision or "local">:<SCORE_VERSION>`; the thresholds fitted for a client are those of the key in use, held to the release's own table plus the app's points |
 | `Learn` | `learn.rs` | `grayling-learn`'s `Learner`; `Learn::attach_procs` (the service's `Procs`) and `Learn::requested` (a request or a warm: the person is typing) are how the host tells it |
-| `Adopter` | `adopt.rs` | once each, only where the host has none; every move of a folder is made whole beside its place and renamed in (a crash leaves the source); `<data>/adopted.json` says what was brought in |
+| `Adopter` | `adopt.rs` | once each, only where the host has none: models and the personal model and llama.cpp first (linked or copied, never moved), then the counts, then the Python environments in the background (moved, real folders only); every copy is made whole beside its place and renamed in; `<data>/adopted.json` says what was brought in |
 | `MemoryProbe` | `memory::System` | |
 
 Rules: no text a person typed is ever logged or written, but for the learning files, which are private and deleted. `host.log` holds

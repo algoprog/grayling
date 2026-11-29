@@ -578,7 +578,8 @@ mod server_tests {
         let mut c = LlamaClient::new(&format!("http://127.0.0.1:{port}"), 2, Duration::from_secs(5)).unwrap();
         let t = Instant::now();
         assert!(matches!(c.top_logprobs(&[1]), Err(Error::LlmUnavailable(_))));
-        assert!(t.elapsed() < Duration::from_secs(2));
+        // The client's connect limit is 5 s: a refusal is at once on Linux and macOS, and after the system's own ~2 s retries on Windows.
+        assert!(t.elapsed() < Duration::from_secs(if cfg!(windows) { 5 } else { 2 }), "{:?}", t.elapsed());
     }
 
     #[test]

@@ -273,7 +273,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-mode=$(stat -c %a "$texts" 2>/dev/null)
+mode=$(stat -c %a "$texts" 2>/dev/null || stat -f %Lp "$texts" 2>/dev/null)
 sha=$(sha256sum "$texts" 2>/dev/null | cut -d' ' -f1)
 n=$(wc -l < "$texts" 2>/dev/null | tr -d ' ')
 ni=$(ps -o ni= -p $$ | tr -d ' ')
@@ -577,6 +577,19 @@ pub fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
 pub fn mode(p: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     fs::metadata(p).unwrap().permissions().mode() & 0o777
+}
+
+/// The niceness a trainer started with `nice -n 19` has: 19 more than this test process has, at most the system's largest (19 on
+/// Linux, 20 on macOS). GitHub's macOS runners run their processes at -10, so there it is 9; elsewhere it is 19.
+pub fn expected_nice() -> String {
+    let own: i64 = std::process::Command::new("ps")
+        .args(["-o", "ni=", "-p", &std::process::id().to_string()])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
+        .unwrap_or(0);
+    let largest = if cfg!(target_os = "macos") { 20 } else { 19 };
+    (own + 19).min(largest).to_string()
 }
 
 /// A fake nvidia-smi answer: the cards (csv), the driver's CUDA version, the apps on cards.

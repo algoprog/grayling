@@ -190,8 +190,11 @@ fn what_an_earlier_hydor_left_is_adopted_without_a_request_and_what_is_to_downlo
     assert_eq!(s.download_bytes(Some(Quant::Q8)), small + q8 + llama);
     assert_eq!(s.download_bytes(Some(Quant::Q4)), small + q4 + llama);
     // Nothing there: nothing taken.
-    assert!(s.adopt_models(&f.dir.path().join("nowhere")).is_empty());
-    let mut took = s.adopt_models(&hydor);
+    assert!(s.adopt_models(&f.dir.path().join("nowhere")).done.is_empty());
+    let a = s.adopt_models(&hydor);
+    assert_eq!(a.done, ["small model"], "the small model is there when the call returns; the language model is checked in the background");
+    let mut took = a.done.clone();
+    took.extend(a.later.expect("the language model's check goes on in a thread").join().unwrap());
     took.sort();
     assert_eq!(took, ["language model q8", "small model"]);
     assert!(f.server.hits().is_empty(), "nothing was asked of the server");
@@ -204,7 +207,7 @@ fn what_an_earlier_hydor_left_is_adopted_without_a_request_and_what_is_to_downlo
     assert_eq!(s.download_bytes(None), 0);
     assert_eq!(s.download_bytes(Some(Quant::Q8)), llama);
     // Again: nothing new. A release with a file that is not the pinned one is not made whole.
-    assert!(s.adopt_models(&hydor).is_empty());
+    assert!(s.adopt_models(&hydor).done.is_empty());
     let f2 = fixture("r1111111111111111");
     let bad = f2.dir.path().join("hydor-cache");
     let o2 = bad.join("hydor-suggest-49m-aaaaaaaaaaaa");
@@ -213,7 +216,7 @@ fn what_an_earlier_hydor_left_is_adopted_without_a_request_and_what_is_to_downlo
         fs::write(o2.join(&n), b).unwrap();
     }
     fs::write(o2.join("d.txt"), "xxx").unwrap();
-    assert!(f2.setup.adopt_models(&bad).is_empty());
+    assert!(f2.setup.adopt_models(&bad).done.is_empty());
     assert!(!f2.setup.ready(), "a file that differs is not taken, and the folder is not marked whole");
 }
 
@@ -318,7 +321,7 @@ fn llama_cpp_is_downloaded_and_unpacked() {
     let lines = Lines::default();
     s.prepare_llama(lines.sink(), &Cancel::new()).unwrap();
     let bin = s.llama_binary().unwrap();
-    assert_eq!(bin, f.data.join("llama").join("b1").join("llama-server"));
+    assert_eq!(bin, f.data.join("llama").join("b1").join(exe("llama-server")));
     assert!(bin.parent().unwrap().join("libx.so").exists());
     assert!(lines.has("Downloading llama.cpp: "), "{:?}", lines.all());
     assert!(lines.has("Unpacking llama.cpp"), "{:?}", lines.all());
@@ -372,13 +375,13 @@ fn a_llama_cpp_an_earlier_hydor_unpacked_is_taken() {
     let f = fixture("r1111111111111111");
     let h = f.dir.path().join("hydor-data/suggest/llama/b1");
     fs::create_dir_all(&h).unwrap();
-    fs::write(h.join("llama-server"), b"hydor's").unwrap();
+    fs::write(h.join(exe("llama-server")), b"hydor's").unwrap();
     fs::write(h.join("libx.so"), b"x").unwrap();
     let s = f.setup.clone().with_hydor_llama(Some(h.clone()));
     s.prepare_llama(|_| {}, &Cancel::new()).unwrap();
     assert!(f.server.hits().is_empty());
     assert_eq!(fs::read(s.llama_binary().unwrap()).unwrap(), b"hydor's");
-    assert!(h.join("llama-server").exists(), "Hydor's own is left");
+    assert!(h.join(exe("llama-server")).exists(), "Hydor's own is left");
 }
 
 #[test]
@@ -398,7 +401,7 @@ fn uv_is_downloaded_unpacked_and_runs() {
     let lines = Lines::default();
     s.prepare_uv(lines.sink(), &Cancel::new()).unwrap();
     let uv = s.uv().unwrap();
-    assert_eq!(uv, f.data.join("uv").join("9.9.9").join("uv"));
+    assert_eq!(uv, f.data.join("uv").join("9.9.9").join(exe("uv")));
     assert!(lines.has("Downloading uv: ") && lines.has("Unpacking uv"), "{:?}", lines.all());
     #[cfg(unix)]
     {
@@ -582,4 +585,127 @@ fn setup_can_be_shared_between_threads() {
     fn is<T: Send + Sync + Clone + 'static>() {}
     is::<Setup>();
     is::<Cancel>();
+}
+
+/// An earlier Hydor's cache folder with the small model of `rev` and the language model's Q8 file.
+fn hydor_models(f: &Fixture, rev: &str) -> PathBuf {
+    let hydor = f.dir.path().join("hydor-cache");
+    let old = hydor.join("hydor-suggest-49m-aaaaaaaaaaaa");
+    for (n, b) in small_model(rev) {
+        fs::create_dir_all(old.dir_of(&n)).unwrap();
+        fs::write(old.join(&n), b).unwrap();
+    }
+    let g = hydor.join("qwen3.5-0.8b-base-bbbbbbbbbbbb");
+    fs::create_dir_all(&g).unwrap();
+    fs::write(g.join("m-q8.gguf"), gguf_body(8)).unwrap();
+    hydor
+}
+
+#[test]
+fn what_was_hashed_once_is_not_hashed_again_unless_the_file_changes() {
+    let f = fixture("r1111111111111111");
+    let hydor = hydor_models(&f, "r1111111111111111");
+    let s = &f.setup;
+    let a = s.adopt_models(&hydor);
+    a.later.unwrap().join().unwrap();
+    assert!(s.ready() && s.gguf_path(Quant::Q8).is_some());
+    let record = f.cache.join(".verified.json");
+    assert!(record.is_file(), "the hashes are remembered in a small file of the cache");
+    assert!(fs::metadata(&record).unwrap().len() < 4096);
+    let old = hydor.join("hydor-suggest-49m-aaaaaaaaaaaa");
+    let g = hydor.join("qwen3.5-0.8b-base-bbbbbbbbbbbb/m-q8.gguf");
+    // The files are taken away from the cache (a new data folder, or an update) and brought in again: not hashed again. To show it, the
+    // source's bytes are changed in place to others of the same size with the same time: only a hash would notice, and none is taken.
+    fs::remove_dir_all(s.release_dir()).unwrap();
+    fs::remove_dir_all(s.gguf_dir()).unwrap();
+    let time = fs::metadata(old.join("a.bin")).unwrap().modified().unwrap();
+    let gtime = fs::metadata(&g).unwrap().modified().unwrap();
+    let rewrite = |p: &Path, t: std::time::SystemTime| {
+        let len = fs::metadata(p).unwrap().len() as usize;
+        let file = fs::OpenOptions::new().write(true).open(p).unwrap();
+        use std::io::Write;
+        (&file).write_all(&vec![b'Z'; len]).unwrap();
+        file.set_modified(t).unwrap();
+    };
+    rewrite(&old.join("a.bin"), time);
+    rewrite(&g, gtime);
+    let a = s.adopt_models(&hydor);
+    a.later.unwrap().join().unwrap();
+    assert!(s.ready(), "remembered by its size, its time and its inode: not looked at again");
+    assert!(s.gguf_path(Quant::Q8).is_some());
+    // A file whose time changed is hashed again, and a different one is not taken (the remembered hash is of what was there).
+    fs::remove_dir_all(s.release_dir()).unwrap();
+    fs::remove_dir_all(s.gguf_dir()).unwrap();
+    rewrite(&old.join("a.bin"), time + Duration::from_secs(5));
+    rewrite(&g, gtime + Duration::from_secs(5));
+    let a = s.adopt_models(&hydor);
+    assert!(a.done.is_empty() && !s.ready(), "a file that is not the pinned one is not taken");
+    assert!(a.later.unwrap().join().unwrap().is_empty());
+    assert!(s.gguf_path(Quant::Q8).is_none());
+    // A damaged record is no obstacle.
+    fs::write(&record, "{nonsense").unwrap();
+    assert!(fixture("r1111111111111111").setup.adopt_models(&f.dir.path().join("nowhere")).done.is_empty());
+}
+
+#[test]
+fn a_request_for_the_language_model_waits_for_its_check_instead_of_downloading_it() {
+    let f = fixture("r1111111111111111");
+    let hydor = hydor_models(&f, "r1111111111111111");
+    let s = &f.setup;
+    let a = s.adopt_models(&hydor);
+    // (Whether the thread is still at it or not, asking for the file gives the one that was adopted and asks the server for nothing.)
+    s.prepare_gguf(Quant::Q8, |_| {}, &Cancel::new()).unwrap();
+    assert!(s.gguf_path(Quant::Q8).is_some());
+    a.later.unwrap().join().unwrap();
+    assert!(f.server.hits().is_empty(), "{:?}", f.server.hits().len());
+}
+
+#[test]
+fn llama_cpp_is_copied_from_an_earlier_hydors_folder_never_moved_whatever_it_is_reached_through() {
+    let f = fixture("r1111111111111111");
+    let s = &f.setup;
+    let live = f.dir.path().join("live/suggest/llama");
+    let tag = s.pins().llama_tag.clone();
+    fs::create_dir_all(live.join(&tag)).unwrap();
+    fs::write(live.join(&tag).join(exe("llama-server")), "#!/bin/sh\n").unwrap();
+    fs::write(live.join(&tag).join("libx.so.1"), "x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("libx.so.1", live.join(&tag).join("libx.so")).unwrap();
+    fs::create_dir_all(live.join("b0")).unwrap();
+    fs::write(live.join(format!("b0/{}", exe("llama-server"))), "old").unwrap();
+    // Reached through a link, as in the scratch folder that taught this.
+    let scratch = f.dir.path().join("scratch/suggest");
+    fs::create_dir_all(&scratch).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&live, scratch.join("llama")).unwrap();
+    #[cfg(unix)]
+    let given = scratch.join("llama");
+    #[cfg(not(unix))]
+    let given = live.clone();
+    let before = (names(&live), names(&live.join(&tag)));
+    // A leftover of a crash: a half-made copy beside the place.
+    let mut partial = s.llama_folder().into_os_string();
+    partial.push(".partial");
+    fs::create_dir_all(&partial).unwrap();
+    fs::write(PathBuf::from(&partial).join(exe("llama-server")), "half").unwrap();
+    assert_eq!(s.adopt_llama(&given), Ok(true));
+    assert_eq!(fs::read_to_string(s.llama_folder().join(exe("llama-server"))).unwrap(), "#!/bin/sh\n");
+    assert!(s.llama_binary().is_some());
+    #[cfg(unix)]
+    assert_eq!(fs::read_link(s.llama_folder().join("libx.so")).unwrap(), PathBuf::from("libx.so.1"), "links inside are made again");
+    assert!(!PathBuf::from(&partial).exists());
+    assert_eq!(before, (names(&live), names(&live.join(&tag))), "what it came from is as it was");
+    #[cfg(unix)]
+    {
+        assert_eq!(ino(&s.llama_folder().join(exe("llama-server"))), ino(&live.join(&tag).join(exe("llama-server"))), "linked, not copied");
+        assert!(fs::symlink_metadata(scratch.join("llama")).unwrap().file_type().is_symlink());
+    }
+    // There is a build already: nothing is done. A folder with other builds only is nothing.
+    assert_eq!(s.adopt_llama(&given), Ok(false));
+    let g = fixture("r1111111111111111");
+    let other = g.dir.path().join("other");
+    fs::create_dir_all(other.join("b0")).unwrap();
+    fs::write(other.join(format!("b0/{}", exe("llama-server"))), "old").unwrap();
+    assert_eq!(g.setup.adopt_llama(&other), Ok(false));
+    assert!(g.setup.llama_binary().is_none());
 }

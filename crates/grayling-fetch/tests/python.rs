@@ -319,3 +319,31 @@ fn the_graphics_cards_environment_keeps_its_cuda_tag_when_taken_over() {
     hydor_venv(&g, HYDOR_TRAIN_PACKAGES, true);
     assert_eq!(q.setup.adopt_gpu_venv(&g), Ok(false), "no CUDA tag in its marker");
 }
+
+#[test]
+fn a_move_that_stopped_before_the_marker_took_its_name_is_whole_on_either_side() {
+    // After the rename, before the marker's: the marker made beforehand (inside the environment, under a name the older version does
+    // not read) is the one that counts.
+    let p = py();
+    let moved = p.data.join("venv");
+    hydor_venv(&moved, HYDOR_TRAIN_PACKAGES, true);
+    fs::write(moved.join(".packages.new"), LEARN_PACKAGES).unwrap();
+    assert!(p.setup.python_ready());
+    assert_eq!(p.marker("venv").as_deref(), Some(LEARN_PACKAGES));
+    assert!(!moved.join(".packages.new").exists());
+    // Before the rename: the source has the extra file (a crash left it); it is not what makes the folder the older version's no more.
+    let q = py();
+    let from = q.dir.path().join("hydor-data/suggest/venv");
+    hydor_venv(&from, HYDOR_TRAIN_PACKAGES, true);
+    fs::write(from.join(".packages.new"), LEARN_PACKAGES).unwrap();
+    assert_eq!(q.setup.adopt_venv(&from), Ok(true));
+    assert_eq!(q.marker("venv").as_deref(), Some(LEARN_PACKAGES));
+    assert!(!q.data.join("venv/.packages.new").exists() && !from.exists());
+    // An environment that does not run is left where it was, as it was.
+    let r = py();
+    let bad = r.dir.path().join("hydor-data/suggest/venv");
+    hydor_venv(&bad, HYDOR_TRAIN_PACKAGES, false);
+    assert_eq!(r.setup.adopt_venv(&bad), Ok(false));
+    assert_eq!(fs::read_to_string(bad.join(".packages")).unwrap(), HYDOR_TRAIN_PACKAGES);
+    assert!(!bad.join(".packages.new").exists() && !r.data.join("venv").exists());
+}

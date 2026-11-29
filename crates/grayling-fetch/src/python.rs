@@ -109,8 +109,18 @@ impl Setup {
         fs::read_to_string(dir.join(".packages")).ok().map(|s| s.trim().to_string())
     }
 
+    /// An environment that was moved in and stopped before its marker took its name: the marker made beforehand is the one (this
+    /// folder is ours, never the older version's).
+    fn promote_marker(&self, dir: &Path) {
+        let new = dir.join(".packages.new");
+        if new.is_file() {
+            let _ = fs::rename(&new, dir.join(".packages"));
+        }
+    }
+
     /// The environment for learning on the processor is there (a Python of one's own is used as it is).
     pub fn python_ready(&self) -> bool {
+        self.promote_marker(&self.venv_dir());
         if !self.python_path().exists() {
             return false;
         }
@@ -120,6 +130,7 @@ impl Setup {
     /// The graphics card's environment is there with a PyTorch build that suits `tag` (one built for an older CUDA than the driver's
     /// newest does too).
     pub fn gpu_python_ready(&self, tag: &str) -> bool {
+        self.promote_marker(&self.gpu_venv_dir());
         if !self.gpu_python_path().exists() {
             return false;
         }
@@ -314,6 +325,7 @@ impl Setup {
         if from == target || !from.is_dir() || self.python_in(&target).exists() {
             return false;
         }
+        let _ = fs::remove_file(from.join(".packages.new")); // what a crash left in the folder it was to be moved from
         let py = self.python_in(from);
         let Some(mark) = self.marker_of(from).filter(|_| py.exists()) else { return false };
         let marker = if gpu {
@@ -331,15 +343,24 @@ impl Setup {
             return false;
         }
         let _ = fs::remove_dir_all(&target); // what a stopped set-up left, with no Python in it
+        // The marker of this version is made inside the environment first (under a name the older version does not read), so that
+        // the rename is the one step that moves it: either side is whole, whenever a crash comes.
+        if fs::write(from.join(".packages.new"), &marker).is_err() {
+            return false;
+        }
         if fs::create_dir_all(target.parent().unwrap_or(self.data_dir())).is_err() || fs::rename(from, &target).is_err() {
+            let _ = fs::remove_file(from.join(".packages.new"));
             return false;
         }
         let there = self.python_in(&target);
-        if fs::write(target.join(".packages"), &marker).is_ok() && check(&there) {
+        if fs::rename(target.join(".packages.new"), target.join(".packages")).is_ok() && check(&there) {
             let _ = fs::remove_file(target.join(".building"));
             return true;
         }
-        let _ = fs::rename(&target, from);
+        let _ = fs::remove_file(target.join(".packages"));
+        if fs::rename(&target, from).is_ok() {
+            let _ = fs::remove_file(from.join(".packages.new"));
+        }
         false
     }
 }

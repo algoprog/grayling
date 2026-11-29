@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::path::Path;
 use std::sync::{Arc, Barrier, Mutex};
 use std::time::{Duration, Instant};
 
@@ -438,7 +439,9 @@ fn a_program_that_cannot_start_is_an_error_not_a_wait() {
     assert!(t0.elapsed() < Duration::from_secs(2));
     // And one that starts and fails: its exit code is the error, at once.
     let mut o = opts(&paths, "t");
-    o.program = Some("/bin/false".into());
+    // `false` is /bin/false on Linux and /usr/bin/false on macOS.
+    let false_program = ["/bin/false", "/usr/bin/false"].into_iter().find(|p| Path::new(p).exists()).expect("a false program");
+    o.program = Some(false_program.into());
     let t0 = Instant::now();
     let e = Client::connect_or_start(&o, |_| {}).err().unwrap();
     assert!(e.to_string().contains("could not start"), "{e}");

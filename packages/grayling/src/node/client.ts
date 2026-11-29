@@ -4,7 +4,7 @@ import type { SuggestJudged, SuggestResponse, SuggestSettings } from '../index.j
 import { Conn, openSocket, spawnHost } from './connection.js';
 import { GraylingError, messageOf } from './errors.js';
 import { paths, type GraylingPaths } from './paths.js';
-import { findProgram, programVersion } from './program.js';
+import { findProgram, installProgram, programVersion, type InstallOptions } from './program.js';
 import { outcomeFromWire, suggestToWire } from './suggest.js';
 import {
   GRAYLING_SETTING_DEFAULTS,
@@ -88,6 +88,13 @@ export interface ConnectOptions {
   appDir?: string;
   /** Waits (for tests). */
   timeouts?: Partial<Timeouts>;
+  /**
+   * When no program is found (and none is given): connect to an engine that already runs (another program started it) and get the
+   * program in the background, so that this client can start one when that engine ends (`setProgram`); with no engine running,
+   * get the program first, then start it. `progress` hears the download (also in the background). A download that fails leaves the
+   * client as it is (`programError` says why, and it reconnects to an engine as before). Only with `connect()`.
+   */
+  install?: boolean | Pick<InstallOptions, 'progress' | 'signal' | 'baseUrl' | 'manifest' | 'target'>;
 }
 
 export interface SuggestCallOptions {
@@ -125,9 +132,9 @@ export class Grayling {
   readonly paths: GraylingPaths;
   private readonly t: Timeouts;
   private readonly env: NodeJS.ProcessEnv;
-  private readonly program: string | null;
+  private program: string | null;
   private readonly canStart: boolean;
-  private readonly engine: string;
+  private engine: string;
   private readonly hello: Wire;
 
   private conn: Conn | null = null;
@@ -148,6 +155,8 @@ export class Grayling {
   private provideTimer: NodeJS.Timeout | undefined;
   /** Lines the host sent that were not JSON (a count, for people who look). */
   garbage = 0;
+  /** Why the program could not be had in the background (`connect`'s `install`), when it could not. */
+  programError: Error | undefined;
 
   /** @internal Use `connect()`. */
   constructor(o: ConnectOptions = {}) {
@@ -176,6 +185,24 @@ export class Grayling {
   /** @internal */
   async open(): Promise<void> {
     this.up(await this.openConn());
+  }
+
+  /** Whether this client has a program to start the engine with. */
+  get hasProgram(): boolean {
+    return !!this.program;
+  }
+
+  /**
+   * Gives the client the program to start the engine with, when it had none (what `installProgram` made): from now on it starts an
+   * engine when none answers, and hands an older one over to its own, as a client that had a program from the start does. (Not for a
+   * client made with `start: false`.)
+   */
+  setProgram(program: string): void {
+    if (!this.canStart) return;
+    this.program = program;
+    const forced = this.env.GRAYLING_TEST_VERSION || undefined;
+    this.engine = forced ?? programVersion(program, this.env) ?? packageVersion();
+    this.hello.engine = this.engine;
   }
 
   /** The host's pid, version and protocol, from hello; null while there is no connection. */
@@ -315,6 +342,8 @@ export class Grayling {
     this.watched = '';
     this.providedKey = '';
     this.emit('disconnect', { reason: conn.reason });
+    // Whoever watches the state is told at once that there is none to ask (and the real one comes with the reconnect).
+    if (!this.closing && this.has('state')) this.emit('state', unavailableState(this.lastState, `The engine host is not reachable (${conn.reason})`));
     if (!this.closing) void this.reconnect();
   }
 
@@ -502,7 +531,10 @@ export class Grayling {
     try {
       return this.remember(stateFromWire(await this.call('state')));
     } catch (e) {
-      if (isDown(e)) return unavailableState(this.lastState, e instanceof GraylingError ? e.message : messageOf(e));
+      if (isDown(e)) {
+        const why = e instanceof GraylingError ? e.message : messageOf(e);
+        return unavailableState(this.lastState, /not reachable/.test(why) ? why : `The engine host is not reachable (${why})`);
+      }
       throw e;
     }
   }
@@ -685,7 +717,26 @@ async function writeTexts(file: string, lines: Iterable<TextLine> | AsyncIterabl
 /** Connects to the engine host, starting the `grayling` program when none answers. Rejects when it cannot (`GraylingError`). */
 export async function connect(o: ConnectOptions = {}): Promise<Grayling> {
   const g = new Grayling(o);
-  await g.open();
+  if (!o.install || g.hasProgram || o.start === false || o.program === null) {
+    await g.open();
+    return g;
+  }
+  const opts = o.install === true ? {} : o.install;
+  const install = () => installProgram({ ...opts, env: o.env, home: o.home });
+  try {
+    await g.open();
+  } catch (e) {
+    if (!(e instanceof GraylingError) || e.code !== 'no-program') throw e;
+    // No engine runs: the program first, then an engine of this client's own.
+    g.setProgram(await install());
+    await g.open();
+    return g;
+  }
+  // An engine runs already and answered: the program comes meanwhile, for the day that engine ends.
+  void install().then(
+    (program) => g.setProgram(program),
+    (e) => void (g.programError = e instanceof Error ? e : new Error(String(e))),
+  );
   return g;
 }
 
