@@ -552,7 +552,7 @@ impl Renderer {
                 color([230, 237, 243], 1.0),
                 color([255, 255, 255], 0.06),
                 color([255, 255, 255], 0.24),
-                color([0, 0, 0], 0.07),
+                color([0, 0, 0], 0.028),
             )
         } else {
             (
@@ -561,7 +561,7 @@ impl Renderer {
                 color([31, 35, 40], 1.0),
                 color([246, 248, 250], 1.0),
                 color([0, 0, 0], 0.18),
-                color([0, 0, 0], 0.05),
+                color([0, 0, 0], 0.016),
             )
         };
         let dim = |c: D2D1_COLOR_F, k: f32| D2D1_COLOR_F { a: c.a * k, ..c };

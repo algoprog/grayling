@@ -260,6 +260,8 @@ function Find-Window([scriptblock]$Pred, [double]$Sec = 20) {
 # The runner's own console (the terminal this script runs in) must not hold the focus: everything is minimised first, and again before
 # a program is brought to the front.
 function Clear-Desktop([bool]$All = $false) {
+    # Windows 11 asks Notepad's user to sign in with a Microsoft account (a WWAHost window that takes the focus): it is closed.
+    Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     if ($All) { try { (New-Object -ComObject Shell.Application).MinimizeAll() } catch { } }
     foreach ($w in [Win]::Windows()) {
         $p = $w.Split('|', 4)
