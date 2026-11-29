@@ -1,0 +1,20 @@
+[package]
+name = "grayling-typing"
+description = "One text box's word suggestions: when to ask, what shows, what typing and Tab do to it, and the words typed wrong. No threads, no I/O, no clock."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords = ["autocomplete", "typing", "suggestions", "accessibility"]
+categories = ["text-processing", "accessibility"]
+readme = "README.md"
+
+[dependencies]
+serde.workspace = true
+unicode-general-category = "1.1"
+
+[dev-dependencies]
+serde_json.workspace = true
