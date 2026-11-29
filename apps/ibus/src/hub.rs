@@ -268,24 +268,23 @@ pub fn preedit_of(word: &str, next: &str, hint: bool) -> (String, Vec<Attr>) {
     (format!("{word}{next}"), attrs)
 }
 
-/// The text of the chip of a word typed wrong: the key, then the word.
-pub fn chip_text(accept: Accept, word: &str) -> String {
+/// The key that takes a word, as the popups say it.
+fn key_name(accept: Accept) -> &'static str {
     match accept {
-        Accept::Tab => format!("Tab ⇥ {word}"),
-        Accept::Right => format!("→ {word}"),
-        Accept::CtrlSpace => format!("Ctrl+Space {word}"),
-    }
-}
-
-/// The text of a suggestion shown in the popup: the whole word (and the next one), then the key that takes it. It is not the chip of a word typed wrong (the key first, then
-/// the word that replaces it).
-pub fn suggestion_text(accept: Accept, whole: &str, next: &str) -> String {
-    let key = match accept {
         Accept::Tab => "Tab",
         Accept::Right => "→",
         Accept::CtrlSpace => "Ctrl+Space",
-    };
-    format!("{whole}{next}  ⇥ {key}")
+    }
+}
+
+/// The text of the chip of a word typed wrong: the word as typed, the right one, then the key that puts it in.
+pub fn chip_text(accept: Accept, typed: &str, word: &str) -> String {
+    format!("{typed} → {word}  ⇥ {}", key_name(accept))
+}
+
+/// The text of a suggestion shown in the popup: the whole word (and the next one), then the key that takes it.
+pub fn suggestion_text(accept: Accept, whole: &str, next: &str) -> String {
+    format!("{whole}{next}  ⇥ {}", key_name(accept))
 }
 
 /// The character a key press types, when it types one (`None`: a modifier, an arrow, Backspace, a dead key…). Letters of every script count.
@@ -1211,7 +1210,7 @@ impl System for IbusSystem {
         let fixes = !e.blind && content::fixes_allowed(&client);
         let mut grey_rest = None;
         let want_aux = match (&v.chip, current && !quiet && fixes) {
-            (Some(c), true) if c.tab => Some(chip_text(accept, &c.word)),
+            (Some(c), true) if c.tab => Some(chip_text(accept, &c.typed, &c.word)),
             _ => match (&v.grey, popup && current && !quiet) {
                 (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => {
                     let before =
@@ -1804,7 +1803,7 @@ mod tests {
             grey: Some(GreyText { word: "x".into(), next: "".into(), mid: false }),
             ..Shown::default()
         });
-        assert_eq!(t.outs(), [Out::Aux("Tab ⇥ definitely".into())]);
+        assert_eq!(t.outs(), [Out::Aux("definately → definitely  ⇥ Tab".into())]);
     }
 
     #[test]
@@ -1816,12 +1815,12 @@ mod tests {
         let id = t.sys.read().unwrap().id;
         let chip = |tab| Chip { span: Span { start: 2, end: 12 }, typed: "definately".into(), word: "definitely".into(), tab };
         t.sys.show(&Shown { box_id: id, chip: Some(chip(true)), ..Shown::default() });
-        assert_eq!(t.outs(), [Out::Aux("Tab ⇥ definitely".into())]);
+        assert_eq!(t.outs(), [Out::Aux("definately → definitely  ⇥ Tab".into())]);
         // A chip that Tab does not take has nothing to say.
         t.sys.show(&Shown { box_id: id, chip: Some(chip(false)), ..Shown::default() });
         assert_eq!(t.outs(), [Out::HideAux]);
-        assert_eq!(chip_text(Accept::Right, "x"), "→ x");
-        assert_eq!(chip_text(Accept::CtrlSpace, "x"), "Ctrl+Space x");
+        assert_eq!(chip_text(Accept::Right, "teh", "the"), "teh → the  ⇥ →");
+        assert_eq!(chip_text(Accept::CtrlSpace, "teh", "the"), "teh → the  ⇥ Ctrl+Space");
     }
 
     #[test]

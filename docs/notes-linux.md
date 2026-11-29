@@ -212,7 +212,7 @@ toolkit, which underlines it in the colour of the text: GTK 4, GTK 3, Firefox, C
 nothing there (Fedora 43 looks the same as Ubuntu 24.04). So **the grey word reads as the person's own text** (pictures `side-by-side-*.png`, left), which is what the next section decides.
 
 **The two ways, side by side, and the choice.** `GRAYLING_IBUS_SUGGEST=preedit|aux` (an environment variable for these tests, not a setting) forces one; without it the engine decides (`hub::Suggest::popup`):
-the **suggestion goes to the Shell's candidate popup** (the auxiliary text: the whole word and the next one, then the key: `questions about ⇥ Tab`, under the caret, like the typo's `Tab ⇥ world`)
+the **suggestion goes to the Shell's candidate popup** (the auxiliary text: the whole word and the next one, then the key: `questions about ⇥ Tab`, under the caret, like the typo's `wrold → world ⇥ Tab`)
 when the client is `gnome-shell`, or the program takes no pre-edit at all (what the capabilities say); everywhere else it is the pre-edit as before. Why the popup:
 
 1. In the picture the pre-edit is the person's text with an underline: a person cannot tell a suggestion from what they typed, and Tab after text that looks typed is a surprise. The popup is read as a suggestion at once and says the key.

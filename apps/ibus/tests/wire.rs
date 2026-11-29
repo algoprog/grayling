@@ -80,7 +80,7 @@ fn what_the_hub_makes_of_a_suggestion_is_what_the_golden_says() {
     let (_, attrs) = preedit_of("tions", " next", true);
     assert_eq!(attrs.len(), 3);
     assert_eq!(attrs[2], Attr { kind: wire::ATTR_HINT, value: wire::PREEDIT_PREDICTION, start: 0, end: 10 });
-    assert_eq!(chip_text(grayling_app::settings::Accept::Tab, "definitely"), "Tab ⇥ definitely");
+    assert_eq!(chip_text(grayling_app::settings::Accept::Tab, "definately", "definitely"), "definately → definitely  ⇥ Tab");
 }
 
 #[test]

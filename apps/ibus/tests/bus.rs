@@ -159,7 +159,7 @@ fn a_typo_is_fixed_with_the_right_characters_also_after_emoji_and_combining_lett
             r.type_str(&e, "", 0).await;
             let ok = r.until(&e, 3000, |r| r.prog.aux.is_some()).await;
             assert!(ok, "the chip shows for {before:?}: {:?}", r.seen);
-            assert_eq!(r.prog.aux.as_deref(), Some("Tab ⇥ definitely"));
+            assert_eq!(r.prog.aux.as_deref(), Some("definately → definitely  ⇥ Tab"));
             assert!(r.process_key(&e, KEY_TAB, 23, 0).await);
             r.settle(&e, 200).await;
             assert_eq!(r.prog.text(), before.replace("definately", "definitely"), "{:?}", r.seen);
