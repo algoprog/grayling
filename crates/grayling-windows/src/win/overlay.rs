@@ -9,7 +9,7 @@
 //! The loop's thread hands over a [`Frame`] (the newest replaces one that was not drawn yet) and a message wakes this thread.
 
 use crate::diag::{Diag, Problem};
-use crate::layout::{self, NEXT_DIM, diff_parts, grey_span, grey_top, scale_of, underline};
+use crate::layout::{self, NEXT_DIM, grey_span, grey_top, scale_of, underline};
 use crate::win::com::{hr, wide};
 use grayling_app::system::{Font, Rect};
 use std::ffi::c_void;
@@ -19,11 +19,14 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT};
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT,
+};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
-    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory, ID2D1SolidColorBrush,
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_DOT, D2D1_DRAW_TEXT_OPTIONS_NONE,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_LINE_JOIN_MITER, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
+    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
@@ -64,17 +67,31 @@ pub struct GreyDraw {
     pub rtl: bool,
 }
 
-/// A chip: a word with the letters that differ from what was typed in strong type, and the key that takes it.
+/// Where a chip goes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Where {
+    /// Over a word or the caret, its left edge on the anchor's (under it when there is no room above).
+    Over(Rect),
+    /// The program did not say where the caret is: under the box's bottom-left corner (above its top-left when there is no room).
+    Box(Rect),
+}
+
+/// A chip (Hydor's): an opaque rounded body with a hairline border and a soft shadow; for a word typed wrong a 3 DIP amber bar at the
+/// left; then the word (13 DIP; the letters that changed semibold; what is left of a suggested word dim), then the key cap (dim when Tab
+/// is not this chip's).
 #[derive(Clone, PartialEq)]
 pub struct ChipDraw {
-    pub typed: String,
-    pub word: String,
-    /// "Tab" (or the key set in the settings), shown as a key cap.
+    pub bar: bool,
+    /// The word: the letters shared with what was typed, the ones that changed (semibold), and what follows them.
+    pub pre: String,
+    pub strong: String,
+    pub post: String,
+    /// What is left of a suggested word, drawn dim after the rest.
+    pub rest: String,
+    /// "Tab" (or the key set in the settings), as a key cap.
     pub cap: Option<String>,
-    /// What the chip points at: the word, or the caret.
-    pub anchor: Rect,
-    /// A suggestion of the middle of a text: the whole word is strong-free (no diff).
-    pub plain: bool,
+    pub cap_dim: bool,
+    pub at: Where,
 }
 
 #[derive(Clone, PartialEq, Default)]
@@ -193,13 +210,14 @@ struct Surface {
 }
 
 impl Surface {
-    fn new(inst: HINSTANCE, class: &[u16]) -> Result<Surface, windows::core::Error> {
+    fn new(inst: HINSTANCE, class: &[u16], title: &str) -> Result<Surface, windows::core::Error> {
+        let title = wide(title);
         // SAFETY: window and DC creation with valid arguments; each is released in Drop.
         unsafe {
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
                 PCWSTR(class.as_ptr()),
-                PCWSTR::null(),
+                PCWSTR(title.as_ptr()),
                 WS_POPUP,
                 0,
                 0,
@@ -501,68 +519,161 @@ impl Renderer {
     }
 
     fn draw_chip(&mut self, c: &ChipDraw, dark: bool) -> Option<Rect> {
-        let (work, dpi) = monitor_at(c.anchor.x + c.anchor.w / 2.0, c.anchor.y + c.anchor.h / 2.0);
+        let probe = match c.at {
+            Where::Over(r) | Where::Box(r) => r,
+        };
+        let (work, dpi) = monitor_at(probe.x + probe.w / 2.0, probe.y + probe.h / 2.0);
         let s = scale_of(dpi);
         let px = 13.0 * s;
-        let (pre, mid, post) = if c.plain { (c.word.clone(), String::new(), String::new()) } else { diff_parts(&c.typed, &c.word) };
-        let all = format!("{pre}{mid}{post}");
-        let a = pre.encode_utf16().count();
-        let b = a + mid.encode_utf16().count();
+        let all = format!("{}{}{}{}", c.pre, c.strong, c.post, c.rest);
+        let (a, b) = (c.pre.encode_utf16().count(), c.pre.encode_utf16().count() + c.strong.encode_utf16().count());
         let word = self.text(&all, "Segoe UI", px, (b > a).then_some((a, b)), false)?;
+        let rest_from = all.encode_utf16().count() - c.rest.encode_utf16().count();
+        let rest_len = c.rest.encode_utf16().count();
         let cap = match &c.cap {
-            Some(k) => Some(self.text(k, "Segoe UI", px * 0.8, None, false)?),
+            Some(k) => Some(self.text(k, "Segoe UI", 11.0 * s, None, false)?),
             None => None,
         };
-        let (pad_x, pad_y, gap) = (9.0 * s, 5.0 * s, 8.0 * s);
-        let cap_box = cap.as_ref().map(|k| (k.w + 10.0 * s, k.h + 3.0 * s));
-        let inner_h = word.h.max(cap_box.map_or(0.0, |c| c.1));
-        let (cw, ch) = (pad_x * 2.0 + word.w + cap_box.map_or(0.0, |c| gap + c.0), pad_y * 2.0 + inner_h);
-        let (ox, oy) = geom_origin(&c.anchor, (cw + 2.0, ch + 2.0), &work);
-        let (w, h) = (cw.ceil() as i32 + 2, ch.ceil() as i32 + 2);
-        let (bg, border, fg, cap_bg) = if dark {
-            (color([44, 44, 48], 0.96), color([255, 255, 255], 0.22), color([240, 240, 240], 1.0), color([255, 255, 255], 0.16))
-        } else {
-            (color([252, 252, 253], 0.97), color([0, 0, 0], 0.22), color([28, 28, 30], 1.0), color([0, 0, 0], 0.08))
+        // Sizes (DIP times the scale): a 28 high body, 8 corners, 3 for the bar, the cap 18 high.
+        let (height, radius, bar_w, pad_l, pad_r, gap, cap_h) = (28.0 * s, 8.0 * s, 3.0 * s, 10.0 * s, 8.0 * s, 8.0 * s, 18.0 * s);
+        let left = if c.bar { bar_w + pad_l - 1.0 * s } else { pad_l };
+        let cap_w = cap.as_ref().map(|k| k.w + 12.0 * s);
+        let body_w = left + word.w + cap_w.map_or(0.0, |w| gap + w) + pad_r;
+        let margin = (10.0 * s).ceil();
+        let (ox, oy) = match c.at {
+            Where::Over(r) => crate::geom::chip_origin_over(&r, (body_w, height), &work),
+            Where::Box(r) => crate::geom::chip_origin_box(&r, (body_w, height), &work),
         };
-        let ok = self.paint(1, ox.round() as i32, oy.round() as i32, w, h, |rt| {
-            // SAFETY: COM calls on the render target inside BeginDraw/EndDraw, with brushes and layouts we hold.
+        let (w, h) = ((body_w + 2.0 * margin).ceil() as i32 + 1, (height + 2.0 * margin).ceil() as i32 + 1);
+        let (bg, border, fg, cap_bg, cap_border, shadow) = if dark {
+            (
+                color([34, 38, 43], 1.0),
+                color([255, 255, 255], 0.14),
+                color([230, 237, 243], 1.0),
+                color([255, 255, 255], 0.06),
+                color([255, 255, 255], 0.24),
+                color([0, 0, 0], 0.028),
+            )
+        } else {
+            (
+                color([255, 255, 255], 1.0),
+                color([0, 0, 0], 0.12),
+                color([31, 35, 40], 1.0),
+                color([246, 248, 250], 1.0),
+                color([0, 0, 0], 0.18),
+                color([0, 0, 0], 0.016),
+            )
+        };
+        let dim = |c: D2D1_COLOR_F, k: f32| D2D1_COLOR_F { a: c.a * k, ..c };
+        let amber = color([240, 180, 41], 1.0);
+        let d2d = self.d2d.clone();
+        let (cx, cy) = (margin, margin);
+        let ok = self.paint(1, (ox - margin).round() as i32, (oy - margin).round() as i32, w, h, |rt| {
+            // SAFETY: COM calls on the render target inside BeginDraw/EndDraw, with brushes, geometry and layouts we hold.
             unsafe {
-                let (Ok(bgb), Ok(bob), Ok(fgb), Ok(cpb)) = (
+                let (Ok(bgb), Ok(bob), Ok(fgb), Ok(cpb), Ok(cbb), Ok(shb), Ok(amb)) = (
                     rt.CreateSolidColorBrush(&bg, None),
                     rt.CreateSolidColorBrush(&border, None),
                     rt.CreateSolidColorBrush(&fg, None),
                     rt.CreateSolidColorBrush(&cap_bg, None),
+                    rt.CreateSolidColorBrush(&cap_border, None),
+                    rt.CreateSolidColorBrush(&shadow, None),
+                    rt.CreateSolidColorBrush(&amber, None),
                 ) else {
                     return;
                 };
-                let body =
-                    D2D1_ROUNDED_RECT { rect: rect_f(1.0, 1.0, 1.0 + cw, 1.0 + ch), radiusX: (7.0 * s) as f32, radiusY: (7.0 * s) as f32 };
+                let rr = |grow: f64, dy: f64| D2D1_ROUNDED_RECT {
+                    rect: rect_f(cx - grow, cy - grow + dy, cx + body_w + grow, cy + height + grow + dy),
+                    radiusX: (radius + grow) as f32,
+                    radiusY: (radius + grow) as f32,
+                };
+                // A soft shadow: layers of the body grown a little each, lower than the body.
+                for i in (1..=8).rev() {
+                    rt.FillRoundedRectangle(&rr(f64::from(i) * 0.9 * s, 2.0 * s), &shb);
+                }
+                let body = rr(0.0, 0.0);
                 rt.FillRoundedRectangle(&body, &bgb);
-                rt.DrawRoundedRectangle(&body, &bob, 1.0, None);
+                if c.bar {
+                    // The bar: the left 3 DIP of the body, with the body's rounded corners (a polygon along the arcs).
+                    let r = radius;
+                    let dx = bar_w;
+                    let yc = (r * r - (r - dx) * (r - dx)).max(0.0).sqrt();
+                    let mut pts: Vec<windows_numerics::Vector2> = Vec::new();
+                    let v = |x: f64, y: f64| windows_numerics::Vector2 { X: (cx + x) as f32, Y: (cy + y) as f32 };
+                    let steps = 8;
+                    let a0 = ((r - dx) / r).acos(); // the angle where the arc is at x = dx
+                    // upper arc from (dx, r - yc) round to (0, r), then the lower arc to (dx, height - r + yc)
+                    for i in 0..=steps {
+                        let t = a0 + (std::f64::consts::FRAC_PI_2 - a0) * f64::from(i) / f64::from(steps);
+                        pts.push(v(r - r * t.sin(), r - r * t.cos()));
+                    }
+                    for i in 0..=steps {
+                        let t = std::f64::consts::FRAC_PI_2 - (std::f64::consts::FRAC_PI_2 - a0) * f64::from(i) / f64::from(steps);
+                        pts.push(v(r - r * t.sin(), height - r + r * t.cos()));
+                    }
+                    let _ = yc;
+                    if let Ok(path) = d2d.CreatePathGeometry()
+                        && let Ok(sink) = path.Open()
+                    {
+                        sink.BeginFigure(pts[0], D2D1_FIGURE_BEGIN_FILLED);
+                        sink.AddLines(&pts[1..]);
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        let _ = sink.Close();
+                        rt.FillGeometry(&path, &amb, None::<&ID2D1Brush>);
+                    }
+                }
+                // The hairline border, half a pixel in so that it is one pixel wide.
+                let edge = D2D1_ROUNDED_RECT {
+                    rect: rect_f(cx + 0.5, cy + 0.5, cx + body_w - 0.5, cy + height - 0.5),
+                    radiusX: (radius - 0.5) as f32,
+                    radiusY: (radius - 0.5) as f32,
+                };
+                rt.DrawRoundedRectangle(&edge, &bob, 1.0, None);
+                // The word; what is left of a suggestion dim.
+                if rest_len > 0
+                    && let Ok(dimb) = rt.CreateSolidColorBrush(&dim(fg, 0.5), None)
+                    && let Ok(u) = dimb.cast::<IUnknown>()
+                {
+                    let _ =
+                        word.layout.SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: rest_from as u32, length: rest_len as u32 });
+                }
                 rt.DrawTextLayout(
-                    windows_numerics::Vector2 { X: (1.0 + pad_x) as f32, Y: (1.0 + (ch - word.h) / 2.0) as f32 },
+                    windows_numerics::Vector2 { X: (cx + left) as f32, Y: (cy + (height - word.h) / 2.0) as f32 },
                     &word.layout,
                     &fgb,
                     D2D1_DRAW_TEXT_OPTIONS_NONE,
                 );
-                if let (Some(k), Some((kw, kh))) = (&cap, cap_box) {
-                    let kx = 1.0 + pad_x + word.w + gap;
-                    let ky = 1.0 + (ch - kh) / 2.0;
-                    let r =
-                        D2D1_ROUNDED_RECT { rect: rect_f(kx, ky, kx + kw, ky + kh), radiusX: (4.0 * s) as f32, radiusY: (4.0 * s) as f32 };
-                    rt.FillRoundedRectangle(&r, &cpb);
-                    rt.DrawTextLayout(
-                        windows_numerics::Vector2 { X: (kx + 5.0 * s) as f32, Y: (ky + 1.5 * s) as f32 },
-                        &k.layout,
-                        &fgb,
-                        D2D1_DRAW_TEXT_OPTIONS_NONE,
-                    );
+                if let (Some(k), Some(kw)) = (&cap, cap_w) {
+                    let kx = cx + left + word.w + gap;
+                    let ky = cy + (height - cap_h) / 2.0;
+                    let kr = D2D1_ROUNDED_RECT {
+                        rect: rect_f(kx, ky, kx + kw, ky + cap_h),
+                        radiusX: (4.0 * s) as f32,
+                        radiusY: (4.0 * s) as f32,
+                    };
+                    let k_alpha = if c.cap_dim { 0.5 } else { 1.0 };
+                    if let (Ok(f1), Ok(f2), Ok(f3)) = (
+                        rt.CreateSolidColorBrush(&dim(cap_bg, k_alpha), None),
+                        rt.CreateSolidColorBrush(&dim(cap_border, k_alpha), None),
+                        rt.CreateSolidColorBrush(&dim(fg, if c.cap_dim { 0.45 } else { 0.7 }), None),
+                    ) {
+                        rt.FillRoundedRectangle(&kr, &f1);
+                        rt.DrawRoundedRectangle(&kr, &f2, 1.0, None);
+                        rt.DrawTextLayout(
+                            windows_numerics::Vector2 { X: (kx + (kw - k.w) / 2.0) as f32, Y: (ky + (cap_h - k.h) / 2.0) as f32 },
+                            &k.layout,
+                            &f3,
+                            D2D1_DRAW_TEXT_OPTIONS_NONE,
+                        );
+                    }
+                    let _ = (&cpb, &cbb);
                 }
             }
         });
-        ok.then(|| Rect::new(ox.round(), oy.round(), f64::from(w), f64::from(h)))
+        ok.then(|| Rect::new((ox - margin).round(), (oy - margin).round(), f64::from(w), f64::from(h)))
     }
 
+    /// The marks under words typed wrong: an amber dotted line, 2 DIP.
     fn draw_marks(&mut self, marks: &[Rect]) -> Option<Rect> {
         let (_, dpi) = monitor_at(marks[0].x, marks[0].y);
         let s = scale_of(dpi);
@@ -574,12 +685,33 @@ impl Renderer {
         if w > 4000 || h > 4000 {
             return None;
         }
-        let red = color([226, 64, 64], 0.95);
+        let amber = color([240, 180, 41], 1.0);
+        let d2d = self.d2d.clone();
         let ok = self.paint(2, x as i32, y as i32, w, h, |rt| {
             // SAFETY: COM calls on the render target inside BeginDraw/EndDraw.
             unsafe {
-                let Ok(brush) = rt.CreateSolidColorBrush(&red, None) else { return };
-                draw_squiggles(rt, &brush, &lines, (x, y), s);
+                let Ok(brush) = rt.CreateSolidColorBrush(&amber, None) else { return };
+                let props = D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    dashCap: D2D1_CAP_STYLE_ROUND,
+                    lineJoin: D2D1_LINE_JOIN_MITER,
+                    miterLimit: 10.0,
+                    dashStyle: D2D1_DASH_STYLE_DOT,
+                    dashOffset: 0.0,
+                };
+                let style = d2d.CreateStrokeStyle(&props, None).ok();
+                for r in &lines {
+                    let yy = (r.y - y + r.h / 2.0) as f32;
+                    let (x0, x1) = ((r.x - x) as f32, (r.x - x + r.w) as f32);
+                    rt.DrawLine(
+                        windows_numerics::Vector2 { X: x0, Y: yy },
+                        windows_numerics::Vector2 { X: x1, Y: yy },
+                        &brush,
+                        (2.0 * s) as f32,
+                        style.as_ref(),
+                    );
+                }
             }
         });
         ok.then(|| Rect::new(x, y, f64::from(w), f64::from(h)))
@@ -608,40 +740,6 @@ impl Renderer {
         }
         *self.placed.lock().unwrap_or_else(|p| p.into_inner()) = placed;
     }
-}
-
-/// A zigzag under each line.
-///
-/// # Safety
-/// Must be called between `BeginDraw` and `EndDraw` of `rt`.
-unsafe fn draw_squiggles(rt: &ID2D1DCRenderTarget, brush: &ID2D1SolidColorBrush, lines: &[Rect], origin: (f64, f64), s: f64) {
-    let step = 3.0 * s;
-    let amp = 1.5 * s;
-    for r in lines {
-        let (x0, y0) = (r.x - origin.0, r.y - origin.1 + r.h / 2.0);
-        let mut x = x0;
-        let mut up = true;
-        while x < x0 + r.w {
-            let nx = (x + step).min(x0 + r.w);
-            let (ya, yb) = if up { (y0 + amp, y0 - amp) } else { (y0 - amp, y0 + amp) };
-            // SAFETY: the caller is inside BeginDraw/EndDraw.
-            unsafe {
-                rt.DrawLine(
-                    windows_numerics::Vector2 { X: x as f32, Y: ya as f32 },
-                    windows_numerics::Vector2 { X: nx as f32, Y: yb as f32 },
-                    brush,
-                    (1.2 * s) as f32,
-                    None,
-                );
-            }
-            x = nx;
-            up = !up;
-        }
-    }
-}
-
-fn geom_origin(anchor: &Rect, size: (f64, f64), work: &Rect) -> (f64, f64) {
-    crate::geom::chip_origin(anchor, size, work)
 }
 
 /// The work area of the monitor at a point, and its DPI.
@@ -703,8 +801,11 @@ fn run(
                 return;
             }
         };
-        let mk = || Surface::new(inst, &class);
-        let (grey, chip, marks) = match (mk(), mk(), mk()) {
+        let (grey, chip, marks) = match (
+            Surface::new(inst, &class, "grayling-grey"),
+            Surface::new(inst, &class, "grayling-chip"),
+            Surface::new(inst, &class, "grayling-marks"),
+        ) {
             (Ok(a), Ok(b), Ok(c)) => (a, b, c),
             (Err(e), ..) | (_, Err(e), _) | (_, _, Err(e)) => {
                 diag.problem(Problem::Overlay { what: "window", code: e.code().0 });
@@ -725,14 +826,20 @@ fn run(
         };
         let _ = ready.send(Ok(()));
         let mut m = MSG::default();
+        let mut last: Option<Frame> = None;
         while GetMessageW(&mut m, None, 0, 0).0 > 0 {
             if m.message == WM_FRAME {
                 // The newest frame wins; frames that were not drawn are dropped.
                 let frame = slot.lock().unwrap_or_else(|p| p.into_inner()).take();
+                // A frame that is the one on the screen is not drawn again (the loop says the same thing every 100 ms while a caret is
+                // watched): a draw is a Direct2D pass and an UpdateLayeredWindow.
                 if let Some(f) = frame
-                    && catch_unwind(AssertUnwindSafe(|| r.apply(&f))).is_err()
+                    && last.as_ref() != Some(&f)
                 {
-                    diag.fact("overlay drawing panicked (ignored)");
+                    if catch_unwind(AssertUnwindSafe(|| r.apply(&f))).is_err() {
+                        diag.fact("overlay drawing panicked (ignored)");
+                    }
+                    last = Some(f);
                 }
                 continue;
             }
