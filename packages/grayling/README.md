@@ -220,12 +220,14 @@ app.post('/api/suggest/usage', async (req) => {
 });
 ```
 
-## The class `grayling-box`
+## The class `grayling-box` and `aria-autocomplete`
 
-While suggestions are on in a box (the switches allow its place), the box carries the class `grayling-box`, in `attach` and in
-the React hook alike, focused or not. It is taken off when they are off, and put back if something rewrites the box's class.
-Browsers show a box's class list to accessibility tools, so the Grayling desktop app leaves that box alone and suggestions
-show once, not twice.
+While suggestions are on in a box (the switches allow its place), the box carries the class `grayling-box` and says that it completes
+inline by itself with `aria-autocomplete`, in `attach` and in the React hook alike, focused or not. It is `inline` when the page gave
+none or `none`, `both` when it gave `list`, and what the page gave when that already says inline (`inline`, `both`). Both are taken
+away when suggestions are off or the box is detached (what the page set is put back), put back if something rewrites the box's class
+or the attribute, and a page that changes `aria-autocomplete` meanwhile is followed. Browsers show a box's class list and its
+`aria-autocomplete` to accessibility tools, so the Grayling desktop app leaves that box alone and suggestions show once, not twice.
 
 ## Labels and theming
 

@@ -22,7 +22,7 @@ pub struct Entry {
     pub name: String,
     /// `on`, `off`, or `never`: it cannot be let in.
     pub state: &'static str,
-    /// A code the pages say in words: `terminal`, `editor`, `remote`, `vm`, `passwords`, `prompt`, `lock`, `claimed`, `left_out`, `own`.
+    /// A code the pages say in words: `terminal`, `editor`, `remote`, `vm`, `passwords`, `prompt`, `lock`, `own_suggestions`, `spreadsheet`, `claimed`, `left_out`, `own`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<&'static str>,
     pub running: bool,
@@ -54,6 +54,10 @@ fn why_kind(k: Kind) -> &'static str {
         Kind::PasswordManager => "passwords",
         Kind::PasswordPrompt => "prompt",
         Kind::LockScreen => "lock",
+        // A program with grey words of its own (Edge, Word, Outlook): they would show beside ours.
+        Kind::OwnSuggestions => "own_suggestions",
+        // A spreadsheet: Tab moves to the next cell there.
+        Kind::Spreadsheet => "spreadsheet",
     }
 }
 
@@ -386,6 +390,23 @@ mod tests {
         assert_eq!(entry(&program("Hydor"), true, &s, &[Claimed { exe: Some("hydor".into()), ..Claimed::default() }]).state, "off");
         assert_eq!(entry(&program("Hydor"), true, &s, &[Claimed { exe: Some("hydor".into()), ..Claimed::default() }]).why, Some("claimed"));
         assert_eq!(entry(&program("grayling-desktop"), true, &s, &[]).why, Some("own"));
+    }
+
+    #[test]
+    fn programs_with_grey_words_of_their_own_and_spreadsheets_can_be_let_in() {
+        let (id, name) = if cfg!(target_os = "macos") { ("com.microsoft.edgemac", "Microsoft Edge") } else { ("msedge", "Microsoft Edge") };
+        let calc = if cfg!(target_os = "macos") { "com.microsoft.Excel" } else { "excel" };
+        let off = Settings::default();
+        let e = entry(&Program { id: id.into(), name: name.into() }, true, &off, &[]);
+        assert_eq!((e.state, e.why), ("off", Some("own_suggestions")));
+        let x = entry(&Program { id: calc.into(), name: "Excel".into() }, true, &off, &[]);
+        assert_eq!((x.state, x.why), ("off", Some("spreadsheet")));
+        let on = Settings::default().merged(&json!({"let_in": [id, calc]})).unwrap();
+        assert_eq!(entry(&Program { id: id.into(), name: name.into() }, true, &on, &[]).state, "on");
+        assert_eq!(entry(&Program { id: calc.into(), name: "Excel".into() }, true, &on, &[]).state, "on");
+        // The codes are the ones the pages say in words (docs/desktop-ui.md).
+        assert_eq!(why_kind(Kind::OwnSuggestions), "own_suggestions");
+        assert_eq!(why_kind(Kind::Spreadsheet), "spreadsheet");
     }
 
     #[test]

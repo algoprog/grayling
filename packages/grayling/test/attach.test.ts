@@ -130,6 +130,92 @@ describe('attach: a textarea', () => {
     assert.ok(el.classList.contains('grayling-box'));
   });
 
+  describe('aria-autocomplete: the box says that it completes by itself', () => {
+    const ac = (el: Element) => el.getAttribute('aria-autocomplete');
+
+    it('inline while suggestions are on when the page gave none, and gone again when they are off', () => {
+      let on = true;
+      const el = make('textarea');
+      at = attach(el, { send: fake(), enabled: () => on });
+      assert.equal(ac(el), 'inline');
+      on = false;
+      at.refresh();
+      assert.equal(el.hasAttribute('aria-autocomplete'), false, 'what the page set (nothing) is back');
+      on = true;
+      at.refresh();
+      assert.equal(ac(el), 'inline');
+    });
+
+    it('with the page own value: none becomes inline, list becomes both, inline and both stay; each is put back', () => {
+      for (const [mine, shown] of [['none', 'inline'], ['list', 'both'], ['inline', 'inline'], ['both', 'both']]) {
+        let on = true;
+        const el = make('input');
+        el.setAttribute('aria-autocomplete', mine);
+        at = attach(el, { send: fake(), enabled: () => on });
+        assert.equal(ac(el), shown, mine);
+        on = false;
+        at.refresh();
+        assert.equal(ac(el), mine, `${mine} back when off`);
+        on = true;
+        at.refresh();
+        assert.equal(ac(el), shown, mine);
+        at.detach();
+        assert.equal(ac(el), mine, `${mine} back after detach`);
+        at = null;
+      }
+    });
+
+    it('follows the page when it changes the value meanwhile, and puts its latest back', async () => {
+      let on = true;
+      const el = make('textarea');
+      at = attach(el, { send: fake(), enabled: () => on });
+      assert.equal(ac(el), 'inline');
+      el.setAttribute('aria-autocomplete', 'list');
+      await sleep(10);
+      assert.equal(ac(el), 'both', 'the page gave list while it is on');
+      el.setAttribute('aria-autocomplete', 'none');
+      await sleep(10);
+      assert.equal(ac(el), 'inline');
+      el.removeAttribute('aria-autocomplete');
+      await sleep(10);
+      assert.equal(ac(el), 'inline', 'the page took its value away: still ours');
+      el.setAttribute('aria-autocomplete', 'list');
+      await sleep(10);
+      on = false;
+      at.refresh();
+      assert.equal(ac(el), 'list', 'the page latest value, not the first');
+    });
+
+    it('a page that changes it while suggestions are off is not overwritten', async () => {
+      const el = make('textarea');
+      el.setAttribute('aria-autocomplete', 'list');
+      at = attach(el, { send: fake(), enabled: () => false });
+      assert.equal(ac(el), 'list');
+      el.setAttribute('aria-autocomplete', 'none');
+      await sleep(10);
+      assert.equal(ac(el), 'none');
+    });
+
+    it('detach puts the page value back, or takes ours away, and stops following', async () => {
+      const el = make('textarea');
+      at = attach(el, { send: fake() });
+      assert.equal(ac(el), 'inline');
+      at.detach();
+      assert.equal(el.hasAttribute('aria-autocomplete'), false);
+      el.setAttribute('aria-autocomplete', 'none');
+      await sleep(10);
+      assert.equal(ac(el), 'none', 'nothing watches it any more');
+      at = null;
+      const el2 = make('textarea');
+      el2.setAttribute('aria-autocomplete', 'list');
+      const a2 = attach(el2, { send: fake() });
+      el2.setAttribute('aria-autocomplete', 'none'); // the page changed it, and the detach comes before the box looked
+      a2.detach();
+      assert.equal(ac(el2), 'none', 'what the page set last');
+      a2.detach();
+    });
+  });
+
   it('keeps the class when something rewrites the box className', async () => {
     const el = make('textarea');
     at = attach(el, { send: fake() });

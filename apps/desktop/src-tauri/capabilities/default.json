@@ -28,6 +28,7 @@
     "allow-open-url",
     "allow-finish-welcome",
     "allow-quit",
-    "allow-try-suggest"
+    "allow-try-suggest",
+    "allow-set-system-predictions"
   ]
 }

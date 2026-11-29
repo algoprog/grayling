@@ -188,6 +188,21 @@ pub async fn set_autostart(app: AppHandle, core: Core_<'_>, on: bool) -> Result<
     set_settings(app, core, json!({ "autostart": on })).await
 }
 
+/// Turns macOS' own inline predictions on or off (`predictions::set`; docs/desktop-ui.md): where there are none (`system_predictions` is
+/// null) it does nothing. Answers the new state, which says how it went.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_system_predictions(core: Core_<'_>, on: bool) -> Result<AppState, String> {
+    let core = core.inner().clone();
+    blocking(move || {
+        if crate::predictions::state().is_some() && !crate::predictions::set(on) {
+            return Err("macOS did not let Grayling change that. Change it in System Settings → Keyboard.".to_string());
+        }
+        core.notify();
+        Ok(core.state())
+    })
+    .await?
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn programs(core: Core_<'_>) -> Result<Value, String> {
     let core = core.inner().clone();
@@ -270,7 +285,7 @@ pub async fn try_suggest(core: Core_<'_>, request: Value) -> Result<Value, Strin
 }
 
 /// The commands, for the build script (the permissions of the capabilities file are made from these names) and the handler.
-pub const NAMES: [&str; 22] = [
+pub const NAMES: [&str; 23] = [
     "app_state",
     "set_settings",
     "set_host_settings",
@@ -293,4 +308,5 @@ pub const NAMES: [&str; 22] = [
     "finish_welcome",
     "quit",
     "try_suggest",
+    "set_system_predictions",
 ];

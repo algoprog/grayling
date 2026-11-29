@@ -17,6 +17,7 @@ pub mod engine;
 pub mod host;
 pub mod input;
 pub mod panes;
+pub mod predictions;
 pub mod problems;
 pub mod programs;
 pub mod tray;
@@ -210,6 +211,7 @@ pub fn run() {
             commands::finish_welcome,
             commands::quit,
             commands::try_suggest,
+            commands::set_system_predictions,
         ])
         .setup(move |app| {
             let core = c_setup;

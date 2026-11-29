@@ -645,3 +645,27 @@
 .welcome ~ .toasts {
   bottom: 5rem;
 }
+
+/* A second line under a program's reason: what to do about it (Programs). */
+.row-hint-more {
+  display: block;
+  margin-top: 0.15rem;
+}
+
+/* macOS' own grey words: the card of the welcome's Allow step. */
+.predictions {
+  margin-top: 0.7rem;
+  padding: 0.7rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.predictions-text {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.predictions .allow-actions {
+  margin: 0;
+}

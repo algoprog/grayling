@@ -97,6 +97,8 @@ pub struct AppState {
     pub autostart: bool,
     pub update_by: &'static str,
     pub screen_reader: ScreenReaderOut,
+    /// Whether macOS shows grey words of its own (`Some(true)`), or not (`Some(false)`); `None`: this system has none to turn off.
+    pub system_predictions: Option<bool>,
 }
 
 pub fn platform() -> &'static str {
@@ -385,6 +387,7 @@ impl Core {
             autostart: self.autostart.load(Ordering::SeqCst),
             update_by: self.update_by(),
             screen_reader: self.screen_reader(&s),
+            system_predictions: crate::predictions::state(),
         }
     }
 

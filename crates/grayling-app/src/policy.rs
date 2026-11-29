@@ -1,9 +1,13 @@
 //! Which boxes are left alone (docs/desktop.md, "The seam between the loop and a system"), and which are not kept from.
 //!
-//! A box is left alone when it is secure, composing or cannot be edited; when it has the class `grayling-box`; when its program is
+//! A box is left alone when it is secure, composing or cannot be edited; when it has the class `grayling-box` or says that it completes
+//! inline by itself (`BoxState::own_suggestions`: suggestions never show twice in a box); when it cannot be seen (a web editor types
+//! into a hidden box somewhere else: [`is_hidden`]); when its program is
 //! claimed by a client of the host (Hydor), is one the person leaves out, or is on the list that comes with the app: terminals, password
-//! managers and password prompts, remote desktops and virtual machines, editors that complete code by themselves, lock and login
-//! screens. The person's `let_in` lets a program of that list in again, but never a password manager, a password prompt or a lock screen.
+//! managers and password prompts, remote desktops and virtual machines, editors that complete code by themselves, programs with
+//! predictions of their own (Edge, Word, Outlook), spreadsheets (Tab moves to the next cell there), lock and login screens. Web pages
+//! that are such programs (Google Docs, Sheets, Slides, Excel on the web) are found by the window's title ([`title_kind`]).
+//! The person's `let_in` lets a program of that list in again, but never a password manager, a password prompt or a lock screen.
 //! **Banking apps cannot be listed** (there are too many, and a web page is a box of a browser): the person leaves them out by name, or
 //! a password box (which no browser nor system shows as anything else) is what protects them.
 //!
@@ -11,7 +15,7 @@
 //! ([`Decision::keep`] is false), found by markers in the window's title in the languages of the app.
 
 use crate::settings::Settings;
-use crate::system::{App, BoxState};
+use crate::system::{App, BoxState, Rect};
 use grayling_protocol::App as Claimed;
 
 /// What kind of program the list that comes with the app puts one in.
@@ -26,12 +30,16 @@ pub enum Kind {
     Remote,
     /// An editor that completes code by itself.
     CodeEditor,
+    /// A program with grey predictions of its own (Edge, Word, Outlook, Google Docs): they would show beside ours.
+    OwnSuggestions,
+    /// A spreadsheet: Tab moves to the next cell there, and cells have completions of their own.
+    Spreadsheet,
 }
 
 impl Kind {
     /// Whether the person may let this kind in again.
     pub fn can_be_let_in(self) -> bool {
-        matches!(self, Kind::Terminal | Kind::Remote | Kind::CodeEditor)
+        matches!(self, Kind::Terminal | Kind::Remote | Kind::CodeEditor | Kind::OwnSuggestions | Kind::Spreadsheet)
     }
 }
 
@@ -42,6 +50,10 @@ pub enum Why {
     Composing,
     NotEditable,
     GraylingBox,
+    /// The box says that it completes inline by itself (ARIA `autocomplete` `inline` or `both`).
+    OwnSuggestions,
+    /// A box that cannot be seen: smaller than [`MIN_BOX`], or outside every screen.
+    Hidden,
     /// A client of the host (Hydor) shows suggestions in that program.
     Claimed,
     /// The person leaves the program out.
@@ -431,6 +443,37 @@ const LISTED: &[(Kind, &[&str])] = &[
             "android-studio",
         ],
     ),
+    (
+        Kind::OwnSuggestions,
+        &[
+            // Microsoft Edge: text prediction. Word and Outlook: predictive text.
+            // macOS
+            "com.microsoft.edgemac*",
+            "com.microsoft.word",
+            "com.microsoft.outlook",
+            // Windows
+            "msedge",
+            "winword",
+            "outlook",
+            "olk",
+            // Linux
+            "microsoft-edge*",
+        ],
+    ),
+    (
+        Kind::Spreadsheet,
+        &[
+            // macOS
+            "com.microsoft.excel",
+            "com.apple.numbers",
+            "com.apple.iwork.numbers",
+            // Windows
+            "excel",
+            // Linux (LibreOffice Calc is `libreoffice-calc` as a window class)
+            "gnumeric",
+            "libreoffice-calc",
+        ],
+    ),
 ];
 
 /// The kind of a program in the list that comes with the app, if it is in it.
@@ -538,6 +581,150 @@ pub fn is_private_title(title: &str) -> bool {
     PRIVATE_MARKERS.iter().any(|m| t.contains(&fold(m)))
 }
 
+// ---- web pages that are such programs ----
+
+/// Web apps found by the window's title: the app's name as the page's title ends with it (`Untitled document - Google Docs`), in the
+/// languages of the app as the browser shows them (the names are Google's own, as its help pages write them), folded and without
+/// spaces (see [`title_kind`]).
+const TITLES: &[(Kind, &[&str])] = &[
+    (
+        Kind::OwnSuggestions,
+        &[
+            // Google Docs: English, German and French keep the English name
+            "Google Docs",
+            "Documentos de Google",
+            "Documentos Google",
+            "Έγγραφα Google",
+            "Google ドキュメント",
+            "Google 文档",
+            "Google 文件",
+            // Google Slides
+            "Google Slides",
+            "Google Präsentationen",
+            "Presentaciones de Google",
+            "Apresentações Google",
+            "Παρουσιάσεις Google",
+            "Google スライド",
+            "Google 幻灯片",
+            "Google 簡報",
+        ],
+    ),
+    (
+        Kind::Spreadsheet,
+        &[
+            // Google Sheets
+            "Google Sheets",
+            "Google Tabellen",
+            "Hojas de cálculo de Google",
+            "Planilhas Google",
+            "Folhas de cálculo Google",
+            "Υπολογιστικά φύλλα Google",
+            "Google スプレッドシート",
+            "Google 表格",
+            "Google 試算表",
+            // Excel on the web, LibreOffice Calc
+            "Excel",
+            "Excel Online",
+            "Microsoft Excel Online",
+            "Excel for the web",
+            "LibreOffice Calc",
+        ],
+    ),
+];
+
+/// Words that say a title's segment is the browser's own (`Google Chrome`, `Mozilla Firefox`, `Microsoft Edge`…).
+const BROWSER_WORDS: &[&str] = &[
+    "chrome",
+    "chromium",
+    "firefox",
+    "edge",
+    "safari",
+    "brave",
+    "opera",
+    "vivaldi",
+    "arc",
+    "zen",
+    "orion",
+    "librewolf",
+    "waterfox",
+    "tor",
+    "duckduckgo",
+    "falkon",
+    "epiphany",
+    "konqueror",
+    "yandex",
+    "samsung",
+    "whale",
+];
+
+/// A title cut at its separators (` - `, ` – `, ` — `, ` | `, ` · `, ` • `), each part folded and without spaces.
+fn segments(title: &str) -> Vec<String> {
+    let t = title.replace('\u{a0}', " ");
+    let mut out = vec![String::new()];
+    let chars: Vec<char> = t.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let sep =
+            chars[i] == ' ' && i + 2 < chars.len() && matches!(chars[i + 1], '-' | '–' | '—' | '|' | '·' | '•') && chars[i + 2] == ' ';
+        if sep {
+            out.push(String::new());
+            i += 3;
+        } else {
+            out.last_mut().unwrap().push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Whether a title's segment is the browser's: one of its words is a browser's name.
+fn is_browser_segment(seg: &str) -> bool {
+    fold(seg).split(|c: char| !c.is_alphanumeric()).any(|w| BROWSER_WORDS.contains(&w))
+}
+
+/// The kind of web app a window's title says it is, if any: the app's name is a part of the title between separators, and the last
+/// one before the browser's own name (`Budget - Google Sheets - Google Chrome`) or at its end. A page that only mentions a name (`How to
+/// use Google Docs - Wikipedia - Firefox`) is not. Looked at as private windows are: compared, never kept.
+pub fn title_kind(title: &str) -> Option<Kind> {
+    if title.is_empty() {
+        return None;
+    }
+    let squash = |s: &str| fold(s).split_whitespace().collect::<String>();
+    let parts = segments(title);
+    for (i, p) in parts.iter().enumerate() {
+        let p = squash(p);
+        if p.is_empty() {
+            continue;
+        }
+        let rest_is_browser = parts.get(i + 1).is_none_or(|n| is_browser_segment(n));
+        if !rest_is_browser {
+            continue;
+        }
+        for (kind, names) in TITLES {
+            if names.iter().any(|n| squash(n) == p) {
+                return Some(*kind);
+            }
+        }
+    }
+    None
+}
+
+// ---- boxes that cannot be seen ----
+
+/// The smallest box a person can see and type in: smaller than this wide or this high, a box is a hidden one (a web editor such as Google
+/// Docs types into a 1 × 1 box somewhere else).
+pub const MIN_BOX: (f64, f64) = (40.0, 10.0);
+
+/// Whether a box cannot be seen: it has bounds and they are smaller than [`MIN_BOX`], or (when the system gave the screens' rectangles)
+/// they touch none of the screens. A box without bounds is not judged.
+pub fn is_hidden(bounds: Option<Rect>, screens: &[Rect]) -> bool {
+    let Some(b) = bounds else { return false };
+    if b.w < MIN_BOX.0 || b.h < MIN_BOX.1 {
+        return true;
+    }
+    !screens.is_empty() && !screens.iter().any(|s| b.x < s.x + s.w && b.x + b.w > s.x && b.y < s.y + s.h && b.y + b.h > s.y)
+}
+
 // ---- the policy ----
 
 /// The policy: the list that comes with the app, the person's `left_out` and `let_in`, and the programs claimed by clients of the host.
@@ -546,6 +733,7 @@ pub struct Policy {
     left_out: Vec<String>,
     let_in: Vec<String>,
     claims: Vec<Claimed>,
+    screens: Vec<Rect>,
 }
 
 impl Policy {
@@ -562,6 +750,11 @@ impl Policy {
     /// The programs that show suggestions of their own (the host's `claims` event).
     pub fn set_claims(&mut self, apps: Vec<Claimed>) {
         self.claims = apps;
+    }
+
+    /// The screens' rectangles ([`crate::system::System::screens`]), for the boxes that are outside every one.
+    pub fn set_screens(&mut self, screens: Vec<Rect>) {
+        self.screens = screens;
     }
 
     pub fn claims(&self) -> &[Claimed] {
@@ -598,6 +791,12 @@ impl Policy {
         if b.classes.iter().any(|c| c == "grayling-box") {
             return alone(Why::GraylingBox);
         }
+        if b.own_suggestions {
+            return alone(Why::OwnSuggestions);
+        }
+        if is_hidden(b.bounds, &self.screens) {
+            return alone(Why::Hidden);
+        }
         if self.claimed(&b.app) {
             return alone(Why::Claimed);
         }
@@ -605,8 +804,15 @@ impl Policy {
         if names.iter().any(|n| self.left_out.contains(n)) {
             return alone(Why::LeftOut);
         }
+        let let_in = names.iter().any(|n| self.let_in.contains(n));
         if let Some(kind) = kind_of(&b.app)
-            && !(kind.can_be_let_in() && names.iter().any(|n| self.let_in.contains(n)))
+            && !(kind.can_be_let_in() && let_in)
+        {
+            return alone(Why::Listed(kind));
+        }
+        // A browser's window that is such a program (Google Docs, Sheets, Slides, Excel on the web): the person lets in the browser.
+        if let Some(kind) = title_kind(&b.title)
+            && !(kind.can_be_let_in() && let_in)
         {
             return alone(Why::Listed(kind));
         }
@@ -686,6 +892,23 @@ mod tests {
             (app(None, Some("idea64"), None), Kind::CodeEditor),
             (app(None, None, Some("jetbrains-idea")), Kind::CodeEditor),
             (app(None, None, Some("Cursor")), Kind::CodeEditor),
+            (app(Some("com.microsoft.edgemac"), None, None), Kind::OwnSuggestions),
+            (app(Some("com.microsoft.edgemac.Beta"), None, None), Kind::OwnSuggestions),
+            (app(None, Some("msedge"), None), Kind::OwnSuggestions),
+            (app(None, Some("msedge.exe"), None), Kind::OwnSuggestions),
+            (app(None, Some("microsoft-edge"), Some("microsoft-edge")), Kind::OwnSuggestions),
+            (app(None, None, Some("microsoft-edge-stable")), Kind::OwnSuggestions),
+            (app(Some("com.microsoft.Word"), None, None), Kind::OwnSuggestions),
+            (app(None, Some("WINWORD"), None), Kind::OwnSuggestions),
+            (app(Some("com.microsoft.Outlook"), None, None), Kind::OwnSuggestions),
+            (app(None, Some("OUTLOOK"), None), Kind::OwnSuggestions),
+            (app(None, Some("olk"), None), Kind::OwnSuggestions),
+            (app(Some("com.microsoft.Excel"), None, None), Kind::Spreadsheet),
+            (app(None, Some("EXCEL"), None), Kind::Spreadsheet),
+            (app(Some("com.apple.iWork.Numbers"), None, None), Kind::Spreadsheet),
+            (app(Some("com.apple.Numbers"), None, None), Kind::Spreadsheet),
+            (app(None, Some("gnumeric"), Some("Gnumeric")), Kind::Spreadsheet),
+            (app(None, None, Some("libreoffice-calc")), Kind::Spreadsheet),
         ];
         for (a, kind) in cases {
             assert_eq!(kind_of(a), Some(*kind), "{a:?}");
@@ -702,9 +925,9 @@ mod tests {
             app(Some("com.apple.Safari"), None, None),
             app(Some("com.google.Chrome"), None, None),
             app(None, Some("notepad"), None),
-            app(None, Some("msedge"), None),
-            app(None, Some("WINWORD"), None),
+            app(Some("com.microsoft.Powerpoint"), None, None),
             app(None, Some("firefox"), Some("firefox")),
+            app(None, None, Some("libreoffice-writer")),
             app(None, None, Some("Gedit")),
             app(None, Some("slack"), None),
         ] {
@@ -770,6 +993,143 @@ mod tests {
         assert_eq!(p.decide(&b), Decision { left_alone: Some(Why::Empty), keep: true });
         let b = BoxState::new(a, 1, "", "x");
         assert_eq!(p.decide(&b), Decision { left_alone: None, keep: true });
+    }
+
+    #[test]
+    fn programs_with_predictions_of_their_own_can_be_let_in() {
+        let s = Settings::default().merged(&json!({"let_in": ["msedge", "com.microsoft.Excel", "winword"]})).unwrap();
+        let mut p = Policy::new();
+        p.set_lists(&s);
+        let d = |a: App| p.decide(&boxed(a)).left_alone;
+        assert_eq!(d(app(None, Some("msedge"), None)), None);
+        assert_eq!(d(app(Some("com.microsoft.excel"), None, None)), None);
+        assert_eq!(d(app(None, Some("WINWORD"), None)), None);
+        assert_eq!(d(app(None, Some("OUTLOOK"), None)), Some(Why::Listed(Kind::OwnSuggestions)));
+        assert_eq!(d(app(None, Some("gnumeric"), None)), Some(Why::Listed(Kind::Spreadsheet)));
+        assert!(Kind::OwnSuggestions.can_be_let_in() && Kind::Spreadsheet.can_be_let_in());
+    }
+
+    #[test]
+    fn a_box_that_says_it_completes_by_itself_is_left_alone() {
+        let mut b = boxed(app(Some("com.google.Chrome"), None, None));
+        assert_eq!(Policy::new().decide(&b).left_alone, None);
+        b.own_suggestions = true;
+        assert_eq!(Policy::new().decide(&b), Decision { left_alone: Some(Why::OwnSuggestions), keep: false });
+        // The person's let_in does not let it in: it is the box that says so, not a program.
+        let s = Settings::default().merged(&json!({"let_in": ["com.google.Chrome"]})).unwrap();
+        let mut p = Policy::new();
+        p.set_lists(&s);
+        assert_eq!(p.decide(&b).left_alone, Some(Why::OwnSuggestions));
+    }
+
+    #[test]
+    fn web_apps_are_found_by_the_title() {
+        let docs = [
+            "Untitled document - Google Docs",
+            "Untitled document - Google Docs - Google Chrome",
+            "Budget – Google Docs — Mozilla Firefox",
+            "Unbenanntes Dokument – Google Docs",
+            "Documento sin título - Documentos de Google",
+            "Documento sem título - Documentos Google - Google Chrome",
+            "Document sans titre - Google Docs",
+            "Έγγραφο χωρίς τίτλο - Έγγραφα Google",
+            "無題のドキュメント - Google ドキュメント",
+            "未命名文档 - Google 文档",
+            "未命名文件 - Google 文件",
+            "Plan - Google Slides",
+            "Unbenannte Präsentation – Google Präsentationen",
+            "Presentación sin título - Presentaciones de Google",
+            "Apresentação sem título - Apresentações Google",
+            "Παρουσίαση χωρίς τίτλο - Παρουσιάσεις Google",
+            "無題のプレゼンテーション - Google スライド",
+            "未命名演示文稿 - Google 幻灯片",
+            "未命名簡報 - Google 簡報",
+            "Google Docs",
+            "GOOGLE  DOCS - Google Chrome",
+        ];
+        for t in docs {
+            assert_eq!(title_kind(t), Some(Kind::OwnSuggestions), "{t}");
+        }
+        let sheets = [
+            "Untitled spreadsheet - Google Sheets",
+            "Untitled spreadsheet - Google Sheets - Microsoft Edge",
+            "Unbenannte Tabelle – Google Tabellen",
+            "Hoja de cálculo sin título - Hojas de cálculo de Google",
+            "Planilha sem título - Planilhas Google",
+            "Feuille de calcul sans titre - Google Sheets",
+            "Υπολογιστικό φύλλο χωρίς τίτλο - Υπολογιστικά φύλλα Google",
+            "無題のスプレッドシート - Google スプレッドシート",
+            "未命名的电子表格 - Google 表格",
+            "未命名試算表 - Google 試算表",
+            "Book1 - Excel",
+            "Book1.xlsx - Excel Online - Mozilla Firefox",
+            "Untitled 1 - LibreOffice Calc",
+        ];
+        for t in sheets {
+            assert_eq!(title_kind(t), Some(Kind::Spreadsheet), "{t}");
+        }
+        // Only mentioned, in the middle of a title.
+        for t in [
+            "",
+            "How to use Google Docs - Wikipedia - Firefox",
+            "Google Docs - Wikipedia",
+            "Google Docs vs Google Sheets – a comparison",
+            "Google Sheets tips | Blog - Google Chrome",
+            "Excel formulas explained - YouTube",
+            "Microsoft Excel - Wikipedia — Mozilla Firefox",
+            "Docs – Report",
+            "Hojas de cálculo de Google: guía - Wikipedia",
+            "Ελληνικά – Έγγραφο",
+        ] {
+            assert_eq!(title_kind(t), None, "{t}");
+        }
+        let mut b = boxed(app(Some("com.google.Chrome"), None, None));
+        b.title = "Untitled document - Google Docs - Google Chrome".into();
+        assert_eq!(Policy::new().decide(&b).left_alone, Some(Why::Listed(Kind::OwnSuggestions)));
+        b.title = "Untitled spreadsheet - Google Sheets".into();
+        assert_eq!(Policy::new().decide(&b).left_alone, Some(Why::Listed(Kind::Spreadsheet)));
+        b.title = "How to use Google Docs - Wikipedia - Firefox".into();
+        assert_eq!(Policy::new().decide(&b).left_alone, None);
+        // The person lets the browser in: Docs and Sheets too.
+        let s = Settings::default().merged(&json!({"let_in": ["com.google.Chrome"]})).unwrap();
+        let mut p = Policy::new();
+        p.set_lists(&s);
+        b.title = "Untitled document - Google Docs".into();
+        assert_eq!(p.decide(&b).left_alone, None);
+    }
+
+    #[test]
+    fn a_box_that_cannot_be_seen() {
+        let screen = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        let small = [(39.0, 40.0), (600.0, 9.0), (1.0, 1.0), (0.0, 0.0)];
+        for (w, h) in small {
+            assert!(is_hidden(Some(Rect::new(10.0, 10.0, w, h)), &[]), "{w}x{h}");
+            assert!(is_hidden(Some(Rect::new(10.0, 10.0, w, h)), &[screen]), "{w}x{h}");
+        }
+        assert!(!is_hidden(Some(Rect::new(10.0, 10.0, 40.0, 10.0)), &[]), "exactly the least");
+        assert!(!is_hidden(None, &[screen]), "no bounds: not judged");
+        assert!(!is_hidden(Some(Rect::new(-5000.0, 10.0, 600.0, 40.0)), &[]), "no screens given: not judged by them");
+        // Outside every screen.
+        for (x, y) in [(-5000.0, 10.0), (0.0, 5000.0), (1920.0, 10.0), (-600.0, 10.0)] {
+            assert!(is_hidden(Some(Rect::new(x, y, 600.0, 40.0)), &[screen]), "{x},{y}");
+        }
+        // Partly on a screen is seen; on the second screen is seen.
+        assert!(!is_hidden(Some(Rect::new(-300.0, 10.0, 600.0, 40.0)), &[screen]));
+        let second = Rect::new(1920.0, -200.0, 1280.0, 1024.0);
+        assert!(!is_hidden(Some(Rect::new(2000.0, 10.0, 600.0, 40.0)), &[screen, second]));
+        assert!(is_hidden(Some(Rect::new(3300.0, 10.0, 600.0, 40.0)), &[screen, second]));
+        // Through the policy.
+        let mut b = boxed(app(Some("com.apple.TextEdit"), None, None));
+        b.bounds = Some(Rect::new(0.0, 0.0, 1.0, 1.0));
+        assert_eq!(Policy::new().decide(&b), Decision { left_alone: Some(Why::Hidden), keep: false });
+        let mut b = boxed(app(Some("com.apple.TextEdit"), None, None));
+        b.bounds = Some(Rect::new(-4000.0, 100.0, 600.0, 40.0));
+        let mut p = Policy::new();
+        assert_eq!(p.decide(&b).left_alone, None);
+        p.set_screens(vec![screen]);
+        assert_eq!(p.decide(&b).left_alone, Some(Why::Hidden));
+        b.bounds = Some(Rect::new(100.0, 100.0, 600.0, 40.0));
+        assert_eq!(p.decide(&b).left_alone, None);
     }
 
     #[test]

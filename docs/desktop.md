@@ -40,6 +40,7 @@ pub struct BoxState {
     pub font: Option<Font>,        // family, size, colour, when the program says
     pub rtl: bool,
     pub editable: bool,            // added: a box that cannot be typed in is left alone
+    pub own_suggestions: bool,     // added: the box says it completes inline by itself (ARIA autocomplete inline or both): left alone
 }
 pub enum Key { Tab, Right, Escape, CtrlSpace }   // CtrlSpace added: the setting `accept` may name it
 pub enum Event { Focus, Changed, Blur, Moved, Key(Key), Permission(bool), Sleep, Quit }
@@ -56,6 +57,7 @@ pub trait System: Send {
     fn permission(&self) -> bool;
     fn ask_permission(&mut self);
     fn stop(&mut self) {}                                               // added: release everything (hidden and disarmed already)
+    fn screens(&self) -> Vec<Rect> { vec![] }                           // added: the screens' rectangles; a box outside every one is hidden (left alone)
     fn screen_reader(&self) -> bool { false }                           // added: a screen reader runs; cheap, asked every second at most
     fn announce(&mut self, text: &str) {}                               // added: the screen reader says it, after what it is saying
 }
@@ -86,8 +88,15 @@ and the key ("definitely, for definately, Tab"). Nothing is said while the typin
 gives them in the person's language (`plain_speech()` is English).
 
 A box is left alone (policy.rs) when it is secure; when its program is left out (the person's list, and what comes with the app:
-terminals, password managers, remote desktops and virtual machines, editors that complete code by themselves, the lock screen); when its
-program is claimed, or it has the class `grayling-box`; when it holds less than one character or is not editable; while paused.
+terminals, password managers, remote desktops and virtual machines, editors that complete code by themselves, programs with predictions of
+their own (Edge, Word, Outlook: `Kind::OwnSuggestions`), spreadsheets (Excel, Numbers, Gnumeric, LibreOffice Calc: `Kind::Spreadsheet`, where
+Tab moves to the next cell), the lock screen; the person may let terminals, remote desktops, code editors, programs with predictions of their own and spreadsheets in
+again, never a password manager, a prompt or a lock screen); when its program is claimed, or it has the class `grayling-box`, or says it completes inline by itself
+(`own_suggestions`: `Why::OwnSuggestions`); when its window's title says it is Google Docs, Sheets or Slides, Excel on the web or LibreOffice
+Calc (`title_kind`: the app's name, in the eight languages, is a part of the title between separators and the last one before the browser's
+own, so a page that only mentions it is not left alone; the title is compared and never kept); when it cannot be seen (`is_hidden`: its bounds
+are under 40 × 10, or, where the system gives `screens()`, outside every screen: web editors such as Google Docs type into a hidden box
+somewhere else, `Why::Hidden`); when it holds less than one character or is not editable; while paused.
 Suggestions still work in private browser windows, but nothing typed there is kept.
 
 ## Learning: the bag

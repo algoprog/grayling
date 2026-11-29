@@ -341,5 +341,16 @@
  "Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.": "Cada palavra é falada uma vez, depois do que o leitor de tela estiver dizendo. Desativado: o Grayling fica em silêncio e todas as teclas são suas.",
  "Quiet while a screen reader is on": "Em silêncio enquanto um leitor de tela estiver ativo",
  "Nothing is shown and nothing is read, and every key goes to your program.": "Nada é mostrado nem lido, e todas as teclas vão para o seu programa.",
- "Open the switch": "Abrir a chave"
+ "Open the switch": "Abrir a chave",
+ "Has grey words of its own": "Tem palavras cinzas próprias",
+ "Tab moves to the next cell in spreadsheets": "Em planilhas, Tab passa para a próxima célula",
+ "Turn them off there before you let Grayling in.": "Desative-as lá antes de deixar o Grayling entrar.",
+ "In Edge: Settings → Languages → Use text prediction.": "No Edge: Configurações → Idiomas → Usar previsão de texto.",
+ "macOS shows grey words of its own. Two sets get in each other’s way.": "O macOS mostra palavras cinzas próprias. Dois conjuntos ao mesmo tempo se atrapalham.",
+ "Turn macOS’s off": "Desativar as do macOS",
+ "Keep both": "Manter as duas",
+ "Off. Programs that are open follow when you start them again.": "Desativadas. Os programas abertos acompanham quando você os abrir de novo.",
+ "macOS’s own grey words": "Palavras cinzas do próprio macOS",
+ "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "Dois conjuntos de palavras cinzas se atrapalham. Em Ajustes do Sistema → Teclado → Entrada de Texto → Editar: “Exibir texto preditivo”.",
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Programas e páginas da web com palavras cinzas próprias, como Edge, Word, Outlook e Google Docs, e planilhas, em que Tab passa para a próxima célula."
 }
