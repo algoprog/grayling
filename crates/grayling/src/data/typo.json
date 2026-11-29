@@ -1,0 +1,5 @@
+{
+ "features": ["odds", "typed", "cost", "typed_one_token", "one_token", "length", "margin", "capital", "small_odds"],
+ "plans": {"both": {"w": [0.2577, -0.0298, 0.0, -1.1735, 1.2679, 0.115, 0.1826, -0.7162, 0.0316], "b": -3.6631, "show": 0.35, "open": 0.65}, "small": {"w": [0.2378, 0.0127, 0.0, -1.1277, 1.1481, 0.0487, 0.1463, -0.7529, 0.0], "b": -2.3795, "show": 0.55, "open": 0.72}},
+ "fitted_on": "3,600 corrections committed on GitHub (github-typo-corpus) and synthetic slips in 20 FLORES languages against right words of the same texts, OpenAssistant messages and Enron email; hydor-suggest-49m db7f4139 and Qwen3.5-0.8B-Base Q8_0; 2% of the words taken to be wrong"
+}
