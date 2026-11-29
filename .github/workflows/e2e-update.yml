@@ -132,7 +132,7 @@ jobs:
       - name: The update test
         run: |
           tools/e2e/update.ps1 -Old "$env:RUNNER_TEMP/e2e/v1/Grayling-setup.exe" -New "$env:RUNNER_TEMP/e2e/v2/Grayling-windows-x64-setup.exe" `
-            -BadSig "$env:RUNNER_TEMP/e2e/badsig.txt" -Work "$env:RUNNER_TEMP/e2e/work" 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/e2e/result.txt"
+            -BadSig "$env:RUNNER_TEMP/e2e/badsig.txt" -Work "$env:RUNNER_TEMP/e2e/work" *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/e2e/result.txt"
           # The script's last line says how it went.
           if (-not (Select-String -Path "$env:RUNNER_TEMP/e2e/result.txt" -Pattern '^update test: \d+ passed, 0 failed' -Quiet)) { exit 1 }
       - name: Keep the logs
