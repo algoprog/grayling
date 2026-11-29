@@ -667,12 +667,12 @@ fn llama_cpp_is_copied_from_an_earlier_hydors_folder_never_moved_whatever_it_is_
     let live = f.dir.path().join("live/suggest/llama");
     let tag = s.pins().llama_tag.clone();
     fs::create_dir_all(live.join(&tag)).unwrap();
-    fs::write(live.join(&tag).join("llama-server"), "#!/bin/sh\n").unwrap();
+    fs::write(live.join(&tag).join(exe("llama-server")), "#!/bin/sh\n").unwrap();
     fs::write(live.join(&tag).join("libx.so.1"), "x").unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink("libx.so.1", live.join(&tag).join("libx.so")).unwrap();
     fs::create_dir_all(live.join("b0")).unwrap();
-    fs::write(live.join("b0/llama-server"), "old").unwrap();
+    fs::write(live.join(format!("b0/{}", exe("llama-server"))), "old").unwrap();
     // Reached through a link, as in the scratch folder that taught this.
     let scratch = f.dir.path().join("scratch/suggest");
     fs::create_dir_all(&scratch).unwrap();
@@ -687,9 +687,9 @@ fn llama_cpp_is_copied_from_an_earlier_hydors_folder_never_moved_whatever_it_is_
     let mut partial = s.llama_folder().into_os_string();
     partial.push(".partial");
     fs::create_dir_all(&partial).unwrap();
-    fs::write(PathBuf::from(&partial).join("llama-server"), "half").unwrap();
+    fs::write(PathBuf::from(&partial).join(exe("llama-server")), "half").unwrap();
     assert_eq!(s.adopt_llama(&given), Ok(true));
-    assert_eq!(fs::read_to_string(s.llama_folder().join("llama-server")).unwrap(), "#!/bin/sh\n");
+    assert_eq!(fs::read_to_string(s.llama_folder().join(exe("llama-server"))).unwrap(), "#!/bin/sh\n");
     assert!(s.llama_binary().is_some());
     #[cfg(unix)]
     assert_eq!(fs::read_link(s.llama_folder().join("libx.so")).unwrap(), PathBuf::from("libx.so.1"), "links inside are made again");
@@ -697,7 +697,7 @@ fn llama_cpp_is_copied_from_an_earlier_hydors_folder_never_moved_whatever_it_is_
     assert_eq!(before, (names(&live), names(&live.join(&tag))), "what it came from is as it was");
     #[cfg(unix)]
     {
-        assert_eq!(ino(&s.llama_folder().join("llama-server")), ino(&live.join(&tag).join("llama-server")), "linked, not copied");
+        assert_eq!(ino(&s.llama_folder().join(exe("llama-server"))), ino(&live.join(&tag).join(exe("llama-server"))), "linked, not copied");
         assert!(fs::symlink_metadata(scratch.join("llama")).unwrap().file_type().is_symlink());
     }
     // There is a build already: nothing is done. A folder with other builds only is nothing.
@@ -705,7 +705,7 @@ fn llama_cpp_is_copied_from_an_earlier_hydors_folder_never_moved_whatever_it_is_
     let g = fixture("r1111111111111111");
     let other = g.dir.path().join("other");
     fs::create_dir_all(other.join("b0")).unwrap();
-    fs::write(other.join("b0/llama-server"), "old").unwrap();
+    fs::write(other.join(format!("b0/{}", exe("llama-server"))), "old").unwrap();
     assert_eq!(g.setup.adopt_llama(&other), Ok(false));
     assert!(g.setup.llama_binary().is_none());
 }
