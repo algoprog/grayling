@@ -533,7 +533,8 @@ if [ -d "$CHROME" ]; then
     press 48
     sleep 2
     T="$(ctitle)"
-    if [ "$T" = "v:I receive " ]; then ok "Tab put the fix in Chrome without the flag"; else fail "Chrome without the flag: after the fix the textarea reads '$T'" "wanted 'v:I receive '"; fi
+    # (Chrome's document.title drops the trailing space.)
+    if [ "$T" = "v:I receive" ]; then ok "Tab put the fix in Chrome without the flag"; else fail "Chrome without the flag: after the fix the textarea reads '$T'" "wanted 'v:I receive'"; fi
   else
     fail "no typo chip in Chrome without the flag" "$(since "$M" | jq -c 'select(.kind=="brain" or .kind=="tap_show")' | tail -n 6 | tr '\n' ' ')"
     pic chrome-plain-typo-nothing
