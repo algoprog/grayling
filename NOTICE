@@ -16,8 +16,7 @@ Additional terms, under section 7 of the GNU Affero General Public License:
   b) Name and logo (section 7(e)). The license gives no rights to the name Grayling or its logo, beyond
      saying truthfully where a work comes from.
 
-Grayling is also available under other terms, such as a commercial license, from Chris Samarinas
-(https://algoprog.com). Contributions come in under the Grayling Contributor License Agreement (CLA.md).
+Contributions come in under the Grayling Contributor License Agreement (CLA.md).
 
 What it downloads keeps its own licenses: Qwen3.5-0.8B-Base and its tokenizer (Copyright Alibaba Cloud,
 Apache-2.0), llama.cpp (MIT), and, only for learning, Python (PSF), PyTorch (BSD-3-Clause), tokenizers and

@@ -14,7 +14,7 @@ and marks words typed wrong. Everything runs on the person's own computer. It is
 | What | Decision |
 |---|---|
 | Name, home | Grayling, github.com/algoprog/grayling, public |
-| Licence | AGPL-3.0-only with a contributor agreement, like Hydor |
+| Licence | AGPL-3.0-only, all of it, with a contributor agreement for open-source licences |
 | Engine | Rust (no Python for suggesting; PyTorch, fetched on first use, only for learning) |
 | Desktop app | suggests in every program; a tray app |
 | Learning in the app | on from the start, and the welcome screen says so with the switch beside it |

@@ -1,8 +1,7 @@
 # Grayling Contributor License Agreement
 
 Thank you for contributing to Grayling. This agreement says what rights you give for what you contribute, so that Grayling
-can stay open source and also be offered under other terms, such as a commercial license, whose proceeds go fully into
-its development. You keep the copyright of your work: this is a license, not a transfer. You sign it once, with a
+is and stays open source. You keep the copyright of your work: this is a license, not a transfer. You sign it once, with a
 comment on your first pull request when the bot there asks, and it covers everything you contribute to Grayling, before
 and after you sign.
 
@@ -22,8 +21,9 @@ and after you sign.
 
 You grant the Maintainer, and everyone who receives software from the Maintainer, a perpetual, worldwide,
 non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of,
-publicly display, publicly perform, sublicense and distribute Your Contributions and such derivative works, under any
-license terms, including the GNU Affero General Public License and commercial licenses.
+publicly display, publicly perform, sublicense and distribute Your Contributions and such derivative works, under the GNU
+Affero General Public License, version 3 or any later version, or under any other license approved by the Open Source
+Initiative.
 
 ## 3. Patent license
 
@@ -46,9 +46,7 @@ Grayling end on the date that litigation is filed.
 
 - **Grayling stays open source.** Every Contribution the Maintainer includes in Grayling stays available, as part of Grayling,
   under the GNU Affero General Public License, version 3 or later, or under another license approved by the Open
-  Source Initiative.
-- **Proceeds go into Grayling.** Any proceeds from licensing Grayling under other terms, such as a commercial license, go
-  fully into the development of Grayling.
+  Source Initiative, and the Maintainer offers Your Contributions under no other kind of license.
 - **Credit.** Your name stays with Your Contributions in the project's history.
 
 ## 6. No warranty, no obligation

@@ -121,4 +121,4 @@ the computer (`GRAYLING_REAL_RELEASE`, `GRAYLING_REAL_JSON`) they also check the
 on real requests.
 
 Wheels (`.github/workflows/release.yml`): manylinux 2014 and musllinux 1.2 for x86_64 and aarch64, macOS 11+ (arm64, x86_64), Windows
-(x64, arm64), and the sdist. Licence: AGPL-3.0-only, as the rest of Grayling; other terms from [Chris Samarinas](https://algoprog.com).
+(x64, arm64), and the sdist. Licence: AGPL-3.0-only, as the rest of Grayling.

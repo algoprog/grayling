@@ -44,5 +44,4 @@ Memory: about 150 MB of its own, and 190 MB of the file that the system can take
 How it works: [suggestions.md](https://github.com/algoprog/grayling/blob/main/docs/suggestions.md). Results:
 [results.md](https://github.com/algoprog/grayling/blob/main/docs/results.md).
 
-Licence: AGPL-3.0-only; other terms, such as a commercial licence, from [Chris Samarinas](https://algoprog.com). The small model is
-AGPL-3.0-only too; its tokenizer is Apache-2.0.
+Licence: AGPL-3.0-only. The small model is AGPL-3.0-only too; its tokenizer is Apache-2.0.
