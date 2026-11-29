@@ -123,6 +123,7 @@ jobs:
           catch { Write-Host $_.InvocationInfo.PositionMessage; Write-Host $_.ScriptStackTrace; Write-Host $_.Exception.Message; exit 1 }
           Copy-Item msix-out/Grayling-0.0.1.msixbundle dist/Grayling-test.msixbundle
       - name: End to end, the app
+        timeout-minutes: 40
         shell: powershell
         run: .\tools\e2e\app-windows.ps1 -Setup dist\Grayling-0.1.0-setup.exe -SetupNew dist\Grayling-0.1.1-setup.exe -NewDir dist\new -Msix dist\Grayling-test.msixbundle -Out app-out
       - name: Keep the pictures and the numbers
