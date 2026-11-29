@@ -49,7 +49,7 @@ bad() {
   FAIL=$((FAIL + 1)); say "FAIL $*"
   # What runs of ours, to read the failure by (and what the script itself takes for ours).
   say "     procs: $(procs | tr '\n' ';')  counts: app $(count_of app), host $(count_of host), updater $(count_of updater)"
-  ps -eo pid=,ppid=,stat=,args= 2>/dev/null | grep -i grayling | grep -v -e grep -e 'update.sh' | cut -c1-220 | sed 's/^/     ps: /'
+  ps -eo pid=,ppid=,stat=,etime=,args= 2>/dev/null | grep -i grayling | grep -v -e grep | cut -c1-240 | sed 's/^/     ps: /'
 }
 check() { # description, command...
   local d="$1"; shift
@@ -158,11 +158,12 @@ start_app() { # extra environment: NAME=value ...
 }
 
 quit_app() {
-  "$APP" --quit >/dev/null 2>&1 &
+  "$APP" --quit >"$W/quit.out" 2>&1 &
   local q=$!
   wait_for 20 count_is app 0 || {
     # (On macOS: where the stuck process is, before it is ended.)
     if [ "$os" = "macos" ]; then for p in $(pids_of app); do sample "$p" 1 2>/dev/null | head -80 | sed 's/^/     sample: /'; done; fi
+    say "     the --quit process: $(kill -0 "$q" 2>/dev/null && echo 'still running' || echo ended); it said: $(head -c 300 "$W/quit.out" | tr '\n' ' ')"
     bad "the app did not end after --quit"
     for p in $(pids_of app); do kill -9 "$p" 2>/dev/null; done
   }
