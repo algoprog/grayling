@@ -65,6 +65,8 @@ pub struct Ctx {
     /// A native Edit or RichEdit control that messages can be sent to.
     pub edit: Option<EditWindow>,
     pub digest: u64,
+    /// The height of the caret (the program's line), for the rectangles of a native Edit's text.
+    pub line_h: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -228,11 +230,17 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let native_readonly = native.is_some_and(classic::is_read_only);
         let by_type = ct == UIA_EditControlTypeId.0 || ct == UIA_ComboBoxControlTypeId.0;
         let doc_like = ct == UIA_DocumentControlTypeId.0 || ct == 50025 /* Custom */ || ct == 50026 /* Group */ || te.is_some();
+        // Firefox gives a contenteditable as a focusable Group with a TextPattern and nothing that says it can be edited (no
+        // ValuePattern, no TextEditPattern): a focused one is taken as editable.
+        let gecko_editable = framework == "Gecko"
+            && (ct == 50026 || ct == 50025)
+            && tp.is_some()
+            && el.CurrentIsKeyboardFocusable().is_ok_and(|b| b.as_bool());
         // Is it a text box that can be typed in?
         let editable = if by_type {
             writable.unwrap_or(tp.is_some() || edit_class) && !native_readonly
         } else if doc_like {
-            (te.is_some() || writable == Some(true) || edit_class) && !native_readonly
+            (te.is_some() || writable == Some(true) || edit_class || gecko_editable) && !native_readonly
         } else {
             false
         };
@@ -339,8 +347,16 @@ impl Worker {
         let line =
             format!("{key} composing={} before={} picked={} after={}", b.composing, w.before.chars(), w.picked.chars(), w.after.chars());
         self.fact_keyed(&key, &line);
-        self.ctx =
-            Some(Ctx { id, path: got.path, digest: w.digest(), window: got.window, mode: got.mode, anchor: got.anchor, edit: got.edit });
+        self.ctx = Some(Ctx {
+            id,
+            path: got.path,
+            digest: w.digest(),
+            window: got.window,
+            mode: got.mode,
+            anchor: got.anchor,
+            edit: got.edit,
+            line_h: b.caret.map_or(16.0, |c| c.h),
+        });
         Some(b)
     }
 
@@ -617,6 +633,9 @@ impl Worker {
     pub fn rects_of(&mut self, id: u64, digest: u64, spans: &[(usize, usize)]) -> Vec<Vec<Rect>> {
         if self.ctx.as_ref().is_none_or(|c| c.id != id || c.digest != digest) {
             return spans.iter().map(|_| Vec::new()).collect();
+        }
+        if self.ctx.as_ref().is_some_and(|c| c.path != Path::Uia) {
+            return self.native_rects(spans);
         }
         let mut miss = 0;
         let out: Vec<Vec<Rect>> = spans

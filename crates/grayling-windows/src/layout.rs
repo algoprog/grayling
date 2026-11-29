@@ -38,9 +38,14 @@ pub fn grey_span(caret_x: f64, text_w: f64, rtl: bool, bounds: Option<&Rect>) ->
     (w >= 3.0 && w.is_finite()).then_some((left, w))
 }
 
-/// The top of the grey text so that its line is centred on the caret's.
-pub fn grey_top(caret: &Rect, text_h: f64) -> f64 {
-    caret.y + (caret.h - text_h) / 2.0
+/// Most fonts' descent is about this many ems (Segoe UI 0.25, Calibri 0.25, Consolas 0.26, Arial 0.21, Times 0.22).
+pub const DESCENT_EM: f64 = 0.24;
+
+/// The top of the grey text so that its baseline is the program's: the caret's rectangle ends at the bottom of the program's line,
+/// a descent below its baseline (the caret's height is the program's own line height, which differs from ours; the descent is about the
+/// same in every font, so the baselines are aligned and not the middles of the lines). `baseline` is the layout's distance from its top.
+pub fn grey_top(caret: &Rect, baseline: f64, px: f64) -> f64 {
+    caret.y + caret.h - DESCENT_EM * px - baseline
 }
 
 /// The parts of a chip's word: the letters shared with the typed word and the ones that differ (shown strong).
@@ -95,8 +100,11 @@ mod tests {
 
     #[test]
     fn centred_on_the_caret() {
-        assert_eq!(grey_top(&Rect::new(0.0, 100.0, 1.0, 20.0), 20.0), 100.0);
-        assert_eq!(grey_top(&Rect::new(0.0, 100.0, 1.0, 20.0), 16.0), 102.0);
+        // A 22 px Segoe UI: baseline 23.7 from the top of a 29.3 px line: the line sits where the program's does.
+        let top = grey_top(&Rect::new(0.0, 100.0, 1.0, 29.3), 23.7, 22.0);
+        assert!((top - 100.32).abs() < 0.01);
+        // A taller line in the program (the caret 35 px): ours goes down with its baseline.
+        assert!(grey_top(&Rect::new(0.0, 100.0, 1.0, 35.0), 23.7, 22.0) > top + 5.0);
     }
 
     #[test]

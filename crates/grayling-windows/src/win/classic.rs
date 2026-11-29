@@ -10,6 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{ES_READONLY, GWL_STYLE, GetClassNa
 
 pub const EM_GETSEL: u32 = 0x00B0;
 pub const EM_SETSEL: u32 = 0x00B1;
+pub const EM_POSFROMCHAR: u32 = 0x00D6;
 pub const EM_REPLACESEL: u32 = 0x00C2;
 /// Longest text read from a control, in UTF-16 units.
 pub const READ_MAX: usize = 200_000;
@@ -95,6 +96,15 @@ pub fn rich_unsure(ed: EditWindow, text: &[u16], upto: usize) -> bool {
 
 pub fn set_sel(hwnd: HWND, start: usize, end: usize) -> bool {
     send_plain(hwnd, EM_SETSEL, start, end as isize, LIMIT_MS).is_some()
+}
+
+/// `EM_POSFROMCHAR` of an `Edit` control: where a character stands, in the control's client coordinates (the top left of it).
+pub fn pos_from_char(hwnd: HWND, index: usize) -> Option<(i32, i32)> {
+    let r = send_plain(hwnd, EM_POSFROMCHAR, index, 0, LIMIT_MS)?;
+    if r == usize::MAX || r as u32 == u32::MAX {
+        return None;
+    }
+    Some((i32::from((r & 0xFFFF) as u16 as i16), i32::from(((r >> 16) & 0xFFFF) as u16 as i16)))
 }
 
 /// `EM_REPLACESEL` with undo: puts `word` in place of the selection.

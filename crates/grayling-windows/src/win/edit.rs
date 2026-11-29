@@ -11,6 +11,7 @@ use crate::win::classic;
 use crate::win::input;
 use crate::win::read::Path;
 use crate::win::uia::Worker;
+use grayling_app::system::Rect;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, IUIAutomationTextRange};
 
@@ -20,6 +21,40 @@ const SELECT_WAIT: Duration = Duration::from_millis(150);
 const BACKSPACE_AFTER_MAX: usize = 8;
 
 impl Worker {
+    /// The rectangles of stretches of a native Edit control's text (no TextPattern): where `EM_POSFROMCHAR` says the stretch begins and
+    /// ends, one line high. A stretch that runs over a line end gets the rectangle of its first line, to the right edge of the box.
+    pub fn native_rects(&self, spans: &[(usize, usize)]) -> Vec<Vec<Rect>> {
+        let none = || spans.iter().map(|_| Vec::new()).collect::<Vec<_>>();
+        let Some(ctx) = self.ctx.as_ref() else { return none() };
+        let Some(ed) = ctx.edit else { return none() };
+        let Some((a, _)) = classic::get_sel(ed.hwnd) else { return none() };
+        let w = &ctx.window;
+        let caret = w.caret_raw();
+        let pos = |r: u32| -> Option<usize> {
+            if r >= caret { Some(a + w.raw_units(caret, r)?.len()) } else { a.checked_sub(w.raw_units(r, caret)?.len()) }
+        };
+        let to_screen = |x: i32, y: i32| {
+            let mut p = windows::Win32::Foundation::POINT { x, y };
+            // SAFETY: ClientToScreen with a valid point on the stack and the control's window.
+            unsafe { windows::Win32::Graphics::Gdi::ClientToScreen(ed.hwnd, &mut p).as_bool() }.then_some((p.x, p.y))
+        };
+        spans
+            .iter()
+            .map(|&(s, e)| {
+                let one = (|| {
+                    let (rs, re) = w.raw_range(s, e)?;
+                    let (su, eu) = (pos(rs)?, pos(re)?);
+                    let (x1, y1) = classic::pos_from_char(ed.hwnd, su)?;
+                    let (x2, y2) = classic::pos_from_char(ed.hwnd, eu)?;
+                    let (sx, sy) = to_screen(x1, y1)?;
+                    let width = if y1 == y2 && x2 > x1 { x2 - x1 } else { 40 };
+                    Some(Rect::new(f64::from(sx), f64::from(sy), f64::from(width), ctx.line_h))
+                })();
+                one.into_iter().collect()
+            })
+            .collect()
+    }
+
     /// Whether the time for this replacement is over: nothing is typed then.
     fn expired(&self) -> bool {
         self.deadline.is_some_and(|d| Instant::now() >= d)
