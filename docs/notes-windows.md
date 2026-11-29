@@ -61,8 +61,10 @@ The reasons for a few choices:
    previous-character|accessible|guithreadinfo|none`).
 10. **Font.** TextPattern attributes of the character before the caret (else after it): `FontName`, `FontSize` (points × the window's DPI / 72),
     `ForegroundColor` (a COLORREF: `0x00BBGGRR`). Mixed values are `IUnknown` variants and give `None`.
-11. **Baseline.** The grey text is centred vertically on the caret's rectangle, in the program's font and size when it says, else Segoe UI sized from
-    the caret's height (height / 1.33). UI Automation does not give a baseline, so the grey text can sit a pixel or two off the program's.
+11. **Baseline.** The grey text stands on the line the program's own text stands on (round four, below): a classic control (Edit, RichEdit up to 5.0) is asked
+    for its font and the line is the top of the caret's rectangle plus GDI's `tmAscent`; elsewhere the caret's rectangle holds ascent + descent of the font and
+    what is left is spread as that program does (half above, half below; all above in the new Notepad's RichEdit). The baseline is a whole pixel row. Checked
+    from the screen in the e2e (within one pixel, in eight programs, at 100 % and at 150 %).
 12. **Chips cannot be tapped.** The overlay is click-through (`WS_EX_TRANSPARENT`), as asked, and the seam has no event for a click. A chip whose
     `tab` is false (it says nothing of a key) can then not be taken with the mouse; the loop decides what such a chip is for. The key cap says "Tab"
     by default: `WinSystem::cap_label()` is a shared cell that the app sets to `→` or `Ctrl+Space` from its setting `accept` (the seam's `Shown` does not carry it).
@@ -147,11 +149,8 @@ Found, fixed, and why:
   `HKLM\SOFTWARE\Policies\Microsoft\Edge\TextPredictionEnabled = 0`. A person who has them on gets two suggestions and Tab is ours while ours
   shows; the app could say so in its settings.
 * **A word kept with Esc is never offered again** (the loop's `keep`): the test uses a new misspelling each time (`TYPOS` in the harness).
-* **The grey text's baseline.** The caret's rectangle is the program's line: where it is about as tall as ours its bottom is a descent (0.24 em) below
-  the program's baseline, and that is what is aligned; where it is much taller than our line (RichEdit: WordPad's is 34 px for a 14.7 px font,
-  the paragraph spacing is below the line) the tops are aligned. WPF's TextBox, Chromium and Firefox match to the pixel in the pictures. Notepad
-  and WordPad on the server images are off by a pixel or two because the font they report (Consolas, Calibri) is **not installed** there and
-  each of GDI and DirectWrite substitutes its own.
+* **The grey text's baseline.** (Rewritten in round four, below.) Before, the bottom of the caret's rectangle less 0.24 em was aligned: right for browsers, WPF, and Win32
+  controls on a good day, 3 px off in Notepad where GDI's ascent is not DirectWrite's.
 * **Windows Defender** (`MpCmdRun -Scan -ScanType 3`): the harness, the engine host and the desktop app, release builds: see the `defender` job.
 
 ### Measured (the e2e run, windows-2022 / windows-2025)
@@ -180,7 +179,7 @@ in a program that builds its accessibility tree (Chromium, Firefox) or a window 
 corners, a one-pixel hairline, a soft shadow (eight faint rounded layers 2 DIP lower; Direct2D has no blur here), the word at 13 DIP in Segoe UI
 (the letters that changed semibold), the Tab key cap (dim when Tab is not the chip's); for a word typed wrong a 3 DIP amber (`#f0b429`) bar at the
 left, which follows the body's rounded corners (a polygon along the arcs), and none for a suggested word. The mark under a word typed wrong is an amber
-dotted line, 2 DIP (a dotted `ID2D1StrokeStyle` with round caps), so that it does not look like the program's own spell checker. A chip stands with its
+dotted line of square dots on whole pixels, just under the baseline (round four, below), so that it does not look like the program's own spell checker. A chip stands with its
 left edge on the word's (above it, under it when there is no room), as in `packages/grayling/demo/screenshots/dark-3-typo.png`; that picture has a close
 button and a tinted background behind the word, which are not drawn (the seam has no click, and the chip is the loop's).
 
@@ -295,3 +294,65 @@ task (`State=2`) work with the new folder.
    saying "Windows Subsystem for Linux must be updated" holding the focus; windows-2022 and windows-2025 pass. Not looked into further.
 9. Edge: since main's policy leaves programs with suggestions of their own alone (`OwnSuggestions`: Edge, Word, Outlook), both e2e scripts let Edge in with `let_in` for their Edge section; the default
    (nothing shows in Edge) is the policy's unit tests', not e2e's.
+
+## Round four: the baseline, the dotted line, the chip's letters, the processor time
+
+**Measured from the screen, in the e2e** (`Check-Baseline`, `Check-Dots`, `Check-ChipLetters` in `tools/e2e/win-lib.ps1`; the picture is of the screen, not
+of what the overlay thinks): the lowest row of the dark letters just before the caret ("es" of "ques", no descender) and of the grey letters after it ("tions":
+none either) must be within 1 px, and so must the x-heights (the median of the letters' tops); rows that are ink from side to side (a box's border) are not
+letters. At 100 % in Notepad, WordPad (2022 only: Server 2025 has none), Edge, Chrome, Firefox, a WPF box, a Windows Forms box, and the packaged Notepad of
+Windows 11 (the arm runner); at 150 % in Notepad, the Windows Forms box and Edge. Windows 2022 and 2025: every one is 0 px (the x-height of the small
+Windows Forms font 1 px). Notepad before this round was 3 px off on both.
+
+* **Classic controls (Edit, RichEdit 3.0/5.0, WinForms' boxes) stand on GDI's line.** The font is the control's own (`WM_GETFONT`, then `GetObject` on the handle:
+  Windows gives another program's font handle here: Notepad's `Consolas -15` came out, em 15 ascent 14 height 18). A RichEdit that does not say (WordPad) and a
+  box with no font at all give no handle: the family and size of UI Automation are made into a GDI font at **whole pixels**, as a control makes its own
+  (that is why the grey text was "a little too small": 14.67 px against GDI's 15). The baseline is the top of the caret's rectangle plus `tmAscent`. `EM_GETCHARFORMAT`
+  and `EM_GETZOOM` are `WM_USER` messages with pointers, which Windows does not carry between programs, so a RichEdit's **zoom** is not read (the size is the unzoomed
+  one: open). The grey text's size is the control's em in pixels times the person's `size`.
+* **Everything else** (browsers, WPF, the new Notepad): the caret's rectangle holds ascent + descent of our font at the size drawn, and what is left over (or short of it) is
+  spread **half above and half below**, except in the new Notepad's RichEdit (`RichEditD2DPT`), where the line is 34 px for a 19.5 px font and the text stands at the
+  **bottom** of it (the `Spread` of `layout.rs`). The earlier rule for a rectangle "much taller than the line" (the top) was for WordPad and is now the classic
+  controls' own.
+* **The baseline is a whole pixel row** and the layout is drawn so that its own baseline is on it (GDI text stands on one; fractional placement blurred the letters
+  and made a half pixel of error).
+* **The dotted line** (`layout::dots_row`): square dots on whole pixels (Direct2D, no anti-aliasing: `FillRectangle`), a dot's size apart, the dot 1.5 DIP rounded
+  (2 px at 100 % and at 150 %), the first row where the middle of the line is 2 DIP under the baseline. It was a dashed stroke with round caps through the feet of
+  the letters. Checked on the screen: the first dot row is under the letters' bottom row, within 6 px of it, and every dot and every gap has the same size.
+  Where a letter has a descender ("g", "y") the line crosses its tail, as the program's own spell-check line does.
+* **The chip's letters** (`draw_chip`): in a fix, the letters that did not change are in the muted colour (`#4b5260` light, `#c4c8cf` dark: the web chip's
+  `--grayling-chip-fg`) and the ones that changed semibold in the full one (`#14161a`, `#f3f4f6`: `--grayling-chip-fg-strong`); under a contrast theme the weight alone says it. The e2e
+  checks that the strongest column of the word is clearly stronger (12 %) than the strongest of its first quarter, for a fix that has changed letters (not for a letter taken out).
+
+**150 % on a runner.** The display is 1024×768, where Windows offers up to 125 %. `ChangeDisplaySettings` to 1920×1080 (offered by the Hyper-V video driver) lifts it to
+175 %, and `DisplayConfigSetDeviceInfo` with the packet type −4 that the Settings page uses (relative to the recommended step; it is not in the headers) sets 150 %:
+programs are told (`WM_DPICHANGED`) as when a person does it. The test boxes are built with a per-monitor-v2 manifest. **Not tried at 150 %: a WPF box** made in the test
+(it wraps while Windows tells it the scale, and what it reports then is not where its text is: the grey text lands on the wrong line; a WPF program that follows the
+scale correctly is another matter, and a real one should be tried).
+
+**Where the processor time went** (`perf.rs`, a fact every five seconds with the counts and milliseconds; `GRAYLING_E2E_REPORT=<file>` has the app write its facts as JSON
+lines, as on macOS; the app's e2e prints the lines made while typing, and `-Quick` stops there). Typing into Notepad for 20 s, one key every 60 ms, Server 2025 / 2022:
+
+| | reads | read | draws | CPU (2025) | CPU (2022) |
+|---|---|---|---|---|---|
+| before | 28/s | 10 ms (2025), 5 ms (2022) | 9/s at 0.8 ms | 13.9 % | 0.3–4 % (noisy) |
+| Edit read by its messages | 28/s | 2.0 ms | 9/s at 0.6 ms | 5.9 % | 0.9 % |
+| and no `GetFocusedElement` for it | 28/s | 0.7 ms | 9/s at 0.6 ms | 5.5 % | 0.3 % |
+| and no UI Automation handlers on it | 17/s | 1.0 ms | 9/s at 0.8 ms | 4.0 % | 0 % |
+
+The draws were never the cost (Direct2D into a DIB, 0.6 ms, under 1 %). The cost was **UI Automation**: the TextPattern of an Edit control is a proxy in our own
+process that sends dozens of `EM_` messages for one read, `GetFocusedElement` is over a millisecond on Server 2025, and its event handlers (text changed, selection
+changed, structure changed) cost several percent of a core for a person typing at speed. So a plain Edit control (Notepad, the text boxes of Win32 and WinForms) is read by its
+three messages (`WM_GETTEXTLENGTH`, `WM_GETTEXT`, `EM_GETSEL`), its caret comes from `GetGUIThreadInfo`, its element is kept until the class cache runs out (1 s) while the window with
+the focus is the same, and UI Automation's handlers are taken off it (the WinEvent hooks tell of its changes); its font is the control's own. For everything
+else the cost per read is the same as before (about 10 ms of wall time on Server 2025 in Edge or the new Notepad), reduced by keeping the font (1 s, same line) and the
+bounds (0.3 s) of a box instead of asking at each key. Open: a UI Automation read of a browser's box or of the new Notepad is still ten milliseconds; a cache request
+(`IUIAutomationCacheRequest`) or fewer calls per read are the next thing to try.
+
+**Open** (round four)
+1. A RichEdit's zoom is not read (see above); at a zoom other than 100 % the grey text is the unzoomed size.
+2. A WPF box at 150 % was not measured (see above).
+3. The new Notepad (arm runner, packaged): the baseline is within 1 px at 100 % and 150 %; its checks of the dotted line, the chip's letters, and replacing fail on that runner
+   (its own autocorrect and the focus taken by other windows, as in round three), so those are not shown to hold there.
+4. The chip's letters check measures contrast by columns, not by letter; a fix that changes a thin letter ("l", "i") can pass or fail by a column. It uses the first typo
+   that has a changed letter.
