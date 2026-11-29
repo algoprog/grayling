@@ -283,6 +283,8 @@ fn run(queue: Arc<Queue>, busy: Arc<AtomicU64>, abandoned: Arc<AtomicBool>, even
 /// What is known of the element with the focus.
 struct Focus {
     el: Element,
+    /// The names of the element's attributes (for the harness's report only).
+    attrs: String,
     probe: Probe,
     kind: BoxKind,
     id: u64,
@@ -695,6 +697,7 @@ impl Core {
             let kind = logic::classify(&probe);
             let f = Focus {
                 el: el.clone(),
+                attrs: if report::listening() { el.attribute_names().unwrap_or_default().join(",") } else { String::new() },
                 probe: probe.clone(),
                 kind,
                 id: self.next_id,
@@ -718,6 +721,7 @@ impl Core {
                     .name("role", &probe.role)
                     .name("subrole", &probe.subrole)
                     .name("autocomplete", &probe.autocomplete)
+                    .name("attributes", &f.attrs)
                     .flag("own_suggestions", logic::own_suggestions(&probe))
                     .name("text_box", k)
                     .flag("value_settable", probe.value_settable)
