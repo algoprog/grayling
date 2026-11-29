@@ -8,41 +8,75 @@ comes through a child process, `grayling fetch`, so that the host itself opens n
 | Module | What |
 |---|---|
 | `paths.rs` (grayling-protocol) | folders, the socket |
-| `messages.rs`, `client.rs` (grayling-protocol) | the types of protocol.md; a client: `connect_or_start` |
+| `messages.rs`, `client.rs` (grayling-protocol) | the types of protocol.md; a client: `connect_or_start` (starts the host in a session of its own: it does not end with the client's terminal) |
 | `lock.rs`, `ipc.rs`, `conn.rs` | the lock, the socket, the connections (tokio) |
 | `service.rs` | the state: wanted or not, set up or not, retries, the status, who is connected, ending when idle |
 | `worker.rs` | the engine's thread: loading, the queue (one at a time, the newest of each tab), cancelling, unloading after 10 idle minutes |
+| `real.rs` | the brain: `grayling::Engine` behind the `Brain` trait (cargo feature `engine`, on by default) |
 | `llama.rs` | llama-server: start, health, idle stop, restart |
-| `store/` | JSON files written whole (a temporary file, then a rename; 0600): settings, usage, judged (fit), kept, state |
-| `pins.rs`, `fetch.rs`, `setup.rs` | in `crates/grayling-fetch` (the host calls `grayling_fetch::run_fetch` for `grayling fetch` and `Setup` for the rest): what is downloaded (sizes and SHA-256); the child, a plan of files on stdin and progress on stdout, which resumes, checks and unpacks; the small model's release, the GGUF, llama.cpp, uv and the Python environments for learning (`python.rs`) |
-| `learn.rs`, `gpu.rs`, `procs.rs` | learning runs: texts from the providers, train.py, the device, the swap; processes left behind |
-| `adopt.rs` | what an earlier Hydor kept |
-| `cli.rs`, `tryit.rs`, `http.rs` | `grayling status`, `stop`, `suggest`, `try`, `http`, `setup`, `learn` |
+| `store.rs` | the `Store` over `grayling-store` (settings, counts and judged guesses of each client, kept words, the day it was first used), behind one mutex; the thresholds fitted to a client, kept until what was judged changes |
+| `setup.rs` | the `Setup` over `grayling-fetch` (what is downloaded: sizes and SHA-256 are in its `pins.rs`; the child `grayling fetch` does the network; `uv` makes the Python for learning), and `Pythons` for learning |
+| `learn.rs` | `grayling-learn` behind the `Learn` seam: its process ids kept in the host's `Procs`, its request clock moved by every suggestion and warm |
+| `adopt.rs` | what an earlier Hydor kept (protocol.md, "Bringing things in") |
+| `fake.rs` | `GRAYLING_FAKE=1`: a brain and a set-up for tests of whatever talks to the host (below) |
+| `parts.rs` | `Parts::standard(paths)`: the real parts, or the fake ones |
+| `procs.rs`, `memory.rs`, `log.rs` | processes left behind, memory, `host.log` |
+| `cli.rs`, `tryit.rs`, `http.rs` | `grayling status`, `stop`, `suggest`, `setup`, `settings`, `learn`, `keep`, `uninstall-data`; `try` (a text box in the terminal); `http` (a local HTTP API: docs/http-api.md) |
+
+## How the parts are joined
+
+`Parts::standard(paths)` (parts.rs) is what the program runs on; every part is behind a trait of `seams.rs`, so a test can put a fake in
+the place of any one of them (`testing.rs` has them).
+
+| Trait | Real | Notes |
+|---|---|---|
+| `Brain` (worker.rs): `load`, `set_llm`, `suggest`, `session`, `unload` | `real.rs` (`grayling::Engine`) | calibrations for the pinned release (`pins::calibration()` and `calibration_marg()`, word confidence `marg`); none for a folder of one's own (`GRAYLING_MODEL_DIR`: `greedy`); fix on; llama-server's client times out after 2 s; `Engine::load` replaces the language model, so every load gives it the one that runs; the memory goes back to the system at unload |
+| `Setup` | `setup.rs` | `ready()` is the small model whole in the cache (or `GRAYLING_MODEL_DIR`), with the personal model of `<data>/personal` and what it is learnt from (`base`); `prepare` runs the child; the waiting text says what will be downloaded (computed from the pins and what is there: about 1.1 GB, or about 0.3 GB without the language model: off, no llama.cpp for this system, or a computer under 8 GB with `auto`) |
+| `Store` | `store.rs` | the judged guesses are kept under `<published or personal>:<release revision or "local">:<SCORE_VERSION>`; the thresholds fitted for a client are those of the key in use, held to the release's own table plus the app's points |
+| `Learn` | `learn.rs` | `grayling-learn`'s `Learner`; `Learn::attach_procs` (the service's `Procs`) and `Learn::requested` (a request or a warm: the person is typing) are how the host tells it |
+| `Adopter` | `adopt.rs` | once each, only where the host has none; every move of a folder is made whole beside its place and renamed in (a crash leaves the source); `<data>/adopted.json` says what was brought in |
+| `MemoryProbe` | `memory::System` | |
 
 Rules: no text a person typed is ever logged or written, but for the learning files, which are private and deleted. `host.log` holds
 starts, stops and errors (256 KB, one older). Python and uv are fetched by the host (`uv venv --managed-python`), never looked for on
-the computer. Environment for tests: `GRAYLING_HOME`, `GRAYLING=off`, `GRAYLING_MODEL_DIR`, `GRAYLING_GGUF`, `GRAYLING_LLAMA_SERVER`,
+the computer. Environment for tests: `GRAYLING_HOME`, `GRAYLING=off`, `GRAYLING_FAKE=1`, `GRAYLING_MODEL_DIR`, `GRAYLING_GGUF`, `GRAYLING_LLAMA_SERVER`,
 `GRAYLING_PYTHON`, `GRAYLING_GPUS`, `GRAYLING_NVIDIA_SMI`, `HF_ENDPOINT`.
 
-## What is written (first half) and where the rest plugs in
+## The fake brain (`GRAYLING_FAKE=1`)
 
-Written: `grayling-protocol` (paths, messages, the blocking client) and in `grayling-host` the lock, ipc, conn, service, worker, llama,
-memory, procs, log and cli. The parts written apart plug into the traits of `seams.rs` and go into `Parts` (`standins.rs` has a
-stand-in for each, and `Parts::standard()` is what the program runs on until they land):
+For end-to-end tests of whatever talks to the host (the Node client, a page with a text box, an app): no models, no set-up (the status
+is `ready` at once, the language model `off` with the reason), no learning (`learn` is refused). Everything else is the real host: the
+protocol, the queue, the stores (in `GRAYLING_HOME`), settings, counts, kept words, adopting. The answers are deterministic:
 
-| Trait | Whose | Stand-in |
-|---|---|---|
-| `Brain` (worker.rs): `load`, `set_llm`, `suggest`, `session`, `unload` | the engine; `real.rs` wraps `grayling::Engine` behind the cargo feature `engine` (not compiled until `Engine` lands) | `NoBrain` |
-| `Setup`: `ready() -> Result<SetupPaths, Why>`, `llm_files(quant)`, `prepare(Prepare, Progress)`, `unsupported()`, `llm_unsupported()` | `setup.rs`, `fetch.rs`, `pins.rs` | `EnvSetup` (`GRAYLING_MODEL_DIR`, `GRAYLING_GGUF`, `GRAYLING_LLAMA_SERVER`) |
-| `Store`: settings, `used_at`, usage per client, `theta`, kept words | `store/` | `MemoryStore` |
-| `Learn` + `LearnHooks`: `learn`, `provide`, `texts`, `training`, `active`, `stop`; hooks `send_texts`, `changed`, `unload_models`, `personal_changed` | `learn.rs`, `gpu.rs` | `NoLearn` |
-| `Adopter`: `adopt` | `adopt.rs` | `NoAdopt` |
-| `MemoryProbe` | | `memory::System` |
+- the word being typed is completed by the **longest word of a list that begins with the letters typed**, at least 3 letters (about 60
+  common English words, and a few Spanish, French, German and Greek ones, each with its language);
+- a **next word** follows some (`thank` → ` you`, `looking` → ` forward`, `good` → ` morning`…): as `next` when the word is being
+  completed or is whole, as the word itself when the text ends with a space after it;
+- with `fix`, a dozen misspellings are fixed, the word at the caret or the one just before it (`definately`, `recieve`, `teh`,
+  `seperate`, `occured`, `untill`, `tommorow`, `wich`, `adress`, `goverment`, `beleive`, `accomodate`), a capital letter kept;
+- a word with letters after the caret is left alone (unless `apart`).
 
-Commands of the parts that come next (`try`, `http`, `setup`, `learn`, `fetch`) are added to the match in `cli::run`; their modules to the
-list in `lib.rs`.
+The first request starts the load (answered `starting`, as ever); `grayling setup` says there is nothing to set up.
 
-Choices where this file left room:
+## The command line
+
+`grayling help` lists them; each takes `--help`. Exit codes: 0 done, 1 it did not work (no host, the host refused, nothing to show, a
+download failed), 2 not understood, 3 `serve --or-fail` found another host.
+
+| Command | |
+|---|---|
+| `serve [--idle-exit S] [--or-fail]` | the host (clients start it themselves) |
+| `status [--json]` | state, whether it is set up, the models, the memory of the host and of llama-server (own and mapped), who is connected, learning |
+| `suggest TEXT [--after T] [--json]` | the rest of the word; starts a host |
+| `setup [--small-only]` | downloads now (links what an earlier Hydor left), with a progress line; it needs no host |
+| `settings [NAME VALUE] [--json]`, `learn now\|pause\|stop\|forget\|status`, `keep WORD`, `forget-kept` | what the protocol has |
+| `try [--fake]` | a one-line text box in the terminal driven by `grayling-typing`'s `Suggester` |
+| `http [--port 4774] [--token T\|--no-token] [--origin URL]` | docs/http-api.md |
+| `uninstall-data [--yes]` | stops the host, removes the data and the cache (only a folder that looks like Grayling's) |
+| `info`, `stop`, `version` | |
+| `fetch` (hidden) | the child of the host's downloads: a plan on stdin, progress on stdout |
+
+## Choices where this file left room
 
 - A change of the language model's address is `Brain::set_llm` (cheap), not a full `load`; a new personal model or other threads load again.
 - `grayling status`, `info` and `stop` only connect; `suggest` starts a host. A new host answers `starting` until loaded; `suggest` asks again.
@@ -50,4 +84,12 @@ Choices where this file left room:
 - `watch` with `claims` sends the claims of everyone at once; `texts` events go to every connection that sent `provide`, watching or not.
 - The pipe's name hashes the SID, a line feed and the data folder. A client given paths that the environment would not give starts its program
   with `GRAYLING_HOME` set to them.
+- `grayling serve` ignores SIGHUP (a host started by hand in a terminal survives it closing), and a client starts it in a session of its own
+  (`setsid`; Windows: detached, no console window).
 - Tests only: `GRAYLING_TEST_VERSION` replaces the version in hello; `GRAYLING_TEST_TIMINGS=name=ms,…` shortens the waits (`timings` in service.rs).
+
+## Tests
+
+`cargo test -p grayling-host` (a host on a thread of its own with fakes; the program itself with `GRAYLING_FAKE`). With the real models,
+not in the normal run: `tests/real.rs` (its header says how: `GRAYLING_REAL_HOME` in /tmp, `GRAYLING_REAL_JSON`, `GRAYLING_LLAMA_SERVER`).
+The Node client against the program: `GRAYLING_TEST_PROGRAM=<program> npm test` in packages/grayling.

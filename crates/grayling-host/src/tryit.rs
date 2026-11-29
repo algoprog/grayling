@@ -135,7 +135,6 @@ struct Screen {
     times: Vec<f64>,
     note: String,
     plan: String,
-    row: u16,
 }
 
 /// Draws the box: the text with the marks underlined and the grey words after the caret; the fix; the facts.
@@ -144,7 +143,7 @@ fn draw(s: &Suggester, scr: &Screen, field: &Field) -> std::io::Result<()> {
     let view: &View = s.view();
     let text = text_of(field);
     let caret = field.before.len();
-    queue!(o, cursor::Hide, cursor::MoveTo(0, scr.row), Clear(ClearType::CurrentLine), Print("> "))?;
+    queue!(o, cursor::Hide, cursor::MoveToColumn(0), Clear(ClearType::CurrentLine), Print("> "))?;
     // The text, with the marked stretches underlined.
     let mut at = 0;
     let mut marks: Vec<_> = view
@@ -175,7 +174,7 @@ fn draw(s: &Suggester, scr: &Screen, field: &Field) -> std::io::Result<()> {
         queue!(o, SetAttribute(Attribute::Dim), Print(&g.next), SetAttribute(Attribute::NormalIntensity), ResetColor)?;
     }
     // The fix.
-    queue!(o, cursor::MoveTo(0, scr.row + 1), Clear(ClearType::CurrentLine))?;
+    queue!(o, cursor::MoveDown(1), cursor::MoveToColumn(0), Clear(ClearType::CurrentLine))?;
     if let Some(f) = &view.fix {
         queue!(
             o,
@@ -193,7 +192,7 @@ fn draw(s: &Suggester, scr: &Screen, field: &Field) -> std::io::Result<()> {
         )?;
     }
     // The facts.
-    queue!(o, cursor::MoveTo(0, scr.row + 2), Clear(ClearType::CurrentLine), SetForegroundColor(Color::DarkGrey))?;
+    queue!(o, cursor::MoveDown(1), cursor::MoveToColumn(0), Clear(ClearType::CurrentLine), SetForegroundColor(Color::DarkGrey))?;
     let mut facts = Vec::new();
     if let Some(ms) = scr.last_ms {
         let mut sorted = scr.times.clone();
@@ -210,7 +209,7 @@ fn draw(s: &Suggester, scr: &Screen, field: &Field) -> std::io::Result<()> {
     queue!(o, Print(if facts.is_empty() { "  ".to_string() } else { format!("  {}", facts.join(" · ")) }), ResetColor)?;
     // The caret.
     let caret_col = 2 + text[..caret.min(text.len())].chars().count() as u16;
-    queue!(o, cursor::MoveTo(caret_col, scr.row), cursor::Show)?;
+    queue!(o, cursor::MoveUp(2), cursor::MoveToColumn(caret_col), cursor::Show)?;
     o.flush()
 }
 
@@ -301,14 +300,15 @@ fn drive(backend: &Backend) -> std::io::Result<()> {
     // Room for the box: a line, the fix, the facts.
     println!("\n\n");
     let _raw = Raw::on()?;
-    let (_, rows) = terminal::size()?;
-    let row = cursor::position()?.1.saturating_sub(3).min(rows.saturating_sub(3));
+    // Back to the first of them: the box draws with moves relative to where the cursor is (no asking the terminal where that is).
+    queue!(out, cursor::MoveUp(3), cursor::MoveToColumn(0))?;
+    out.flush()?;
     let t0 = Instant::now();
     let now = || t0.elapsed().as_millis() as u64;
     let mut s = Suggester::new(Place::Other, "grayling-try");
     s.set_gate(Gate::ON);
     let mut field = Field::new("", "");
-    let mut scr = Screen { last_ms: None, times: Vec::new(), note: String::new(), plan: String::new(), row };
+    let mut scr = Screen { last_ms: None, times: Vec::new(), note: String::new(), plan: String::new() };
     let mut flights: Vec<Flight> = Vec::new();
     let mut wake: Option<u64> = None;
     let mut counts = grayling_typing::Counts::default();
@@ -471,7 +471,7 @@ fn drive(backend: &Backend) -> std::io::Result<()> {
             let _ = c.keep(&w);
         }
     }
-    queue!(out, cursor::MoveTo(0, row + 3), Print("\r\n"))?;
+    queue!(out, cursor::MoveDown(3), cursor::MoveToColumn(0), Print("\r\n"))?;
     out.flush()
 }
 
