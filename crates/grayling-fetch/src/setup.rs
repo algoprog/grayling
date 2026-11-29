@@ -11,6 +11,7 @@ use crate::flight::{Flights, single};
 use crate::pins::{PinFile, Pins, system_key};
 use crate::plan::{Phase, Plan, PlanFile, Progress, STALL_SECS, Unpack};
 use crate::run::{FetchCommand, run_child};
+use crate::verified::Verified;
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -204,16 +205,31 @@ fn siblings(dir: &Path, prefix: &str, except: Option<&Path>) -> Vec<PathBuf> {
     v
 }
 
+/// Whether the file at `p` has the size and SHA-256 of `f`: its hash is taken once and remembered (see `verified.rs`).
+fn is_file_of(p: &Path, f: &PinFile, verified: &Verified) -> bool {
+    if !fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == f.bytes) {
+        return false;
+    }
+    if let Some(h) = verified.known(p) {
+        return h.eq_ignore_ascii_case(&f.sha256);
+    }
+    match sha256_file(p) {
+        Ok(h) => {
+            verified.remember(p, &h);
+            h.eq_ignore_ascii_case(&f.sha256)
+        }
+        Err(_) => false,
+    }
+}
+
 /// The file of one of `sources` that is the same as `f` (the same size and SHA-256), or None.
-fn same_file_in(sources: &[PathBuf], f: &PinFile, cancel: &Cancel) -> Option<PathBuf> {
+fn same_file_in(sources: &[PathBuf], f: &PinFile, cancel: &Cancel, verified: &Verified) -> Option<PathBuf> {
     for s in sources {
         if cancel.is_cancelled() {
             return None;
         }
         let p = s.join(&f.name);
-        if fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == f.bytes)
-            && sha256_file(&p).is_ok_and(|h| h.eq_ignore_ascii_case(&f.sha256))
-        {
+        if is_file_of(&p, f, verified) {
             return Some(p);
         }
     }
@@ -272,6 +288,36 @@ fn last_used(dir: &Path) -> SystemTime {
         .unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
+/// What [`Setup::adopt_models`] took, and the language model's check that goes on in the background.
+pub struct Adopted {
+    /// What was taken at once (the small model).
+    pub done: Vec<String>,
+    /// The thread that checks and links the language model's files; its result is what it took. Dropping it leaves it running.
+    pub later: Option<std::thread::JoinHandle<Vec<String>>>,
+}
+
+/// `f` of each of `items`, a few at a time, in the order of `items`.
+fn parallel<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    use std::sync::atomic::AtomicUsize;
+    let next = AtomicUsize::new(0);
+    let out: std::sync::Mutex<Vec<Option<R>>> = std::sync::Mutex::new((0..items.len()).map(|_| None).collect());
+    std::thread::scope(|s| {
+        for _ in 0..threads.min(items.len()).max(1) {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    if i >= items.len() {
+                        break;
+                    }
+                    let r = f(&items[i]);
+                    out.lock().unwrap()[i] = Some(r);
+                }
+            });
+        }
+    });
+    out.into_inner().unwrap().into_iter().map(|r| r.expect("every item was done")).collect()
+}
+
 /// Where things are, and the means to bring them.
 #[derive(Clone)]
 pub struct Setup {
@@ -285,6 +331,8 @@ pub struct Setup {
     hydor_llama: Option<PathBuf>,
     stall_secs: u64,
     flights: Flights,
+    /// What was hashed already (`<cache>/.verified.json`).
+    verified: Arc<Verified>,
 }
 
 impl Setup {
@@ -293,9 +341,11 @@ impl Setup {
     /// run as `grayling fetch` ([`Setup::with_fetch`] says another).
     pub fn new(data: impl Into<PathBuf>, cache: impl Into<PathBuf>) -> Setup {
         let platform = Platform::current();
+        let cache: PathBuf = cache.into();
         Setup {
+            verified: Arc::new(Verified::new(cache.join(".verified.json"))),
             data: data.into(),
-            cache: cache.into(),
+            cache,
             fetch: FetchCommand::current(),
             pins: Arc::new(Pins::real()),
             env: Overrides::from_env(),
@@ -512,45 +562,116 @@ impl Setup {
         n
     }
 
-    /// Takes over the models an earlier Hydor downloaded (its cache folder, `~/.cache/hydor/suggest`): what is there with the same size
-    /// and SHA-256 as the pinned files is linked (else copied) into this cache, and nothing is downloaded. The small model is whole only
-    /// when every file was found; the language model's two sizes each on their own. Names what was taken.
-    pub fn adopt_models(&self, from: &Path) -> Vec<String> {
+    /// Takes over the models an earlier Hydor downloaded (its cache folder, `~/.cache/hydor/suggest`: the folder that holds the model
+    /// folders): what is there with the same size and SHA-256 as the pinned files is linked (else copied) into this cache, and nothing is
+    /// downloaded. The small model is whole only when every file was found (they are checked a few at a time; what was checked once is
+    /// remembered, see `verified.rs`), and that is all this waits for. The language model's file is checked and linked in the
+    /// background (`Adopted::later`, one thread; a request for the file meanwhile waits for it instead of downloading it).
+    pub fn adopt_models(&self, from: &Path) -> Adopted {
         let cancel = Cancel::new();
         let mut done = Vec::new();
         if self.env.model_dir.is_none() && !self.ready() {
             let dir = self.release_dir();
             let mut sources = siblings(from, HYDOR_RELEASE_PREFIX, None);
             sources.extend(siblings(from, RELEASE_PREFIX, None));
+            let files: Vec<&PinFile> = self.pins.small_files.iter().filter(|f| !dir.join(&f.name).exists()).collect();
+            let found = parallel(&files, 4, |f| same_file_in(&sources, f, &cancel, &self.verified));
             let mut all = true;
-            for f in &self.pins.small_files {
-                if dir.join(&f.name).exists() {
-                    continue;
-                }
-                match same_file_in(&sources, f, &cancel) {
+            for (f, src) in files.iter().zip(found) {
+                match src {
                     Some(src) if bring_in(&src, &dir.join(&f.name)) => {}
                     _ => all = false,
                 }
             }
-            if all && fs::write(dir.join(".complete"), &self.pins.small_revision).is_ok() {
+            // (A folder that was whole already, with all its files in place, is whole.)
+            let whole = all && self.pins.small_files.iter().all(|f| dir.join(&f.name).exists());
+            if whole && fs::write(dir.join(".complete"), &self.pins.small_revision).is_ok() {
                 done.push("small model".to_string());
             }
         }
+        let mut later = None;
         if self.env.gguf.is_none() {
             let sources = siblings(from, GGUF_PREFIX, None);
-            for q in [Quant::Q8, Quant::Q4] {
-                if self.gguf_path(q).is_some() {
-                    continue;
-                }
-                let f = self.gguf_pin(q);
-                if let Some(src) = same_file_in(&sources, f, &cancel)
-                    && bring_in(&src, &self.gguf_dir().join(&f.name))
-                {
-                    done.push(format!("language model {}", q.as_str()));
-                }
+            if !sources.is_empty() && [Quant::Q8, Quant::Q4].iter().any(|q| self.gguf_path(*q).is_none()) {
+                let me = self.clone();
+                let (tx, rx) = std::sync::mpsc::channel::<()>();
+                later = Some(std::thread::spawn(move || {
+                    let took = std::sync::Mutex::new(Vec::new());
+                    for q in [Quant::Q8, Quant::Q4] {
+                        let r = me.single(
+                            &format!("gguf-{}", q.as_str()),
+                            |_| {},
+                            &Cancel::new(),
+                            |_| {
+                                // (The check is in flight now: a request for the file from here on waits for it.)
+                                let _ = tx.send(());
+                                if me.gguf_path(q).is_some() {
+                                    return Ok(());
+                                }
+                                let f = me.gguf_pin(q);
+                                if let Some(src) = same_file_in(&sources, f, &Cancel::new(), &me.verified)
+                                    && bring_in(&src, &me.gguf_dir().join(&f.name))
+                                {
+                                    took.lock().unwrap().push(format!("language model {}", q.as_str()));
+                                }
+                                Ok(())
+                            },
+                        );
+                        let _ = r;
+                    }
+                    took.into_inner().unwrap()
+                }));
+                let _ = rx.recv_timeout(Duration::from_secs(5));
             }
         }
-        done
+        Adopted { done, later }
+    }
+
+    /// Takes over llama.cpp's pinned build from an earlier Hydor's llama folder (`suggest/llama`, one folder for each build, or the
+    /// build's own folder): copied beside its place (hard links where it can, else copies, symbolic links made again) and renamed in.
+    /// The source is only read: it is left as it was, whatever it is reached through, and a crash leaves either side whole. False when
+    /// there is a build already or none of the pinned one there.
+    pub fn adopt_llama(&self, dir: &Path) -> Result<bool, SetupError> {
+        let out = std::sync::Mutex::new(false);
+        self.single(
+            "llama",
+            |_| {},
+            &Cancel::new(),
+            |_| {
+                *out.lock().unwrap() = self.adopt_llama_now(dir);
+                Ok(())
+            },
+        )?;
+        let r = *out.lock().unwrap();
+        Ok(r)
+    }
+
+    fn adopt_llama_now(&self, dir: &Path) -> bool {
+        if self.env.llama_server.is_some() || self.llama_binary().is_some() {
+            return false;
+        }
+        let exe = self.platform.exe("llama-server");
+        let tag = &self.pins.llama_tag;
+        let from = [dir.join(tag), dir.to_path_buf()].into_iter().find(|d| d.join(&exe).is_file());
+        let Some(from) = from else { return false };
+        if from == dir && dir.file_name().is_none_or(|n| n.to_string_lossy() != tag.as_str()) {
+            return false;
+        }
+        let folder = self.llama_folder();
+        let mut stage = folder.as_os_str().to_owned();
+        stage.push(".partial");
+        let stage = PathBuf::from(stage);
+        let _ = fs::remove_dir_all(&stage);
+        let made = copy_tree(&from, &stage).and_then(|_| {
+            // (What a stopped set-up left, with no program in it, is in the way.)
+            let _ = fs::remove_dir_all(&folder);
+            fs::rename(&stage, &folder)
+        });
+        if made.is_err() {
+            let _ = fs::remove_dir_all(&stage);
+            return false;
+        }
+        true
     }
 
     // ---- setting up ---------------------------------------------------------------------------------------------
@@ -590,7 +711,7 @@ impl Setup {
         if !sources.is_empty() {
             report("Looking for what an older small model has");
             for f in &missing {
-                if let Some(from) = same_file_in(&sources, f, cancel) {
+                if let Some(from) = same_file_in(&sources, f, cancel, &self.verified) {
                     reuse.push((f, from));
                 }
             }
@@ -665,7 +786,7 @@ impl Setup {
         }
         if !sources.is_empty() {
             report("Looking for the language model on this computer");
-            if let Some(from) = same_file_in(&sources, f, cancel)
+            if let Some(from) = same_file_in(&sources, f, cancel, &self.verified)
                 && bring_in(&from, &dir.join(&f.name))
             {
                 return Ok(());

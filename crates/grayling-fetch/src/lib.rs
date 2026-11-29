@@ -37,10 +37,11 @@ pub mod python;
 pub mod run;
 pub mod setup;
 pub mod unpack;
+mod verified;
 
 pub use download::FetchError;
 pub use fetch::run_fetch;
 pub use pins::Calibration;
 pub use plan::{Phase, Plan, PlanFile, Progress, Unpack};
 pub use run::FetchCommand;
-pub use setup::{Cancel, Overrides, Platform, Quant, Report, Setup, SetupError};
+pub use setup::{Adopted, Cancel, Overrides, Platform, Quant, Report, Setup, SetupError};
