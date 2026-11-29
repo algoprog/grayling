@@ -236,12 +236,37 @@ pub fn run_command(
     }
 }
 
+/// ETXTBSY ("text file busy"): a program is started while it is still being written (Unix; 26 on Linux and macOS).
+fn is_text_busy(e: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        e.raw_os_error() == Some(26)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = e;
+        false
+    }
+}
+
 /// Whether a program ends with success within `timeout` (it is killed after that).
 pub fn runs_ok(program: &Path, args: &[&str], timeout: Duration) -> bool {
     let mut c = Command::new(program);
     c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     quiet(&mut c);
-    let Ok(child) = c.spawn() else { return false };
+    // A program written a moment ago can still be open for writing in a child that another thread is forking (its exec has not run
+    // yet): the system then says "text file busy". That is over in a few milliseconds, so it is tried again for a while.
+    let mut tries = 0;
+    let child = loop {
+        match c.spawn() {
+            Ok(child) => break child,
+            Err(e) if is_text_busy(&e) && tries < 200 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => return false,
+        }
+    };
     let mut guard = Guard(child);
     let until = Instant::now() + timeout;
     loop {
