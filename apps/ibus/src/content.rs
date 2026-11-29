@@ -1,0 +1,91 @@
+//! What the box says about itself (`ContentType`, `FocusInId`'s client name) and what Grayling does about it.
+//!
+//! * Purposes **password, PIN and terminal** leave the box alone (`secure`), as does a box whose program says nothing of the kind but
+//!   hides its text.
+//! * The hint **private** (GTK's "no history, no learning") keeps what is typed out of the bag: the window's title says "Private
+//!   window", which is what the policy of `grayling-app` reads.
+//! * The program is told by the client's name: GTK says `gtk3-im:<program>` or `gtk4-im:<program>`, GNOME Shell `gnome-shell`; others
+//!   say nothing a person can use, and the program is unknown (the policy still works: it then goes by the box alone).
+
+use grayling_app::system::App;
+
+pub const PURPOSE_PASSWORD: u32 = 8;
+pub const PURPOSE_PIN: u32 = 9;
+pub const PURPOSE_TERMINAL: u32 = 10;
+pub const HINT_PRIVATE: u32 = 1 << 11;
+
+pub const CAP_PREEDIT_TEXT: u32 = 1 << 0;
+pub const CAP_AUXILIARY_TEXT: u32 = 1 << 1;
+pub const CAP_SURROUNDING_TEXT: u32 = 1 << 5;
+
+/// The window title that makes the policy treat a box as private.
+pub const PRIVATE_TITLE: &str = "Private window";
+
+/// What a box says it is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Content {
+    pub purpose: u32,
+    pub hints: u32,
+}
+
+impl Content {
+    /// Grayling never reads or draws in it.
+    pub fn secure(self) -> bool {
+        matches!(self.purpose, PURPOSE_PASSWORD | PURPOSE_PIN | PURPOSE_TERMINAL)
+    }
+
+    /// What is typed in it is not kept.
+    pub fn private(self) -> bool {
+        self.hints & HINT_PRIVATE != 0
+    }
+}
+
+/// The program a client name stands for: `gtk3-im:firefox` is `firefox`; names with no program in them are no program.
+pub fn app_of(client: &str) -> App {
+    let client = client.trim();
+    let exe = match client.split_once(':') {
+        // "gtk-im:firefox", "gtk3-im:firefox", "gtk4-im:(1234)": a program name, unless GTK had none and wrote its process id.
+        Some((kind, name)) if kind.ends_with("-im") => {
+            let name = name.trim();
+            if name.is_empty() || name.starts_with('(') || name == "<unknown>" { None } else { Some(name.to_string()) }
+        }
+        Some(_) => None,
+        None => match client {
+            "gnome-shell" => Some("gnome-shell".to_string()),
+            _ => None,
+        },
+    };
+    match exe {
+        Some(e) => App { exe: Some(e.clone()), name: e, ..App::default() },
+        None => App::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_policy() {
+        for purpose in [PURPOSE_PASSWORD, PURPOSE_PIN, PURPOSE_TERMINAL] {
+            assert!(Content { purpose, hints: 0 }.secure());
+        }
+        for purpose in [0, 1, 2, 3, 4, 5, 6, 7, 11, 99] {
+            assert!(!Content { purpose, hints: 0 }.secure(), "{purpose}");
+        }
+        assert!(Content { purpose: 0, hints: HINT_PRIVATE | 1 }.private());
+        assert!(!Content { purpose: 0, hints: 0x7ff }.private());
+        assert!(!Content { purpose: 8, hints: 0 }.private());
+    }
+
+    #[test]
+    fn the_program_from_the_client_name() {
+        assert_eq!(app_of("gtk3-im:firefox").exe.as_deref(), Some("firefox"));
+        assert_eq!(app_of("gtk4-im:org.gnome.TextEditor").exe.as_deref(), Some("org.gnome.TextEditor"));
+        assert_eq!(app_of("gtk-im:gedit").name, "gedit");
+        assert_eq!(app_of("gnome-shell").exe.as_deref(), Some("gnome-shell"));
+        for none in ["", "xim", "fake", "gtk3-im:", "gtk3-im:(4242)", "gtk3-im:<unknown>", "QIBusInputContext", "x:y"] {
+            assert_eq!(app_of(none), App::default(), "{none:?}");
+        }
+    }
+}

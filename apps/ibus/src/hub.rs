@@ -1,0 +1,1299 @@
+//! What the engine objects (`service.rs`) and the loop of `grayling-app` share, with no D-Bus in it: [`Hub`] keeps what each context says
+//! (focus, capabilities, content type, surrounding text, caret), answers key events, and queues the signals to send ([`Out`]);
+//! [`IbusSystem`] is the [`System`] the loop reads and draws through.
+//!
+//! **Trust** (docs/design.md): the hub never looks at a key but to decide whether it is one of the held ones ([`crate::keys`]); the
+//! only thing it keeps of any other key is *that* one was pressed (to know that a box which never sends surrounding text is deaf), and
+//! it keeps text only as the surrounding text of the box with the focus, in memory, until the next one. There is no log in this crate.
+//!
+//! Signals leave in the order they were queued, and a key's answer is sent after the signals that came with it, so that the pre-edit is
+//! hidden or shortened *before* the program is told to handle the key itself.
+
+use crate::compose::{self, Composer, Feed, Table};
+use crate::content::{self, Content};
+use crate::keys::{self, Swallowed, Verdict};
+use crate::panel;
+use crate::surround::{self, Edit, Surround};
+use crate::wire::{self, Attr, Prop};
+use grayling_app::settings::{Accept, SettingsFile};
+use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
+use std::collections::HashMap;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+pub type EngineId = u64;
+
+/// A box that sends no surrounding text within this long of a key is left alone.
+pub const DEAF_AFTER: Duration = Duration::from_millis(300);
+/// After a key passed, the program's text is asked for this much later (it has handled the key by then).
+pub const REQUIRE_AFTER_KEY_MS: u64 = 20;
+/// Another request for surrounding text is not made while one is out, unless it is this old.
+pub const REQUIRE_LAPSE: Duration = Duration::from_millis(150);
+
+/// The grey of the word, and the lighter grey of the word after it.
+pub const GREY_WORD: u32 = 0x7f7f7f;
+pub const GREY_NEXT: u32 = 0xa8a8a8;
+
+/// What the engine says to the program, as signals of the engine object.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Out {
+    Commit(String),
+    /// `UpdatePreeditText(text, 0, visible, CLEAR)`: the caret stays before it, and nothing is committed when the focus leaves.
+    Preedit {
+        text: String,
+        attrs: Vec<Attr>,
+    },
+    HidePreedit,
+    /// `UpdateAuxiliaryText(text, true)`.
+    Aux(String),
+    HideAux,
+    Delete {
+        offset: i32,
+        n: u32,
+    },
+    Forward {
+        keyval: u32,
+        keycode: u32,
+        state: u32,
+    },
+    /// `RequireSurroundingText`: the program sends its text again (after `after_ms`).
+    Require {
+        after_ms: u64,
+    },
+    RegisterProps(Prop),
+    UpdateProp(Prop),
+}
+
+/// A signal and the engine it comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Addressed {
+    pub engine: EngineId,
+    pub out: Out,
+}
+
+/// What the person has chosen that the hub needs to know, and where the settings are.
+#[derive(Clone)]
+pub struct Config {
+    /// `<data>/desktop.json`.
+    pub settings: std::path::PathBuf,
+    /// IBus 1.5.33 and later know the prediction hint.
+    pub hint: bool,
+    /// The program of the settings window (`grayling-desktop --settings`); None: the menu has the item but it does nothing.
+    pub settings_program: Option<std::path::PathBuf>,
+}
+
+impl Config {
+    pub fn new(settings: impl Into<std::path::PathBuf>) -> Config {
+        Config { settings: settings.into(), hint: false, settings_program: None }
+    }
+}
+
+struct Focus {
+    /// The input context's object path (or the engine's, for an old client with no ids).
+    ctx: String,
+    client: String,
+    /// The box's id for the loop: new at each focus.
+    id: u64,
+}
+
+#[derive(Default)]
+struct Engine {
+    focus: Option<Focus>,
+    /// None: the program has not said (all are assumed).
+    caps: Option<u32>,
+    content: Content,
+    surround: Option<Surround>,
+    caret: Option<Rect>,
+    /// When the first key came while no surrounding text had.
+    first_key: Option<Instant>,
+    /// What the program shows now of what was sent.
+    preedit: Option<(String, Vec<Attr>)>,
+    aux: Option<String>,
+    /// When the last request for surrounding text was made and has not been answered.
+    requested: Option<Instant>,
+    require_pending: bool,
+    /// A dead key or Compose sequence in the making, and the key whose release is swallowed with the press that was.
+    compose: Composer,
+    compose_release: Option<u32>,
+}
+
+struct Inner {
+    events: Option<Sender<Event>>,
+    armed: Vec<Key>,
+    /// A held key that was swallowed, and whether its release was swallowed too.
+    held: Option<(Swallowed, bool)>,
+    engines: HashMap<EngineId, Engine>,
+    focused: Option<EngineId>,
+    next_engine: EngineId,
+    next_box: u64,
+    outbox: Vec<Addressed>,
+    settings: SettingsFile,
+    accept: Accept,
+    settings_checked: Option<Instant>,
+    down: bool,
+}
+
+/// The state the engine objects and the loop share.
+pub struct Hub {
+    inner: Mutex<Inner>,
+    config: Config,
+    now: Arc<dyn Fn() -> Instant + Send + Sync>,
+    wall: Arc<dyn Fn() -> u64 + Send + Sync>,
+    wake: async_channel::Sender<()>,
+    wakes: async_channel::Receiver<()>,
+    /// The Compose table, read by a thread of its own when the hub is made (or by the first dead key, if that comes first).
+    table: Arc<OnceLock<Arc<Table>>>,
+}
+
+/// The text of a grey suggestion and how it looks: the word in grey, the next word in a lighter one, and (IBus 1.5.33 and later) the
+/// prediction hint over all of it.
+pub fn preedit_of(word: &str, next: &str, hint: bool) -> (String, Vec<Attr>) {
+    let w = word.chars().count() as u32;
+    let n = next.chars().count() as u32;
+    let mut attrs = Vec::new();
+    if w > 0 {
+        attrs.push(Attr::foreground(GREY_WORD, 0, w));
+    }
+    if n > 0 {
+        attrs.push(Attr::foreground(GREY_NEXT, w, w + n));
+    }
+    if hint && w + n > 0 {
+        attrs.push(Attr::hint(wire::PREEDIT_PREDICTION, 0, w + n));
+    }
+    (format!("{word}{next}"), attrs)
+}
+
+/// The text of the chip of a word typed wrong: the key, then the word.
+pub fn chip_text(accept: Accept, word: &str) -> String {
+    match accept {
+        Accept::Tab => format!("Tab ⇥ {word}"),
+        Accept::Right => format!("→ {word}"),
+        Accept::CtrlSpace => format!("Ctrl+Space {word}"),
+    }
+}
+
+/// The character a key press types, when it types one (`None`: a modifier, an arrow, Backspace, a dead key…). Letters of every script count.
+pub fn char_of_keyval(keyval: u32) -> Option<char> {
+    compose::char_of(keyval)
+}
+
+/// Keys that change nothing by themselves: pressing them must not hide the grey text (Shift, Control, Alt, Super, Caps Lock, Num Lock,
+/// Level 3 and 5 shifts).
+fn is_modifier(keyval: u32) -> bool {
+    matches!(keyval, 0xffe1..=0xffee | 0xff7f | 0xff7e | 0xfe01..=0xfe13 | 0xff14)
+}
+
+impl Hub {
+    pub fn new(config: Config) -> Arc<Hub> {
+        Hub::with_clocks(config, Arc::new(Instant::now), Arc::new(wall_ms))
+    }
+
+    /// With the clocks given (tests).
+    pub fn with_clocks(config: Config, now: Arc<dyn Fn() -> Instant + Send + Sync>, wall: Arc<dyn Fn() -> u64 + Send + Sync>) -> Arc<Hub> {
+        let settings = SettingsFile::open(config.settings.clone());
+        let accept = settings.get().accept;
+        let (wake, wakes) = async_channel::unbounded();
+        let table: Arc<OnceLock<Arc<Table>>> = Arc::new(OnceLock::new());
+        let t = table.clone();
+        let _ = std::thread::Builder::new().name("grayling-compose".into()).spawn(move || {
+            t.get_or_init(load_table);
+        });
+        Arc::new(Hub {
+            inner: Mutex::new(Inner {
+                events: None,
+                armed: Vec::new(),
+                held: None,
+                engines: HashMap::new(),
+                focused: None,
+                next_engine: 1,
+                next_box: 1,
+                outbox: Vec::new(),
+                settings,
+                accept,
+                settings_checked: None,
+                down: false,
+            }),
+            config,
+            now,
+            wall,
+            wake,
+            wakes,
+            table,
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        // A panic while the lock was held leaves the state as it was: the next call carries on.
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The signals to send, in order: the service takes them when woken ([`Hub::woken`]).
+    pub fn take_outbox(&self) -> Vec<Addressed> {
+        std::mem::take(&mut self.lock().outbox)
+    }
+
+    /// Ends the pump (the program is going).
+    pub fn shutdown(&self) {
+        self.lock().down = true;
+        let _ = self.wake.try_send(());
+    }
+
+    pub fn is_down(&self) -> bool {
+        self.lock().down
+    }
+
+    /// Reads the settings file again if another program changed it, and puts the menu right (false: nothing changed).
+    pub fn poll_settings(&self) -> bool {
+        let changed = {
+            let mut g = self.lock();
+            g.settings.poll()
+        };
+        if changed {
+            self.refresh_menus();
+        }
+        changed
+    }
+
+    /// Completes when there may be signals to send.
+    pub async fn woken(&self) {
+        let _ = self.wakes.recv().await;
+        // One wake is enough for everything queued before it.
+        while self.wakes.try_recv().is_ok() {}
+    }
+
+    fn flush(&self, inner: &mut Inner, outs: Vec<(EngineId, Out)>) {
+        if outs.is_empty() {
+            return;
+        }
+        inner.outbox.extend(outs.into_iter().map(|(engine, out)| Addressed { engine, out }));
+        let _ = self.wake.try_send(());
+    }
+
+    fn tell(inner: &Inner, e: Event) {
+        if let Some(tx) = &inner.events {
+            let _ = tx.send(e);
+        }
+    }
+
+    /// Queues a signal from outside a call (the timer of requests for text).
+    pub fn queue(&self, eid: EngineId, out: Out) {
+        let mut g = self.lock();
+        self.flush(&mut g, vec![(eid, out)]);
+    }
+
+    // ---- engines and their focus
+
+    pub fn create_engine(&self) -> EngineId {
+        let mut g = self.lock();
+        let id = g.next_engine;
+        g.next_engine += 1;
+        g.engines.insert(id, Engine::default());
+        id
+    }
+
+    pub fn destroy_engine(&self, id: EngineId) {
+        let mut g = self.lock();
+        g.engines.remove(&id);
+        if g.focused == Some(id) {
+            g.focused = None;
+            Hub::tell(&g, Event::Blur);
+        }
+    }
+
+    pub fn engine_count(&self) -> usize {
+        self.lock().engines.len()
+    }
+
+    /// The focus came to a context (`FocusIn`, or `FocusInId` with its path and the client's name).
+    pub fn focus_in(&self, eid: EngineId, ctx: &str, client: &str) {
+        let mut g = self.lock();
+        let id = g.next_box;
+        let Some(e) = g.engines.get_mut(&eid) else { return };
+        if let Some(f) = &e.focus
+            && f.ctx == ctx
+        {
+            // Told twice.
+            return;
+        }
+        *e = Engine {
+            caps: e.caps,
+            content: e.content,
+            focus: Some(Focus { ctx: ctx.to_string(), client: client.to_string(), id }),
+            ..Engine::default()
+        };
+        g.next_box += 1;
+        g.focused = Some(eid);
+        g.held = None;
+        // The panel's menu comes with the focus; so does the request for the box's text (clients answer it at once).
+        let now_wall = (self.wall)();
+        let menu = panel::menu(g.settings.get(), now_wall);
+        let outs = vec![(eid, Out::RegisterProps(menu)), (eid, Out::Require { after_ms: 0 })];
+        if let Some(e) = g.engines.get_mut(&eid) {
+            e.requested = Some((self.now)());
+        }
+        self.flush(&mut g, outs);
+        Hub::tell(&g, Event::Focus);
+    }
+
+    /// The focus left a context (`FocusOut`, or `FocusOutId` with its path).
+    pub fn focus_out(&self, eid: EngineId, ctx: Option<&str>) {
+        let mut g = self.lock();
+        let Some(e) = g.engines.get_mut(&eid) else { return };
+        match (&e.focus, ctx) {
+            (None, _) => return,
+            (Some(f), Some(c)) if f.ctx != c => return,
+            _ => {}
+        }
+        e.focus = None;
+        e.surround = None;
+        e.caret = None;
+        e.preedit = None;
+        e.aux = None;
+        e.compose.cancel();
+        e.compose_release = None;
+        if g.focused == Some(eid) {
+            g.focused = None;
+            g.held = None;
+            Hub::tell(&g, Event::Blur);
+        }
+    }
+
+    /// `Reset`: the program dropped what it showed of the pre-edit.
+    pub fn reset(&self, eid: EngineId) {
+        let mut g = self.lock();
+        if let Some(e) = g.engines.get_mut(&eid) {
+            e.preedit = None;
+            e.aux = None;
+            e.compose.cancel();
+            e.compose_release = None;
+        }
+        if g.focused == Some(eid) {
+            Hub::tell(&g, Event::Changed);
+        }
+    }
+
+    pub fn set_capabilities(&self, eid: EngineId, caps: u32) {
+        if let Some(e) = self.lock().engines.get_mut(&eid) {
+            e.caps = Some(caps);
+        }
+    }
+
+    pub fn set_content_type(&self, eid: EngineId, purpose: u32, hints: u32) {
+        let mut g = self.lock();
+        if let Some(e) = g.engines.get_mut(&eid) {
+            e.content = Content { purpose, hints };
+        }
+        if g.focused == Some(eid) {
+            Hub::tell(&g, Event::Changed);
+        }
+    }
+
+    pub fn set_surrounding(&self, eid: EngineId, text: &str, cursor: u32, anchor: u32) {
+        let mut g = self.lock();
+        let Some(e) = g.engines.get_mut(&eid) else { return };
+        let s = Surround::new(text, cursor as usize, anchor as usize);
+        e.requested = None;
+        if e.surround.as_ref() == Some(&s) {
+            return;
+        }
+        e.surround = Some(s);
+        if g.focused == Some(eid) {
+            Hub::tell(&g, Event::Changed);
+        }
+    }
+
+    pub fn set_cursor_location(&self, eid: EngineId, x: i32, y: i32, w: i32, h: i32) {
+        let mut g = self.lock();
+        let now = (self.now)();
+        let Some(e) = g.engines.get_mut(&eid) else { return };
+        let r = Rect::new(f64::from(x), f64::from(y), f64::from(w), f64::from(h));
+        if e.caret == Some(r) {
+            return;
+        }
+        e.caret = Some(r);
+        let focused = g.focused == Some(eid);
+        let mut outs = Vec::new();
+        if focused {
+            // The caret moved: the text may have changed under it (typing, a click). Ask for it, unless a request is out.
+            let e = g.engines.get_mut(&eid).expect("it was just found");
+            let waiting = e.requested.is_some_and(|t| now.duration_since(t) < REQUIRE_LAPSE);
+            if !waiting && e.focus.is_some() {
+                e.requested = Some(now);
+                outs.push((eid, Out::Require { after_ms: 0 }));
+            }
+            Hub::tell(&g, Event::Moved);
+        }
+        self.flush(&mut g, outs);
+    }
+
+    // ---- keys
+
+    /// `ProcessKeyEvent`: whether the engine handled the key, and (queued first) what to tell the program. Called in the order keys come.
+    pub fn process_key(&self, eid: EngineId, keyval: u32, keycode: u32, state: u32) -> bool {
+        let mut g = self.lock();
+        let now = (self.now)();
+        let focused = g.focused == Some(eid);
+        let held_now = if focused { g.held.filter(|(_, released)| !released).map(|(s, _)| s) } else { None };
+        let armed = if focused { g.armed.clone() } else { Vec::new() };
+        if focused {
+            let release = state & keys::RELEASE != 0;
+            // Read already by the thread that began it, or now (the first dead key waits for it: a few milliseconds, once).
+            let table = self.table.get_or_init(load_table).clone();
+            if let Some(e) = g.engines.get_mut(&eid)
+                && e.focus.is_some()
+            {
+                if release {
+                    if e.compose_release == Some(keyval) {
+                        e.compose_release = None;
+                        return true;
+                    }
+                } else {
+                    let (fed, outs) = Hub::compose_step(eid, e, &table, keyval, state);
+                    match fed {
+                        Feed::Taken { .. } => {
+                            e.compose_release = Some(keyval);
+                            self.flush(&mut g, outs);
+                            Hub::tell(&g, Event::Changed);
+                            return true;
+                        }
+                        Feed::Ended { .. } => {
+                            self.flush(&mut g, outs);
+                            Hub::tell(&g, Event::Changed);
+                        }
+                        Feed::Pass => {}
+                    }
+                }
+            }
+        }
+        match keys::decide(&armed, held_now.as_ref(), keyval, keycode, state) {
+            Verdict::Press(sw) => {
+                g.held = Some((sw, false));
+                Hub::tell(&g, Event::Key(sw.key));
+                true
+            }
+            Verdict::Release => {
+                if let Some((s, _)) = g.held {
+                    g.held = Some((s, true));
+                }
+                true
+            }
+            Verdict::Pass => {
+                if state & keys::RELEASE != 0 || !focused {
+                    return false;
+                }
+                let mut outs = Vec::new();
+                if let Some(e) = g.engines.get_mut(&eid)
+                    && e.focus.is_some()
+                {
+                    if e.surround.is_none() && e.first_key.is_none() {
+                        e.first_key = Some(now);
+                    }
+                    if !is_modifier(keyval) {
+                        // The key will change the text (or the caret): the grey text must not stay in its way. What is typed through is
+                        // cut off the grey text at once; anything else hides it, before the program is told to handle the key.
+                        let ctrl = state & (keys::CONTROL | (1 << 3) | (1 << 26) | (1 << 27) | (1 << 28)) != 0;
+                        if let Some((text, attrs)) = e.preedit.clone() {
+                            let typed = if ctrl { None } else { char_of_keyval(keyval) };
+                            match (typed, text.chars().next()) {
+                                (Some(t), Some(first)) if t == first => {
+                                    let rest: String = text.chars().skip(1).collect();
+                                    if rest.is_empty() {
+                                        e.preedit = None;
+                                        outs.push((eid, Out::HidePreedit));
+                                    } else {
+                                        let shifted: Vec<Attr> = attrs
+                                            .iter()
+                                            .filter(|a| a.end > 1)
+                                            .map(|a| Attr { start: a.start.saturating_sub(1), end: a.end - 1, ..*a })
+                                            .collect();
+                                        e.preedit = Some((rest.clone(), shifted.clone()));
+                                        outs.push((eid, Out::Preedit { text: rest, attrs: shifted }));
+                                    }
+                                }
+                                _ => {
+                                    e.preedit = None;
+                                    outs.push((eid, Out::HidePreedit));
+                                }
+                            }
+                        }
+                        if e.aux.take().is_some() {
+                            outs.push((eid, Out::HideAux));
+                        }
+                        if !e.require_pending {
+                            e.require_pending = true;
+                            outs.push((eid, Out::Require { after_ms: REQUIRE_AFTER_KEY_MS }));
+                        }
+                    }
+                }
+                self.flush(&mut g, outs);
+                false
+            }
+        }
+    }
+
+    /// Feeds a key press to the sequence of the engine and gives the signals that come of it.
+    fn compose_step(eid: EngineId, e: &mut Engine, table: &Table, keyval: u32, state: u32) -> (Feed, Vec<(EngineId, Out)>) {
+        let fed = e.compose.feed(table, keyval, state);
+        let mut outs = Vec::new();
+        let (pre, commit) = match &fed {
+            Feed::Pass => return (fed, outs),
+            Feed::Taken { pre, commit } => (pre.clone(), commit.clone()),
+            Feed::Ended { commit } => (None, commit.clone()),
+        };
+        if let Some(c) = commit {
+            if e.preedit.take().is_some() {
+                outs.push((eid, Out::HidePreedit));
+            }
+            if let Some(s) = e.surround.as_mut() {
+                s.commit(&c);
+            }
+            outs.push((eid, Out::Commit(c)));
+        }
+        if e.aux.take().is_some() {
+            outs.push((eid, Out::HideAux));
+        }
+        match pre {
+            Some(text) => {
+                let n = text.chars().count() as u32;
+                let attrs = vec![Attr { kind: wire::ATTR_UNDERLINE, value: 1, start: 0, end: n }];
+                e.preedit = Some((text.clone(), attrs.clone()));
+                outs.push((eid, Out::Preedit { text, attrs }));
+            }
+            None => {
+                if e.preedit.take().is_some() {
+                    outs.push((eid, Out::HidePreedit));
+                }
+            }
+        }
+        (fed, outs)
+    }
+
+    /// The signal asking for surrounding text left (called by the service): another may be scheduled after a later key.
+    pub fn required(&self, eid: EngineId) {
+        let mut g = self.lock();
+        let now = (self.now)();
+        if let Some(e) = g.engines.get_mut(&eid) {
+            e.require_pending = false;
+            e.requested = Some(now);
+        }
+    }
+
+    // ---- the loop's side
+
+    fn focused_engine(g: &Inner) -> Option<(EngineId, &Engine, &Focus)> {
+        let id = g.focused?;
+        let e = g.engines.get(&id)?;
+        let f = e.focus.as_ref()?;
+        Some((id, e, f))
+    }
+
+    /// The box with the focus, as the loop reads it.
+    pub fn read(&self) -> Option<BoxState> {
+        let g = self.lock();
+        let (_, e, f) = Hub::focused_engine(&g)?;
+        let mut b = BoxState::new(content::app_of(&f.client), f.id, "", "");
+        b.caret = e.caret;
+        b.bounds = None;
+        b.secure = e.content.secure();
+        b.composing = e.compose.active();
+        if e.content.private() {
+            b.title = content::PRIVATE_TITLE.to_string();
+        }
+        let now = (self.now)();
+        let no_text = e.caps.is_some_and(|c| c & content::CAP_SURROUNDING_TEXT == 0);
+        let deaf = e.surround.is_none() && e.first_key.is_some_and(|t| now.duration_since(t) >= DEAF_AFTER);
+        match &e.surround {
+            Some(s) if s.is_sane() => {
+                let p = s.split();
+                b.before = p.before;
+                b.picked = p.picked;
+                b.after = p.after;
+            }
+            // Counts that do not fit the text: another unit, or out of date. Left alone until they do.
+            Some(_) => b.editable = false,
+            None => {}
+        }
+        if no_text || deaf {
+            b.editable = false;
+        }
+        Some(b)
+    }
+
+    fn check_settings(&self, g: &mut Inner) {
+        let now = (self.now)();
+        if g.settings_checked.is_some_and(|t| now.duration_since(t) < Duration::from_millis(500)) {
+            return;
+        }
+        g.settings_checked = Some(now);
+        g.settings.poll();
+        g.accept = g.settings.get().accept;
+    }
+
+    /// What the settings file says, read again if it changed (the service polls this to keep the menu true).
+    pub fn menu_now(&self) -> Prop {
+        let mut g = self.lock();
+        g.settings.poll();
+        panel::menu(g.settings.get(), (self.wall)())
+    }
+
+    /// Queues the menu for every engine that has the focus (after the settings changed in another program).
+    pub fn refresh_menus(&self) {
+        let mut g = self.lock();
+        let menu = panel::menu(g.settings.get(), (self.wall)());
+        let ids: Vec<EngineId> = g.engines.iter().filter(|(_, e)| e.focus.is_some()).map(|(i, _)| *i).collect();
+        let outs = ids.into_iter().map(|i| (i, Out::UpdateProp(menu.clone()))).collect();
+        self.flush(&mut g, outs);
+    }
+
+    /// `PropertyActivate`: a click in the menu. Returns what to do besides sending signals.
+    pub fn property_activate(&self, eid: EngineId, key: &str, state: u32) -> panel::Action {
+        let mut g = self.lock();
+        let now_wall = (self.wall)();
+        g.settings.poll();
+        let action = match panel::activate(&mut g.settings, key, state, now_wall) {
+            Ok(a) => a,
+            Err(_) => panel::Action::None,
+        };
+        if action == panel::Action::Changed {
+            g.settings_checked = None;
+            let menu = panel::menu(g.settings.get(), now_wall);
+            let ids: Vec<EngineId> = g.engines.iter().filter(|(_, e)| e.focus.is_some()).map(|(i, _)| *i).collect();
+            let ids = if ids.contains(&eid) { ids } else { [ids, vec![eid]].concat() };
+            let outs = ids.into_iter().map(|i| (i, Out::UpdateProp(menu.clone()))).collect();
+            self.flush(&mut g, outs);
+        }
+        action
+    }
+
+    /// The program of the settings window, if there is one to start.
+    pub fn settings_program(&self) -> Option<std::path::PathBuf> {
+        self.config.settings_program.clone()
+    }
+
+    pub fn armed(&self) -> Vec<Key> {
+        self.lock().armed.clone()
+    }
+
+    pub fn focused_box(&self) -> Option<u64> {
+        let g = self.lock();
+        Hub::focused_engine(&g).map(|(_, _, f)| f.id)
+    }
+
+    /// What the program shows now of the pre-edit and the auxiliary text (for tests).
+    pub fn displayed(&self, eid: EngineId) -> (Option<String>, Option<String>) {
+        let g = self.lock();
+        g.engines.get(&eid).map_or((None, None), |e| (e.preedit.as_ref().map(|p| p.0.clone()), e.aux.clone()))
+    }
+}
+
+fn load_table() -> Arc<Table> {
+    Arc::new(Table::load(&|k| std::env::var(k).ok()))
+}
+
+fn wall_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The loop's system: reads the box with the focus, and types and draws through the engine's signals.
+pub struct IbusSystem {
+    hub: Arc<Hub>,
+}
+
+impl IbusSystem {
+    pub fn new(hub: Arc<Hub>) -> IbusSystem {
+        IbusSystem { hub }
+    }
+
+    pub fn hub(&self) -> &Arc<Hub> {
+        &self.hub
+    }
+}
+
+fn key_event_of(key: Key) -> (u32, u32) {
+    match key {
+        Key::Tab => (keys::KEY_TAB, 0),
+        Key::Right => (keys::KEY_RIGHT, 0),
+        Key::Escape => (keys::KEY_ESCAPE, 0),
+        Key::CtrlSpace => (keys::KEY_SPACE, keys::CONTROL),
+    }
+}
+
+impl System for IbusSystem {
+    fn start(&mut self, events: Sender<Event>) -> Result<(), String> {
+        self.hub.lock().events = Some(events);
+        Ok(())
+    }
+
+    fn read(&mut self) -> Option<BoxState> {
+        self.hub.read()
+    }
+
+    fn insert(&mut self, text: &str) -> bool {
+        let h = &self.hub;
+        let mut g = h.lock();
+        let Some(eid) = g.focused else { return false };
+        if text.is_empty() {
+            return true;
+        }
+        if let Some(sur) = g.engines.get_mut(&eid).and_then(|e| e.surround.as_mut()) {
+            sur.commit(text);
+        }
+        h.flush(&mut g, vec![(eid, Out::Commit(text.to_string()))]);
+        Hub::tell(&g, Event::Changed);
+        true
+    }
+
+    fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool {
+        let h = &self.hub;
+        let mut g = h.lock();
+        let Some((eid, e, f)) = Hub::focused_engine(&g) else { return false };
+        // The box must still be the one the loop read, with the same text around the caret.
+        let Some(s) = e.surround.as_ref().filter(|s| s.is_sane()) else { return false };
+        let p = s.split();
+        if f.id != b.id || p.before != b.before || p.picked != b.picked || p.after != b.after {
+            return false;
+        }
+        let Some(Edit { offset, delete, commit }) = surround::plan_replace(&b.before, &b.picked, &b.after, start, end, word) else {
+            return false;
+        };
+        let mut outs = Vec::new();
+        if delete > 0 {
+            outs.push((eid, Out::Delete { offset, n: delete }));
+        }
+        // What the program holds now: the loop reads it at once (the program says the same a moment later).
+        if let Some(sur) = g.engines.get_mut(&eid).and_then(|e| e.surround.as_mut()) {
+            if delete > 0 {
+                sur.delete(offset, delete);
+            }
+            sur.commit(&commit);
+        }
+        outs.push((eid, Out::Commit(commit)));
+        h.flush(&mut g, outs);
+        Hub::tell(&g, Event::Changed);
+        true
+    }
+
+    fn show(&mut self, v: &Shown) {
+        let h = &self.hub;
+        let mut g = h.lock();
+        h.check_settings(&mut g);
+        let accept = g.accept;
+        let Some(eid) = g.focused else { return };
+        let box_now = Hub::focused_engine(&g).map(|(_, _, f)| f.id);
+        let current = box_now == Some(v.box_id);
+        let Some(e) = g.engines.get_mut(&eid) else { return };
+        let caps = e.caps.unwrap_or(u32::MAX);
+        let mut outs = Vec::new();
+        if e.compose.active() {
+            // The pre-edit is the sequence being composed; the grey text waits for it to end.
+            return;
+        }
+
+        // The grey text: the pre-edit, with the caret before it.
+        let want = match (&v.grey, current && caps & content::CAP_PREEDIT_TEXT != 0) {
+            (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => Some(preedit_of(&g.word, &g.next, h.config.hint)),
+            _ => None,
+        };
+        if want != e.preedit {
+            match &want {
+                Some((text, attrs)) => outs.push((eid, Out::Preedit { text: text.clone(), attrs: attrs.clone() })),
+                None => outs.push((eid, Out::HidePreedit)),
+            }
+            e.preedit = want;
+        }
+
+        // The chip of a word typed wrong: the auxiliary text. Whether the program draws it (it says so in its capabilities) or the panel does
+        // (the daemon sends it there when the program does not), it is sent. Where Tab is not held there is nothing to tell the person to press.
+        let want_aux = match (&v.chip, current) {
+            (Some(c), true) if c.tab => Some(chip_text(accept, &c.word)),
+            _ => None,
+        };
+        if want_aux != e.aux {
+            match &want_aux {
+                Some(t) => outs.push((eid, Out::Aux(t.clone()))),
+                None => outs.push((eid, Out::HideAux)),
+            }
+            e.aux = want_aux;
+        }
+        h.flush(&mut g, outs);
+    }
+
+    fn arm(&mut self, keys: &[Key]) {
+        let mut g = self.hub.lock();
+        g.armed = keys.to_vec();
+    }
+
+    fn pass(&mut self, key: Key) {
+        let h = &self.hub;
+        let mut g = h.lock();
+        let Some(eid) = g.focused else { return };
+        // The key as the program sent it, when it is the one that was swallowed.
+        let (sw, released) = match g.held {
+            Some((s, r)) if s.key == key => (s, r),
+            _ => {
+                let (keyval, state) = key_event_of(key);
+                (Swallowed { key, keyval, keycode: 0, state }, true)
+            }
+        };
+        let mut outs = vec![(eid, Out::Forward { keyval: sw.keyval, keycode: sw.keycode, state: sw.state })];
+        if released {
+            // The program never saw the release: it gets one now. (If the release has not come, it passes by itself.)
+            outs.push((eid, Out::Forward { keyval: sw.keyval, keycode: sw.keycode, state: sw.state | keys::RELEASE }));
+        }
+        g.held = None;
+        h.flush(&mut g, outs);
+    }
+
+    fn permission(&self) -> bool {
+        true
+    }
+
+    fn ask_permission(&mut self) {}
+
+    fn stop(&mut self) {
+        let h = &self.hub;
+        let mut g = h.lock();
+        g.armed.clear();
+        g.held = None;
+        let ids: Vec<EngineId> = g.engines.iter().filter(|(_, e)| e.preedit.is_some() || e.aux.is_some()).map(|(i, _)| *i).collect();
+        let mut outs = Vec::new();
+        for id in ids {
+            if let Some(e) = g.engines.get_mut(&id) {
+                if e.preedit.take().is_some() {
+                    outs.push((id, Out::HidePreedit));
+                }
+                if e.aux.take().is_some() {
+                    outs.push((id, Out::HideAux));
+                }
+            }
+        }
+        h.flush(&mut g, outs);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use grayling_app::system::{Chip, GreyText, Span};
+    use std::sync::mpsc::{Receiver, channel};
+
+    struct T {
+        hub: Arc<Hub>,
+        sys: IbusSystem,
+        events: Receiver<Event>,
+        now: Arc<Mutex<Instant>>,
+        eid: EngineId,
+        _dir: tempfile::TempDir,
+    }
+
+    fn rig() -> T {
+        let dir = tempfile::tempdir().unwrap();
+        let start = Instant::now();
+        let now = Arc::new(Mutex::new(start));
+        let n = now.clone();
+        let hub = Hub::with_clocks(
+            Config::new(dir.path().join("desktop.json")),
+            Arc::new(move || *n.lock().unwrap()),
+            Arc::new(|| 1_796_040_000_000),
+        );
+        let mut sys = IbusSystem::new(hub.clone());
+        let (tx, events) = channel();
+        sys.start(tx).unwrap();
+        let eid = hub.create_engine();
+        hub.set_capabilities(eid, 0b11_1111);
+        T { hub, sys, events, now, eid, _dir: dir }
+    }
+
+    impl T {
+        fn advance(&self, ms: u64) {
+            *self.now.lock().unwrap() += Duration::from_millis(ms);
+        }
+
+        fn focus(&self, ctx: &str, client: &str) {
+            self.hub.focus_in(self.eid, ctx, client);
+        }
+
+        fn sur(&self, text: &str, cursor: u32) {
+            self.hub.set_surrounding(self.eid, text, cursor, cursor);
+            self.hub.set_cursor_location(self.eid, 10, 20, 1, 16);
+        }
+
+        fn outs(&self) -> Vec<Out> {
+            self.hub.take_outbox().into_iter().map(|a| a.out).collect()
+        }
+
+        fn events(&self) -> Vec<Event> {
+            self.events.try_iter().collect()
+        }
+
+        fn grey(&self, id: u64, word: &str, next: &str) -> Shown {
+            Shown { box_id: id, grey: Some(GreyText { word: word.into(), next: next.into(), mid: false }), ..Shown::default() }
+        }
+    }
+
+    #[test]
+    fn a_box_is_read_with_its_program_and_its_state() {
+        let mut t = rig();
+        assert!(t.sys.read().is_none());
+        t.focus("/ctx/1", "gtk3-im:firefox");
+        t.sur("Hello wor", 9);
+        let b = t.sys.read().unwrap();
+        assert_eq!((b.before.as_str(), b.after.as_str(), b.picked.as_str()), ("Hello wor", "", ""));
+        assert_eq!(b.app.exe.as_deref(), Some("firefox"));
+        assert!(b.editable && !b.secure && !b.composing && b.caret.is_some() && b.title.is_empty());
+        assert_eq!(t.events(), [Event::Focus, Event::Changed, Event::Moved]);
+        // The same box keeps its id; a new focus has a new one.
+        let id = b.id;
+        t.sur("Hello worl", 10);
+        assert_eq!(t.sys.read().unwrap().id, id);
+        t.hub.focus_out(t.eid, Some("/ctx/1"));
+        assert!(t.sys.read().is_none());
+        t.focus("/ctx/1", "gtk3-im:firefox");
+        assert_ne!(t.sys.read().unwrap().id, id);
+        assert!(t.events().contains(&Event::Blur));
+    }
+
+    #[test]
+    fn what_the_box_says_about_itself() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:gedit");
+        t.sur("Hello", 5);
+        t.hub.set_content_type(t.eid, content::PURPOSE_PASSWORD, 0);
+        assert!(t.sys.read().unwrap().secure);
+        t.hub.set_content_type(t.eid, content::PURPOSE_TERMINAL, 0);
+        assert!(t.sys.read().unwrap().secure);
+        t.hub.set_content_type(t.eid, 0, content::HINT_PRIVATE);
+        let b = t.sys.read().unwrap();
+        assert!(!b.secure);
+        assert!(grayling_app::policy::is_private_title(&b.title), "{:?}", b.title);
+        // A selection is read as picked text.
+        t.hub.set_surrounding(t.eid, "one two three", 3, 7);
+        let b = t.sys.read().unwrap();
+        assert_eq!((b.before.as_str(), b.picked.as_str(), b.after.as_str()), ("one", " two", " three"));
+    }
+
+    #[test]
+    fn no_caret_rectangle_no_caret() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.hub.set_surrounding(t.eid, "Hello", 5, 5);
+        assert!(t.sys.read().unwrap().caret.is_none());
+        t.hub.set_cursor_location(t.eid, 1, 2, 3, 4);
+        assert!(t.sys.read().unwrap().caret.is_some());
+    }
+
+    #[test]
+    fn a_box_that_never_sends_its_text_is_left_alone_after_300_ms_of_keys() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.hub.set_cursor_location(t.eid, 1, 2, 3, 4);
+        assert!(t.sys.read().unwrap().editable);
+        // A key comes and nothing follows.
+        assert!(!t.hub.process_key(t.eid, 'a' as u32, 38, 0));
+        t.advance(299);
+        assert!(t.sys.read().unwrap().editable);
+        t.advance(2);
+        assert!(!t.sys.read().unwrap().editable);
+        // When it sends its text it is a box like any.
+        t.hub.set_surrounding(t.eid, "a", 1, 1);
+        assert!(t.sys.read().unwrap().editable);
+        // A program that says it has no surrounding text is left alone at once.
+        let t2 = rig();
+        t2.hub.set_capabilities(t2.eid, 0b01);
+        t2.hub.focus_in(t2.eid, "/c", "x");
+        let mut s2 = IbusSystem::new(t2.hub.clone());
+        assert!(!s2.read().unwrap().editable);
+    }
+
+    #[test]
+    fn text_that_does_not_fit_its_counts_is_not_believed() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.hub.set_surrounding(t.eid, "abc", 7, 7);
+        assert!(!t.sys.read().unwrap().editable);
+        t.hub.set_surrounding(t.eid, "abc", 3, 3);
+        assert!(t.sys.read().unwrap().editable);
+    }
+
+    #[test]
+    fn insert_and_replace_edit_what_the_program_holds_in_characters() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("😀 cafe\u{301} definately ", 19);
+        let b = t.sys.read().unwrap();
+        t.outs();
+        let start = b.before.find("definately").unwrap();
+        assert!(t.sys.replace(&b, start, start + 10, "definitely"));
+        let outs = t.outs();
+        assert_eq!(outs, [Out::Delete { offset: -11, n: 11 }, Out::Commit("definitely ".into())]);
+        let after = t.sys.read().unwrap();
+        assert_eq!(after.before, "😀 cafe\u{301} definitely ");
+        // Insert at the caret.
+        assert!(t.sys.insert("ok"));
+        assert_eq!(t.outs(), [Out::Commit("ok".into())]);
+        assert_eq!(t.sys.read().unwrap().before, "😀 cafe\u{301} definitely ok");
+        assert!(t.events().iter().filter(|e| **e == Event::Changed).count() >= 2);
+    }
+
+    #[test]
+    fn a_replace_that_no_longer_fits_is_refused() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("I definately ", 13);
+        let b = t.sys.read().unwrap();
+        t.outs();
+        // The text changed since it was read.
+        t.sur("I definately x", 14);
+        assert!(!t.sys.replace(&b, 2, 12, "definitely"));
+        // The focus moved to another box.
+        t.sur("I definately ", 13);
+        let b = t.sys.read().unwrap();
+        t.focus("/ctx/2", "x");
+        t.sur("I definately ", 13);
+        assert!(!t.sys.replace(&b, 2, 12, "definitely"));
+        // A selection cannot be replaced around.
+        t.hub.set_surrounding(t.eid, "I definately ", 13, 2);
+        let b = t.sys.read().unwrap();
+        t.outs();
+        assert!(!t.sys.replace(&b, 2, 12, "definitely"));
+        assert!(t.outs().is_empty());
+        // Nothing has the focus: nothing is typed.
+        t.hub.focus_out(t.eid, None);
+        assert!(!t.sys.insert("x"));
+    }
+
+    #[test]
+    fn grey_text_is_the_preedit_with_the_caret_before_it_and_is_sent_once() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("Hello ques", 10);
+        t.outs();
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", " about"));
+        let outs = t.outs();
+        let [Out::Preedit { text, attrs }] = &outs[..] else { panic!("{outs:?}") };
+        assert_eq!(text, "tions about");
+        assert_eq!(attrs.len(), 2);
+        // The same again sends nothing.
+        t.sys.show(&t.grey(id, "tions", " about"));
+        assert!(t.outs().is_empty());
+        // Nothing to show hides it, once.
+        t.sys.show(&Shown::default());
+        assert_eq!(t.outs(), [Out::HidePreedit]);
+        t.sys.show(&Shown::default());
+        assert!(t.outs().is_empty());
+        // What is for another box does not show.
+        t.sys.show(&t.grey(id + 5, "x", ""));
+        assert!(t.outs().is_empty());
+        // A program that cannot show pre-edit text gets none.
+        t.hub.set_capabilities(t.eid, 0b10);
+        t.sys.show(&t.grey(id, "tions", ""));
+        assert!(t.outs().is_empty());
+    }
+
+    #[test]
+    fn the_chip_is_the_auxiliary_text_and_names_the_key() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("I definately ", 13);
+        t.outs();
+        let id = t.sys.read().unwrap().id;
+        let chip = |tab| Chip { span: Span { start: 2, end: 12 }, typed: "definately".into(), word: "definitely".into(), tab };
+        t.sys.show(&Shown { box_id: id, chip: Some(chip(true)), ..Shown::default() });
+        assert_eq!(t.outs(), [Out::Aux("Tab ⇥ definitely".into())]);
+        // A chip that Tab does not take has nothing to say.
+        t.sys.show(&Shown { box_id: id, chip: Some(chip(false)), ..Shown::default() });
+        assert_eq!(t.outs(), [Out::HideAux]);
+        assert_eq!(chip_text(Accept::Right, "x"), "→ x");
+        assert_eq!(chip_text(Accept::CtrlSpace, "x"), "Ctrl+Space x");
+    }
+
+    #[test]
+    fn typed_through_letters_cut_the_pre_edit_before_the_answer() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("Hello ques", 10);
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", " about"));
+        t.outs();
+        assert!(!t.hub.process_key(t.eid, 't' as u32, 28, 0));
+        let outs = t.outs();
+        let Out::Preedit { text, attrs } = &outs[0] else { panic!("{outs:?}") };
+        assert_eq!(text, "ions about");
+        // The colours moved with it: the word covers 4 characters now, the next word begins at 4.
+        assert_eq!((attrs[0].start, attrs[0].end, attrs[1].start, attrs[1].end), (0, 4, 4, 10));
+        assert_eq!(outs[1], Out::Require { after_ms: REQUIRE_AFTER_KEY_MS });
+        // The release changes nothing; another letter that does not fit hides it.
+        assert!(!t.hub.process_key(t.eid, 't' as u32, 28, keys::RELEASE));
+        assert!(t.outs().is_empty());
+        assert!(!t.hub.process_key(t.eid, 'x' as u32, 53, 0));
+        assert_eq!(t.outs()[0], Out::HidePreedit);
+        // Modifiers on their own change nothing.
+        t.sys.show(&t.grey(id, "tions", ""));
+        t.outs();
+        assert!(!t.hub.process_key(t.eid, 0xffe1, 50, 0));
+        assert!(t.outs().is_empty());
+        // Backspace, an arrow, Ctrl+a: hide.
+        for k in [0xff08u32, 0xff51] {
+            t.sys.show(&Shown::default());
+            t.sys.show(&t.grey(id, "tions", ""));
+            t.outs();
+            assert!(!t.hub.process_key(t.eid, k, 1, 0));
+            assert_eq!(t.outs()[0], Out::HidePreedit, "{k:#x}");
+        }
+    }
+
+    #[test]
+    fn requests_for_text_after_keys_are_not_repeated_while_one_waits() {
+        let t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("a", 1);
+        t.outs();
+        for c in "bcd".chars() {
+            t.hub.process_key(t.eid, c as u32, 40, 0);
+        }
+        let requires = t.outs().into_iter().filter(|o| matches!(o, Out::Require { .. })).count();
+        assert_eq!(requires, 1);
+        // Once it was sent, the next key asks again.
+        t.hub.required(t.eid);
+        t.hub.process_key(t.eid, 'e' as u32, 40, 0);
+        assert_eq!(t.outs().into_iter().filter(|o| matches!(o, Out::Require { .. })).count(), 1);
+        // A caret that moves asks at once, unless a request is out.
+        t.hub.set_surrounding(t.eid, "abcde", 5, 5);
+        t.hub.set_cursor_location(t.eid, 50, 20, 1, 16);
+        assert_eq!(t.outs(), [Out::Require { after_ms: 0 }]);
+        t.hub.set_cursor_location(t.eid, 60, 20, 1, 16);
+        assert!(t.outs().is_empty());
+        t.advance(200);
+        t.hub.set_cursor_location(t.eid, 70, 20, 1, 16);
+        assert_eq!(t.outs(), [Out::Require { after_ms: 0 }]);
+    }
+
+    #[test]
+    fn held_keys_are_swallowed_with_their_release_and_passed_on_when_the_loop_says() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("Hello ques", 10);
+        t.outs();
+        // Not held: passes.
+        assert!(!t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
+        t.outs();
+        t.sys.arm(&[Key::Tab, Key::Escape]);
+        assert!(t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
+        assert!(t.events().contains(&Event::Key(Key::Tab)));
+        // The loop finds it was not for the suggestion and types the key into the program: its press now, its release passes by itself.
+        t.outs();
+        t.sys.pass(Key::Tab);
+        assert_eq!(t.outs(), [Out::Forward { keyval: keys::KEY_TAB, keycode: 23, state: 0 }]);
+        assert!(!t.hub.process_key(t.eid, keys::KEY_TAB, 23, keys::RELEASE));
+        // When the release came before, the program gets both.
+        assert!(t.hub.process_key(t.eid, keys::KEY_ESCAPE, 9, 0));
+        assert!(t.hub.process_key(t.eid, keys::KEY_ESCAPE, 9, keys::RELEASE));
+        t.sys.pass(Key::Escape);
+        assert_eq!(
+            t.outs(),
+            [
+                Out::Forward { keyval: keys::KEY_ESCAPE, keycode: 9, state: 0 },
+                Out::Forward { keyval: keys::KEY_ESCAPE, keycode: 9, state: keys::RELEASE }
+            ]
+        );
+        // Released (the loop disarmed): the keys pass.
+        t.sys.arm(&[]);
+        assert!(!t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
+        // Keys of a box that is not in focus are not held either.
+        t.sys.arm(&[Key::Tab]);
+        t.hub.focus_out(t.eid, None);
+        assert!(!t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
+    }
+
+    #[test]
+    fn dead_keys_and_compose_are_done_by_the_engine_and_then_its_keys_are_swallowed_with_their_releases() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("caf", 3);
+        t.outs();
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "e", ""));
+        t.outs();
+        assert!(t.hub.process_key(t.eid, 0xfe51, 0, 0));
+        let outs = t.outs();
+        let Out::Preedit { text, attrs } = outs.last().unwrap() else { panic!("{outs:?}") };
+        assert_eq!(text, "´");
+        assert_eq!(attrs[0].kind, wire::ATTR_UNDERLINE);
+        assert!(t.sys.read().unwrap().composing, "the loop leaves a box alone while it is composing");
+        // The grey text does not come back while it composes.
+        t.sys.show(&t.grey(id, "e", ""));
+        assert!(t.outs().is_empty());
+        assert!(t.hub.process_key(t.eid, 0xfe51, 0, keys::RELEASE));
+        assert!(t.hub.process_key(t.eid, 'e' as u32, 26, 0));
+        let outs = t.outs();
+        assert!(outs.contains(&Out::Commit("é".into())), "{outs:?}");
+        assert!(t.hub.process_key(t.eid, 'e' as u32, 26, keys::RELEASE));
+        assert!(!t.sys.read().unwrap().composing);
+        assert_eq!(t.sys.read().unwrap().before, "café");
+        // A key that is not part of one passes as before, and a release that was not swallowed passes.
+        assert!(!t.hub.process_key(t.eid, 'x' as u32, 26, 0));
+        assert!(!t.hub.process_key(t.eid, 'x' as u32, 26, keys::RELEASE));
+        // Dead keys work in a password box too (typing é there is typing).
+        t.hub.set_content_type(t.eid, content::PURPOSE_PASSWORD, 0);
+        assert!(t.hub.process_key(t.eid, 0xfe50, 0, 0));
+        assert!(t.hub.process_key(t.eid, 'a' as u32, 0, 0));
+        assert!(t.outs().contains(&Out::Commit("à".into())));
+    }
+
+    #[test]
+    fn the_menu_comes_with_the_focus_and_its_items_change_the_settings() {
+        let t = rig();
+        t.focus("/ctx/1", "x");
+        let outs = t.outs();
+        let Out::RegisterProps(menu) = &outs[0] else { panic!("{outs:?}") };
+        assert_eq!(menu.symbol, "G");
+        assert!(matches!(outs[1], Out::Require { after_ms: 0 }));
+        let action = t.hub.property_activate(t.eid, crate::panel::KEY_ENABLED, 0);
+        assert_eq!(action, crate::panel::Action::Changed);
+        let outs = t.outs();
+        let Out::UpdateProp(menu) = &outs[0] else { panic!("{outs:?}") };
+        assert_eq!(menu.symbol, "g");
+        assert_eq!(menu.sub[0].state, wire::STATE_UNCHECKED);
+        assert_eq!(t.hub.property_activate(t.eid, crate::panel::KEY_SETTINGS, 0), crate::panel::Action::OpenSettings);
+        // Another copy of the app changes the file: the menu follows.
+        std::thread::sleep(Duration::from_millis(20));
+        let mut f = SettingsFile::open(t._dir.path().join("desktop.json"));
+        f.update(&serde_json::json!({"enabled": true, "learn": false})).unwrap();
+        assert!(t.hub.poll_settings());
+        let outs = t.outs();
+        let Out::UpdateProp(menu) = &outs[0] else { panic!("{outs:?}") };
+        assert_eq!(menu.symbol, "G");
+        assert_eq!(menu.sub[2].state, wire::STATE_UNCHECKED);
+    }
+
+    #[test]
+    fn engines_come_and_go() {
+        let t = rig();
+        assert_eq!(t.hub.engine_count(), 1);
+        let second = t.hub.create_engine();
+        assert_ne!(second, t.eid);
+        t.hub.focus_in(second, "/a", "x");
+        assert!(t.hub.focused_box().is_some());
+        t.hub.destroy_engine(second);
+        assert_eq!(t.hub.focused_box(), None);
+        assert_eq!(t.hub.engine_count(), 1);
+        assert!(t.events().contains(&Event::Blur));
+    }
+
+    #[test]
+    fn stop_hides_what_shows_and_releases_the_keys() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("Hello ques", 10);
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", ""));
+        t.sys.arm(&[Key::Tab]);
+        t.outs();
+        t.sys.stop();
+        assert_eq!(t.outs(), [Out::HidePreedit]);
+        assert!(t.hub.armed().is_empty());
+        assert!(t.sys.permission());
+    }
+}

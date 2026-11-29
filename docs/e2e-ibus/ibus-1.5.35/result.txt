@@ -1,0 +1,36 @@
+using IBus 1.5.35, panel: <unpacked IBus>/usr/libexec/ibus-ui-gtk3, xim: no
+PASS  the engine is active
+PASS  the person's layout is kept
+PASS  grey text shows: the pre-edit is [tions about]
+PASS  what is typed is in the box, the grey text is not
+      picture: docs/e2e-ibus/ibus-1.5.35/01-grey-text.png
+PASS  Tab takes the word
+PASS  the next word is what is grey after Tab
+      picture: docs/e2e-ibus/ibus-1.5.35/02-after-tab.png
+PASS  typed-through letters shorten the grey text
+PASS  and are in the box
+PASS  a letter that does not continue it hides it
+PASS  and is typed
+PASS  a second suggestion shows
+      picture: docs/e2e-ibus/ibus-1.5.35/03-before-escape.png
+PASS  Esc hides the grey text
+PASS  Esc leaves the text
+PASS  no grey text for text the brain does not know
+PASS  Tab with nothing showing types a tab
+      panel running: 1780083
+      picture: docs/e2e-ibus/ibus-1.5.35/04-typo-chip.png
+PASS  Tab fixes the typo (the right characters are replaced)
+PASS  dead_acute then e is é
+PASS  Compose ' a is á
+PASS  dead_diaeresis then u is ü
+PASS  Compose o e is œ
+PASS  a dead key while grey text shows
+PASS  and the grey text is gone
+PASS  a password box shows nothing
+PASS  and holds what was typed
+PASS  and Tab is not taken there
+PASS  a PIN box shows nothing
+PASS  the engine is still there after a box goes
+PASS  a fresh box gets suggestions again
+ALL PASSED
+exit 0
