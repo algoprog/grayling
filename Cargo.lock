@@ -462,6 +462,7 @@ version = "0.1.0"
 dependencies = [
  "fs4",
  "grayling",
+ "grayling-learn",
  "grayling-protocol",
  "libc",
  "serde",
@@ -469,6 +470,18 @@ dependencies = [
  "tempfile",
  "tokio",
  "windows-sys",
+]
+
+[[package]]
+name = "grayling-learn"
+version = "0.1.0"
+dependencies = [
+ "grayling",
+ "grayling-protocol",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

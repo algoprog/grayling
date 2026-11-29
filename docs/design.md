@@ -28,6 +28,7 @@ and marks words typed wrong. Everything runs on the person's own computer. It is
 crates/grayling            the engine: library (crates.io)
 crates/grayling-protocol   what is said between a client and the engine host: types, where the socket is, the client
 crates/grayling-host       the engine host and the command line: the `grayling` program
+crates/grayling-learn      learning: the schedule, the texts from the clients, the run of python/grayling_train, the device, the swap
 crates/grayling-typing     one text box's suggestions: the rules of when to ask, what shows, what keys do (a port of packages/grayling/src/web)
 apps/desktop               the desktop app (Tauri): tray, settings, and each system's text boxes
 apps/ibus                  the Linux input method
