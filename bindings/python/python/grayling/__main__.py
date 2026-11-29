@@ -36,6 +36,9 @@ def _try(args: argparse.Namespace) -> int:
         if sys.stdin.isatty():
             print("Give a text: python -m grayling try \"Please let me know if you have any ques\"", file=sys.stderr)
             return 2
+        reader = getattr(sys.stdin, "reconfigure", None)
+        if reader is not None:
+            reader(encoding="utf-8")
         texts = [line.rstrip("\r\n") for line in sys.stdin]
     model = _model(args)
     if model is None:
@@ -76,6 +79,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     d.add_argument("--cache", help="another cache folder")
     d.set_defaults(run=_download)
     args = p.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # a Windows console or pipe is often cp1252: texts in other scripts must not stop the program
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
     try:
         return int(args.run(args))
     except GraylingError as e:

@@ -24,7 +24,7 @@ def test_the_version_is_the_crates():
 def run(*args, env=None, input=None):
     import os
 
-    return subprocess.run([sys.executable, "-m", "grayling", *args], capture_output=True, text=True, input=input, env={**os.environ, **(env or {})}, timeout=120)
+    return subprocess.run([sys.executable, "-m", "grayling", *args], capture_output=True, encoding="utf-8", input=input, env={**os.environ, "PYTHONIOENCODING": "cp1252", **(env or {})}, timeout=120)
 
 
 def test_try_prints_a_suggestion(golden):
@@ -36,10 +36,11 @@ def test_try_prints_a_suggestion(golden):
 
 
 def test_try_json_and_stdin():
-    r = run("try", "--json", "--model", str(GOLDEN / "tiny"), "--word-conf", "greedy", input="the qu\nthe \n")
+    # (the child's streams are cp1252 here, as on a Windows console: the program must not stop at a Greek letter)
+    r = run("try", "--json", "--model", str(GOLDEN / "tiny"), "--word-conf", "greedy", input="the qu\nthe \nτο γράμμα ")
     assert r.returncode == 0, r.stderr
     lines = [json.loads(l) for l in r.stdout.splitlines()]
-    assert [l["text"] for l in lines] == ["the qu", "the "]
+    assert [l["text"] for l in lines] == ["the qu", "the ", "το γράμμα "]
     assert all("word" in l for l in lines)
 
 

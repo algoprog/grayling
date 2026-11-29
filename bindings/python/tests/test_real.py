@@ -66,7 +66,7 @@ def test_a_word_typed_wrong(marg):
 
 @pytest.mark.skipif(not REAL_JSON.exists(), reason="real.json is not on this computer")
 def test_the_python_engines_answers_on_real_requests():
-    g = json.loads(REAL_JSON.read_text())
+    g = json.loads(REAL_JSON.read_text(encoding="utf-8"))
     run = next(r for r in g["runs"] if r["name"] == "slm" and r["word_conf"] == "marg")
     engine = Engine.load(REAL_RELEASE, threads=2, fix=True, word_conf="marg")
     s = g["session"]

@@ -19,7 +19,7 @@ needs_unix_sockets = pytest.mark.skipif(sys.platform == "win32", reason="the fak
 
 @pytest.fixture(scope="session")
 def golden():
-    return json.loads((GOLDEN / "engine.json").read_text())
+    return json.loads((GOLDEN / "engine.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture()

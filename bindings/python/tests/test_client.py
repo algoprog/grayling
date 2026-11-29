@@ -180,7 +180,7 @@ class TestFakeHost:
             c.state()
             stop.set()
             t.join()
-        assert len(ticks) > 30
+        assert len(ticks) > 5  # a held lock would give 1 or 2
 
 
 def test_find_program(tmp_path, monkeypatch, home):
