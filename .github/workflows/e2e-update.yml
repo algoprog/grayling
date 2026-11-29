@@ -12,6 +12,10 @@ name: e2e-update
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "all, or macos: to run only the macOS job again (after Linux and Windows have passed)"
+        default: all
   push:
     branches: [e2e-update]
 
@@ -26,6 +30,7 @@ env:
 jobs:
   linux:
     name: update on Linux (AppImage)
+    if: ${{ inputs.only != 'macos' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 75
     steps:
@@ -91,6 +96,7 @@ jobs:
 
   windows:
     name: update on Windows (setup program)
+    if: ${{ inputs.only != 'macos' }}
     runs-on: windows-2025
     timeout-minutes: 75
     defaults:
@@ -151,6 +157,8 @@ jobs:
   macos:
     name: update on macOS (.app from the .dmg)
     needs: [linux, windows]
+    # After Linux and Windows have passed (or were left out on purpose).
+    if: ${{ !failure() && !cancelled() }}
     runs-on: macos-15
     timeout-minutes: 75
     steps:
