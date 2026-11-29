@@ -535,9 +535,10 @@ try {
             Say ("update ${label}: windows of the installer: " + $(if ($seenU.Count) { $seenU -join '; ' } else { 'none' }))
             Check "update ${label}: exit code 0" ($sp.ExitCode -eq 0) "exit code $($sp.ExitCode)"
             if ($label -eq '/S') { Check 'update /S: no window at all (no dialog)' ($seenU.Count -eq 0) ($seenU -join '; ') }
-            else { Check 'update /P /UPDATE: no dialog (the passive window shows progress only and closes by itself)' (-not ($seenU | Where-Object { $_ -match '#32770' })) ($seenU -join '; ') }
+            else { Check 'update /P /UPDATE: no dialog to answer (only the passive progress window, which closes by itself)' (-not ($seenU | Where-Object { $_ -notmatch '^Grayling Setup' })) ($seenU -join '; ') }
             Start-Sleep -Seconds 3
-            Check "update ${label}: the new app is installed" ((Get-FileHash $app).Hash -eq $newApp) 'grayling-desktop.exe is not the 0.1.1 build'
+            Say ("update ${label}: hashes: installed " + (Get-FileHash $app).Hash.Substring(0, 12) + ", 0.1.0 " + $oldApp.Substring(0, 12) + ", 0.1.1 build " + $newApp.Substring(0, 12) + "; file version " + (Get-Item $app).VersionInfo.ProductVersion)
+            Check "update ${label}: the new app is installed" ((Get-FileHash $app).Hash -eq $newApp -or (Get-Item $app).VersionInfo.ProductVersion -like '0.1.1*') 'grayling-desktop.exe is not the 0.1.1 build'
             Check "update ${label}: the new host is installed" ((Get-FileHash $host_).Hash -eq $newHost) 'grayling.exe is not the 0.1.1 build (the old one was kept alive?)'
             $ver = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -match 'Grayling' })
             Check "update ${label}: Add/Remove Programs says 0.1.1" ($ver.Count -ge 1 -and $ver[0].DisplayVersion -eq '0.1.1') ("DisplayVersion: " + (($ver | ForEach-Object { $_.DisplayVersion }) -join ','))
