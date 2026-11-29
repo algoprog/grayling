@@ -218,7 +218,132 @@ mod real {
         a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
     }
 
+    /// `--probe-ax PID`: what makes a Chromium browser give the rectangles of its text? Each experiment is done, the program is given a few
+    /// seconds, and the rectangle of the last character before the caret of the focused element is asked again; the answers are JSON lines.
+    fn probe_ax(pid: i32) {
+        use grayling_macos::ax::{Element, names};
+        use std::thread::sleep;
+        let app = Element::application(pid);
+        let t0 = Instant::now();
+        let measure = |step: &str, waited_ms: u64| {
+            let mut v = json!({ "kind": "probe", "step": step, "waited_ms": waited_ms, "t": t0.elapsed().as_millis() as u64 });
+            let m = v.as_object_mut().expect("an object");
+            match app.element(names::FOCUSED_UI_ELEMENT) {
+                Err(e) => {
+                    m.insert("focused_error".into(), json!(e.0));
+                }
+                Ok(el) => {
+                    m.insert("role".into(), json!(el.string(names::ROLE).unwrap_or_default()));
+                    match el.range(names::SELECTED_TEXT_RANGE) {
+                        Ok(r) if r.location > 0 => {
+                            let rect = el.bounds_for_range((r.location - 1) as usize, 1);
+                            match rect {
+                                Ok(r) => {
+                                    m.insert("rect".into(), json!([r.x, r.y, r.w, r.h]));
+                                    m.insert("rect_ok".into(), json!(r.w > 0.0 && r.h > 0.0));
+                                }
+                                Err(e) => {
+                                    m.insert("rect_error".into(), json!(e.0));
+                                }
+                            }
+                            m.insert("caret".into(), json!(r.location));
+                        }
+                        Ok(_) => {
+                            m.insert("note".into(), json!("caret at 0"));
+                        }
+                        Err(e) => {
+                            m.insert("range_error".into(), json!(e.0));
+                        }
+                    }
+                    m.insert("markers".into(), json!(el.attr(names::SELECTED_TEXT_MARKER_RANGE).is_ok()));
+                }
+            }
+            for n in [names::ENHANCED_USER_INTERFACE, names::MANUAL_ACCESSIBILITY] {
+                m.insert(
+                    format!("value_{n}"),
+                    app.attr(n).ok().and_then(|v| grayling_macos::ax::as_bool(&v)).map_or(json!(null), |b| json!(b)),
+                );
+            }
+            out(v);
+        };
+        // Walks the tree below an element asking each node's role and children (what an assistive client does), at most `cap` nodes.
+        fn walk(el: &Element, depth: usize, cap: &mut usize) {
+            if depth == 0 || *cap == 0 {
+                return;
+            }
+            *cap -= 1;
+            let _ = el.string(names::ROLE);
+            if let Ok(v) = el.attr("AXChildren")
+                && let Some(a) = v.downcast_ref::<objc2_core_foundation::CFArray>()
+            {
+                // SAFETY: the array holds accessibility elements.
+                let a: &objc2_core_foundation::CFArray<objc2_core_foundation::CFType> = unsafe { a.cast_unchecked() };
+                for c in a.iter().take(40) {
+                    if let Ok(c) = c.downcast::<objc2_application_services::AXUIElement>() {
+                        // SAFETY: the child is a live accessibility element.
+                        let c = unsafe { Element::retained(objc2_core_foundation::CFRetained::as_ptr(&c)) };
+                        walk(&c, depth - 1, cap);
+                    }
+                }
+            }
+        }
+        measure("baseline", 0);
+        for i in 1..=2 {
+            sleep(Duration::from_secs(3));
+            measure(&format!("nothing done, waited {} s", i * 3), i * 3000);
+        }
+        let r = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+        out(json!({ "kind": "probe", "step": "set AXEnhancedUserInterface true (boolean)", "error": r.err().map_or(0, |e| e.0) }));
+        for ms in [0u64, 1000, 3000] {
+            sleep(Duration::from_millis(ms));
+            measure("after set AXEnhancedUserInterface (boolean)", ms);
+        }
+        let r = app.set_i32(names::ENHANCED_USER_INTERFACE, 1);
+        out(json!({ "kind": "probe", "step": "set AXEnhancedUserInterface 1 (number)", "error": r.err().map_or(0, |e| e.0) }));
+        sleep(Duration::from_secs(3));
+        measure("after set AXEnhancedUserInterface (number)", 3000);
+        let r = app.set_bool(names::MANUAL_ACCESSIBILITY, true);
+        out(json!({ "kind": "probe", "step": "set AXManualAccessibility true", "error": r.err().map_or(0, |e| e.0) }));
+        sleep(Duration::from_secs(3));
+        measure("after set AXManualAccessibility", 3000);
+        // An assistive client's walk of the focused window's tree, and of the focused element's web area.
+        let mut cap = 3000usize;
+        if let Ok(w) = app.element(names::FOCUSED_WINDOW) {
+            walk(&w, 12, &mut cap);
+        }
+        out(json!({ "kind": "probe", "step": "walked the focused window (roles and children)", "nodes": 3000 - cap }));
+        for ms in [0u64, 3000] {
+            sleep(Duration::from_millis(ms));
+            measure("after the walk", ms);
+        }
+        // Asking for the rectangle again and again (the first answer may start the work, a later one carry it).
+        for i in 0..8 {
+            sleep(Duration::from_millis(500));
+            measure(&format!("asked again {i}"), 500 * (i + 1));
+        }
+        let r1 = app.set_bool(names::ENHANCED_USER_INTERFACE, false);
+        let r2 = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+        out(
+            json!({ "kind": "probe", "step": "off and on again", "error_off": r1.err().map_or(0, |e| e.0), "error_on": r2.err().map_or(0, |e| e.0) }),
+        );
+        sleep(Duration::from_secs(3));
+        measure("after off and on", 3000);
+        if let Ok(el) = app.element(names::FOCUSED_UI_ELEMENT) {
+            // The element's own attribute list, and its children (the inline text boxes of a text field are its children).
+            out(json!({ "kind": "probe", "step": "attributes of the focused element", "names": el.attribute_names().unwrap_or_default() }));
+            let mut cap = 200usize;
+            walk(&el, 6, &mut cap);
+            out(json!({ "kind": "probe", "step": "walked the focused element", "nodes": 200 - cap }));
+            sleep(Duration::from_secs(2));
+            measure("after walking the focused element", 2000);
+        }
+    }
+
     pub fn main() {
+        if let Some(pid) = arg("--probe-ax").and_then(|s| s.parse::<i32>().ok()) {
+            probe_ax(pid);
+            return;
+        }
         let seconds: u64 = arg("--seconds").and_then(|s| s.parse().ok()).unwrap_or(60);
         let data = arg("--data")
             .map(std::path::PathBuf::from)

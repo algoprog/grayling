@@ -654,23 +654,95 @@ if [ -d "$CHROME" ]; then
   N=$(count_since "$M" '.kind=="tap_show" and .yes==true')
   if [ "$N" = "0" ]; then ok "nothing shows in a Chrome grayling-box textarea"; else fail "$N suggestions showed in a Chrome grayling-box textarea"; fi
   osa -e 'tell application "Google Chrome" to quit' >/dev/null 2>&1
+  # ---- Chrome as a person has it: no --force-renderer-accessibility. Its page content answers no rectangles, so the suggestion is a chip
+  # anchored at the box (just under its bottom-left corner): it must show, Tab must insert, nothing may show in a password field.
   kill "$CPID" 2>/dev/null
   sleep 2
-  # Without the flag (what a person's Chrome is): what the system manages by itself; said, not counted.
+  say "== Chrome without --force-renderer-accessibility"
   mkdir -p "$OUT/chrome-profile2"
   M=$(mark)
   "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile2" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen about:blank >"$OUT/chrome2.log" 2>&1 &
   CPID=$!
   sleep 6
+  chrome_state() { # NAME: chrome://accessibility in a window of its own, a picture, and the window closed again
+    osa -e 'tell application "Google Chrome"' -e 'make new window' -e 'set URL of active tab of front window to "chrome://accessibility"' -e 'end tell' >/dev/null
+    sleep 3
+    pic "$1"
+    osa -e 'tell application "Google Chrome" to close front window' >/dev/null
+    sleep 1
+  }
+  chrome_state chrome-accessibility-before
   chrome_ready textarea
   M=$(mark)
   type_text "Please let me know if you have any ques"
-  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
-    say "Chrome WITHOUT --force-renderer-accessibility: grey text shows"
-    pic chrome-plain-grey
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true and .caret==null' 10; then
+    ok "a chip shows at the box in Chrome without the flag (textarea)"
+    sleep 0.7
+    pic chrome-plain-chip
+    zoom chrome-plain-chip
+    say "chip: $(jq -c 'select(.kind=="chip_frame")' "$LOG" | tail -n 1)"
+    if jq -e 'select(.kind=="chip_frame" and .anchor=="box")' "$LOG" >/dev/null 2>&1; then ok "the chip is anchored at the box"; else fail "no chip anchored at the box"; fi
+    if wait_for "$M" '.kind=="tap_arm" and (.keys|index("Tab"))!=null' 3; then ok "Tab is armed while the chip shows"; else fail "Tab was not armed for the chip at the box"; fi
+    press 48
+    sleep 2
+    T="$(ctitle)"
+    if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab inserted the word in Chrome without the flag (textarea)"; else fail "Chrome without the flag: the textarea reads '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
   else
-    say "Chrome WITHOUT --force-renderer-accessibility: no grey text; $(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="toggle_accessibility" or .kind=="enable")' | tail -n 3 | tr '\n' ' ')"
+    fail "no chip in Chrome without the flag (textarea)" "$(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="tap_show")' | tail -n 3 | tr '\n' ' ')"
     pic chrome-plain-nothing
+  fi
+  chrome_ready editable
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true and .caret==null' 10; then
+    ok "a chip shows at the box in Chrome without the flag (contenteditable)"
+    sleep 0.7
+    pic chrome-plain-chip-editable
+    press 48
+    sleep 2
+    T="$(ctitle)"
+    if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab inserted the word in Chrome without the flag (contenteditable)"; else fail "Chrome without the flag: the contenteditable reads '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
+  else
+    fail "no chip in Chrome without the flag (contenteditable)" "$(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="tap_show")' | tail -n 3 | tr '\n' ' ')"
+    pic chrome-plain-nothing-editable
+  fi
+  # A word typed wrong, whose rectangle there is none of: the chip of the fix, at the box.
+  chrome_ready textarea
+  M=$(mark)
+  type_text "I definately "
+  if wait_for "$M" '.kind=="tap_show" and .chip==true and .caret==null' 10; then
+    ok "the typo chip shows at the box in Chrome without the flag"
+    sleep 0.7
+    pic chrome-plain-typo
+    zoom chrome-plain-typo
+    press 48
+    sleep 2
+    T="$(ctitle)"
+    if [ "$T" = "v:I definitely " ]; then ok "Tab put the fix in Chrome without the flag"; else fail "Chrome without the flag: after the fix the textarea reads '$T'" "wanted 'v:I definitely '"; fi
+  else
+    fail "no typo chip in Chrome without the flag" "$(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"
+    pic chrome-plain-typo-nothing
+  fi
+  chrome_ready password
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  sleep 4
+  N=$(count_since "$M" '.kind=="tap_show" and .yes==true')
+  if [ "$N" = "0" ]; then ok "nothing shows in a Chrome password field without the flag"; else fail "$N things showed in a Chrome password field without the flag"; fi
+  say "chrome (plain) password focus: $(since "$M" | jq -c 'select(.kind=="focus") | [.role,.subrole,.text_box]' | tail -n 2 | tr '\n' ' ')"
+
+  # ---- Looking further: what turns the page's rectangles on? Experiments on a Chrome that has not been told (probe), each followed by a
+  # new measure; Chrome's own page chrome://accessibility before and after.
+  chrome_ready textarea
+  type_text "Please let me know if you have any ques"
+  sleep 1
+  "$HARNESS" --probe-ax "$CPID" >"$OUT/chrome-probe.json" 2>"$OUT/chrome-probe.err"
+  jq -c 'select(.kind=="probe") | {step, waited_ms, role, rect, rect_ok, markers, error, value_AXEnhancedUserInterface, value_AXManualAccessibility, nodes}' "$OUT/chrome-probe.json" | cut -c1-260
+  chrome_state chrome-accessibility-after
+  if jq -e 'select(.rect_ok==true)' "$OUT/chrome-probe.json" >/dev/null 2>&1; then
+    say "Chrome gave a rectangle after: $(jq -r 'select(.rect_ok==true) | .step' "$OUT/chrome-probe.json" | head -n 1)"
+  else
+    say "Chrome gave no rectangle after any of the experiments"
   fi
   kill "$CPID" 2>/dev/null
 else

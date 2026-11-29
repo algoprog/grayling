@@ -213,6 +213,8 @@ pub struct MacSystem {
     armed: Vec<Key>,
     limit: Duration,
     drawn: Drawn,
+    /// The letters of the word being typed, from the last read (shown as typed letters on a chip).
+    typed: String,
     perm: Option<PermWatch>,
     stopped: bool,
 }
@@ -233,6 +235,7 @@ impl MacSystem {
             armed: Vec::new(),
             limit: Duration::from_millis(250),
             drawn: Drawn::default(),
+            typed: String::new(),
             perm: None,
             stopped: false,
         }
@@ -321,11 +324,19 @@ impl System for MacSystem {
 
     fn read(&mut self) -> Option<BoxState> {
         let limit = self.limit;
-        self.ask(limit, Cmd::Read).flatten()
+        let b = self.ask(limit, Cmd::Read).flatten();
+        if let Some(b) = &b {
+            self.typed = crate::logic::typed_tail(&b.before);
+        }
+        b
     }
 
     fn read_limit(&self) -> Duration {
         self.limit
+    }
+
+    fn draws_without_caret(&self) -> bool {
+        true
     }
 
     fn insert(&mut self, text: &str) -> bool {
@@ -368,6 +379,7 @@ impl System for MacSystem {
             opacity: v.opacity,
             marks,
             chip_target,
+            typed: self.typed.clone(),
         };
         if self.drawn.spec.as_ref() == Some(&spec) {
             return;
