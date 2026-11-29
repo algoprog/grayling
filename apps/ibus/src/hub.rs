@@ -30,6 +30,8 @@ pub type EngineId = u64;
 pub const DEAF_AFTER: Duration = Duration::from_millis(300);
 /// After a key passed, the program's text is asked for this much later (it has handled the key by then).
 pub const REQUIRE_AFTER_KEY_MS: u64 = 20;
+/// After a letter was typed through the grey text, the grey text is sent again this much later (Firefox ends its composition when it handles the letter).
+pub const REPEAT_AFTER_KEY_MS: u64 = 40;
 /// Another request for surrounding text is not made while one is out, unless it is this old.
 pub const REQUIRE_LAPSE: Duration = Duration::from_millis(150);
 
@@ -58,6 +60,10 @@ pub enum Out {
         keyval: u32,
         keycode: u32,
         state: u32,
+    },
+    /// The pre-edit is sent again after `after_ms`, if it is still wanted then (see [`Hub::repeat_preedit`]); never a signal itself.
+    Again {
+        after_ms: u64,
     },
     /// `RequireSurroundingText`: the program sends its text again (after `after_ms`).
     Require {
@@ -367,6 +373,7 @@ impl Hub {
                 Out::Delete { offset, n } => format!("delete offset={offset} n={n}"),
                 Out::Forward { .. } => "forward key".to_string(),
                 Out::Require { .. } => "require surrounding".to_string(),
+                Out::Again { .. } => "preedit again later".to_string(),
                 Out::RegisterProps(_) => "menu registered".to_string(),
                 Out::UpdateProp(_) => "menu updated".to_string(),
             });
@@ -465,15 +472,38 @@ impl Hub {
         }
     }
 
-    /// `Reset`: the program dropped what it showed of the pre-edit.
+    /// The grey text that was cut after a typed letter is sent again if it is still wanted (nothing hid or changed it meanwhile): a program that
+    /// ended its composition when it handled the letter (Firefox) shows it again, and one that did not (GTK) is sent what it shows.
+    pub fn repeat_preedit(&self, eid: EngineId) {
+        let mut g = self.lock();
+        let outs = match g.engines.get(&eid) {
+            Some(e) if e.focus.is_some() && !e.compose.active() => {
+                e.preedit.clone().map(|(text, attrs)| (eid, Out::Preedit { text, attrs })).into_iter().collect()
+            }
+            _ => Vec::new(),
+        };
+        self.flush(&mut g, outs);
+    }
+
+    /// `Reset`: the program dropped what it showed of the pre-edit. A sequence being composed is given up. Grey text that is still wanted is sent
+    /// again: Firefox ends its composition when a letter is typed through the grey text (and calls reset), and the grey text would be gone while Tab
+    /// is held for it.
     pub fn reset(&self, eid: EngineId) {
         let mut g = self.lock();
+        let mut outs = Vec::new();
+        self.trace(|| "reset".to_string());
         if let Some(e) = g.engines.get_mut(&eid) {
-            e.preedit = None;
-            e.aux = None;
+            let composing = e.compose.active();
             e.compose.cancel();
             e.compose_release = None;
+            e.aux = None;
+            if composing {
+                e.preedit = None;
+            } else if let Some((text, attrs)) = e.preedit.clone() {
+                outs.push((eid, Out::Preedit { text, attrs }));
+            }
         }
+        self.flush(&mut g, outs);
         if g.focused == Some(eid) {
             Hub::tell(&g, Event::Changed);
         }
@@ -651,6 +681,7 @@ impl Hub {
                                         Hub::sent_preedit(e, now, &rest);
                                         e.preedit = Some((rest.clone(), shifted.clone()));
                                         outs.push((eid, Out::Preedit { text: rest, attrs: shifted }));
+                                        outs.push((eid, Out::Again { after_ms: REPEAT_AFTER_KEY_MS }));
                                     }
                                 }
                                 _ => {
@@ -1206,6 +1237,29 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_that_dropped_the_grey_text_gets_it_back_while_it_is_wanted() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:firefox");
+        t.sur("Hello ques", 10);
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", ""));
+        t.outs();
+        t.hub.reset(t.eid);
+        let outs = t.outs();
+        assert!(matches!(&outs[..], [Out::Preedit { text, .. }] if text == "tions"), "{outs:?}");
+        // Once hidden, a reset has nothing to give back; a sequence being composed is given up.
+        t.sys.show(&Shown::default());
+        t.outs();
+        t.hub.reset(t.eid);
+        assert!(t.outs().is_empty());
+        assert!(t.hub.process_key(t.eid, 0xfe51, 0, 0));
+        t.outs();
+        t.hub.reset(t.eid);
+        assert!(!t.sys.read().unwrap().composing);
+        assert!(t.outs().is_empty());
+    }
+
+    #[test]
     fn no_caret_rectangle_no_caret() {
         let mut t = rig();
         t.focus("/ctx/1", "x");
@@ -1355,7 +1409,11 @@ mod tests {
         assert_eq!(text, "ions about");
         // The colours moved with it: the word covers 4 characters now, the next word begins at 4.
         assert_eq!((attrs[0].start, attrs[0].end, attrs[1].start, attrs[1].end), (0, 4, 4, 10));
-        assert_eq!(outs[1], Out::Require { after_ms: REQUIRE_AFTER_KEY_MS });
+        assert_eq!(outs[1], Out::Again { after_ms: REPEAT_AFTER_KEY_MS });
+        assert_eq!(outs[2], Out::Require { after_ms: REQUIRE_AFTER_KEY_MS });
+        // Sent again when it is due, if it is still wanted; not after it was hidden.
+        t.hub.repeat_preedit(t.eid);
+        assert!(matches!(&t.outs()[..], [Out::Preedit { text, .. }] if text == "ions about"));
         // The release changes nothing; another letter that does not fit hides it.
         assert!(!t.hub.process_key(t.eid, 't' as u32, 28, keys::RELEASE));
         assert!(t.outs().is_empty());

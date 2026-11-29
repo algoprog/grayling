@@ -304,7 +304,14 @@ fn run(seed: u64, steps: usize) {
                 let k = r.next();
                 w.answer_one(k);
             }
-            85..=89 => {
+            85..=87 => {
+                // The program drops its pre-edit and says so (Firefox does when a letter is typed through it).
+                w.pre = None;
+                w.hub.reset(w.eid);
+                w.pump();
+                w.apply();
+            }
+            88..=89 => {
                 // Tab: the program types a tab when the engine lets it go; the engine commits the word when it takes it.
                 w.key(KEY_TAB);
             }

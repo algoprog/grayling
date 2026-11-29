@@ -330,6 +330,7 @@ XCU
     threads=$(awk '/Threads/ {print $2}' "/proc/$pid/status")
     say "      at rest: RSS $rss MB, PSS $pss MB, $threads threads"
     t0=$(awk '{print $14 + $15}' "/proc/$pid/stat")
+    for t in /proc/$pid/task/*; do echo "$(cat "$t/comm") $(awk '{print $14 + $15}' "$t/stat")"; done >"$work/threads0.txt"
     start_ms=$(date +%s%N)
     words="the quick brown fox jumps over the lazy dog and then it was quite a long day for questions about tomorrow"
     n=0
@@ -339,6 +340,8 @@ XCU
       xdotool key ctrl+a; xdotool key BackSpace
     done
     t1=$(awk '{print $14 + $15}' "/proc/$pid/stat")
+    for t in /proc/$pid/task/*; do echo "$(cat "$t/comm") $(awk '{print $14 + $15}' "$t/stat")"; done >"$work/threads1.txt"
+    paste -d' ' "$work/threads0.txt" "$work/threads1.txt" | awk '{ printf "      thread %-22s %d ticks\n", $1, $4 - $2 }' | while read -r l; do say "$l"; done
     el=$(( ($(date +%s%N) - start_ms) / 1000000 ))
     hz=$(getconf CLK_TCK)
     cpu=$(awk -v d=$((t1 - t0)) -v hz="$hz" -v ms="$el" 'BEGIN { printf "%.2f", d / hz / (ms / 1000) * 100 }')

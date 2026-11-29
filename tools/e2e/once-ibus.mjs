@@ -167,6 +167,16 @@ httpPort = await until(() => {
 }, 20_000, 'grayling http');
 void httpProc;
 
+// The engine host loads its (stand-in) engine when it is first asked: until then every answer is `starting`, and a box that was typed in meanwhile has
+// no suggestion for a while. Warm it up and wait until it answers, so that the first scenario measures the input method and not the host's cold start.
+await until(async () => {
+  try {
+    await fetch(`http://127.0.0.1:${httpPort}/v1/warm`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const r = await fetch(`http://127.0.0.1:${httpPort}/v1/suggest`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Please send me your ques' }) });
+    return /tion/.test(await r.text());
+  } catch { return false; }
+}, 60_000, 'the engine host to answer', 500);
+
 const wins = () => sh('xdotool', ['search', '--onlyvisible', '--class', '.']).stdout.split('\n').filter(Boolean);
 const xdo = (...a) => sh('xdotool', a);
 // (Typing is waited for without blocking: the web server of this process must keep answering the page meanwhile.)
