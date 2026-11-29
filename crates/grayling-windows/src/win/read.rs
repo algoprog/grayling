@@ -764,9 +764,10 @@ impl Worker {
                 }
             }
             // The keyboard is only asked about when it can matter.
-            // (Chromium's provider answers "no composition" whatever the input method does: it does not say.)
             let ime_state = focus.map(ime_state);
-            let ime = !uia && !imm && (!box_says || chromium) && ime_state.is_some_and(|(i, o, c)| text::ime_native_open(i, o, c));
+            // (Chromium's provider answers "no composition" whatever the input method does: it does not say.)
+            let box_says = box_says && !chromium;
+            let ime = !uia && !imm && !box_says && ime_state.is_some_and(|(i, o, c)| text::ime_native_open(i, o, c));
             // (Said when an input method is the keyboard: whether it is open and its mode, and what the box says.)
             if let Some((true, o, c)) = ime_state {
                 let f = format!(
