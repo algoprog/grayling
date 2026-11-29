@@ -209,6 +209,44 @@ overlay_windows() {
 }
 
 
+# The keyboard input source, through the harness (Text Input Sources): input_source get|list|select|enable [ID] prints one JSON line.
+input_source() {
+  with_timeout 25 "$HARNESS" --input-source "$1" ${2:+--input-source-id "$2"} 2>/dev/null
+}
+# The marked text a program publishes while an input method composes: the lengths of AXMarkedTextRange in the reads since MARK ("-1": the
+# program has no such attribute), and whether the loop took the box as composing.
+marked_seen() { # MARK
+  since "$1" | jq -r 'select(.kind=="read" and .path!="failed") | "marked=\(.marked) composing=\(.composing)"' | sort | uniq -c | tr '\n' ' '
+}
+# A web box with a composing input method: what the program publishes (a measurement, said), and that nothing shows meanwhile.
+ime_measure() { # LABEL
+  [ -n "${HIRA:-}" ] || return 0
+  input_source select "$HIRA" >/dev/null
+  sleep 2
+  local m
+  m=$(mark)
+  type_text "ka"
+  sleep 2.5
+  say "$1, Hiragana, after 'ka': $(marked_seen "$m")"
+  press 36
+  sleep 0.5
+  input_source select "${ORIG_SOURCE:-com.apple.keylayout.US}" >/dev/null
+  sleep 2
+}
+
+# hold_key KEYCODE SECONDS: a key held down with auto-repeat (as the keyboard sends it; press-and-hold shows the accent menu), then let go.
+# Prints the windows on the screen at the end of the hold as [[owner, layer, width, height]…].
+hold_key() {
+  with_timeout $(($2 + 20)) osascript -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.import('Foundation');
+    function ev(down, rep) { var e = \$.CGEventCreateKeyboardEvent(null, $1, down); if (rep) \$.CGEventSetIntegerValueField(e, 8, 1); \$.CGEventPost(0, e); }
+    ev(true, false);
+    var t0 = Date.now();
+    while (Date.now() - t0 < $2 * 1000) { \$.NSThread.sleepForTimeInterval(0.04); ev(true, true); }
+    var l = ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0)));
+    var out = JSON.stringify(l.map(function(w){return [w.kCGWindowOwnerName, w.kCGWindowLayer, Math.round(w.kCGWindowBounds.Width), Math.round(w.kCGWindowBounds.Height)];}));
+    ev(false, false); out" 2>&1
+}
+
 # What the person's programs must not do to the test: correction, completion, quotes (TextEdit, the system, web content).
 prepare_defaults() {
 defaults write com.apple.TextEdit RichText -int 0
