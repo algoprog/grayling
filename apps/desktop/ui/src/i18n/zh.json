@@ -335,5 +335,11 @@
  "Once a day, on github.com.": "每天一次，在 github.com 上查找。",
  "A line being typed: grey letters show after the cursor, and Tab takes them, one word at a time.": "一行字正在输入：灰色的字出现在光标后面，按 Tab 一次采纳一个词。",
  "It is your input method: keys pass straight through, and none is kept.": "它是你的输入法：按键直接通过，不会保存任何一个。",
- "Grayling could not draw this window.": "Grayling 无法显示这个窗口。"
+ "Grayling could not draw this window.": "Grayling 无法显示这个窗口。",
+ "Screen reader": "屏幕阅读器",
+ "Suggest while a screen reader is on": "屏幕阅读器运行时也显示建议",
+ "Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.": "每个词会在屏幕阅读器读完当前内容后朗读一次。关闭时，Grayling 保持安静，所有按键都由你使用。",
+ "Quiet while a screen reader is on": "屏幕阅读器运行时保持安静",
+ "Nothing is shown and nothing is read, and every key goes to your program.": "不显示也不读取任何内容，所有按键都交给你的程序。",
+ "Open the switch": "打开开关"
 }

@@ -335,5 +335,11 @@
  "Once a day, on github.com.": "Μία φορά την ημέρα, στο github.com.",
  "A line being typed: grey letters show after the cursor, and Tab takes them, one word at a time.": "Μια γραμμή που πληκτρολογείται: γκρι γράμματα εμφανίζονται μετά τον δρομέα και το Tab τα παίρνει, μία λέξη τη φορά.",
  "It is your input method: keys pass straight through, and none is kept.": "Είναι η μέθοδος εισαγωγής σας: τα πλήκτρα περνούν απευθείας και κανένα δεν διατηρείται.",
- "Grayling could not draw this window.": "Το Grayling δεν μπόρεσε να σχεδιάσει αυτό το παράθυρο."
+ "Grayling could not draw this window.": "Το Grayling δεν μπόρεσε να σχεδιάσει αυτό το παράθυρο.",
+ "Screen reader": "Πρόγραμμα ανάγνωσης οθόνης",
+ "Suggest while a screen reader is on": "Προτάσεις όσο είναι ενεργό ένα πρόγραμμα ανάγνωσης οθόνης",
+ "Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.": "Κάθε λέξη εκφωνείται μία φορά, μετά από όσα λέει το πρόγραμμα ανάγνωσης οθόνης. Όταν είναι απενεργοποιημένο, το Grayling μένει σιωπηλό και όλα τα πλήκτρα είναι δικά σας.",
+ "Quiet while a screen reader is on": "Σιωπηλό όσο είναι ενεργό ένα πρόγραμμα ανάγνωσης οθόνης",
+ "Nothing is shown and nothing is read, and every key goes to your program.": "Δεν εμφανίζεται και δεν διαβάζεται τίποτα, και όλα τα πλήκτρα πηγαίνουν στο πρόγραμμά σας.",
+ "Open the switch": "Άνοιγμα του διακόπτη"
 }

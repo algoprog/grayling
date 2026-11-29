@@ -203,6 +203,10 @@ pub trait Host {
     fn env(&self, key: &str) -> Option<String>;
     /// Runs a program and gives its output, or why it did not run or did not succeed.
     fn run(&self, program: &str, args: &[&str]) -> Result<String, String>;
+    /// Whether a screen reader runs (the accessibility bus says so). Nobody does, unless the host says.
+    fn screen_reader(&self) -> bool {
+        false
+    }
 }
 
 /// This computer.
@@ -221,6 +225,10 @@ impl Host for Here {
         } else {
             Err(format!("{program} failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
         }
+    }
+
+    fn screen_reader(&self) -> bool {
+        crate::a11y::running_now()
     }
 }
 
@@ -541,7 +549,8 @@ pub fn status(host: &dyn Host) -> (String, bool) {
     (lines.join("\n") + "\n", ok)
 }
 
-/// `grayling-ibus status --json`: the same facts as `status`, for the desktop app (docs/desktop-ui.md, `input`).
+/// `grayling-ibus status --json`: the same facts as `status`, for the desktop app (docs/desktop-ui.md, `input`), and `screen_reader`
+/// (whether the accessibility bus says one runs, for the app's `screen_reader`).
 ///
 /// `component` is `system` (in a folder IBus reads), `user` (only in the person's own folder: IBus reads it at the next login) or `none`;
 /// `source` is `added`, `not-added`, `unknown` (GNOME's settings could not be read) or `manual` (a desktop that is not GNOME: the person
@@ -580,6 +589,7 @@ pub fn status_json(host: &dyn Host) -> serde_json::Value {
         "gtk_im_module": host.env("GTK_IM_MODULE").unwrap_or_default(),
         "qt_im_module": host.env("QT_IM_MODULE").unwrap_or_default(),
         "xmodifiers": host.env("XMODIFIERS").unwrap_or_default(),
+        "screen_reader": host.screen_reader(),
     })
 }
 
@@ -626,6 +636,7 @@ mod tests {
         assert_eq!(j["source"], "not-added");
         assert_eq!(j["active"], false);
         assert_eq!(j["session"], "wayland");
+        assert_eq!(j["screen_reader"], false, "nobody says otherwise");
         // The source is added: `added`.
         f.said.insert("gsettings get".into(), Ok("[('xkb', 'us'), ('ibus', 'grayling')]\n".into()));
         assert_eq!(status_json(&f)["source"], "added");

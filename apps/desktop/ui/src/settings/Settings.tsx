@@ -4,7 +4,7 @@ import { visibleProblems } from '../hostwords';
 import { appState } from '../ipc';
 import { t } from '../i18n';
 import { activityOf } from '../logic';
-import { page, pageFocus, showPage } from '../store';
+import { page, pageFocus, pageTarget, showPage } from '../store';
 import { PAGES, type PageId } from '../types';
 import { General } from './General';
 import { Suggestions } from './Suggestions';
@@ -40,7 +40,8 @@ export function Settings() {
       first.current = false;
       return;
     }
-    main.current?.querySelector<HTMLElement>('h1')?.focus();
+    const want = pageTarget.value ? main.current?.querySelector<HTMLElement>(`[data-target="${pageTarget.value}"]`) : null;
+    (want ?? main.current?.querySelector<HTMLElement>('h1'))?.focus();
   }, [pageFocus.value]);
   if (!s) return null;
   const Page = { general: General, suggestions: Suggestions, programs: Programs, learning: Learning, model: Model, about: About }[page.value];

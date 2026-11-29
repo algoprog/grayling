@@ -87,6 +87,11 @@ impl Engine {
         let _ = core;
     }
 
+    /// Whether a screen reader runs, and whether the loop is quiet for that reason (nothing runs without a loop: nothing is said then).
+    pub fn screen_reader(&self) -> grayling_app::ScreenReader {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).handle.as_ref().map(Handle::screen_reader).unwrap_or_default()
+    }
+
     /// Asks the system for the permission to read text boxes (macOS). Works with no loop running, too.
     pub fn ask_permission(&self) {
         #[cfg(target_os = "macos")]
@@ -274,6 +279,16 @@ fn start(_core: &Arc<Core>) -> Result<Started, String> {
     Err("this system has no loop in the app".into())
 }
 
+/// What a screen reader is told, in the language of the app (words.rs; the language is looked at each time: the person may change it).
+#[allow(dead_code)]
+fn speech(core: &Arc<Core>) -> grayling_app::Speech {
+    let weak = Arc::downgrade(core);
+    Box::new(move |s| {
+        let lang = weak.upgrade().map(|c| c.lang()).unwrap_or_default();
+        crate::words::spoken(&lang, &s)
+    })
+}
+
 #[allow(dead_code)]
 fn config(core: &Arc<Core>, system: Box<dyn grayling_app::System>) -> Result<Config, String> {
     let program = core.program.clone().unwrap_or_else(|| std::path::PathBuf::from(if cfg!(windows) { "grayling.exe" } else { "grayling" }));
@@ -285,7 +300,7 @@ fn config(core: &Arc<Core>, system: Box<dyn grayling_app::System>) -> Result<Con
         clock: core.clock.clone(),
         settings: grayling_app::SettingsFile::open(grayling_app::settings_path(&core.data)),
         bag: core.bag.clone(),
-        speech: grayling_app::plain_speech(),
+        speech: speech(core),
     })
 }
 

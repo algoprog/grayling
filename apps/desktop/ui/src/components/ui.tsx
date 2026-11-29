@@ -54,7 +54,7 @@ export function Group({ title, children, note }: { title?: ComponentChildren; ch
 
 // ---- switch
 
-export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (on: boolean) => void; label?: string; disabled?: boolean }) {
+export function Switch({ on, onChange, label, disabled, target }: { on: boolean; onChange: (on: boolean) => void; label?: string; disabled?: boolean; target?: string }) {
   const ids = useIds();
   return (
     <button
@@ -62,6 +62,7 @@ export function Switch({ on, onChange, label, disabled }: { on: boolean; onChang
       role="switch"
       class="switch"
       id={ids?.control}
+      data-target={target}
       aria-checked={on}
       aria-label={label}
       aria-labelledby={label ? undefined : ids?.label}

@@ -131,6 +131,17 @@ async fn watch(hub: Arc<Hub>, speech: async_channel::Receiver<String>) {
     }
 }
 
+/// Asks once, now: whether a screen reader runs. Connects to the session bus, asks, and goes; `false` for anything that is not a yes (no
+/// bus, nobody owns `org.a11y.Bus`, no property). For `grayling-ibus status --json`; the engine itself follows the sign with [`start`].
+pub fn running_now() -> bool {
+    zbus::block_on(async {
+        match Connection::session().await {
+            Ok(conn) => read(&conn).await,
+            Err(_) => false,
+        }
+    })
+}
+
 /// Starts the watcher (a thread that waits for nothing and is never waited for), and gives the hub the way to speak.
 pub fn start(hub: &Arc<Hub>) {
     let (tx, rx) = async_channel::unbounded::<String>();

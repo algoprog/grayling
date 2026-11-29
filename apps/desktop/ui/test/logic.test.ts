@@ -69,6 +69,16 @@ describe('what it is doing, in every scenario', () => {
     expect(kind('first-linux')).toBe('input');
     expect(kind('first-windows')).toBe('waiting');
     expect(kind('no-llm')).toBe('ready');
+    expect(kind('screen-reader')).toBe('quiet');
+  });
+  it('is quiet while a screen reader runs and the setting is off, and as usual with it on; a pause or the off switch come first', () => {
+    const s = scenarioState('screen-reader').state;
+    expect(activityOf(s).kind).toBe('quiet');
+    expect(toneOf(activityOf(s))).toBe('quiet');
+    expect(activityOf({ ...s, screen_reader: { running: true, quiet: false } }).kind).toBe('ready');
+    expect(activityOf({ ...s, screen_reader: { running: false, quiet: false } }).kind).toBe('ready');
+    expect(activityOf({ ...s, settings: { ...s.settings, enabled: false } }).kind).toBe('off');
+    expect(activityOf({ ...s, settings: { ...s.settings, paused_until: Date.now() + 60_000 } }).kind).toBe('paused');
   });
   it('has a bar for set-up and learning, with the time left only where it is given', () => {
     const up = activityOf(scenarioState('setting-up').state, Date.now(), { setupEta: 420 });

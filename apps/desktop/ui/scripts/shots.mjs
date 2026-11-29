@@ -36,6 +36,8 @@ for (const theme of themes) {
   // The scenarios on the page that shows them.
   add(`settings-general-setting-up-${theme}`, { window: 'settings', scenario: 'setting-up', theme });
   add(`settings-general-paused-${theme}`, { window: 'settings', scenario: 'paused', theme });
+  add(`settings-general-screen-reader-${theme}`, { window: 'settings', scenario: 'screen-reader', theme });
+  add(`settings-suggestions-screen-reader-${theme}`, { window: 'settings', scenario: 'screen-reader', page: 'suggestions', theme }, [async (page) => page.locator('[data-target="screen-reader"]').scrollIntoViewIfNeeded()]);
   add(`settings-general-learning-${theme}`, { window: 'settings', scenario: 'learning', theme });
   add(`settings-learning-learning-${theme}`, { window: 'settings', scenario: 'learning', page: 'learning', theme });
   add(`settings-general-failed-${theme}`, { window: 'settings', scenario: 'failed', theme });
