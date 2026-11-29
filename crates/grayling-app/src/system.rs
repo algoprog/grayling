@@ -1,0 +1,267 @@
+//! The seam between the loop and a system (docs/desktop.md): what a system (macOS, Windows, the Linux input method) says about the box
+//! with the focus, and what it is asked to do. Three systems are written against this trait, and the fake one in [`crate::fake`].
+//!
+//! # What the loop requires of a system
+//!
+//! * **Events** go to the `Sender` given to [`System::start`], from any thread. `Changed` and `Moved` may come as often as the system
+//!   likes; the loop merges them and reads at most once every 8 ms.
+//! * **`read`** answers within [`System::read_limit`]. A program that does not answer (hung) gives `None` once the limit is over; the
+//!   loop also measures: a read that took longer than the limit is a hung one, everything is hidden, and the loop waits (0.25 s, doubling
+//!   up to 4 s) before it reads again.
+//! * **Hotkeys** ([`System::arm`]) are registered only for the keys given, and all of them released by `arm(&[])`. A key that was pressed
+//!   is swallowed by the hotkey, so when the loop decides it was not for the suggestion (it was armed a moment too long) it calls
+//!   [`System::pass`], and the system types the key into the program as the person pressed it.
+//! * **`insert` and `replace` return promptly too** (a program that hangs there must not freeze the loop for long): the same limit.
+//! * **Nothing typed is ever logged**: not in a log, an error or a panic message. [`BoxState`]'s `Debug` shows no text on purpose.
+//!
+//! Offsets are bytes into UTF-8: `replace` and [`Span`] count in `before + picked + after` of the [`BoxState`] last read.
+
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+/// A key the app may hold as a hotkey: Tab, → and Esc (never with Shift, Ctrl, Alt or Meta) and, when the person chose it, Ctrl+Space.
+/// Which of them takes the word is the setting `accept` (settings.rs); the loop arms only what that setting and what shows say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Key {
+    Tab,
+    Right,
+    Escape,
+    CtrlSpace,
+}
+
+/// A rectangle on the screen, in points or physical pixels as the system's overlay takes them.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub fn new(x: f64, y: f64, w: f64, h: f64) -> Rect {
+        Rect { x, y, w, h }
+    }
+}
+
+/// How the program draws its text, when it says.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Font {
+    pub family: Option<String>,
+    /// In the same units as the rectangles.
+    pub size: Option<f64>,
+    /// Red, green, blue, alpha.
+    pub color: Option<[u8; 4]>,
+}
+
+/// The program a box is in. A system fills what it knows: macOS `bundle` and `name`, Windows `exe` (the file name without `.exe`) and
+/// `name`, Linux `wm_class` and `exe`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct App {
+    pub pid: u32,
+    pub bundle: Option<String>,
+    pub exe: Option<String>,
+    pub name: String,
+    pub wm_class: Option<String>,
+}
+
+impl App {
+    pub fn exe(exe: &str) -> App {
+        App { exe: Some(exe.to_string()), name: exe.to_string(), ..App::default() }
+    }
+
+    pub fn bundle(bundle: &str, name: &str) -> App {
+        App { bundle: Some(bundle.to_string()), name: name.to_string(), ..App::default() }
+    }
+}
+
+/// What the box with the focus is and holds, as far as it can be read.
+#[derive(Clone, PartialEq)]
+pub struct BoxState {
+    pub app: App,
+    /// The same for the same box while it has the focus.
+    pub id: u64,
+    /// At most the 2,000 characters before the caret (or the selection).
+    pub before: String,
+    /// The selected text ("" for none; only its first 200 characters matter).
+    pub picked: String,
+    /// At most the 300 characters after it.
+    pub after: String,
+    /// An input method is composing.
+    pub composing: bool,
+    /// A password box, or the system says input is secure.
+    pub secure: bool,
+    /// A web box's class list (`grayling-box`: it has suggestions of its own).
+    pub classes: Vec<String>,
+    /// The window's title: looked at for private windows, never kept.
+    pub title: String,
+    /// The caret, on the screen.
+    pub caret: Option<Rect>,
+    /// The box: the grey text is cut at its right edge.
+    pub bounds: Option<Rect>,
+    pub font: Option<Font>,
+    pub rtl: bool,
+    /// Whether text can be typed in it (added: a box that cannot be edited is left alone).
+    pub editable: bool,
+}
+
+impl BoxState {
+    /// An editable box with a collapsed caret between `before` and `after`.
+    pub fn new(app: App, id: u64, before: &str, after: &str) -> BoxState {
+        BoxState {
+            app,
+            id,
+            before: before.to_string(),
+            picked: String::new(),
+            after: after.to_string(),
+            composing: false,
+            secure: false,
+            classes: Vec::new(),
+            title: String::new(),
+            caret: Some(Rect::new(100.0, 100.0, 1.0, 16.0)),
+            bounds: Some(Rect::new(0.0, 90.0, 600.0, 40.0)),
+            font: None,
+            rtl: false,
+            editable: true,
+        }
+    }
+
+    /// The whole text of the box: before, selected and after.
+    pub fn text(&self) -> String {
+        format!("{}{}{}", self.before, self.picked, self.after)
+    }
+}
+
+/// What a box looks like in a log: never its text, its title or its classes.
+impl std::fmt::Debug for BoxState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BoxState")
+            .field("id", &self.id)
+            .field("pid", &self.app.pid)
+            .field("before", &self.before.chars().count())
+            .field("picked", &self.picked.chars().count())
+            .field("after", &self.after.chars().count())
+            .field("composing", &self.composing)
+            .field("secure", &self.secure)
+            .field("editable", &self.editable)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a system tells the loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    /// The focus moved to another box (or window, or program).
+    Focus,
+    /// The box's text or selection changed.
+    Changed,
+    /// The focus left every text box.
+    Blur,
+    /// The caret, the box or its window moved or was scrolled.
+    Moved,
+    /// A hotkey that was armed was pressed (and swallowed: see [`System::pass`]).
+    Key(Key),
+    /// The permission to read boxes was given (true) or taken away.
+    Permission(bool),
+    /// The computer goes to sleep, or the screen is locked.
+    Sleep,
+    /// The system ends the app.
+    Quit,
+}
+
+/// The grey text: the rest of the word at the caret and the word after it (dimmer).
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct GreyText {
+    pub word: String,
+    pub next: String,
+    /// A suggestion inside a text: a chip over the caret, not grey text after it.
+    pub mid: bool,
+}
+
+/// A stretch of the box's text, as byte offsets into `before + picked + after`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+
+/// The chip of a word typed wrong: the stretch it stands on, the word as typed, the right one, and whether Tab puts it in (the chip says
+/// `Tab: definitely`; else it is tapped).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Chip {
+    pub span: Span,
+    pub typed: String,
+    pub word: String,
+    pub tab: bool,
+}
+
+/// The `Debug` of what shows says how much, never which words (the chip holds a word that was typed).
+impl std::fmt::Debug for GreyText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "GreyText({} + {} characters, mid: {})", self.word.chars().count(), self.next.chars().count(), self.mid)
+    }
+}
+
+impl std::fmt::Debug for Chip {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Chip({:?}, tab: {})", self.span, self.tab)
+    }
+}
+
+/// What shows now. `Shown::default()` shows nothing and hides everything a system drew; it is what [`System::show`] gets to hide.
+/// The look (`size`, `opacity`) is the person's setting; the place (`caret`, `bounds`, `font`, `rtl`) is as the last read said.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Shown {
+    /// The box it is for.
+    pub box_id: u64,
+    pub grey: Option<GreyText>,
+    /// The words typed wrong, underlined.
+    pub marks: Vec<Span>,
+    pub chip: Option<Chip>,
+    pub caret: Option<Rect>,
+    pub bounds: Option<Rect>,
+    pub font: Option<Font>,
+    pub rtl: bool,
+    /// Times the program's own font size (1.0).
+    pub size: f64,
+    /// Of the grey text (0.55).
+    pub opacity: f64,
+}
+
+impl Shown {
+    /// Whether there is nothing to draw.
+    pub fn is_empty(&self) -> bool {
+        self.grey.is_none() && self.marks.is_empty() && self.chip.is_none()
+    }
+}
+
+/// A system: it reads the box with the focus and draws, holds hotkeys and types for the loop. Methods are called from the loop's thread
+/// only (except `permission`, which may be asked from any).
+pub trait System: Send {
+    /// Starts watching; events go to `events` from then on. May be called once.
+    fn start(&mut self, events: Sender<Event>) -> Result<(), String>;
+    /// The box with the focus, now; `None` when there is none to read (or the program did not answer within [`System::read_limit`]).
+    fn read(&mut self) -> Option<BoxState>;
+    /// The longest a `read` may take (added: 250 ms).
+    fn read_limit(&self) -> Duration {
+        Duration::from_millis(250)
+    }
+    /// Types `text` at the caret, as typing would (so that Undo takes it out).
+    fn insert(&mut self, text: &str) -> bool;
+    /// Puts `word` in place of the bytes `start..end` of `before + picked + after` of `b`, as one change that can be undone, and leaves
+    /// the caret where it was in relation to the text after it.
+    fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool;
+    /// Draws what shows; [`Shown::default`] hides it all.
+    fn show(&mut self, v: &Shown);
+    /// The hotkeys held now: `&[]` releases them all. Called only when the set changes.
+    fn arm(&mut self, keys: &[Key]);
+    /// Types the key into the program (added: it was held as a hotkey and swallowed, and the loop found it was not for the suggestion).
+    /// The system releases its own hotkey while it types, so that the key does not come back as [`Event::Key`].
+    fn pass(&mut self, key: Key);
+    /// Whether the permission to read boxes is given (macOS: Accessibility; elsewhere always true).
+    fn permission(&self) -> bool;
+    /// Asks for the permission (the system's own prompt).
+    fn ask_permission(&mut self);
+    /// The app ends: release everything (added; the loop has hidden and disarmed already).
+    fn stop(&mut self) {}
+}
