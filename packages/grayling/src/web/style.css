@@ -1,0 +1,193 @@
+/*
+ * The default look of grayling's text-box code (`grayling/web` and `grayling/react`): the grey words after the caret, the
+ * marks on words typed wrong, and the chips. Every colour is a custom property, so change them on :root (or give the
+ * elements your own class names with the `classes` option). The class `grayling-box`, which a text box carries while
+ * suggestions are on in it, has no look: it only tells other programs "leave this box alone".
+ *
+ * Light by default; dark with prefers-color-scheme. To force one, set data-grayling-theme="dark" (or "light") on <html>.
+ */
+:root {
+  --grayling-grey: #8b9099;
+  --grayling-grey-next: color-mix(in srgb, var(--grayling-grey) 55%, transparent);
+  --grayling-warn: #d97706;
+  --grayling-chip-bg: #ffffff;
+  --grayling-chip-line: #d3d6dc;
+  --grayling-chip-fg: #4b5260;
+  --grayling-chip-fg-strong: #14161a;
+  --grayling-chip-muted: #7a808c;
+  --grayling-chip-hover: #f0f1f4;
+  --grayling-chip-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+  --grayling-chip-radius: 8px;
+  --grayling-chip-font-size: 13px;
+  --grayling-kbd-bg: #f3f4f6;
+  --grayling-kbd-line: #d3d6dc;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --grayling-grey: #7a808b;
+    --grayling-warn: #f5a524;
+    --grayling-chip-bg: #24272c;
+    --grayling-chip-line: #3b3f46;
+    --grayling-chip-fg: #c4c8cf;
+    --grayling-chip-fg-strong: #f3f4f6;
+    --grayling-chip-muted: #8e939d;
+    --grayling-chip-hover: #2e3238;
+    --grayling-chip-shadow: 0 1px 6px rgb(0 0 0 / 0.5);
+    --grayling-kbd-bg: #1b1d21;
+    --grayling-kbd-line: #444850;
+  }
+}
+
+:root[data-grayling-theme='dark'] {
+  --grayling-grey: #7a808b;
+  --grayling-warn: #f5a524;
+  --grayling-chip-bg: #24272c;
+  --grayling-chip-line: #3b3f46;
+  --grayling-chip-fg: #c4c8cf;
+  --grayling-chip-fg-strong: #f3f4f6;
+  --grayling-chip-muted: #8e939d;
+  --grayling-chip-hover: #2e3238;
+  --grayling-chip-shadow: 0 1px 6px rgb(0 0 0 / 0.5);
+  --grayling-kbd-bg: #1b1d21;
+  --grayling-kbd-line: #444850;
+}
+
+:root[data-grayling-theme='light'] {
+  --grayling-grey: #8b9099;
+  --grayling-warn: #d97706;
+  --grayling-chip-bg: #ffffff;
+  --grayling-chip-line: #d3d6dc;
+  --grayling-chip-fg: #4b5260;
+  --grayling-chip-fg-strong: #14161a;
+  --grayling-chip-muted: #7a808c;
+  --grayling-chip-hover: #f0f1f4;
+  --grayling-chip-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+  --grayling-kbd-bg: #f3f4f6;
+  --grayling-kbd-line: #d3d6dc;
+}
+
+/* The grey words: the rest of the word being typed, and the next word, dimmer. */
+.grayling-grey {
+  color: var(--grayling-grey);
+}
+.grayling-grey-next {
+  color: var(--grayling-grey-next);
+}
+
+/* A word typed wrong: a faint tint, and a dotted line under it. */
+.grayling-mark {
+  background: color-mix(in srgb, var(--grayling-warn) 16%, transparent);
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--grayling-warn);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* The chip: a short fade and rise (not with reduced motion). */
+.grayling-chip {
+  font-size: var(--grayling-chip-font-size);
+  line-height: 1;
+  color: var(--grayling-chip-fg);
+}
+@keyframes grayling-chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .grayling-chip {
+    animation: grayling-chip-in 120ms ease-out both;
+  }
+}
+
+.grayling-chip-box {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--grayling-chip-line);
+  border-radius: var(--grayling-chip-radius);
+  background: var(--grayling-chip-bg);
+  box-shadow: var(--grayling-chip-shadow);
+}
+.grayling-chip-bar {
+  flex: none;
+  width: 3px;
+  background: var(--grayling-warn);
+}
+.grayling-chip-part {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 10px;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.grayling-chip-part:hover,
+.grayling-chip-close:hover {
+  background: var(--grayling-chip-hover);
+}
+.grayling-chip-strong {
+  font-weight: 600;
+  color: var(--grayling-chip-fg-strong);
+}
+.grayling-chip-typed {
+  color: var(--grayling-chip-fg-strong);
+}
+.grayling-chip-rest {
+  color: var(--grayling-grey);
+}
+.grayling-chip-dim {
+  display: inline-flex;
+  opacity: 0.4;
+}
+.grayling-chip-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  padding: 0 6px 0 4px;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: var(--grayling-chip-muted);
+  cursor: pointer;
+}
+.grayling-chip-close:hover {
+  color: var(--grayling-chip-fg-strong);
+}
+.grayling-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--grayling-kbd-line);
+  border-radius: 4px;
+  background: var(--grayling-kbd-bg);
+  color: var(--grayling-chip-muted);
+  font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* A phone or a tablet: bigger buttons, and the chip is the button (the key is not shown). */
+@media (hover: none) {
+  .grayling-chip-part {
+    min-height: 40px;
+    padding: 0 12px;
+  }
+  .grayling-chip-close {
+    min-width: 40px;
+  }
+}
