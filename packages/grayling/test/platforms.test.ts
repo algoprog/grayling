@@ -55,7 +55,7 @@ describe('platform-packages.mjs', { skip }, () => {
       assert.deepEqual(pkg.files, ['bin', 'LICENSE', 'README.md']);
       const exe = p.os === 'win32' ? 'grayling.exe' : 'grayling';
       assert.equal(readFileSync(join(dir, 'bin', exe), 'utf8'), `program for ${t}`);
-      assert.ok(statSync(join(dir, 'bin', exe)).mode & 0o100, 'executable');
+      if (process.platform !== 'win32') assert.ok(statSync(join(dir, 'bin', exe)).mode & 0o100, 'executable'); // Windows has no executable bit
       assert.equal(readFileSync(join(dir, 'LICENSE'), 'utf8'), 'the licence');
       assert.equal(readFileSync(join(dir, 'README.md'), 'utf8').trim().split('\n').filter(Boolean).length, 2);
     }
