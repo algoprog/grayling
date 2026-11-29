@@ -2,8 +2,10 @@
 pub mod announce;
 pub mod ax;
 pub mod hotkeys;
+pub mod input_source;
 pub mod main_thread;
 pub mod overlay;
+pub mod popup;
 pub mod post;
 pub mod predictions;
 pub mod reader;

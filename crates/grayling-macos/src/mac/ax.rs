@@ -126,7 +126,9 @@ pub mod names {
     pub const NUMBER_OF_CHARACTERS: &str = "AXNumberOfCharacters";
     pub const SELECTED_TEXT_RANGE: &str = "AXSelectedTextRange";
     pub const SELECTED_TEXT: &str = "AXSelectedText";
-    pub const MARKED_TEXT_RANGE: &str = "AXMarkedTextRange";
+    /// The text an input method (or a pending dead key) is still working on. (`AXMarkedTextRange` is not an attribute that any program has;
+    /// AppKit and WebKit publish this one, and WebKit also `AXTextInputMarkedTextMarkerRange`.)
+    pub const MARKED_TEXT_RANGE: &str = "AXTextInputMarkedRange";
     pub const INSERTION_POINT_LINE: &str = "AXInsertionPointLineNumber";
     pub const STRING_FOR_RANGE: &str = "AXStringForRange";
     pub const BOUNDS_FOR_RANGE: &str = "AXBoundsForRange";

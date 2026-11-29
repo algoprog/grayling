@@ -484,6 +484,47 @@ pub fn own_suggestions(p: &Probe) -> bool {
     matches!(p.autocomplete.to_ascii_lowercase().as_str(), "inline" | "both")
 }
 
+/// What a keyboard input source is (Text Input Sources' `kTISType…`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceKind {
+    /// A plain layout (US, Greek, Cyrillic, US International with its dead keys…): keys make characters, nothing is composed.
+    Layout,
+    /// One mode of an input method (Japanese Hiragana, Pinyin, Korean…).
+    Mode,
+    /// An input method (without modes, or whose modes are enabled).
+    Method,
+    /// Anything else (the character palette, a handwriting source…) or unknown.
+    Other,
+}
+
+impl SourceKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            SourceKind::Layout => "layout",
+            SourceKind::Mode => "mode",
+            SourceKind::Method => "method",
+            SourceKind::Other => "other",
+        }
+    }
+}
+
+/// Whether an input source composes: an input mode or an input method that cannot type ASCII (Japanese's Roman mode and the U.S. layout can,
+/// so they do not; a plain layout never does, with or without dead keys).
+pub fn source_composes(kind: SourceKind, ascii_capable: bool) -> bool {
+    matches!(kind, SourceKind::Mode | SourceKind::Method) && !ascii_capable
+}
+
+/// Whether a box is composing. The box's own marked text (`AXTextInputMarkedRange` with a length) says so. When an input method that composes
+/// is the input source, the box is composing too, unless the program is one in which marked text has been seen (`marked_real`: it publishes the
+/// attribute truly), where no marked text means that nothing is being composed.
+pub fn composing(marked_len: Option<usize>, method_composes: bool, marked_real: bool) -> bool {
+    match marked_len {
+        Some(n) if n > 0 => true,
+        _ if marked_real => false,
+        _ => method_composes,
+    }
+}
+
 /// A rectangle from AppKit's bottom-left origin to Accessibility's top-left one (the same flip as [`to_appkit`], which is its own inverse).
 pub fn from_appkit(r: Rect, primary_height: f64) -> Rect {
     to_appkit(r, primary_height)
@@ -630,6 +671,34 @@ impl Dedup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_sources_that_compose() {
+        // Japanese Hiragana, Pinyin, Korean: a mode or a method that cannot type ASCII.
+        assert!(source_composes(SourceKind::Mode, false));
+        assert!(source_composes(SourceKind::Method, false));
+        // Japanese's Roman mode types ASCII.
+        assert!(!source_composes(SourceKind::Mode, true));
+        // Layouts, with or without dead keys, never compose; nor does an unknown source.
+        assert!(!source_composes(SourceKind::Layout, true));
+        assert!(!source_composes(SourceKind::Layout, false));
+        assert!(!source_composes(SourceKind::Other, false));
+    }
+
+    #[test]
+    fn a_box_composes_by_its_marked_text_or_by_the_input_source() {
+        // Marked text there: composing, whatever the source.
+        assert!(composing(Some(2), false, false));
+        assert!(composing(Some(2), true, true));
+        // No attribute: the input source decides.
+        assert!(composing(None, true, false));
+        assert!(!composing(None, false, false));
+        // Nothing marked counts only in a program where marked text has been seen (the attribute is real there).
+        assert!(composing(Some(0), true, false));
+        assert!(!composing(Some(0), true, true));
+        assert!(!composing(None, true, true));
+        assert!(!composing(Some(0), false, false));
+    }
 
     #[test]
     fn increase_contrast_lifts_the_grey_text_to_at_least_0_85() {
