@@ -133,8 +133,8 @@ jobs:
         env:
           QUICK: ${{ inputs.quick }}
         run: |
-          $quick = @(); if ($env:QUICK -eq 'true') { $quick = @('-Quick') }
-          .\tools\e2e\app-windows.ps1 -Setup dist\Grayling-0.1.0-setup.exe -SetupNew dist\Grayling-0.1.1-setup.exe -NewDir dist\new -Msix dist\Grayling-test.msixbundle -Out app-out @quick
+          $extra = @{}; if ($env:QUICK -eq 'true') { $extra['Quick'] = $true }
+          .\tools\e2e\app-windows.ps1 -Setup dist\Grayling-0.1.0-setup.exe -SetupNew dist\Grayling-0.1.1-setup.exe -NewDir dist\new -Msix dist\Grayling-test.msixbundle -Out app-out @extra
           exit $LASTEXITCODE
       - name: Keep the pictures and the numbers
         if: always()
