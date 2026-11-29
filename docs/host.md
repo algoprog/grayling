@@ -84,6 +84,9 @@ download failed), 2 not understood, 3 `serve --or-fail` found another host.
 ## Choices
 
 - A change of the language model's address is `Brain::set_llm` (cheap), not a full `load`; a new personal model or other threads load again.
+- `grayling stop --wait` comes back only when the host's process has ended (up to 10 s; exit code 1 when it has not). On Windows `--folder` then ends, as a last resort, the programs whose
+  file is in the folder of `grayling` itself (found with `CreateToolhelp32Snapshot` and `QueryFullProcessImageNameW`, ended with `TerminateProcess`; never itself, never the
+  uninstaller, never a program of the same name in another folder): the installer's hooks call it, so that the folder can be replaced or removed.
 - `grayling status`, `info` and `stop` only connect; `suggest` starts a host. A new host answers `starting` until loaded; `suggest` asks again.
 - `set` refuses settings it does not know (a misspelling must not look kept); `usage` refuses counts it does not know (as server/suggest/usage.ts).
 - `watch` with `claims` sends the claims of everyone at once; `texts` events go to every connection that sent `provide`, watching or not.

@@ -5,12 +5,14 @@
 
 use crate::diag::{Diag, Problem};
 use crate::geom::union;
+use crate::layout::{LineFont, Spread};
 use crate::text::digest_parts;
 use crate::win::emit::Emitter;
 use crate::win::hub::Hub;
 use crate::win::input;
-use crate::win::overlay::{ChipDraw, Frame, GreyDraw, Overlay, Placed, Where};
+use crate::win::overlay::{ChipDraw, Frame, GreyDraw, MarksFont, Overlay, Placed, Where};
 use crate::win::uia::Uia;
+use crate::win::{classic, gdi, perf};
 use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
@@ -24,8 +26,34 @@ const REPLACE_LIMIT: Duration = Duration::from_millis(400);
 const CHANGE_WAIT: Duration = Duration::from_millis(200);
 /// How long the rectangles of marks are waited for when something is drawn.
 const RECTS_LIMIT: Duration = Duration::from_millis(80);
+/// A classic control's line is asked for again after this long (its font may have been changed).
+const NATIVE_TTL: Duration = Duration::from_millis(1500);
 /// Rectangles of marks are asked for again after this long (a window may have moved or scrolled).
 const RECTS_TTL: Duration = Duration::from_millis(250);
+
+/// Bumped when Windows says the display changed (`WM_DISPLAYCHANGE`, on the hub's session window).
+pub static DISPLAY_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The monitors' rectangles (`EnumDisplayMonitors`), in physical pixels of the virtual screen as this process is per-monitor aware.
+fn monitor_rects() -> Vec<Rect> {
+    use windows::Win32::Foundation::{LPARAM, RECT};
+    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+    unsafe extern "system" fn each(_m: HMONITOR, _dc: HDC, r: *mut RECT, data: LPARAM) -> windows::core::BOOL {
+        // SAFETY: `data` is the address of the Vec made below, which outlives the enumeration; `r` is the monitor's rectangle.
+        unsafe {
+            let v = &mut *(data.0 as *mut Vec<Rect>);
+            let r = &*r;
+            v.push(Rect::new(f64::from(r.left), f64::from(r.top), f64::from(r.right - r.left), f64::from(r.bottom - r.top)));
+        }
+        true.into()
+    }
+    let mut v: Vec<Rect> = Vec::new();
+    // SAFETY: EnumDisplayMonitors with no clip and a callback that only pushes into `v`.
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut v as *mut Vec<Rect> as isize));
+    }
+    v
+}
 
 type LogFn = Box<dyn Fn(&str) + Send + Sync>;
 type ProblemFn = Box<dyn Fn(&Problem) + Send + Sync>;
@@ -57,6 +85,11 @@ pub struct WinSystem {
     overlay: Option<Overlay>,
     last: Option<Last>,
     cache: HashMap<RectsKey, (Instant, Vec<Vec<Rect>>)>,
+    /// The line of the classic control last asked (its window, when, the line), and the fact last said about it.
+    native: Option<(isize, Instant, Option<LineFont>, Spread)>,
+    native_fact: String,
+    /// The monitors' rectangles and the display generation they were read at.
+    screens: Mutex<Option<(u64, Vec<Rect>)>>,
     cap: Arc<Mutex<String>>,
     limit: Duration,
 }
@@ -88,6 +121,9 @@ impl WinSystem {
             overlay: None,
             last: None,
             cache: HashMap::new(),
+            native: None,
+            native_fact: String::new(),
+            screens: Mutex::new(None),
             cap: Arc::new(Mutex::new("Tab".to_string())),
             limit: Duration::from_millis(400),
         }
@@ -159,8 +195,52 @@ impl WinSystem {
         false
     }
 
+    /// The line of the classic control (Edit, RichEdit) that has the focus, as GDI draws its text: its font from the control or, when Windows does
+    /// not give a program's font handle to another, made from what the program told UI Automation at the same whole pixels. `None` for any other box.
+    fn native_line(&mut self, v: &Shown) -> (Option<LineFont>, Spread) {
+        let hwnd = crate::win::read::gui_thread_info().map(|g| g.hwndFocus).filter(|h| !h.is_invalid());
+        let Some(hwnd) = hwnd else { return (None, Spread::Half) };
+        let key = hwnd.0 as isize;
+        if let Some((k, t, l, sp)) = &self.native
+            && *k == key
+            && t.elapsed() < NATIVE_TTL
+        {
+            return (*l, *sp);
+        }
+        let class = classic::class_of(hwnd);
+        // The new Notepad's RichEdit (drawn by DirectWrite) puts its text at the bottom of its tall lines.
+        let spread = if class.to_ascii_lowercase().contains("richeditd2d") { Spread::Above } else { Spread::Half };
+        let (line, how) = if classic::draws_with_gdi(&class) {
+            match gdi::control_logfont(hwnd) {
+                (Some(lf), _) => (gdi::line_of(&lf), format!("the control's font ({} {})", gdi::face(&lf), lf.lfHeight)),
+                (None, why) => {
+                    let f = v.font.as_ref();
+                    let line = f.and_then(|f| Some((f.family.as_deref()?, f.size?))).and_then(|(fam, px)| gdi::line_from_family(fam, px));
+                    (line, format!("UI Automation's font ({}; {why})", f.and_then(|f| f.family.clone()).unwrap_or_default()))
+                }
+            }
+        } else {
+            (None, String::new())
+        };
+        let fact = match &line {
+            Some(l) => format!("classic line: class {class}, from {how}: em {} ascent {} height {}", l.em, l.ascent, l.height),
+            None if how.is_empty() => String::new(),
+            None => format!("classic line: class {class}, no font from {how}"),
+        };
+        if fact != self.native_fact {
+            if !fact.is_empty() {
+                self.diag.fact(&fact);
+            }
+            self.native_fact = fact;
+        }
+        self.native = Some((key, Instant::now(), line, spread));
+        (line, spread)
+    }
+
     fn frame_of(&mut self, v: &Shown) -> Frame {
         let mut f = Frame { opacity: v.opacity, ..Frame::default() };
+        let (line, spread) = self.native_line(v);
+        f.marks_font = MarksFont { font: v.font.clone(), line, spread };
         let cap = self.cap_text();
         let caret = v.caret;
         // Where a chip goes when it has no word or caret to stand over: under the box's corner.
@@ -181,6 +261,8 @@ impl WinSystem {
                     font: v.font.clone(),
                     size: if v.size > 0.0 { v.size } else { 1.0 },
                     rtl: v.rtl,
+                    line,
+                    spread,
                 });
             } else if let Some(b) = v.bounds {
                 // The program did not say where the caret is: the letters typed, the rest dim, the key, under the box.
@@ -248,9 +330,26 @@ impl System for WinSystem {
 
     fn read(&mut self) -> Option<BoxState> {
         let uia = self.uia.as_mut()?;
-        let b = uia.read(self.limit)?;
+        let b = perf::READS.time(|| uia.read(self.limit))?;
+        if let Some(line) = perf::report() {
+            self.diag.fact(&line);
+        }
         self.last = Some(Last { id: b.id, digest: digest_parts(&b.before, &b.picked, &b.after), typed_tail: word_tail(&b.before) });
         Some(b)
+    }
+
+    /// The monitors' rectangles in the units of the boxes' (physical pixels of the virtual screen): a box outside every one of them is one nobody sees.
+    fn screens(&self) -> Vec<Rect> {
+        let gen_now = DISPLAY_GEN.load(std::sync::atomic::Ordering::SeqCst);
+        let mut cache = self.screens.lock().unwrap_or_else(|p| p.into_inner());
+        match cache.as_ref() {
+            Some((g, v)) if *g == gen_now => v.clone(),
+            _ => {
+                let v = monitor_rects();
+                *cache = Some((gen_now, v.clone()));
+                v
+            }
+        }
     }
 
     fn read_limit(&self) -> Duration {

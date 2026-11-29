@@ -9,6 +9,11 @@ name: e2e-app-windows
 
 on:
   workflow_dispatch:
+    inputs:
+      quick:
+        description: "Only up to the memory and CPU numbers of the app (no installer, Store or uninstall tests)"
+        type: boolean
+        default: false
   push:
     paths:
       - "apps/desktop/**"
@@ -125,7 +130,12 @@ jobs:
       - name: End to end, the app
         timeout-minutes: 40
         shell: powershell
-        run: .\tools\e2e\app-windows.ps1 -Setup dist\Grayling-0.1.0-setup.exe -SetupNew dist\Grayling-0.1.1-setup.exe -NewDir dist\new -Msix dist\Grayling-test.msixbundle -Out app-out
+        env:
+          QUICK: ${{ inputs.quick }}
+        run: |
+          $extra = @{}; if ($env:QUICK -eq 'true') { $extra['Quick'] = $true }
+          .\tools\e2e\app-windows.ps1 -Setup dist\Grayling-0.1.0-setup.exe -SetupNew dist\Grayling-0.1.1-setup.exe -NewDir dist\new -Msix dist\Grayling-test.msixbundle -Out app-out @extra
+          exit $LASTEXITCODE
       - name: Keep the pictures and the numbers
         if: always()
         uses: actions/upload-artifact@v4

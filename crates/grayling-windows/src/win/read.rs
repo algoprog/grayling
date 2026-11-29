@@ -22,9 +22,9 @@ use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_I4, VT_R8};
 use windows::Win32::UI::Accessibility::{
     AccessibleObjectFromWindow, IAccessible, IUIAutomationElement, IUIAutomationTextEditPattern, IUIAutomationTextPattern,
     IUIAutomationTextPattern2, IUIAutomationTextRange, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
-    TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-    UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_ForegroundColorAttributeId, UIA_TEXTATTRIBUTE_ID, UIA_TextEditPatternId,
-    UIA_TextPattern2Id, UIA_TextPatternId, UIA_ValuePatternId, UIA_WindowControlTypeId,
+    TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_AriaPropertiesPropertyId, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId,
+    UIA_EditControlTypeId, UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_ForegroundColorAttributeId, UIA_TEXTATTRIBUTE_ID,
+    UIA_TextEditPatternId, UIA_TextPattern2Id, UIA_TextPatternId, UIA_ValuePatternId, UIA_WindowControlTypeId,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::Ime::{GCS_COMPSTR, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext};
@@ -196,7 +196,7 @@ fn caret_gui_thread(gti: &GUITHREADINFO) -> Option<Rect> {
     ok.then(|| Rect::new(tl.x as f64, tl.y as f64, (br.x - tl.x) as f64, (br.y - tl.y) as f64))
 }
 
-fn gui_thread_info() -> Option<GUITHREADINFO> {
+pub(crate) fn gui_thread_info() -> Option<GUITHREADINFO> {
     let mut gti = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
     // SAFETY: `gti` has its size set and outlives the call; thread id 0 is the foreground thread.
     unsafe { GetGUIThreadInfo(0, &mut gti).ok()? };
@@ -215,6 +215,76 @@ struct Cls {
     vp: Option<IUIAutomationValuePattern>,
     editable: bool,
     text_box: bool,
+    /// ARIA `autocomplete` is `inline` or `both` (UI Automation's `AriaProperties`): the box completes by itself.
+    own_suggestions: bool,
+    /// The names (not the values) of the ARIA properties it gave, for the facts: whether a program gives them at all.
+    aria_names: String,
+}
+
+/// IAccessible2's state `SUPPORTS_AUTOCOMPLETION`: the box completes (Chromium sets it for any `aria-autocomplete` and gives no attribute to say which).
+const IA2_STATE_SUPPORTS_AUTOCOMPLETION: u32 = 0x0008_0000;
+
+/// IAccessible2's attributes of the element (`autocomplete:inline;...`), for the programs that carry ARIA there and not in UI Automation's `AriaProperties`
+/// (Chromium gives its own short list without `autocomplete`; Firefox gives none): the element's IAccessible, from the LegacyIAccessible pattern, asked for
+/// IAccessible2 through `IServiceProvider::QueryService`, and `get_attributes` called by its place in the interface (IAccessible2 is not in the headers the
+/// bindings are made from: IUnknown's 3 methods, IDispatch's 4, IAccessible's 21, then IAccessible2's 17 before it: `get_attributes` is the 46th, index 45).
+fn ia2_attributes(el: &IUIAutomationElement, focus_hwnd: Option<HWND>) -> Result<(String, u32), String> {
+    use windows::Win32::System::Com::{IDispatch, IServiceProvider};
+    use windows::Win32::UI::Accessibility::{IUIAutomationLegacyIAccessiblePattern, UIA_LegacyIAccessiblePatternId};
+    use windows::core::{BSTR, GUID, Interface};
+    /// IAccessible2's interface id.
+    const IID_IACCESSIBLE2: GUID = GUID::from_u128(0xE89F726E_C4F4_4C19_BB19_B647D7FA8478);
+    // SAFETY: COM calls on interfaces we hold; the IAccessible2 pointer is an owned reference that is released below, and `get_attributes` is called through the
+    // interface's own table with the signature `HRESULT (IAccessible2*, BSTR*)`, its BSTR taken over (and freed) by `BSTR`.
+    unsafe {
+        // The element's IAccessible: from the LegacyIAccessible pattern (Firefox's bridge gives it), else, as MSAA clients do, the window's client object and its focused
+        // child (Chromium's own UI Automation provider gives a pattern with no IAccessible).
+        let from_pattern = el
+            .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)
+            .ok()
+            .and_then(|p| p.GetIAccessible().ok());
+        let acc = match from_pattern {
+            Some(a) => a,
+            None => {
+                let h = focus_hwnd.ok_or("no IAccessible from the pattern, and no window")?;
+                let mut p: *mut std::ffi::c_void = std::ptr::null_mut();
+                AccessibleObjectFromWindow(h, 0xFFFF_FFFC /* OBJID_CLIENT */, &IAccessible::IID, &mut p)
+                    .map_err(|e| format!("no client object {}", hr(&e)))?;
+                if p.is_null() {
+                    return Err("no client object (null)".into());
+                }
+                let root = IAccessible::from_raw(p);
+                let child = root.accFocus().map_err(|e| format!("no focus child {}", hr(&e)))?;
+                match IDispatch::try_from(&child).ok().and_then(|d| d.cast::<IAccessible>().ok()) {
+                    Some(a) => a,
+                    None => root,
+                }
+            }
+        };
+        let sp: IServiceProvider = acc.cast().map_err(|e| format!("no IServiceProvider {}", hr(&e)))?;
+        let mut p: *mut std::ffi::c_void = std::ptr::null_mut();
+        // (The service is IAccessible's own id, as IAccessible2's documents say.)
+        let q = (Interface::vtable(&sp).QueryService)(sp.as_raw(), &IAccessible::IID, &IID_IACCESSIBLE2, &mut p);
+        if q.is_err() || p.is_null() {
+            return Err(format!("no IAccessible2 {:#010x}", q.0 as u32));
+        }
+        let vtbl = *(p as *const *const usize);
+        type GetAttributes = unsafe extern "system" fn(*mut std::ffi::c_void, *mut BSTR) -> windows::core::HRESULT;
+        let get: GetAttributes = std::mem::transmute(*vtbl.add(45));
+        let mut out = BSTR::new();
+        let r = get(p, &mut out);
+        // `get_states` (index 35): IA2_STATE_SUPPORTS_AUTOCOMPLETION is 0x80000.
+        type GetStates = unsafe extern "system" fn(*mut std::ffi::c_void, *mut i32) -> windows::core::HRESULT;
+        let get_states: GetStates = std::mem::transmute(*vtbl.add(35));
+        let mut states = 0i32;
+        if get_states(p, &mut states).is_err() {
+            states = 0;
+        }
+        // Release (IUnknown's third method).
+        let release: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32 = std::mem::transmute(*vtbl.add(2));
+        release(p);
+        if r.is_err() { Err(format!("get_attributes {:#010x}", r.0 as u32)) } else { Ok((out.to_string(), states as u32)) }
+    }
 }
 
 fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
@@ -249,7 +319,38 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         };
         let has_source = tp.is_some() || vp.is_some() || edit_class;
         let text_box = enabled && (by_type || doc_like) && has_source && ct != UIA_WindowControlTypeId.0;
-        Cls { ct, class, framework, password, tp, vp, editable: editable && enabled, text_box }
+        // ARIA, in the programs that carry it (Chromium; Firefox: the checks say).
+        let aria = el.GetCurrentPropertyValue(UIA_AriaPropertiesPropertyId).ok().and_then(|v| variant_str(&v)).unwrap_or_default();
+        // Firefox carries the box's ARIA in IAccessible2's attributes. Chromium gives `aria-autocomplete` in neither UI Automation's AriaProperties nor IAccessible2 (attribute
+        // or state: found on the runners, docs/notes-windows.md), and asking it for IAccessible2 turns more of its accessibility on: only Firefox is asked.
+        let web = framework == "Gecko";
+        let ia2 = if text_box && web {
+            Some(ia2_attributes(el, native.or_else(|| gui_thread_info().map(|g| g.hwndFocus).filter(|h| !h.is_invalid()))))
+        } else {
+            None
+        };
+        let own_suggestions = text_box
+            && (text::aria_own_suggestions(&aria)
+                || matches!(&ia2, Some(Ok((a, st))) if text::ia2_own_suggestions(a) || (!text::ia2_has_autocomplete(a) && st & IA2_STATE_SUPPORTS_AUTOCOMPLETION != 0)));
+        let ia2_names = match &ia2 {
+            Some(Ok((a, st))) => {
+                format!("{} states={st:#x}", a.split(';').filter_map(|kv| kv.split_once(':').map(|(k, _)| k)).collect::<Vec<_>>().join(","))
+            }
+            Some(Err(why)) => why.clone(),
+            None => "not asked".into(),
+        };
+        Cls {
+            ct,
+            class,
+            framework,
+            password,
+            tp,
+            vp,
+            editable: editable && enabled,
+            text_box,
+            own_suggestions,
+            aria_names: format!("{} | ia2 {ia2_names}", text::aria_names(&aria)),
+        }
     }
 }
 
@@ -261,7 +362,27 @@ pub struct ClsCache {
     at: std::time::Instant,
     cls: Cls,
     classes: Vec<String>,
+    /// The element, its process and window, and whether it is a plain Edit control (whose window with the focus says that it still has it).
+    el: IUIAutomationElement,
+    pid: u32,
+    native: Option<HWND>,
+    classic: bool,
 }
+
+/// The font at the caret's line and the box's bounds, kept for a moment (a font does not change from one key to the next, nor a box's place).
+pub struct LookCache {
+    id: u64,
+    at: std::time::Instant,
+    /// The caret's top, rounded: another line, another font maybe.
+    line: i64,
+    font: Option<Font>,
+    bounds: Option<Rect>,
+    bounds_at: std::time::Instant,
+}
+
+/// How long a font is kept for the same box and line, and how long a box's bounds.
+const FONT_TTL: std::time::Duration = std::time::Duration::from_millis(1000);
+const BOUNDS_TTL: std::time::Duration = std::time::Duration::from_millis(300);
 
 struct Got {
     window: Window,
@@ -274,55 +395,91 @@ struct Got {
 impl Worker {
     /// The box with the focus, now; `None` when there is none to read.
     pub fn read_box(&mut self) -> Option<BoxState> {
-        // SAFETY: COM call on the automation object this thread owns.
-        let el = match unsafe { self.auto.GetFocusedElement() } {
-            Ok(e) => e,
-            Err(e) => {
-                self.ctx = None;
-                if secure_desktop() {
-                    self.diag.problem(Problem::SecureDesktop);
-                } else if e.code() == E_ACCESSDENIED {
-                    // SAFETY: plain window queries.
-                    let pid = unsafe { proc::pid_of_window(GetForegroundWindow()) };
+        let t_focus = std::time::Instant::now();
+        let gti = gui_thread_info();
+        // A classic Edit control that had the focus a moment ago and has it still (the window with the focus is the same): its element is the one we
+        // hold, and `GetFocusedElement` (over a millisecond of processor time on Server 2025) is not asked again until the class cache runs out.
+        let reuse = self
+            .cls_cache
+            .as_ref()
+            .filter(|c| c.classic && c.at.elapsed() < CLS_TTL && gti.as_ref().is_some_and(|g| c.native.is_some_and(|n| n == g.hwndFocus)))
+            .map(|c| (c.el.clone(), c.pid, c.id, c.native));
+        let t_props = std::time::Instant::now();
+        let (el, pid, id, native) = match reuse {
+            Some(r) => r,
+            None => {
+                // SAFETY: COM call on the automation object this thread owns.
+                let focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+                let t_props = std::time::Instant::now();
+                let el = match focused {
+                    Ok(e) => e,
+                    Err(e) => {
+                        self.ctx = None;
+                        if secure_desktop() {
+                            self.diag.problem(Problem::SecureDesktop);
+                        } else if e.code() == E_ACCESSDENIED {
+                            // SAFETY: plain window queries.
+                            let pid = unsafe { proc::pid_of_window(GetForegroundWindow()) };
+                            let exe = proc::exe_name(pid).unwrap_or_default();
+                            self.diag.problem(Problem::Elevated { exe });
+                        } else {
+                            self.fact_once(&format!("no focused element hresult={}", hr(&e)));
+                        }
+                        return None;
+                    }
+                };
+                // SAFETY: COM call on an element we hold.
+                let pid = unsafe { el.CurrentProcessId().unwrap_or(0) } as u32;
+                if proc::blocked_by_elevation(pid, self.ours_elevated) {
                     let exe = proc::exe_name(pid).unwrap_or_default();
+                    self.fact_once(&format!("elevated program exe={exe}"));
                     self.diag.problem(Problem::Elevated { exe });
-                } else {
-                    self.fact_once(&format!("no focused element hresult={}", hr(&e)));
+                    self.ctx = None;
+                    return None;
                 }
-                return None;
+                let id = element_id(&el);
+                self.bind(&el, id);
+                // SAFETY: a COM call on an element we hold.
+                let native = unsafe { el.CurrentNativeWindowHandle().ok().filter(|h| !h.is_invalid()) };
+                crate::win::perf::R_PROPS.add(t_props.elapsed());
+                (el, pid, id, native)
             }
         };
-        // SAFETY: COM call on an element we hold.
-        let pid = unsafe { el.CurrentProcessId().unwrap_or(0) } as u32;
-        if proc::blocked_by_elevation(pid, self.ours_elevated) {
-            let exe = proc::exe_name(pid).unwrap_or_default();
-            self.fact_once(&format!("elevated program exe={exe}"));
-            self.diag.problem(Problem::Elevated { exe });
-            self.ctx = None;
-            return None;
-        }
-        let id = element_id(&el);
-        self.bind(&el, id);
-        // SAFETY: plain window queries and a COM call on an element we hold.
-        let (fg, native) = unsafe {
-            let n = el.CurrentNativeWindowHandle().ok().filter(|h| !h.is_invalid());
-            (GetForegroundWindow(), n)
-        };
+        // SAFETY: a plain window query.
+        let fg = unsafe { GetForegroundWindow() };
         let top = (!fg.is_invalid()).then(|| unsafe { GetAncestor(fg, GA_ROOT) }).filter(|h| !h.is_invalid());
         let app = self.apps.app(pid, top.or((!fg.is_invalid()).then_some(fg)));
         if let Ok(mut e) = self.last_exe.lock() {
             e.clone_from(&app.name);
         }
+        let _ = t_props;
+        let t_cls = std::time::Instant::now();
         let (cls, classes) = match self.cls_cache.as_ref().filter(|c| c.id == id && c.at.elapsed() < CLS_TTL) {
             Some(c) => (c.cls.clone(), c.classes.clone()),
             None => {
                 let cls = classify(&el, native);
                 let classes = if cls.text_box { self.class_list(&el, &cls.class) } else { Vec::new() };
-                self.cls_cache = Some(ClsCache { id, at: std::time::Instant::now(), cls: cls.clone(), classes: classes.clone() });
+                let classic = native.is_some()
+                    && cls.text_box
+                    && !classic::edit_kind(&cls.class).unwrap_or(true)
+                    && classic::draws_with_gdi(&cls.class);
+                self.cls_cache = Some(ClsCache {
+                    id,
+                    at: std::time::Instant::now(),
+                    cls: cls.clone(),
+                    classes: classes.clone(),
+                    el: el.clone(),
+                    pid,
+                    native,
+                    classic,
+                });
                 (cls, classes)
             }
         };
-        let gti = gui_thread_info();
+        crate::win::perf::R_CLS.add(t_cls.elapsed());
+        if self.cls_cache.as_ref().is_some_and(|c| c.id == id && c.classic) {
+            self.drop_handlers();
+        }
         let focus_hwnd = native.or_else(|| gti.as_ref().map(|g| g.hwndFocus).filter(|h| !h.is_invalid()));
         let kind = format!("exe={} ct={} class={} framework={}", app.name, cls.ct, cls.class, cls.framework);
         if cls.password {
@@ -339,8 +496,9 @@ impl Worker {
             self.fact_once(&format!("focus {kind} not-a-text-box"));
             return None;
         }
+        crate::win::perf::R_FOCUS.add(t_focus.elapsed());
         // The text.
-        let got = self.read_text(&el, &cls, focus_hwnd);
+        let got = crate::win::perf::R_TEXT.time(|| self.read_text(&el, &cls, focus_hwnd));
         let Some(got) = got else {
             self.ctx = None;
             self.fact_once(&format!("focus {kind} no-text-source"));
@@ -354,17 +512,48 @@ impl Worker {
         b.rtl = is_rtl_text(&w.before.text);
         // Bounds.
         // SAFETY: COM call on an element we hold.
-        b.bounds = unsafe { el.CurrentBoundingRectangle().ok() }.map(|r| rect_of(&r)).filter(|r| r.w > 0.0 && r.h > 0.0);
+        b.bounds = match self.look_cache.as_ref().filter(|c| c.id == id && c.bounds_at.elapsed() < BOUNDS_TTL) {
+            Some(c) => c.bounds,
+            None => crate::win::perf::R_BOUNDS
+                .time(|| unsafe { el.CurrentBoundingRectangle().ok() })
+                .map(|r| rect_of(&r))
+                .filter(|r| r.w > 0.0 && r.h > 0.0),
+        };
         // The caret.
-        let (caret, how) = self.caret_of(got.anchor.as_ref(), w, b.bounds.as_ref(), gti.as_ref());
+        let (caret, how) = crate::win::perf::R_CARET.time(|| self.caret_of(got.anchor.as_ref(), w, b.bounds.as_ref(), gti.as_ref()));
         b.caret = caret;
         // The font, the classes, the composition.
         let dpi = if fg.is_invalid() { 96 } else { unsafe { GetDpiForWindow(fg) }.max(96) };
-        b.font = got.anchor.as_ref().and_then(|a| font_of(a, w, dpi));
+        let line = b.caret.map_or(i64::MIN, |c| c.y.round() as i64);
+        b.font = match self.look_cache.as_ref().filter(|c| c.id == id && c.line == line && c.at.elapsed() < FONT_TTL) {
+            Some(c) => c.font.clone(),
+            None => crate::win::perf::R_FONT.time(|| match (&got.anchor, got.edit) {
+                (Some(a), _) => font_of(a, w, dpi),
+                // A classic control read by messages: its own font, from the control.
+                (None, Some(ed)) => classic_font(ed),
+                (None, None) => None,
+            }),
+        };
+        let keep = self.look_cache.take().filter(|c| c.id == id);
+        let now = std::time::Instant::now();
+        self.look_cache = Some(match keep {
+            Some(c) if c.line == line && c.at.elapsed() < FONT_TTL => {
+                LookCache { bounds: b.bounds, bounds_at: if c.bounds_at.elapsed() < BOUNDS_TTL { c.bounds_at } else { now }, ..c }
+            }
+            _ => LookCache { id, at: now, line, font: b.font.clone(), bounds: b.bounds, bounds_at: now },
+        });
         b.classes = classes;
-        b.composing = self.composing(&el, gti.as_ref());
+        b.own_suggestions = cls.own_suggestions;
+        b.composing = crate::win::perf::R_COMPOSING.time(|| self.composing(&el, gti.as_ref(), got.path == Path::Classic));
         // One line for each change of what is read and how, not for each letter typed: the counts go in the line, not in its key.
-        let key = format!("focus {kind} path={} caret={how} editable={} font={}", got.path.name(), cls.editable, b.font.is_some());
+        let key = format!(
+            "focus {kind} path={} caret={how} editable={} font={} aria=[{}] own_suggestions={}",
+            got.path.name(),
+            cls.editable,
+            b.font.is_some(),
+            cls.aria_names,
+            cls.own_suggestions
+        );
         let line =
             format!("{key} composing={} before={} picked={} after={}", b.composing, w.before.chars(), w.picked.chars(), w.after.chars());
         self.fact_keyed(&key, &line);
@@ -399,6 +588,19 @@ impl Worker {
 
     fn read_text(&mut self, el: &IUIAutomationElement, cls: &Cls, focus_hwnd: Option<HWND>) -> Option<Got> {
         let edit = focus_hwnd.and_then(classic::edit_window);
+        // A plain Edit control (Notepad, the text boxes of Win32 and WinForms) is read by its messages: UI Automation's proxy for it sends the
+        // same messages, dozens of them for one read (several milliseconds of processor time a key); three do here.
+        if let Some(ed) = edit.filter(|e| !e.rich && classic::draws_with_gdi(&cls.class))
+            && let Some((full, s, e)) = classic::read_all(ed)
+        {
+            return Some(Got {
+                window: text::window_of_full(&full, s, e),
+                anchor: None,
+                mode: StepMode::CodePoint,
+                path: Path::Classic,
+                edit,
+            });
+        }
         if let Some(tp) = &cls.tp
             && let Some((window, anchor, mode)) = self.read_uia(el, tp)
         {
@@ -570,7 +772,14 @@ impl Worker {
                 }
             }
         }
-        // 3. The accessible caret, 4. the thread info's caret.
+        // 3. The accessible caret, 4. the thread info's caret (a classic control, read by messages, has its caret there, and asking for it
+        // costs one call, not a round trip into the program: first).
+        if anchor.is_none()
+            && let Some(g) = gti
+            && let Some(r) = caret_gui_thread(g).filter(|r| ok(r))
+        {
+            return (Some(r), "guithreadinfo");
+        }
         if let Some(g) = gti {
             let h = if !g.hwndCaret.is_invalid() { g.hwndCaret } else { g.hwndFocus };
             if !h.is_invalid()
@@ -605,10 +814,12 @@ impl Worker {
         out
     }
 
-    fn composing(&self, el: &IUIAutomationElement, gti: Option<&GUITHREADINFO>) -> bool {
+    fn composing(&self, el: &IUIAutomationElement, gti: Option<&GUITHREADINFO>, classic: bool) -> bool {
         // SAFETY: COM calls on a pattern and a range we hold; the IMM calls take the window that has the focus and release the context.
         unsafe {
-            if let Ok(te) = el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId)
+            // (A classic control has no active composition to ask UI Automation for: the input method's own is looked at below.)
+            if !classic
+                && let Ok(te) = el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId)
                 && let Ok(r) = te.GetActiveComposition()
                 && text_of(&r, 2).is_some_and(|t| !t.is_empty())
             {
@@ -693,6 +904,19 @@ impl Worker {
         };
         self.emitter.post(ev);
     }
+}
+
+/// The font of a classic control, as it says (`WM_GETFONT`): family, size in physical pixels (the em), the text colour the system gives edit controls.
+fn classic_font(ed: EditWindow) -> Option<Font> {
+    let (lf, _) = crate::win::gdi::control_logfont(ed.hwnd);
+    let lf = lf?;
+    let line = crate::win::gdi::line_of(&lf)?;
+    let c = unsafe { windows::Win32::Graphics::Gdi::GetSysColor(windows::Win32::Graphics::Gdi::COLOR_WINDOWTEXT) };
+    Some(Font {
+        family: Some(crate::win::gdi::face(&lf)).filter(|f| !f.is_empty()),
+        size: Some(line.em),
+        color: Some([(c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8, 255]),
+    })
 }
 
 /// The font of the character before the caret (else the one after it): family, size in physical pixels, colour; `None` when the program

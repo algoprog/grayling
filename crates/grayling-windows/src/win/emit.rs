@@ -50,6 +50,7 @@ impl Emitter {
 
     /// An event from any thread.
     pub fn post(&self, e: Event) {
+        crate::win::perf::EVENTS.hit();
         let wake = {
             let mut s = lock(&self.0.state);
             s.pending.push(e);

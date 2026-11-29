@@ -127,6 +127,25 @@ fn the_fake_brain_answers_through_the_command_line_and_the_rest_of_the_commands_
 }
 
 #[test]
+fn stop_wait_comes_back_only_when_the_hosts_process_has_ended() {
+    let h = home();
+    let paths = Paths::for_home(h.path()).unwrap();
+    let _end = Cleanup(paths.clone());
+    assert_eq!(run(h.path(), &["suggest", "Thanks, I will definately tha"]).0, 0, "starts the host");
+    assert_eq!(hosts_of(h.path()).len(), 1);
+    let (c, out, err) = run(h.path(), &["stop", "--wait"]);
+    assert_eq!((c, out.as_str()), (0, "Stopped.\n"), "{err}");
+    // Not "within a few seconds": at once, which is what the installer needs before it replaces the file.
+    assert!(hosts_of(h.path()).is_empty(), "the host's process had not ended when --wait came back");
+    let (c, out, _) = run(h.path(), &["stop", "--wait"]);
+    assert_eq!((c, out.as_str()), (0, "The engine host is not running.\n"));
+    // --folder is for Windows.
+    let (c, _, err) = run(h.path(), &["stop", "--folder"]);
+    assert!(c == 2 && err.contains("for Windows"), "{err}");
+    assert_eq!(run(h.path(), &["stop", "--nonsense"]).0, 2);
+}
+
+#[test]
 fn uninstall_data_leaves_a_folder_that_is_not_graylings() {
     let h = home();
     std::fs::write(h.path().join("notes.txt"), "mine").unwrap();

@@ -108,6 +108,8 @@ mod harness {
         last_changed: Arc<Mutex<Option<Instant>>>,
         /// What `screen_reader` said last.
         sign: std::sync::atomic::AtomicBool,
+        /// The monitors' rectangles last asked for (a line is printed when they change).
+        screens: Mutex<Vec<Rect>>,
     }
 
     impl System for Tap {
@@ -150,7 +152,7 @@ mod harness {
                         "id": b.id, "pid": b.app.pid, "exe": b.app.exe, "name": b.app.name,
                         "before": b.before.chars().count(), "picked": b.picked.chars().count(), "after": b.after.chars().count(),
                         "caret": rect(&b.caret), "bounds": rect(&b.bounds), "secure": b.secure, "editable": b.editable,
-                        "composing": b.composing, "rtl": b.rtl, "classes": b.classes,
+                        "composing": b.composing, "rtl": b.rtl, "classes": b.classes, "own_suggestions": b.own_suggestions,
                         "font": b.font.as_ref().map(|f| json!({"family": f.family, "size": f.size, "color": f.color})),
                     });
                     if e2e() {
@@ -170,6 +172,17 @@ mod harness {
 
         fn read_limit(&self) -> Duration {
             self.inner.read_limit()
+        }
+
+        fn screens(&self) -> Vec<Rect> {
+            let now = self.inner.screens();
+            if let Ok(mut last) = self.screens.lock()
+                && *last != now
+            {
+                line("screens", json!({ "rects": now.iter().map(|r| rect(&Some(*r))).collect::<Vec<_>>() }));
+                *last = now.clone();
+            }
+            now
         }
 
         fn insert(&mut self, text: &str) -> bool {
@@ -353,6 +366,7 @@ mod harness {
             reads: Arc::new(Mutex::new(Vec::new())),
             last_changed: Arc::new(Mutex::new(None)),
             sign: Default::default(),
+            screens: Default::default(),
         };
         let (tx, rx) = channel::<Event>();
         if let Err(e) = tap.start(tx) {
@@ -523,6 +537,7 @@ mod harness {
                 reads: reads.clone(),
                 last_changed: Arc::new(Mutex::new(None)),
                 sign: Default::default(),
+                screens: Default::default(),
             }),
             link: Box::new(link),
             clock,

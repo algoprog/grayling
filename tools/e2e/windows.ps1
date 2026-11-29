@@ -84,6 +84,22 @@ function Pump-Log {
 
 function Mark { Pump-Log; return $script:Events.Count }
 
+# The monitors the loop was last told of (the harness says a line when they change): a list of @(x, y, w, h), or $null.
+function Last-Screens {
+    Pump-Log
+    for ($i = $script:Events.Count - 1; $i -ge 0; $i--) {
+        if ($script:Events[$i].ev -eq 'screens') {
+            # as text "x,y,w,h" for each monitor (PowerShell unrolls a list of one list)
+            $raw = $script:Events[$i].rects
+            $nums = @($raw | ForEach-Object { $_ } | ForEach-Object { $_ })
+            $out = @()
+            for ($n = 0; $n + 3 -lt $nums.Count; $n += 4) { $out += ("{0},{1},{2},{3}" -f [int]$nums[$n], [int]$nums[$n + 1], [int]$nums[$n + 2], [int]$nums[$n + 3]) }
+            return $out
+        }
+    }
+    return @()
+}
+
 # The first event at or after $From that $Pred says yes to (within $Sec seconds), else $null.
 function Wait-Ev([scriptblock]$Pred, [int]$From, [double]$Sec = 10) {
     $t0 = Get-Date
@@ -167,6 +183,11 @@ function Test-Completion($c, [bool]$Shorten = $false) {
     Check "${name}: Tab is armed" ($armed -ne $null) 'Tab was never armed'
     Start-Sleep -Milliseconds 400
     Shot-Placed "$name-grey"
+    if ($p -ne $null) {
+        $rd = Last-Read $c.Exe
+        if ($rd -ne $null) { Say ("${name}: the program's line: caret=" + ($rd.caret -join ',') + " font=" + ($rd.font | ConvertTo-Json -Compress) + "; the grey window at " + ($p.grey -join ',')) }
+        [void](Check-Baseline $name $p.grey)
+    }
     if ($Shorten) {
         $m1 = Mark
         Send-Text 't'
@@ -213,6 +234,14 @@ function Test-Typo($c, [bool]$Esc = $true) {
         Check "${name}: the underline was placed" (@(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null }).Count -ge 1) 'no placed underline (the span rectangles were not found)'
         Start-Sleep -Milliseconds 400
         Shot-Placed "$name-chip"
+        $pms = @(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null })
+        # The letters that changed (the middle of the typed word and the right one, outside their common start and end): none for a letter taken out ("untill").
+        $lp = 0; while ($lp -lt $typo.Length -and $lp -lt $right.Length -and $typo[$lp] -eq $right[$lp]) { $lp++ }
+        $ls = 0; while ($ls -lt ($typo.Length - $lp) -and $ls -lt ($right.Length - $lp) -and $typo[$typo.Length - 1 - $ls] -eq $right[$right.Length - 1 - $ls]) { $ls++ }
+        $changed = $right.Length - $lp - $ls
+        $pc = @(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.chip -ne $null })
+        if ($changed -gt 0 -and $pc.Count -gt 0) { Check-ChipLetters $name $pc[$pc.Count - 1].chip }
+        if ($pms.Count -gt 0) { Check-Dots $name $pms[$pms.Count - 1].marks } else { Fail "${name}: the dotted line is below the letters" 'no placed marks' }
         $m2 = Mark
         Send-Keys '{TAB}'
         $t = Read-Box $c { param($x) $x -match ('I ' + [regex]::Escape($right) + '\s*$') }
@@ -348,7 +377,16 @@ public static class WinBox {
 function Build-Exe([string]$name, [string]$src, [string[]]$refs) {
     $exe = Join-Path $Out "$name.exe"
     try {
-        Add-Type -TypeDefinition $src -ReferencedAssemblies $refs -OutputAssembly $exe -OutputType WindowsApplication -ErrorAction Stop
+        # Per-monitor aware (v2), as the programs that follow the display's scale are: not stretched by Windows when the scale changes.
+        $manifest = Join-Path $Out 'permonitor.manifest'
+        Set-Content -Path $manifest -Encoding UTF8 -Value '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware><dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness></windowsSettings></application></assembly>'
+        $cp = New-Object System.CodeDom.Compiler.CompilerParameters
+        foreach ($a in @('System.dll', 'System.Core.dll', 'System.Xml.dll')) { [void]$cp.ReferencedAssemblies.Add($a) }
+        [void]$cp.ReferencedAssemblies.AddRange($refs)
+        $cp.GenerateExecutable = $true
+        $cp.OutputAssembly = $exe
+        $cp.CompilerOptions = "/target:winexe /win32manifest:`"$manifest`""
+        Add-Type -TypeDefinition $src -CompilerParameters $cp -ErrorAction Stop
         return $exe
     } catch { Say "building $name failed: $($_.Exception.Message)"; return $null }
 }
@@ -473,6 +511,12 @@ try {
             Test-ScreenReader $c
             Test-Theme $c 0
             Test-Theme $c 1
+            # The system's monitors, in the units of the boxes': the loop asks when the focus goes to a box (docs: `System::screens`)
+            $scr = Last-Screens
+            $pb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $want = "$($pb.X),$($pb.Y),$($pb.Width),$($pb.Height)"
+            $has = (@($scr) -contains $want)
+            Check 'screens: the monitors the loop was told of include the primary screen, in pixels' $has ("told: " + (@($scr) -join ' ') + "; primary: $want")
         }
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
@@ -485,9 +529,11 @@ try {
 <textarea id="ta"></textarea>
 <div id="ce" contenteditable="true"></div>
 <input id="pw" type="password">
-<textarea id="gb" class="grayling-box"></textarea>
+<textarea id="gb" class="grayling-box" aria-autocomplete="inline"></textarea>
+<div id="ai" role="textbox" contenteditable="true" aria-autocomplete="both"></div>
+<input id="ao" type="text" role="combobox" aria-autocomplete="inline">
 <script>
-var ids=['ta','ce','pw','gb'],cur=0;
+var ids=['ta','ce','pw','gb','ai','ao'],cur=0;
 function val(e){return e.value!==undefined?e.value:e.innerText}
 function upd(){var e=document.getElementById(ids[cur]);document.title='T|'+ids[cur]+'|'+(cur==2?'*'.repeat(val(e).length):val(e).replace(/\n/g,'\\n'))}
 function go(i){cur=i;document.getElementById(ids[i]).focus();upd()}
@@ -507,7 +553,7 @@ go(0);
         $ok = Focus-Program $bw $exeRx 0.5 0.3
         Say "$label focus: $ok; foreground '$([Win]::Title([Win]::GetForegroundWindow()))'"
         # Do packets from SendInput reach the page at all (what the harness types with)? A probe from this script.
-        Send-Keys '{F9}{F9}{F9}{F9}'
+        Send-Keys '{F9}{F9}{F9}{F9}{F9}{F9}'
         Start-Sleep -Milliseconds 800
         $n = [Win]::SendUnicode('Z')
         $tz = Wait-Page { param($x) $x.EndsWith('Z') } $bw 'ta' 4
@@ -533,21 +579,40 @@ go(0);
         Check "${label} password: nothing shows" ($shown.Count -eq 0) 'something showed in a password field'
         Check "${label} password: no overlay window" ((Overlay-Visible) -eq 0) 'an overlay window is visible'
         Shot "$label-password"
-        # a textarea of the class grayling-box: nothing may show
+        # a textarea of the class grayling-box, with aria-autocomplete="inline" beside it (what grayling/web sets): nothing may show, and the box says why: it completes by itself
         $m = Mark
         Send-Keys '{F9}'
         Start-Sleep -Milliseconds 800
         Send-Text 'Please let me know if you have any ques'
         Start-Sleep -Milliseconds 2000
         $r = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.classes -ne $null -and ($e.classes -contains 'grayling-box') })
+        $ro = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.editable -eq $true -and $e.own_suggestions -eq $true })
         $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
-        if ($label -eq 'firefox' -and $r.Count -eq 0) {
-            Skip "${label} grayling-box" 'Firefox gives no class list through UI Automation (known: notes-windows.md), so a box that has suggestions of its own cannot be told'
-        } else {
-            Check "${label} grayling-box: the class list reaches the loop" ($r.Count -ge 1) 'no read with the class grayling-box (UI Automation ClassName)'
-            Check "${label} grayling-box: nothing shows" ($shown.Count -eq 0) 'something showed in a grayling-box'
-        }
+        $ariaFact = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'focus *aria=*' }) | ForEach-Object { $_.msg -replace '^focus ', '' } | Select-Object -Last 1
+        Say "${label} grayling-box: the box as the loop read it: $ariaFact"
+        # (A browser may tell it by the class, by its ARIA, or both: Chromium gives a textarea's class, not its aria-autocomplete; Firefox the other way round and both.)
+        Check "${label} grayling-box: the loop knows that it completes by itself (its class or its aria-autocomplete)" (($ro.Count -ge 1) -or ($r.Count -ge 1)) "neither the class nor own_suggestions; the box as read: $ariaFact"
+        Check "${label} grayling-box: nothing shows" ($shown.Count -eq 0) 'something showed in a grayling-box'
         Shot "$label-graylingbox"
+        # boxes with aria-autocomplete and no class: left alone too (a div with role=textbox, an input with role=combobox)
+        foreach ($ab in @(@('div role=textbox, aria-autocomplete=both'), @('input role=combobox, aria-autocomplete=inline'))) {
+            $m = Mark
+            Send-Keys '{F9}'
+            Start-Sleep -Milliseconds 800
+            Send-Text 'Please let me know if you have any ques'
+            Start-Sleep -Milliseconds 2000
+            $ro = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.editable -eq $true -and $e.own_suggestions -eq $true })
+            $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+            $ariaFact = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'focus *aria=*' }) | ForEach-Object { $_.msg -replace '^focus ', '' } | Select-Object -Last 1
+            if ($ro.Count -ge 1) {
+                Ok "${label} ($($ab[0])): it reaches the loop (own_suggestions)"
+                Check "${label} ($($ab[0])): nothing shows" ($shown.Count -eq 0) 'something showed in a box that completes by itself'
+            } elseif ($label -eq 'firefox') {
+                Fail "${label} ($($ab[0])): it reaches the loop (own_suggestions)" "no read with own_suggestions; the box as read: $ariaFact"
+            } else {
+                Skip "${label} ($($ab[0]))" "Chromium gives aria-autocomplete in neither UI Automation's AriaProperties nor IAccessible2 (found on the runners); its boxes are told by their class. The box as read: $ariaFact"
+            }
+        }
         Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -like 'T|*' } | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 800
     }
@@ -649,6 +714,74 @@ user_pref("accessibility.uia.enable", true);
             Shot 'win32-password'
         }
         try { Stop-Process -Id $wproc.Id -Force -ErrorAction SilentlyContinue } catch { }
+    }
+
+    # ================= 150 % =================
+    # The same checks with the display's scale at 150 % (Windows tells the programs, which draw bigger; the grey text, the dots and the chip follow the DPI of the monitor).
+    Say 'dpi 150'
+    Say ("display scale now: " + [DpiScale]::Info() + "; resolution " + [Resolution]::Current() + "; modes: " + ([Resolution]::Modes() -join ' '))
+    $bigger = @([Resolution]::Modes() | Where-Object { $_ -match '^(\d+)x(\d+)$' -and [int]$Matches[1] -ge 1920 -and [int]$Matches[2] -ge 1080 } | Select-Object -First 1)
+    $changedRes = $false
+    if ($bigger.Count -eq 1 -and $bigger[0] -ne [Resolution]::Current()) {
+        $wh = $bigger[0].Split('x')
+        $r = [Resolution]::Set([int]$wh[0], [int]$wh[1])
+        Say ("resolution to $($bigger[0]): $r; display scale: " + [DpiScale]::Info())
+        $changedRes = ($r -eq 'ok')
+    }
+    if (-not (Set-DpiScale 150)) {
+        if ($changedRes) { [Resolution]::Restore() }
+        Skip 'dpi 150 %' ("the display's scale cannot be set on this computer: " + $script:DpiWhy)
+    } else {
+        try {
+            Say ("display scale: " + [DpiScale]::Info())
+            $dnp = Start-Process notepad.exe -PassThru
+            $dnw = Find-Window { param($w) $w.Title -match 'Notepad$' -or $w.Class -eq 'Notepad' } 30
+            if ($dnw -eq $null) { Fail 'notepad at 150 %: a window' 'none' } else {
+                $ok = Focus-Program $dnw '(?i)notepad' 0.5 0.5
+                Check 'notepad at 150 %: in front and read by the harness' $ok 'not read'
+                if ($changedRes) {
+                    # (WM_DISPLAYCHANGE: the monitors are read again)
+                    # (what the display is now, from the system: .NET's own `Screen` keeps the size it had when this script began)
+                    $curRes = [Resolution]::Current().Split('x')
+                    $dpb = [pscustomobject]@{ Width = [int]$curRes[0]; Height = [int]$curRes[1] }
+                    $t0 = Get-Date; $now = $false
+                    while (-not $now -and ((Get-Date) - $t0).TotalSeconds -lt 8) {
+                        if (@(Last-Screens) | Where-Object { $_ -match "^-?\d+,-?\d+,$($dpb.Width),$($dpb.Height)$" }) { $now = $true }
+                        if (-not $now) { Start-Sleep -Milliseconds 300 }
+                    }
+                    Check 'screens: after the display changed, the loop was told the new size' $now ("told: " + (@(Last-Screens) -join ' ') + "; now: $($dpb.Width)x$($dpb.Height)")
+                }
+                if ($ok) {
+                    $c = @{ Name = 'notepad 150%'; Win = $dnw; Exe = '(?i)notepad'; Kind = 'uia' }
+                    [void](Test-Completion $c $false)
+                    Test-Typo $c $false
+                }
+            }
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            # (A WPF box made here is not tried at 150 %: it wraps its text while Windows tells it the scale, and the position it reports then is not the text's: a WPF program that
+            # follows the scale is another matter. Win32 boxes, Notepad and the browsers are.)
+            if ($winExe -ne $null) {
+                $dp = Start-Process $winExe -PassThru
+                $dw = Find-Window { param($w) $w.Title -like 'T|win*' } 40
+                if ($dw -ne $null -and (Focus-Program $dw '(?i)winbox' 0.5 0.25)) {
+                    $c = @{ Name = 'win32 edit 150%'; Win = $dw; Exe = '(?i)winbox'; Kind = 'title'; Id = 'win' }
+                    [void](Test-Completion $c $true)
+                    Test-Typo $c $false
+                } else { Fail 'win32 at 150 %: the window opens and is read' 'no window or not read' }
+                try { Stop-Process -Id $dp.Id -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            if ($edge) {
+                # (Edge has predictions of its own, so Grayling leaves it alone unless it is let in, as above.)
+                Set-Content -Path (Join-Path $data 'desktop.json') -Value '{"let_in": ["msedge"]}' -Encoding ASCII
+                Start-Sleep -Milliseconds 2500
+                try { Test-Browser 'edge 150%' $edge '(?i)msedge' (Chromium-Args 'edge-profile-150') }
+                finally { Remove-Item -Path (Join-Path $data 'desktop.json') -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 2500 }
+            }
+        } finally {
+            [void](Set-DpiScale 100)
+            $script:UiScale = 1.0
+            if ($changedRes) { [Resolution]::Restore() }
+        }
     }
 
     # ================= the chips, in both themes (states the loop does not make as well) =================

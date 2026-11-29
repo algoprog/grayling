@@ -265,7 +265,20 @@ fn start(core: &Arc<Core>) -> Result<Started, String> {
         };
         core.report(fact);
     };
-    let system = WinSystem::with_options(Options { log: None, problems: Some(Box::new(problems)) });
+    // For the end-to-end test of the packed app (tools/e2e/app-windows.ps1): `GRAYLING_E2E_REPORT=<file>` has the facts of the system written as JSON lines
+    // (technical facts only: error codes, class names, counts, times; never a text), with the milliseconds since the app began.
+    type FactLog = Box<dyn Fn(&str) + Send + Sync>;
+    let log: Option<FactLog> =
+        std::env::var_os("GRAYLING_E2E_REPORT").and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(|f| {
+            let (f, t0) = (std::sync::Mutex::new(f), std::time::Instant::now());
+            Box::new(move |m: &str| {
+                use std::io::Write;
+                if let Ok(mut f) = f.lock() {
+                    let _ = writeln!(f, "{}", serde_json::json!({ "t": t0.elapsed().as_millis() as u64, "fact": m }));
+                }
+            }) as FactLog
+        });
+    let system = WinSystem::with_options(Options { log, problems: Some(Box::new(problems)) });
     let cap = system.cap_label();
     if let Ok(mut l) = cap.lock() {
         *l = cap_label(core.settings_value().accept).to_string();

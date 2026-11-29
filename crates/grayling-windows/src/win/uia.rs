@@ -120,6 +120,8 @@ impl IUIAutomationStructureChangedEventHandler_Impl for StructHandler_Impl {
 pub struct Bound {
     pub id: u64,
     pub element: IUIAutomationElement,
+    /// Whether UI Automation's event handlers are on the element.
+    pub handlers: bool,
 }
 
 /// What the worker thread holds.
@@ -138,6 +140,8 @@ pub struct Worker {
     pub last_exe: Arc<Mutex<String>>,
     pub last_fact: Option<String>,
     pub cls_cache: Option<crate::win::read::ClsCache>,
+    /// What a read asks of the program that changes rarely, kept for a moment: the font at the caret's line, the box's bounds.
+    pub look_cache: Option<crate::win::read::LookCache>,
     /// When the command being done must be done: a replacement that is late is not typed (the loop has been told it failed).
     pub deadline: Option<Instant>,
 }
@@ -166,11 +170,27 @@ impl Worker {
                 self.diag.fact(&format!("handlers not added: {}", failed.join(" ")));
             }
         }
-        self.bound = Some(Bound { id, element: el.clone() });
+        self.bound = Some(Bound { id, element: el.clone(), handlers: true });
+    }
+
+    /// Takes UI Automation's event handlers off the box that is bound, keeping it bound: a plain Edit control tells when its text or caret changes
+    /// through WinEvents (the hub has those hooks on the program with the focus), and UI Automation's own machinery for its events costs, on
+    /// Windows 11 and Server 2025, several percent of a core for the keys of a person typing at speed.
+    pub fn drop_handlers(&mut self) {
+        let Some(b) = self.bound.as_mut().filter(|b| b.handlers) else { return };
+        // SAFETY: COM calls on interfaces this thread owns; a box that is gone makes them fail, which is fine.
+        unsafe {
+            for ev in [UIA_Text_TextChangedEventId, UIA_Text_TextSelectionChangedEventId] {
+                let _ = self.auto.RemoveAutomationEventHandler(ev, &b.element, &self.text_handler);
+            }
+            let _ = self.auto.RemoveStructureChangedEventHandler(&b.element, &self.struct_handler);
+        }
+        b.handlers = false;
+        self.diag.fact("a plain Edit control: UI Automation's event handlers taken off (WinEvents tell of its changes)");
     }
 
     pub fn unbind(&mut self) {
-        let Some(b) = self.bound.take() else { return };
+        let Some(b) = self.bound.take().filter(|b| b.handlers) else { return };
         // SAFETY: COM calls on interfaces this thread owns; a box that is gone makes them fail, which is fine.
         unsafe {
             for ev in [UIA_Text_TextChangedEventId, UIA_Text_TextSelectionChangedEventId] {
@@ -196,6 +216,7 @@ struct ThreadArgs {
 
 fn thread_main(args: ThreadArgs) {
     let ThreadArgs { my_gen, current, rx, tx, busy, alive, diag, emitter, last_exe } = args;
+    crate::win::perf::register("uia");
     let _com = ComGuard::mta();
     // SAFETY: sets this thread's DPI awareness; no pointers.
     unsafe {
@@ -249,6 +270,7 @@ fn thread_main(args: ThreadArgs) {
         last_exe,
         last_fact: None,
         cls_cache: None,
+        look_cache: None,
         deadline: None,
     };
     drop(tx);

@@ -179,6 +179,271 @@ public static class Win {
 }
 '@
 
+# What the letters on the screen look like, measured: the baseline and the x-height of the typed text just before the caret and of the grey text after it.
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+
+public static class Ink {
+    // The ink of a stretch of a picture: the lowest row (the baseline of letters without descenders) and the row the letters' tops are at (the
+    // median of the columns' tops: the x-height of "ues" or "tions"), as "bottom,top,columns", or "none".
+    static string Stretch(Bitmap bmp, int ox, int oy, int x0, int x1, int y0, int y1) {
+        x0 = Math.Max(x0, ox); y0 = Math.Max(y0, oy); x1 = Math.Min(x1, ox + bmp.Width - 1); y1 = Math.Min(y1, oy + bmp.Height - 1);
+        if (x1 <= x0 || y1 <= y0) return "none";
+        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        int[,] px = new int[w, h];
+        Dictionary<int, int> seen = new Dictionary<int, int>();
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            Color c = bmp.GetPixel(x0 - ox + x, y0 - oy + y);
+            px[x, y] = (c.R << 16) | (c.G << 8) | c.B;
+            int q = ((c.R >> 3) << 10) | ((c.G >> 3) << 5) | (c.B >> 3);
+            int n; seen.TryGetValue(q, out n); seen[q] = n + 1;
+        }
+        int best = 0, bq = 0;
+        foreach (KeyValuePair<int, int> kv in seen) if (kv.Value > best) { best = kv.Value; bq = kv.Key; }
+        int br = ((bq >> 10) & 31) << 3, bg = ((bq >> 5) & 31) << 3, bb = (bq & 31) << 3;
+        int[,] d = new int[w, h];
+        int peak = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int v = px[x, y];
+            int dd = Math.Max(Math.Abs(((v >> 16) & 255) - br), Math.Max(Math.Abs(((v >> 8) & 255) - bg), Math.Abs((v & 255) - bb)));
+            d[x, y] = dd; if (dd > peak) peak = dd;
+        }
+        if (peak < 24) return "none";
+        double lim = peak * 0.45;
+        // A row that is ink from side to side is a line of the program's (the box's border, a ruler), not a letter's.
+        bool[] wide = new bool[h];
+        for (int y = 0; y < h; y++) { int n = 0; for (int x = 0; x < w; x++) if (d[x, y] >= lim) n++; wide[y] = n >= w * 0.85 && w >= 12; }
+        int bottom = -1; List<int> tops = new List<int>();
+        for (int x = 0; x < w; x++) {
+            int top = -1, bot = -1;
+            for (int y = 0; y < h; y++) if (!wide[y] && d[x, y] >= lim) { if (top < 0) top = y; bot = y; }
+            if (top >= 0) { tops.Add(top + y0); if (y0 + bot > bottom) bottom = y0 + bot; }
+        }
+        if (tops.Count == 0) return "none";
+        tops.Sort();
+        return bottom + "," + tops[tops.Count / 2] + "," + tops.Count;
+    }
+
+    // The row most letters' bottoms are at in a stretch (the baseline: the mode of the columns' lowest ink rows), or -1.
+    public static int Baseline(Bitmap bmp, int ox, int oy, int x0, int x1, int y0, int y1) {
+        x0 = Math.Max(x0, ox); y0 = Math.Max(y0, oy); x1 = Math.Min(x1, ox + bmp.Width - 1); y1 = Math.Min(y1, oy + bmp.Height - 1);
+        if (x1 <= x0 || y1 <= y0) return -1;
+        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        int[,] d = new int[w, h];
+        Color bg = bmp.GetPixel(x0 - ox, y0 - oy);
+        int peak = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            Color c = bmp.GetPixel(x0 - ox + x, y0 - oy + y);
+            int dd = Math.Max(Math.Abs(c.R - bg.R), Math.Max(Math.Abs(c.G - bg.G), Math.Abs(c.B - bg.B)));
+            d[x, y] = dd; if (dd > peak) peak = dd;
+        }
+        if (peak < 24) return -1;
+        Dictionary<int, int> count = new Dictionary<int, int>();
+        for (int x = 0; x < w; x++) {
+            int bot = -1;
+            for (int y = 0; y < h; y++) if (d[x, y] >= peak * 0.45) bot = y;
+            if (bot >= 0) { int n; count.TryGetValue(bot + y0, out n); count[bot + y0] = n + 1; }
+        }
+        int best = -1, bn = 0;
+        foreach (KeyValuePair<int, int> kv in count) if (kv.Value > bn || (kv.Value == bn && kv.Key > best)) { bn = kv.Value; best = kv.Key; }
+        return best;
+    }
+
+    // How strong the letters of a chip's word are: the strongest column of the first quarter of its ink (letters that did not change come first) and the
+    // strongest of all (the letters that did), as "first quarter,all" (differences from the body's colour, 0-255), or "none".
+    public static string Contrast(Bitmap bmp, int ox, int oy, int x0, int x1, int y0, int y1) {
+        x0 = Math.Max(x0, ox); y0 = Math.Max(y0, oy); x1 = Math.Min(x1, ox + bmp.Width - 1); y1 = Math.Min(y1, oy + bmp.Height - 1);
+        if (x1 <= x0 + 8 || y1 <= y0) return "none";
+        Color bg = bmp.GetPixel(x0 - ox, y0 - oy);
+        int w = x1 - x0 + 1;
+        int[] col = new int[w];
+        int all = 0;
+        for (int x = 0; x < w; x++) for (int y = y0; y <= y1; y++) {
+            Color c = bmp.GetPixel(x0 - ox + x, y - oy);
+            int dd = Math.Max(Math.Abs(c.R - bg.R), Math.Max(Math.Abs(c.G - bg.G), Math.Abs(c.B - bg.B)));
+            if (dd > col[x]) col[x] = dd;
+            if (dd > all) all = dd;
+        }
+        if (all < 40) return "none";
+        List<int> ink = new List<int>();
+        for (int x = 0; x < w; x++) if (col[x] >= all * 0.4) ink.Add(x);
+        if (ink.Count < 8) return "none";
+        int q = 0;
+        for (int i = 0; i < ink.Count / 4; i++) if (col[ink[i]] > q) q = col[ink[i]];
+        return q + "," + all;
+    }
+
+    // The overlay's amber, #f0b429, drawn without anti-aliasing: exactly that (the orange fringes of ClearType's letters are not).
+    static bool Amber(Color c) { return Math.Abs(c.R - 240) <= 12 && Math.Abs(c.G - 180) <= 12 && Math.Abs(c.B - 41) <= 12; }
+
+    // The amber dots in a stretch: "first row,last row,shortest dot,longest dot,shortest gap,longest gap,dots" (along the first row; the ends of the
+    // line are not counted: a cut dot is not a different dot), or "none".
+    public static string Dots(Bitmap bmp, int ox, int oy, int x0, int y0, int w, int h) {
+        int top = -1, bot = -1;
+        for (int y = 0; y < h; y++) {
+            bool any = false;
+            for (int x = 0; x < w && !any; x++) {
+                int px = x0 - ox + x, py = y0 - oy + y;
+                if (px >= 0 && py >= 0 && px < bmp.Width && py < bmp.Height && Amber(bmp.GetPixel(px, py))) any = true;
+            }
+            if (any) { if (top < 0) top = y0 + y; bot = y0 + y; }
+        }
+        if (top < 0) return "none";
+        List<int> runs = new List<int>(), gaps = new List<int>();
+        int cur = 0, gap = 0; bool seen = false;
+        for (int x = 0; x < w; x++) {
+            int px = x0 - ox + x, py = top - oy;
+            bool on = px >= 0 && py >= 0 && px < bmp.Width && py < bmp.Height && Amber(bmp.GetPixel(px, py));
+            if (on) { if (cur == 0 && seen && gap > 0) gaps.Add(gap); cur++; gap = 0; seen = true; }
+            else { if (cur > 0) { runs.Add(cur); cur = 0; } if (seen) gap++; }
+        }
+        if (cur > 0) runs.Add(cur);
+        // The first and the last dot may be cut by the line's ends.
+        if (runs.Count > 2) { runs.RemoveAt(runs.Count - 1); runs.RemoveAt(0); }
+        if (runs.Count == 0) return "none";
+        int rmin = int.MaxValue, rmax = 0, gmin = int.MaxValue, gmax = 0;
+        foreach (int r in runs) { rmin = Math.Min(rmin, r); rmax = Math.Max(rmax, r); }
+        foreach (int g in gaps) { gmin = Math.Min(gmin, g); gmax = Math.Max(gmax, g); }
+        if (gaps.Count == 0) { gmin = 0; gmax = 0; }
+        return top + "," + bot + "," + rmin + "," + rmax + "," + gmin + "," + gmax + "," + runs.Count;
+    }
+
+    // The letters before the caret (the last three or so of "ques": "ues" has no descender) and the grey ones after it ("tions" has none): "black;grey".
+    public static string Measure(Bitmap bmp, int ox, int oy, int gx, int gy, int gw, int gh, double em) {
+        int y0 = gy - gh / 4, y1 = gy + gh + gh / 4;
+        string b = Stretch(bmp, ox, oy, gx - (int)Math.Round(1.0 * em), gx - (int)Math.Round(0.1 * em), y0, y1);
+        string g = Stretch(bmp, ox, oy, gx + 2, gx + gw - 1, y0, y1);
+        return b + ";" + g;
+    }
+}
+'@
+
+
+# The display's scale (Settings -> Display -> Scale), the way the Settings page sets it: DisplayConfigSetDeviceInfo with the packet type -4 that the page uses
+# (not in the headers; the steps are relative to the recommended one). Windows tells programs of the change (WM_DPICHANGED), as when a person does it.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class DpiScale {
+    [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint np, out uint nm);
+    [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint np, byte[] paths, ref uint nm, byte[] modes, IntPtr topo);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(byte[] packet);
+    [DllImport("user32.dll")] static extern int DisplayConfigSetDeviceInfo(byte[] packet);
+    static readonly int[] Steps = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
+
+    static byte[] Packet(int type, int size, byte[] path) {
+        byte[] p = new byte[size];
+        BitConverter.GetBytes(type).CopyTo(p, 0); BitConverter.GetBytes(size).CopyTo(p, 4);
+        Array.Copy(path, 0, p, 8, 8);      // the source's adapter
+        Array.Copy(path, 8, p, 16, 4);     // the source's id
+        return p;
+    }
+
+    static string First(out byte[] path) {
+        path = null;
+        uint np, nm;
+        int r = GetDisplayConfigBufferSizes(2, out np, out nm);
+        if (r != 0) return "GetDisplayConfigBufferSizes " + r;
+        byte[] paths = new byte[72 * np], modes = new byte[64 * nm];
+        r = QueryDisplayConfig(2, ref np, paths, ref nm, modes, IntPtr.Zero);
+        if (r != 0 || np == 0) return "QueryDisplayConfig " + r + " paths " + np;
+        path = new byte[72]; Array.Copy(paths, 0, path, 0, 72);
+        return null;
+    }
+
+    // "min,current,max" of the first display's scale as steps from the recommended one, with the recommended one's index; or why not.
+    public static string Info() {
+        byte[] path; string why = First(out path);
+        if (why != null) return why;
+        byte[] g = Packet(-3, 32, path);
+        int r = DisplayConfigGetDeviceInfo(g);
+        if (r != 0) return "DisplayConfigGetDeviceInfo " + r;
+        int min = BitConverter.ToInt32(g, 20), cur = BitConverter.ToInt32(g, 24), max = BitConverter.ToInt32(g, 28);
+        int rec = -min;
+        return min + "," + cur + "," + max + " (recommended " + Steps[Math.Max(0, Math.Min(rec, Steps.Length - 1))] + " %, now " + Steps[Math.Max(0, Math.Min(rec + cur, Steps.Length - 1))] + " %, up to " + Steps[Math.Max(0, Math.Min(rec + max, Steps.Length - 1))] + " %)";
+    }
+
+    // Sets the scale in percent; "ok" or why not.
+    public static string Set(int percent) {
+        byte[] path; string why = First(out path);
+        if (why != null) return why;
+        byte[] g = Packet(-3, 32, path);
+        int r = DisplayConfigGetDeviceInfo(g);
+        if (r != 0) return "DisplayConfigGetDeviceInfo " + r;
+        int min = BitConverter.ToInt32(g, 20), max = BitConverter.ToInt32(g, 28), rec = -min;
+        int idx = Array.IndexOf(Steps, percent);
+        if (idx < 0) return "not a step: " + percent;
+        int rel = idx - rec;
+        if (rel < min || rel > max) return "refused: " + percent + " % is not offered here (up to " + Steps[Math.Min(rec + max, Steps.Length - 1)] + " %)";
+        byte[] s = Packet(-4, 24, path);
+        BitConverter.GetBytes(rel).CopyTo(s, 20);
+        r = DisplayConfigSetDeviceInfo(s);
+        return r == 0 ? "ok" : "DisplayConfigSetDeviceInfo " + r;
+    }
+}
+'@
+
+
+# The display's resolution: Windows offers a scale only up to what the size of the display allows (a runner's display is small: up to 125 %).
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class Resolution {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DEVMODE {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields;
+        public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency, dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(IntPtr dm, int flags);
+
+    static DEVMODE New() { DEVMODE dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)); return dm; }
+
+    public static string Current() { DEVMODE dm = New(); EnumDisplaySettings(null, -1, ref dm); return dm.dmPelsWidth + "x" + dm.dmPelsHeight; }
+
+    // The modes at 32 bits as "WxH", the biggest last.
+    public static string[] Modes() {
+        SortedDictionary<long, string> m = new SortedDictionary<long, string>();
+        DEVMODE dm = New();
+        for (int i = 0; EnumDisplaySettings(null, i, ref dm); i++) if (dm.dmBitsPerPel == 32) m[(long)dm.dmPelsWidth * 100000 + dm.dmPelsHeight] = dm.dmPelsWidth + "x" + dm.dmPelsHeight;
+        string[] r = new string[m.Count]; m.Values.CopyTo(r, 0); return r;
+    }
+
+    // For this session only (the registry's mode is back with Restore).
+    public static string Set(int w, int h) {
+        DEVMODE dm = New();
+        if (!EnumDisplaySettings(null, -1, ref dm)) return "EnumDisplaySettings failed";
+        dm.dmPelsWidth = w; dm.dmPelsHeight = h; dm.dmFields = 0x80000 | 0x100000;
+        int r = ChangeDisplaySettings(ref dm, 4);
+        return r == 0 ? "ok" : "ChangeDisplaySettings " + r;
+    }
+
+    public static void Restore() { ChangeDisplaySettings(IntPtr.Zero, 0); }
+}
+'@
+
+# The scale of what the tests draw (1.0 at 100 %): where a check looks for things that scale (a chip's padding).
+$script:UiScale = 1.0
+function Set-DpiScale([int]$percent) {
+    $r = [DpiScale]::Set($percent)
+    if ($r -ne 'ok') { $script:DpiWhy = $r; return $false }
+    Start-Sleep -Seconds 3
+    $script:UiScale = $percent / 100.0
+    return $true
+}
+
 # The pictures need real pixels.
 [Win]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 
@@ -335,6 +600,18 @@ function Wait-Page([scriptblock]$Pred, $win, [string]$id, [double]$Sec = 6) {
 function Overlay-Visible { return [Win]::CountVisible('GraylingOverlay') }
 function Overlay-Titles { return @([Win]::VisibleTitles('GraylingOverlay')) }
 
+# Where an overlay window is (x, y, width, height), by its title, or $null.
+function Overlay-Rect([string]$title) {
+    foreach ($w in [Win]::Windows()) {
+        $p = $w.Split('|', 4)
+        if ($p[2] -eq 'GraylingOverlay' -and $p[3] -eq $title) {
+            $r = New-Object Win+RECT
+            if ([Win]::GetWindowRect([IntPtr][int64]$p[0], [ref]$r)) { return @($r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top)) }
+        }
+    }
+    return $null
+}
+
 function Set-Theme([int]$light) {
     $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
@@ -343,3 +620,99 @@ function Set-Theme([int]$light) {
     Start-Sleep -Milliseconds 2600   # the system reads the setting every 2 s
 }
 
+# Is the grey text on the baseline of the text before it, and as tall (x-height)? From the screen, round the rectangle the overlay placed the grey text in
+# ($grey: x, y, w, h in pixels). Says what it measured; passes when the baselines and the x-heights differ by at most one pixel. Returns the numbers.
+function Check-Baseline([string]$name, $grey) {
+    if ($grey -eq $null -or @($grey).Count -ne 4) { Fail "${name}: the grey text is on the text's baseline" 'the overlay did not say where the grey text is'; return $null }
+    $gx = [int][Math]::Round([double]$grey[0]); $gy = [int][Math]::Round([double]$grey[1]); $gw = [int][Math]::Round([double]$grey[2]); $gh = [int][Math]::Round([double]$grey[3])
+    $em = $gh / 1.4
+    $x0 = [int]($gx - 3 * $em); $y0 = [int]($gy - $gh); $w = [int](3 * $em + $gw + 8); $h = [int](3 * $gh)
+    try {
+        $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $x0 = [Math]::Max($x0, $v.Left); $y0 = [Math]::Max($y0, $v.Top)
+        $w = [Math]::Min($w, $v.Right - $x0); $h = [Math]::Min($h, $v.Bottom - $y0)
+        $bmp = New-Object System.Drawing.Bitmap($w, $h)
+        $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
+        $res = [Ink]::Measure($bmp, $x0, $y0, $gx, $gy, $gw, $gh, $em)
+        $script:Shots++
+        $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
+        $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
+        $big.Save((Join-Path $Out ("{0:00}-{1}-baseline.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
+        $big.Dispose(); $bmp.Dispose()
+    } catch { Fail "${name}: the grey text is on the text's baseline" ("could not measure: " + $_.Exception.Message); return $null }
+    $parts = $res.Split(';')
+    if ($parts[0] -eq 'none' -or $parts[1] -eq 'none') { Fail "${name}: the grey text is on the text's baseline" "no letters found to measure (black: $($parts[0]), grey: $($parts[1]))"; return $null }
+    $b = $parts[0].Split(',') | ForEach-Object { [int]$_ }; $gr = $parts[1].Split(',') | ForEach-Object { [int]$_ }
+    $dy = $gr[0] - $b[0]; $bx = $b[0] - $b[1] + 1; $gxh = $gr[0] - $gr[1] + 1; $dx = $gxh - $bx
+    Say ("${name}: baseline black {0} grey {1} (grey {2:+0;-0;0} px); x-height black {3} grey {4} (grey {5:+0;-0;0} px); grey text size {6}" -f $b[0], $gr[0], $dy, $bx, $gxh, $dx, $gh)
+    Check "${name}: the grey text's baseline is the typed text's (within 1 px)" ([Math]::Abs($dy) -le 1) ("grey is $dy px from the baseline of the typed letters")
+    Check "${name}: the grey text is as tall as the typed text (x-height within 1 px)" ([Math]::Abs($dx) -le 1) ("x-height black $bx, grey $gxh")
+    return @{ Dy = $dy; Dx = $dx }
+}
+
+# Is the dotted line under a word typed wrong below the letters' baseline (not through their feet), with dots that are all the same? From the screen, round the
+# rectangle the overlay placed the line in ($marks: x, y, w, h).
+function Check-Dots([string]$name, $marks) {
+    $d = $null; $base = -1; $why = 'the overlay did not say where the line is'
+    # Up to three looks: the picture may be taken while the overlay is being laid again (a word was just typed); each look takes the rectangle placed last.
+    for ($try = 0; $try -lt 3; $try++) {
+        if ($try -gt 0) {
+            Start-Sleep -Milliseconds 500
+            if (Get-Command Pump-Log -ErrorAction SilentlyContinue) {
+                Pump-Log
+                for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { if ($script:Events[$i].ev -eq 'placed' -and $script:Events[$i].marks -ne $null) { $marks = $script:Events[$i].marks; break } }
+            }
+        }
+        if ($marks -eq $null -or @($marks).Count -ne 4) { continue }
+        $mx = [int][Math]::Round([double]$marks[0]); $my = [int][Math]::Round([double]$marks[1]); $mw = [int][Math]::Round([double]$marks[2]); $mh = [int][Math]::Round([double]$marks[3])
+        try {
+            $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $x0 = [Math]::Max($mx - 4, $v.Left); $y0 = [Math]::Max($my - 40, $v.Top)
+            $w = [Math]::Min($mw + 8, $v.Right - $x0); $h = [Math]::Min($mh + 48, $v.Bottom - $y0)
+            $bmp = New-Object System.Drawing.Bitmap($w, $h)
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
+            $dots = [Ink]::Dots($bmp, $x0, $y0, $mx, $my, $mw, $mh)
+            if ($dots -eq 'none') { $why = 'no amber dots on the screen'; $bmp.Dispose(); continue }
+            $d = @($dots.Split(',') | ForEach-Object { [int]$_ })
+            # the letters' bottom: the first half of the word, in the rows just above the dots
+            $base = [Ink]::Baseline($bmp, $x0, $y0, $mx, $mx + [int]($mw * 0.45), $d[0] - 12, $d[0] - 1)
+            $script:Shots++
+            $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
+            $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
+            $big.Save((Join-Path $Out ("{0:00}-{1}-dots.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
+            $big.Dispose(); $bmp.Dispose()
+        } catch { $why = "could not measure: " + $_.Exception.Message; continue }
+        if ($base -ge 0 -and $d[0] -gt $base -and $d[0] - $base -le 6 -and $d[2] -eq $d[3] -and $d[4] -eq $d[5] -and $d[6] -ge 3) { break }
+    }
+    if ($d -eq $null) { Fail "${name}: the dotted line is below the letters" $why; return }
+    Say ("${name}: dots rows {0}-{1}, dot {2}-{3} px, gap {4}-{5} px, {6} dots; the letters' bottom row {7}" -f $d[0], $d[1], $d[2], $d[3], $d[4], $d[5], $d[6], $base)
+    Check "${name}: the dotted line is below the letters (not through their feet)" ($base -ge 0 -and $d[0] -gt $base) ("first dot row $($d[0]), the letters' bottom row $base")
+    Check "${name}: and close to them (within the line's descent)" ($base -ge 0 -and $d[0] - $base -le 6) ("first dot row $($d[0]), the letters' bottom row $base")
+    Check "${name}: the dots are all the same, a dot's size apart" (($d[2] -eq $d[3]) -and ($d[4] -eq $d[5]) -and $d[6] -ge 3) ("dots $($d[2])-$($d[3]) px, gaps $($d[4])-$($d[5]) px, $($d[6]) dots")
+}
+
+# Do the letters of a chip's word that changed stand out from the ones that did not ("definitely": "i" in the full colour and semibold, the rest muted)?
+# From the screen, in the middle of the chip placed at $chip (x, y, w, h), 100 % scale: the first letters (unchanged) must be clearly weaker than the strongest.
+function Check-ChipLetters([string]$name, $chip) {
+    if ($chip -eq $null -or @($chip).Count -ne 4) { return }
+    $cx = [int][Math]::Round([double]$chip[0]); $cy = [int][Math]::Round([double]$chip[1]); $cw = [int][Math]::Round([double]$chip[2]); $ch = [int][Math]::Round([double]$chip[3])
+    try {
+        $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $x0 = [Math]::Max($cx, $v.Left); $y0 = [Math]::Max($cy, $v.Top); $w = [Math]::Min($cw, $v.Right - $x0); $h = [Math]::Min($ch, $v.Bottom - $y0)
+        $bmp = New-Object System.Drawing.Bitmap($w, $h)
+        $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
+        $mid = $cy + [int]($ch / 2)
+        # the word: after the bar and the padding, before the key cap (about 52 px with its gap and padding)
+        $k = $script:UiScale
+        $res = [Ink]::Contrast($bmp, $x0, $y0, $cx + [int](24 * $k), $cx + $cw - [int](62 * $k), $mid - [int](8 * $k), $mid + [int](8 * $k))
+        $script:Shots++
+        $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
+        $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
+        $big.Save((Join-Path $Out ("{0:00}-{1}-chipletters.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
+        $big.Dispose(); $bmp.Dispose()
+    } catch { Fail "${name}: the changed letters of the chip stand out" ("could not measure: " + $_.Exception.Message); return }
+    if ($res -eq 'none') { Fail "${name}: the changed letters of the chip stand out" 'no letters found to measure'; return }
+    $p = $res.Split(',') | ForEach-Object { [int]$_ }
+    Say ("${name}: the chip's letters: strength of the first (unchanged) ones $($p[0]), of the strongest $($p[1])")
+    Check "${name}: the changed letters of the chip stand out (the unchanged ones are muted)" ($p[1] -ge $p[0] * 1.12) ("first letters $($p[0]), strongest $($p[1])")
+}

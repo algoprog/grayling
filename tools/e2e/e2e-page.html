@@ -3,9 +3,11 @@
 <textarea id="ta"></textarea>
 <div id="ce" contenteditable="true"></div>
 <input id="pw" type="password">
-<textarea id="gb" class="grayling-box"></textarea>
+<textarea id="gb" class="grayling-box" aria-autocomplete="inline"></textarea>
+<div id="ai" role="textbox" contenteditable="true" aria-autocomplete="both"></div>
+<input id="ao" type="text" role="combobox" aria-autocomplete="inline">
 <script>
-var ids=['ta','ce','pw','gb'],cur=0;
+var ids=['ta','ce','pw','gb','ai','ao'],cur=0;
 function val(e){return e.value!==undefined?e.value:e.innerText}
 function upd(){var e=document.getElementById(ids[cur]);document.title='T|'+ids[cur]+'|'+(cur==2?'*'.repeat(val(e).length):val(e).replace(/\n/g,'\\n'))}
 function go(i){cur=i;document.getElementById(ids[i]).focus();upd()}

@@ -7,6 +7,7 @@ pub mod client;
 pub mod kept;
 pub mod messages;
 pub mod paths;
+pub mod winproc;
 
 pub use client::{Client, ClientError, Options};
 pub use kept::Kept;
