@@ -23,12 +23,42 @@ fn key_input(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
+/// What the last `SendInput` did, as a line of facts (counts and codes, never the text): the harness logs it after each insert.
+static LAST_SEND: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+pub fn last_send() -> String {
+    LAST_SEND.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+/// The foreground window as facts: its pid and class, and the class of the window that has the keyboard focus in its thread.
+fn foreground_facts() -> String {
+    use windows::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo};
+    // SAFETY: plain window queries; the GUITHREADINFO has its size set and outlives the call.
+    unsafe {
+        let fg = GetForegroundWindow();
+        let mut g = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let focus = if GetGUIThreadInfo(0, &mut g).is_ok() { g.hwndFocus } else { Default::default() };
+        format!(
+            "fg pid={} class={} focus class={}",
+            crate::win::proc::pid_of_window(fg),
+            crate::win::classic::class_of(fg),
+            if focus.is_invalid() { String::new() } else { crate::win::classic::class_of(focus) }
+        )
+    }
+}
+
 fn send(inputs: &[INPUT]) -> bool {
     if inputs.is_empty() {
         return true;
     }
     // SAFETY: `inputs` is a slice of fully initialised INPUT structures and the size is that of one INPUT, as SendInput requires.
-    let n = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
+    let (n, err) = unsafe {
+        let n = SendInput(inputs, std::mem::size_of::<INPUT>() as i32);
+        (n, windows::Win32::Foundation::GetLastError().0)
+    };
+    if let Ok(mut l) = LAST_SEND.lock() {
+        *l = format!("sent {n} of {} inputs lasterror={err} {}", inputs.len(), foreground_facts());
+    }
     n as usize == inputs.len()
 }
 

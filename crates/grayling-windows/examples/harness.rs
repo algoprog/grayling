@@ -54,6 +54,21 @@ mod harness {
     }
 
     static OUT: std::sync::OnceLock<Out> = std::sync::OnceLock::new();
+    /// Lines go to a thread that prints them, so that a stdout that blocks never holds up the loop or the system's threads.
+    static LINES: std::sync::OnceLock<Mutex<Sender<String>>> = std::sync::OnceLock::new();
+
+    fn start_writer() {
+        let (tx, rx) = channel::<String>();
+        let _ = LINES.set(Mutex::new(tx));
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let mut out = std::io::stdout();
+            while let Ok(l) = rx.recv() {
+                let _ = writeln!(out, "{l}");
+                let _ = out.flush();
+            }
+        });
+    }
 
     /// One JSON line on stdout.
     fn line(ev: &str, mut v: Value) {
@@ -62,7 +77,10 @@ mod harness {
             o.insert("t".into(), json!(t));
             o.insert("ev".into(), json!(ev));
         }
-        println!("{v}");
+        match LINES.get().and_then(|l| l.lock().ok().map(|l| l.send(v.to_string()))) {
+            Some(_) => {}
+            None => println!("{v}"),
+        }
     }
 
     fn rect(r: &Option<Rect>) -> Value {
@@ -85,13 +103,22 @@ mod harness {
     struct Tap {
         inner: WinSystem,
         last_read: Option<Value>,
+        /// How long each read took (microseconds), and when the text last changed (the loop's `Changed`), for the latency of the grey text.
+        reads: Arc<Mutex<Vec<u64>>>,
+        last_changed: Arc<Mutex<Option<Instant>>>,
     }
 
     impl System for Tap {
         fn start(&mut self, events: Sender<Event>) -> Result<(), String> {
             let (tx, rx) = channel::<Event>();
+            let changed = self.last_changed.clone();
             std::thread::spawn(move || {
                 while let Ok(e) = rx.recv() {
+                    if matches!(e, Event::Changed | Event::Focus)
+                        && let Ok(mut c) = changed.lock()
+                    {
+                        *c = Some(Instant::now());
+                    }
                     let name = match e {
                         Event::Key(k) => format!("Key({})", key_name(k)),
                         other => format!("{other:?}"),
@@ -110,7 +137,11 @@ mod harness {
         }
 
         fn read(&mut self) -> Option<BoxState> {
+            let t0 = Instant::now();
             let b = self.inner.read();
+            if let Ok(mut r) = self.reads.lock() {
+                r.push(t0.elapsed().as_micros() as u64);
+            }
             let v = match &b {
                 Some(b) => {
                     let mut v = json!({
@@ -161,7 +192,14 @@ mod harness {
 
         fn show(&mut self, v: &Shown) {
             self.inner.show(v);
+            // From the first change that this answer follows to the moment it was handed to the overlay.
+            let since = if v.grey.is_some() || v.chip.is_some() {
+                self.last_changed.lock().ok().and_then(|mut c| c.take()).map(|t| t.elapsed().as_millis() as u64)
+            } else {
+                None
+            };
             let mut j = json!({
+                "since_change_ms": since,
                 "shown": !v.is_empty(),
                 "grey": v.grey.as_ref().map(|g| json!({"word": g.word.chars().count(), "next": g.next.chars().count(), "mid": g.mid})),
                 "chip": v.chip.as_ref().map(|c| json!({"tab": c.tab})),
@@ -228,6 +266,30 @@ mod harness {
         }
     }
 
+    /// The words typed wrong that the brain knows (the test uses a new one each time: a word kept with Esc is never offered again).
+    const TYPOS: [(&str, &str); 20] = [
+        ("definately", "definitely"),
+        ("recieve", "receive"),
+        ("seperate", "separate"),
+        ("occured", "occurred"),
+        ("untill", "until"),
+        ("wich", "which"),
+        ("accomodate", "accommodate"),
+        ("arguement", "argument"),
+        ("beleive", "believe"),
+        ("calender", "calendar"),
+        ("commited", "committed"),
+        ("enviroment", "environment"),
+        ("goverment", "government"),
+        ("harrass", "harass"),
+        ("immediatly", "immediately"),
+        ("knowlege", "knowledge"),
+        ("libary", "library"),
+        ("neccessary", "necessary"),
+        ("occassion", "occasion"),
+        ("publically", "publicly"),
+    ];
+
     /// A small brain: knows a few words.
     fn brain(r: &Request) -> Reply {
         let t = r.text.as_str();
@@ -235,10 +297,10 @@ mod harness {
             Some(answer("tions", ""))
         } else if t.ends_with("tomor") {
             Some(answer("row", ""))
-        } else if t.ends_with("definately ") {
+        } else if let Some((typed, right)) = TYPOS.iter().find(|(typed, _)| t.ends_with(&format!("{typed} "))) {
             Some(Answer {
                 show: false,
-                fix: Some(Fix { back: 11, typed: "definately".into(), word: "definitely".into(), conf: 0.99, open: false }),
+                fix: Some(Fix { back: typed.len() as i64 + 1, typed: (*typed).into(), word: (*right).into(), conf: 0.99, open: false }),
                 ..answer("", "")
             })
         } else if t.ends_with("thank ") {
@@ -252,6 +314,43 @@ mod harness {
         }
     }
 
+    /// How long reads took: the number, the median, the 95th percentile and the longest, in milliseconds.
+    fn stats(reads: &Arc<Mutex<Vec<u64>>>) {
+        let mut v = reads.lock().map(|r| r.clone()).unwrap_or_default();
+        if v.is_empty() {
+            return;
+        }
+        v.sort_unstable();
+        let at = |p: f64| v[((v.len() - 1) as f64 * p) as usize] as f64 / 1000.0;
+        line("stats", json!({ "reads": v.len(), "p50_ms": at(0.5), "p95_ms": at(0.95), "max_ms": at(1.0) }));
+    }
+
+    /// `--probe-keys`: holds Tab, Right, Escape and Ctrl+Space as hotkeys with no loop, and prints each press (the test presses them).
+    fn probe_keys(seconds: u64) {
+        let system = WinSystem::with_options(Options {
+            log: Some(Box::new(|m| line("fact", json!({ "msg": m })))),
+            problems: Some(Box::new(|p| line("problem", json!({ "msg": p.to_string() })))),
+        });
+        let mut tap =
+            Tap { inner: system, last_read: None, reads: Arc::new(Mutex::new(Vec::new())), last_changed: Arc::new(Mutex::new(None)) };
+        let (tx, rx) = channel::<Event>();
+        if let Err(e) = tap.start(tx) {
+            line("problem", json!({ "msg": format!("start: {e}") }));
+            return;
+        }
+        tap.arm(&[Key::Tab, Key::Right, Key::Escape, Key::CtrlSpace]);
+        line("ready", json!({ "probe": "keys" }));
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(seconds) {
+            if let Ok(Event::Key(k)) = rx.recv_timeout(Duration::from_millis(100)) {
+                line("pressed", json!({ "key": key_name(k) }));
+            }
+        }
+        tap.arm(&[]);
+        tap.stop();
+        line("end", json!({}));
+    }
+
     pub fn run() {
         // Per-monitor-v2 DPI aware, before any window: every rectangle is in physical pixels.
         // SAFETY: sets the process's DPI awareness; no pointers.
@@ -261,9 +360,26 @@ mod harness {
             );
         }
         let _ = OUT.set(Out { start: Instant::now() });
+        start_writer();
+        // A panic anywhere says so in the log and on stderr (the harness is a test: it should not die quietly).
+        std::panic::set_hook(Box::new(|info| {
+            line("problem", json!({ "msg": format!("panic: {info}") }));
+            eprintln!("panic: {info}");
+        }));
+        std::thread::spawn(|| {
+            // A heartbeat: when the lines stop, the process is hung or gone.
+            loop {
+                std::thread::sleep(Duration::from_secs(5));
+                line("beat", json!({}));
+            }
+        });
         let args: Vec<String> = std::env::args().collect();
         let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
         let seconds: u64 = arg("--seconds").and_then(|s| s.parse().ok()).unwrap_or(60);
+        if args.iter().any(|a| a == "--probe-keys") {
+            probe_keys(seconds);
+            return;
+        }
         let temp;
         let data = match arg("--data") {
             Some(d) => std::path::PathBuf::from(d),
@@ -279,10 +395,11 @@ mod harness {
         });
         let link = FakeLink::new();
         link.set_brain(brain);
+        let reads: Arc<Mutex<Vec<u64>>> = Arc::new(Mutex::new(Vec::new()));
         let clock = Arc::new(SystemClock::new());
         let bag = Bag::new(grayling_app::bag_dir(&data), Box::new(MemoryKeyStore::new()), clock.clone()).shared();
         let config = Config {
-            system: Box::new(Tap { inner: system, last_read: None }),
+            system: Box::new(Tap { inner: system, last_read: None, reads: reads.clone(), last_changed: Arc::new(Mutex::new(None)) }),
             link: Box::new(link),
             clock,
             settings: SettingsFile::open(grayling_app::settings_path(&data)),
@@ -297,9 +414,16 @@ mod harness {
         };
         line("ready", json!({ "seconds": seconds, "e2e": e2e(), "data": data.display().to_string() }));
         let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_secs(seconds) && handle.is_running() {
+        // Ends after the time, or when a file `stop` appears in the data folder (the test says so, to get the statistics).
+        let mut last_stats = Instant::now();
+        while t0.elapsed() < Duration::from_secs(seconds) && handle.is_running() && !data.join("stop").exists() {
             std::thread::sleep(Duration::from_millis(100));
+            if last_stats.elapsed() > Duration::from_secs(10) {
+                stats(&reads);
+                last_stats = Instant::now();
+            }
         }
+        stats(&reads);
         handle.quit();
         line("end", json!({}));
     }

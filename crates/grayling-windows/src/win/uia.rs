@@ -16,14 +16,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
     IUIAutomationEventHandler, IUIAutomationEventHandler_Impl, IUIAutomationFocusChangedEventHandler,
-    IUIAutomationFocusChangedEventHandler_Impl, IUIAutomationPropertyChangedEventHandler, IUIAutomationPropertyChangedEventHandler_Impl,
-    IUIAutomationStructureChangedEventHandler, IUIAutomationStructureChangedEventHandler_Impl, IUIAutomationTreeWalker,
-    StructureChangeType, TreeScope_Element, UIA_BoundingRectanglePropertyId, UIA_EVENT_ID, UIA_PROPERTY_ID, UIA_Text_TextChangedEventId,
-    UIA_Text_TextSelectionChangedEventId, UIA_ValueValuePropertyId,
+    IUIAutomationFocusChangedEventHandler_Impl, IUIAutomationStructureChangedEventHandler, IUIAutomationStructureChangedEventHandler_Impl,
+    IUIAutomationTreeWalker, StructureChangeType, TreeScope_Element, UIA_EVENT_ID, UIA_Text_TextChangedEventId,
+    UIA_Text_TextSelectionChangedEventId,
 };
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::core::{Ref, Result as WinResult, implement};
@@ -101,26 +99,6 @@ impl IUIAutomationEventHandler_Impl for TextHandler_Impl {
     }
 }
 
-#[implement(IUIAutomationPropertyChangedEventHandler)]
-struct PropHandler {
-    emitter: Emitter,
-}
-
-impl IUIAutomationPropertyChangedEventHandler_Impl for PropHandler_Impl {
-    fn HandlePropertyChangedEvent(
-        &self,
-        _sender: Ref<'_, IUIAutomationElement>,
-        propertyid: UIA_PROPERTY_ID,
-        _newvalue: &VARIANT,
-    ) -> WinResult<()> {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let e = if propertyid == UIA_BoundingRectanglePropertyId { Event::Moved } else { Event::Changed };
-            self.emitter.post(e);
-        }));
-        Ok(())
-    }
-}
-
 #[implement(IUIAutomationStructureChangedEventHandler)]
 struct StructHandler {
     emitter: Emitter,
@@ -154,7 +132,6 @@ pub struct Worker {
     pub ours_elevated: bool,
     pub bound: Option<Bound>,
     pub text_handler: IUIAutomationEventHandler,
-    pub prop_handler: IUIAutomationPropertyChangedEventHandler,
     pub struct_handler: IUIAutomationStructureChangedEventHandler,
     pub focus_handler: IUIAutomationFocusChangedEventHandler,
     pub ctx: Option<crate::win::read::Ctx>,
@@ -181,15 +158,6 @@ impl Worker {
                     failed.push(format!("event{}={}", ev.0, hr(&e)));
                 }
             }
-            if let Err(e) = self.auto.AddPropertyChangedEventHandlerNativeArray(
-                el,
-                TreeScope_Element,
-                none,
-                &self.prop_handler,
-                &[UIA_ValueValuePropertyId, UIA_BoundingRectanglePropertyId],
-            ) {
-                failed.push(format!("property={}", hr(&e)));
-            }
             if let Err(e) = self.auto.AddStructureChangedEventHandler(el, TreeScope_Element, none, &self.struct_handler) {
                 failed.push(format!("structure={}", hr(&e)));
             }
@@ -207,7 +175,6 @@ impl Worker {
             for ev in [UIA_Text_TextChangedEventId, UIA_Text_TextSelectionChangedEventId] {
                 let _ = self.auto.RemoveAutomationEventHandler(ev, &b.element, &self.text_handler);
             }
-            let _ = self.auto.RemovePropertyChangedEventHandler(&b.element, &self.prop_handler);
             let _ = self.auto.RemoveStructureChangedEventHandler(&b.element, &self.struct_handler);
         }
     }
@@ -261,7 +228,6 @@ fn thread_main(args: ThreadArgs) {
     let walker = unsafe { auto.RawViewWalker().ok() };
     let focus_handler: IUIAutomationFocusChangedEventHandler = FocusHandler { tx: tx.clone() }.into();
     let text_handler: IUIAutomationEventHandler = TextHandler { emitter: emitter.clone() }.into();
-    let prop_handler: IUIAutomationPropertyChangedEventHandler = PropHandler { emitter: emitter.clone() }.into();
     let struct_handler: IUIAutomationStructureChangedEventHandler = StructHandler { emitter: emitter.clone() }.into();
     // SAFETY: COM call; `None` is "no cache request".
     if let Err(e) = unsafe { auto.AddFocusChangedEventHandler(None::<&IUIAutomationCacheRequest>, &focus_handler) } {
@@ -276,7 +242,6 @@ fn thread_main(args: ThreadArgs) {
         ours_elevated: crate::win::proc::ours_elevated(),
         bound: None,
         text_handler,
-        prop_handler,
         struct_handler,
         focus_handler,
         ctx: None,

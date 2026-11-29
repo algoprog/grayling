@@ -65,6 +65,8 @@ pub struct Ctx {
     /// A native Edit or RichEdit control that messages can be sent to.
     pub edit: Option<EditWindow>,
     pub digest: u64,
+    /// The height of the caret (the program's line), for the rectangles of a native Edit's text.
+    pub line_h: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -228,11 +230,17 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let native_readonly = native.is_some_and(classic::is_read_only);
         let by_type = ct == UIA_EditControlTypeId.0 || ct == UIA_ComboBoxControlTypeId.0;
         let doc_like = ct == UIA_DocumentControlTypeId.0 || ct == 50025 /* Custom */ || ct == 50026 /* Group */ || te.is_some();
+        // Firefox gives a contenteditable as a focusable Group with a TextPattern and nothing that says it can be edited (no
+        // ValuePattern, no TextEditPattern): a focused one is taken as editable.
+        let gecko_editable = framework == "Gecko"
+            && (ct == 50026 || ct == 50025)
+            && tp.is_some()
+            && el.CurrentIsKeyboardFocusable().is_ok_and(|b| b.as_bool());
         // Is it a text box that can be typed in?
         let editable = if by_type {
             writable.unwrap_or(tp.is_some() || edit_class) && !native_readonly
         } else if doc_like {
-            (te.is_some() || writable == Some(true) || edit_class) && !native_readonly
+            (te.is_some() || writable == Some(true) || edit_class || gecko_editable) && !native_readonly
         } else {
             false
         };
@@ -339,8 +347,16 @@ impl Worker {
         let line =
             format!("{key} composing={} before={} picked={} after={}", b.composing, w.before.chars(), w.picked.chars(), w.after.chars());
         self.fact_keyed(&key, &line);
-        self.ctx =
-            Some(Ctx { id, path: got.path, digest: w.digest(), window: got.window, mode: got.mode, anchor: got.anchor, edit: got.edit });
+        self.ctx = Some(Ctx {
+            id,
+            path: got.path,
+            digest: w.digest(),
+            window: got.window,
+            mode: got.mode,
+            anchor: got.anchor,
+            edit: got.edit,
+            line_h: b.caret.map_or(16.0, |c| c.h),
+        });
         Some(b)
     }
 
@@ -397,7 +413,39 @@ impl Worker {
         None
     }
 
+    /// The text around the caret by ranges. A provider in another process applies a keystroke to its text and to its selection at
+    /// different moments, so a read that straddles one is torn (the caret one character behind the text): the selection is asked again
+    /// at the end, and when it moved the read is done again (three times at most).
     fn read_uia(&mut self, el: &IUIAutomationElement, tp: &IUIAutomationTextPattern) -> Option<(Window, IUIAutomationTextRange, StepMode)> {
+        for attempt in 0..3 {
+            let got = self.read_uia_once(el, tp)?;
+            // SAFETY: COM calls on a pattern and ranges this thread holds.
+            let steady = unsafe {
+                match tp.GetSelection().ok().filter(|a| a.Length().unwrap_or(0) > 0).and_then(|a| a.GetElement(0).ok()) {
+                    Some(now) => got
+                        .1
+                        .CompareEndpoints(TextPatternRangeEndpoint_Start, &now, TextPatternRangeEndpoint_Start)
+                        .map(|v| v == 0)
+                        .unwrap_or(true),
+                    None => true,
+                }
+            };
+            if steady || attempt == 2 {
+                if !steady {
+                    self.diag.fact("a read of the text stayed torn after three tries");
+                }
+                return Some(got);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+        None
+    }
+
+    fn read_uia_once(
+        &mut self,
+        el: &IUIAutomationElement,
+        tp: &IUIAutomationTextPattern,
+    ) -> Option<(Window, IUIAutomationTextRange, StepMode)> {
         // SAFETY: COM calls on a pattern and ranges this thread holds; `active` is a valid out-pointer.
         unsafe {
             let selection = tp.GetSelection().ok().and_then(|a| if a.Length().unwrap_or(0) > 0 { a.GetElement(0).ok() } else { None });
@@ -422,8 +470,20 @@ impl Worker {
             anchor.MoveEndpointByRange(TextPatternRangeEndpoint_End, &sel, TextPatternRangeEndpoint_Start).ok()?;
             // The text before it.
             let rb = anchor.Clone().ok()?;
-            let moved = rb.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, CHARACTER, -(BEFORE_MAX as i32)).ok()?;
+            let mut moved = rb.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, CHARACTER, -(BEFORE_MAX as i32)).ok()?;
+            // Chromium's ranges run on into the rest of the page: the box's text ends where the box's own document range does.
+            let doc = tp.DocumentRange().ok();
+            let mut clamped = false;
+            if let Some(d) = &doc
+                && rb.CompareEndpoints(TextPatternRangeEndpoint_Start, d, TextPatternRangeEndpoint_Start).unwrap_or(0) < 0
+            {
+                rb.MoveEndpointByRange(TextPatternRangeEndpoint_Start, d, TextPatternRangeEndpoint_Start).ok()?;
+                clamped = true;
+            }
             let before = text_of(&rb, (BEFORE_MAX * 2 + 64) as i32)?;
+            if clamped {
+                moved = -(before.len() as i32);
+            }
             // What is selected.
             let (picked, cut) = if collapsed {
                 (Vec::new(), false)
@@ -436,6 +496,11 @@ impl Worker {
             let ra = sel.Clone().ok()?;
             ra.MoveEndpointByRange(TextPatternRangeEndpoint_Start, &sel, TextPatternRangeEndpoint_End).ok()?;
             ra.MoveEndpointByUnit(TextPatternRangeEndpoint_End, CHARACTER, AFTER_MAX as i32).ok()?;
+            if let Some(d) = &doc
+                && ra.CompareEndpoints(TextPatternRangeEndpoint_End, d, TextPatternRangeEndpoint_End).unwrap_or(0) > 0
+            {
+                ra.MoveEndpointByRange(TextPatternRangeEndpoint_End, d, TextPatternRangeEndpoint_End).ok()?;
+            }
             let after = text_of(&ra, (AFTER_MAX * 2 + 64) as i32).unwrap_or_default();
             let mode = StepMode::detect(&before, -moved);
             let window = Window {
@@ -568,6 +633,9 @@ impl Worker {
     pub fn rects_of(&mut self, id: u64, digest: u64, spans: &[(usize, usize)]) -> Vec<Vec<Rect>> {
         if self.ctx.as_ref().is_none_or(|c| c.id != id || c.digest != digest) {
             return spans.iter().map(|_| Vec::new()).collect();
+        }
+        if self.ctx.as_ref().is_some_and(|c| c.path != Path::Uia) {
+            return self.native_rects(spans);
         }
         let mut miss = 0;
         let out: Vec<Vec<Rect>> = spans

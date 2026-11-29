@@ -5,6 +5,8 @@ use grayling_app::system::{Event, Rect};
 /// The shortest and the tallest a caret is believed to be, in physical pixels.
 pub const CARET_H_MIN: f64 = 6.0;
 pub const CARET_H_MAX: f64 = 200.0;
+/// A caret is narrow: a rectangle wider than this is the box or a word (what an empty range gives in some programs).
+pub const CARET_W_MAX: f64 = 40.0;
 
 pub fn right(r: &Rect) -> f64 {
     r.x + r.w
@@ -31,7 +33,7 @@ pub fn union(a: &Rect, b: &Rect) -> Rect {
 /// a caret at the edge, or a box that reports its bounds a pixel too small). A caret that was scrolled out of the box is not one.
 pub fn caret_ok(caret: &Rect, bounds: Option<&Rect>) -> bool {
     let finite = [caret.x, caret.y, caret.w, caret.h].iter().all(|v| v.is_finite());
-    if !finite || caret.w < 0.0 || !(CARET_H_MIN..=CARET_H_MAX).contains(&caret.h) {
+    if !finite || caret.w < 0.0 || caret.w > CARET_W_MAX || !(CARET_H_MIN..=CARET_H_MAX).contains(&caret.h) {
         return false;
     }
     match bounds {
@@ -140,6 +142,7 @@ mod tests {
         assert!(caret_ok(&Rect::new(120.0, 110.0, 0.0, 18.0), Some(&b)));
         assert!(!caret_ok(&Rect::new(120.0, 110.0, 1.0, 5.0), Some(&b)));
         assert!(!caret_ok(&Rect::new(120.0, 110.0, 1.0, 201.0), Some(&b)));
+        assert!(!caret_ok(&Rect::new(120.0, 110.0, 300.0, 18.0), Some(&b)));
         assert!(!caret_ok(&Rect::new(20.0, 110.0, 1.0, 18.0), Some(&b)));
         assert!(!caret_ok(&Rect::new(120.0, 500.0, 1.0, 18.0), Some(&b)));
         assert!(!caret_ok(&Rect::new(f64::NAN, 110.0, 1.0, 18.0), Some(&b)));

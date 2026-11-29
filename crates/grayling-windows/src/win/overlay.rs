@@ -27,7 +27,7 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_LINE_METRICS, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
     DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextLayout,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -343,6 +343,8 @@ struct Text {
     layout: IDWriteTextLayout,
     w: f64,
     h: f64,
+    /// From the top of the layout to its baseline.
+    baseline: f64,
 }
 
 struct Renderer {
@@ -419,7 +421,13 @@ impl Renderer {
             }
             let mut m = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut m).ok()?;
-            Some(Text { layout, w: f64::from(m.widthIncludingTrailingWhitespace.max(m.width)), h: f64::from(m.height) })
+            let mut lines = [DWRITE_LINE_METRICS::default(); 1];
+            let mut count = 0u32;
+            let baseline = match layout.GetLineMetrics(Some(&mut lines), &mut count) {
+                Ok(()) | Err(_) if count > 0 && lines[0].baseline > 0.0 => f64::from(lines[0].baseline),
+                _ => px * 1.0,
+            };
+            Some(Text { layout, w: f64::from(m.widthIncludingTrailingWhitespace.max(m.width)), h: f64::from(m.height), baseline })
         }
     }
 
@@ -467,7 +475,7 @@ impl Renderer {
         }
         let t = self.text(&all, &family, px, None, g.rtl)?;
         let (left, vis_w) = grey_span(g.caret.x, t.w, g.rtl, g.bounds.as_ref())?;
-        let top = grey_top(&g.caret, t.h);
+        let top = grey_top(&g.caret, t.baseline, t.h, px);
         let (w, h) = (vis_w.ceil() as i32 + 1, t.h.ceil() as i32 + 1);
         let rgb = layout::text_rgb(g.font.as_ref(), dark);
         let a = opacity.clamp(0.1, 1.0);
