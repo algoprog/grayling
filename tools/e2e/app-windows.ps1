@@ -158,7 +158,7 @@ function Start-App([string]$extra = '--hidden') {
 # `--quit`: the app and its web view go; the engine host stays by design (one engine per person, it ends after ten idle minutes).
 function Quit-App([string]$exe = '') {
     if ($exe -eq '') { $exe = $app }
-    & $exe --quit 2>&1 | Out-Null
+    [void](Run-Limited $exe @('--quit') 15)
     $t0 = Get-Date
     while (((Get-Date) - $t0).TotalSeconds -lt 20) {
         if (@(App-Procs | Where-Object { $_.ProcessName -ne 'grayling' }).Count -eq 0) { return $true }
@@ -170,13 +170,32 @@ function Quit-App([string]$exe = '') {
 # The engine host ends when asked (the app's own installer asks it before it replaces or removes the program).
 function Stop-Host([string]$exe = '') {
     if ($exe -eq '') { $exe = $host_ }
-    if (Test-Path $exe) { & $exe stop 2>&1 | Out-Null }
+    if (Test-Path $exe) { [void](Run-Limited $exe @('stop') 15) }
     $t0 = Get-Date
     while (((Get-Date) - $t0).TotalSeconds -lt 15) {
         if (@(Get-Process -Name grayling -ErrorAction SilentlyContinue).Count -eq 0) { return $true }
         Start-Sleep -Milliseconds 300
     }
     return $false
+}
+
+# Runs a program and waits for it at most $sec seconds (a second start of the app asks the first for its window and ends; with none running it
+# would be the first, and never end): then it is killed. True when it ended by itself.
+function Run-Limited([string]$exe, [string[]]$arguments, [int]$sec = 15) {
+    $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -WindowStyle Hidden
+    if ($p.WaitForExit($sec * 1000)) { return $true }
+    try { Stop-Process -Id $p.Id -Force } catch { }
+    return $false
+}
+
+# What is running and what the app and the host wrote: for a failure that explains itself.
+function Dump-Diag([string]$why) {
+    Say ("diagnostics ($why): processes: " + ((Get-Process -Name grayling, grayling-desktop, msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Id) $($_.Path)" }) -join ' | '))
+    foreach ($f in @('app.log', 'host.log')) {
+        $path = Join-Path $dataDir $f
+        if (Test-Path $path) { Say ("$f (last lines): " + ((Get-Content $path -Tail 8 -ErrorAction SilentlyContinue) -join ' // ')) } else { Say "${f}: not there" }
+    }
+    Say ("data folder: " + ((Get-ChildItem $dataDir -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '))
 }
 
 function Hosts { return @(Get-Process -Name grayling -ErrorAction SilentlyContinue) }
@@ -297,7 +316,9 @@ try {
     if ($ws.Count -gt 0) { Shot-Window $ws[0] 'welcome-window' } else { Shot 'welcome-window-none' }
     Check 'the welcome window is in WebView2' (@(App-Procs | Where-Object { $_.ProcessName -eq 'msedgewebview2' }).Count -ge 1) 'no msedgewebview2 process of the app'
     Tray-Menu-Shot 'tray-menu-welcome'
-    Check 'the app quits (no process of the app or its web view is left)' (Quit-App) 'still running'
+    $quit = Quit-App
+    Check 'the app quits (no process of the app or its web view is left)' $quit 'still running'
+    if (-not $quit) { Dump-Diag 'the app did not quit' }
     [void](Stop-Host)
 
     } catch { Fail 'section: the welcome window (not welcomed yet)' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
@@ -306,7 +327,9 @@ try {
     Say 'the app, welcomed'
     Write-Settings '{"welcomed":true}'
     Start-App '--hidden'
-    Check 'the engine host is started by the app and connects' (Wait-Host 90) ("the host does not list the client desktop: " + (Host-Status))
+    $hostUp = Wait-Host 90
+    Check 'the engine host is started by the app and connects' $hostUp ("the host does not list the client desktop: " + (Host-Status))
+    if (-not $hostUp) { Dump-Diag 'the host did not connect' }
     $s = Host-Status
     Check 'the host runs with the fake brain' ($s -match 'GRAYLING_FAKE|no language model|off') $s
     Start-Sleep -Seconds 3
@@ -463,7 +486,7 @@ try {
     try {
     # ================= the settings window =================
     Say 'settings'
-    & $app --settings general 2>&1 | Out-Null
+    [void](Run-Limited $app @('--settings', 'general') 15)
     $t0 = Get-Date; $ws = @()
     while (((Get-Date) - $t0).TotalSeconds -lt (20 * $Patience) -and $ws.Count -eq 0) { Start-Sleep -Milliseconds 500; $ws = @(App-Windows) }
     Check 'the settings window opens (in WebView2)' ($ws.Count -ge 1) 'no window of the app'
@@ -473,7 +496,7 @@ try {
     $pw = @(App-Procs)
     Number ("memory with the settings window open, private bytes: " + (Private-MB $pw) + " MB in " + $pw.Count + " processes (" + (($pw | Group-Object ProcessName | ForEach-Object { $_.Name + ' x' + $_.Count + ' ' + (Private-MB @($_.Group)) + ' MB' }) -join ', ') + ")")
     Tray-Menu-Shot 'tray-menu'
-    & $app --settings programs 2>&1 | Out-Null
+    [void](Run-Limited $app @('--settings', 'programs') 15)
     Start-Sleep -Seconds 2
     $ws = @(App-Windows)
     if ($ws.Count -gt 0) { Shot-Window $ws[0] 'settings-window-programs' }
