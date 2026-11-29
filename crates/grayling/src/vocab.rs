@@ -3,6 +3,8 @@
 //! The small model's ids are six specials, then every Qwen3.5 id shifted by six (a "full" vocabulary: nothing is out of
 //! vocabulary). Both models read the same Qwen3.5 token ids; only the small model's input is shifted and framed by the specials.
 
+use std::sync::Arc;
+
 use crate::api::Surface;
 use crate::rows::Row;
 use crate::text::{is_space, rstrip};
@@ -124,13 +126,14 @@ pub fn split_typed(text: &str) -> (&str, &str) {
 pub fn spread(logp: &[f32], eos: Option<u32>) -> (Row, f64) {
     let at = |i: u32| logp.get(i as usize).map_or(0.0, |v| v.exp());
     let unk = at(UNK) as f64;
-    let mut out: Vec<f32> = logp.iter().skip(NSPEC as usize).map(|v| v.exp()).collect();
+    // the exponentials of a row of 248,320 entries are made by the vector kernel, straight into the shared slice
+    let mut out = crate::simd::exp_shared(logp.get(NSPEC as usize..).unwrap_or(&[]));
     if let Some(e) = eos
-        && let Some(slot) = out.get_mut(e as usize)
+        && let Some(slot) = Arc::get_mut(&mut out).and_then(|o| o.get_mut(e as usize))
     {
         *slot = at(EOS);
     }
-    (out.into(), unk)
+    (out, unk)
 }
 
 #[cfg(test)]

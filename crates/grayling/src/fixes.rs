@@ -2131,9 +2131,31 @@ mod tests {
         }
     }
 
-    /// The small model's rows after a context, made peaked by `sharp`, as `RowsOf` of tools/golden/make.py.
-    fn tiny_rows(_context: &[u32], _sharp: f32) -> Box<dyn Rows> {
-        todo!("needs slm.rs and vocab.rs: the small model's rows over the tiny release (SlmRunner, spread)")
+    /// The small model's rows after a context, made peaked by `sharp`, as `RowsOf` of tools/golden/make.py: the tiny release's model, the
+    /// log-probabilities times `sharp` and normalised again, spread over the language model's ids with end-of-text at id 0.
+    fn tiny_rows(context: &[u32], sharp: f32) -> Box<dyn Rows> {
+        use crate::slm::{Slm, SlmRunner, log_softmax};
+        use std::collections::HashMap;
+        let dir = format!("{}/tests/golden/tiny", env!("CARGO_MANIFEST_DIR"));
+        let cfg = crate::config::SlmConfig::from_release_json(&std::fs::read_to_string(format!("{dir}/config.json")).unwrap()).unwrap();
+        let model = Arc::new(Slm::load(&cfg, std::path::Path::new(&format!("{dir}/model.safetensors")), 1).unwrap());
+        let mut runner = SlmRunner::new(model);
+        let mut ids = vec![crate::vocab::BOS, crate::vocab::DOC];
+        ids.extend(crate::vocab::to_slm(context));
+        runner.prepare(&ids).unwrap();
+        let mut seen: HashMap<Vec<u32>, Row> = HashMap::new();
+        Box::new(move |path: &[u32]| -> Result<Row> {
+            if let Some(r) = seen.get(path) {
+                return Ok(r.clone());
+            }
+            let sp: Vec<u32> = path.iter().map(|x| x + crate::vocab::NSPEC).collect();
+            let lp = runner.logprobs(&sp)?;
+            let mut lp: Vec<f32> = lp.iter().map(|&x| x * sharp).map(|x| if x.is_finite() { x } else { f32::NEG_INFINITY }).collect();
+            log_softmax(&mut lp);
+            let row = crate::vocab::spread(&lp, Some(0)).0;
+            seen.insert(path.to_vec(), row.clone());
+            Ok(row)
+        })
     }
 
     /// The fake large model of make.py: after any path its chances are the top list of fake-llm.json for the last token (mod the vocabulary),
@@ -2164,9 +2186,8 @@ mod tests {
     }
 
     /// Every check of fixes.json: the fix, its confidence and the numbers on the way (the trace) against the Python engine's. It needs the small
-    /// model's rows over the tiny release, so it waits for slm.rs.
+    /// model's rows over the tiny release.
     #[test]
-    #[ignore = "needs the small model: enabled when the branches are merged"]
     fn golden_checks_against_the_python_engine() {
         let g = golden("fixes.json");
         let tokb = golden("tokbytes.json");
@@ -2234,8 +2255,11 @@ mod tests {
             assert_eq!(tr.get("word").and_then(|x| x.as_str()), trace.word.as_deref(), "{label}: word");
             match (tr.get("x"), &trace.x) {
                 (Some(want), Some(x)) => {
+                    // log-odds and their differences (`small_odds` is one): the small model's own noise in single precision is a few
+                    // millionths, which a difference of two numbers near 2 shows as 1e-4 of itself; so an absolute bound as well
                     for (a, b) in x.iter().zip(want.as_array().unwrap()) {
-                        assert!(close(*a, b.as_f64().unwrap()), "{label}: x {x:?} against {want}");
+                        let b = b.as_f64().unwrap();
+                        assert!(close(*a, b) || (a - b).abs() <= 1e-4, "{label}: x {x:?} against {want}");
                     }
                 }
                 (None, None) => {}

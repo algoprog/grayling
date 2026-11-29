@@ -167,6 +167,71 @@ versioned! {
 }
 
 versioned! {
+    /// The place of the first entry equal to `v`.
+    pub fn first_eq(x: &[f32], v: f32) -> Option<usize> {
+        let c = x.chunks_exact(32);
+        let r = c.remainder();
+        let mut at = 0;
+        for ch in c {
+            // one answer for the whole chunk, which the compiler makes a vector comparison
+            if ch.iter().fold(false, |any, &e| any | (e == v)) {
+                return ch.iter().position(|&e| e == v).map(|i| at + i);
+            }
+            at += 32;
+        }
+        r.iter().position(|&e| e == v).map(|i| at + i)
+    }
+}
+
+versioned! {
+    /// `(-sum(p ln p) over the entries that are normal numbers above 0, in double precision; the largest entry)`: the entropy and the
+    /// largest chance of a distribution. The logarithms are single precision (about one part in 10^7 each); an entry that is not a
+    /// normal number (it is below 1.2e-38) adds less than 1e-36 and is left out. Worked in blocks so that each loop is a simple one
+    /// the compiler turns into vector code: the terms in single precision, then their sum in double precision.
+    pub fn entropy_max(p: &[f32]) -> (f64, f32) {
+        let mut acc = [0f64; 8];
+        let mut best = [0f32; 8];
+        let mut term = [0f32; 256];
+        let mut h_rest = 0f64;
+        for block in p.chunks(256) {
+            let t = &mut term[..block.len()];
+            for (o, &x) in t.iter_mut().zip(block) {
+                *o = if x >= f32::MIN_POSITIVE { x * ln1(x) } else { 0.0 };
+            }
+            let c = t.chunks_exact(8);
+            let rest = c.remainder();
+            for o in c {
+                for i in 0..8 {
+                    acc[i] -= o[i] as f64;
+                }
+            }
+            for &v in rest {
+                h_rest -= v as f64;
+            }
+            let c = block.chunks_exact(8);
+            let rest = c.remainder();
+            for ch in c {
+                for i in 0..8 {
+                    best[i] = if ch[i] > best[i] { ch[i] } else { best[i] };
+                }
+            }
+            for &x in rest {
+                if x > best[0] {
+                    best[0] = x;
+                }
+            }
+        }
+        let mut m = 0f32;
+        for &b in &best {
+            if b > m {
+                m = b;
+            }
+        }
+        (h_rest + ((acc[0] + acc[4]) + (acc[1] + acc[5])) + ((acc[2] + acc[6]) + (acc[3] + acc[7])), m)
+    }
+}
+
+versioned! {
     /// The sum of an `f32` slice, accumulated in `f64`.
     pub fn sum_f64(x: &[f32]) -> f64 {
         let mut acc = [0f64; 8];
@@ -288,6 +353,42 @@ fn exp1(x: f32) -> f32 {
     if x < EXP_LOW { 0.0 } else { v }
 }
 
+/// Cephes' logf for a normal number above 0: x = m 2^e with m in [sqrt(1/2), sqrt(2)), ln(1 + (m - 1)) by a degree-8 polynomial.
+#[inline(always)]
+fn ln1(x: f32) -> f32 {
+    const SQRT_HALF: f32 = 0.707_106_77;
+    const LN2_HI_L: f32 = 0.693_359_4;
+    const LN2_LO_L: f32 = -2.121_944_4e-4;
+    const P: [f32; 9] = [
+        7.037_683_6e-2,
+        -1.151_461e-1,
+        1.167_699_9e-1,
+        -1.242_014_1e-1,
+        1.424_932_3e-1,
+        -1.666_805_8e-1,
+        2.000_071_4e-1,
+        -2.499_999_4e-1,
+        3.333_333e-1,
+    ];
+    let bits = x.to_bits();
+    let mut e = ((bits >> 23) & 0xff) as i32 - 126;
+    let m = f32::from_bits((bits & 0x807f_ffff) | 0x3f00_0000); // x = m 2^e with m in [1/2, 1)
+    let small = m < SQRT_HALF;
+    let m = if small { m + m } else { m };
+    e -= small as i32;
+    let m = m - 1.0;
+    let z = m * m;
+    let mut y = P[0];
+    for p in &P[1..] {
+        y = y * m + p;
+    }
+    y = y * m * z;
+    let fe = e as f32;
+    y += fe * LN2_LO_L;
+    y -= 0.5 * z;
+    m + y + fe * LN2_HI_L
+}
+
 /// # Safety
 /// `x` and `out` must be valid for `n` values (they may be the same place).
 unsafe fn exp_plain(x: *const f32, out: *mut f32, n: usize) {
@@ -403,6 +504,17 @@ unsafe fn exp_raw(isa: Isa, x: *const f32, out: *mut f32, n: usize) {
 pub fn exp_in_place(x: &mut [f32]) {
     // SAFETY: valid for its length; in place is allowed
     unsafe { exp_raw(isa(), x.as_ptr(), x.as_mut_ptr(), x.len()) }
+}
+
+/// `e^x` of each element as a new shared slice, written once into its final place (a `Vec` turned into an `Arc` is copied).
+pub fn exp_shared(x: &[f32]) -> std::sync::Arc<[f32]> {
+    let mut shared = std::sync::Arc::<[f32]>::new_uninit_slice(x.len());
+    let out = std::sync::Arc::get_mut(&mut shared).expect("a new Arc is not shared");
+    // SAFETY: `x` and `out` are both `x.len()` long, and `exp_raw` writes every one of the values before they are read as initialised
+    unsafe {
+        exp_raw(isa(), x.as_ptr(), out.as_mut_ptr().cast::<f32>(), x.len());
+        shared.assume_init()
+    }
 }
 
 /// `sum(e^(x - shift))` in double precision, without keeping the exponentials.
@@ -1369,6 +1481,58 @@ mod tests {
             }
         }
         c
+    }
+
+    #[test]
+    fn entropy_and_largest_chance_match_the_double_precision_sum() {
+        for n in [0usize, 1, 7, 8, 9, 255, 256, 257, 1000, 4099] {
+            let raw = rnd(n, n as u64 + 3);
+            let mut p: Vec<f32> = raw.iter().map(|x| (x * 9.0).exp()).collect();
+            let total: f32 = p.iter().sum::<f32>().max(1e-30);
+            p.iter_mut().for_each(|x| *x /= total);
+            if n > 10 {
+                p[3] = 0.0;
+                p[n - 2] = 1e-39; // not a normal number: left out
+                p[n / 2] = 3e-38;
+            }
+            let want: f64 = p.iter().filter(|&&x| x >= f32::MIN_POSITIVE).map(|&x| -(x as f64) * (x as f64).ln()).sum();
+            let (h, m) = entropy_max(&p);
+            assert!((h - want).abs() <= 1e-6 * want.abs().max(1e-3), "n {n}: {h} against {want}");
+            assert_eq!(m, p.iter().copied().fold(0.0, f32::max), "n {n}");
+        }
+    }
+
+    #[test]
+    fn the_logarithm_is_close_over_the_normal_numbers() {
+        let mut x = f32::MIN_POSITIVE;
+        while x < 1e30 {
+            let (got, want) = (ln1(x) as f64, (x as f64).ln());
+            assert!((got - want).abs() <= 2e-7 * want.abs().max(1.0), "{x}: {got} against {want}");
+            x *= 1.37;
+        }
+        for x in [0.5f32, 0.7070, 0.7075, 1.0, 1.0001, 2.0, 0.999_999] {
+            assert!((ln1(x) as f64 - (x as f64).ln()).abs() <= 2e-7, "{x}");
+        }
+    }
+
+    #[test]
+    fn exponentials_into_a_shared_slice_and_the_first_of_equal_values() {
+        let x = rnd(1003, 5).iter().map(|v| v * 40.0).collect::<Vec<f32>>();
+        let shared = exp_shared(&x);
+        let mut want = vec![0f32; x.len()];
+        exp_slice(&x, &mut want);
+        assert_eq!(&shared[..], &want[..]);
+        assert!(exp_shared(&[]).is_empty());
+        let mut v = vec![0.25f32; 100];
+        assert_eq!(first_eq(&v, 0.25), Some(0));
+        v[0] = f32::NEG_INFINITY;
+        assert_eq!(first_eq(&v, 0.25), Some(1));
+        assert_eq!(first_eq(&v, 0.5), None);
+        v[77] = 0.5;
+        v[90] = 0.5;
+        assert_eq!(first_eq(&v, 0.5), Some(77));
+        assert_eq!(first_eq(&[], 0.5), None);
+        assert_eq!(first_eq(&[0.5; 3], 0.5), Some(0));
     }
 
     #[test]

@@ -16,19 +16,11 @@ const LOGIT_LIMIT: f64 = 30.0;
 /// The gate reads these seven features, in this order (the research's names).
 pub const FEATURES: [&str; 7] = ["llm_entropy", "llm_maxp", "slm_entropy", "slm_maxp", "slm_unk", "log1p_pos", "word_start"];
 
-/// Entropy (nats) and the largest probability of a probability vector. Entries that are zero add nothing.
+/// Entropy (nats) and the largest probability of a probability vector. Entries that are zero add nothing. The vector kernel takes the
+/// logarithms in single precision: the entropy is right to about 2e-7 of itself (the gate's weight to under 1e-6), and about four
+/// times quicker than the double-precision logarithms of the research's code.
 fn entropy_maxp(p: &[f32]) -> (f64, f64) {
-    let mut h = 0.0f64;
-    let mut m = 0.0f32;
-    for &x in p {
-        if x > 0.0 {
-            let v = x as f64;
-            h -= v * v.ln();
-        }
-        if x > m {
-            m = x;
-        }
-    }
+    let (h, m) = crate::simd::entropy_max(p);
     (h, m as f64)
 }
 
@@ -172,7 +164,7 @@ mod tests {
     #[test]
     fn entropy_and_max_probability() {
         let (e, m) = entropy_maxp(&[0.5, 0.25, 0.25, 0.0]);
-        assert!((e - -(0.5 * 0.5f64.ln() + 2.0 * 0.25 * 0.25f64.ln())).abs() < 1e-12);
+        assert!((e - -(0.5 * 0.5f64.ln() + 2.0 * 0.25 * 0.25f64.ln())).abs() < 1e-6, "single-precision logarithms: {e}");
         assert_eq!(m, 0.5);
     }
 
@@ -182,7 +174,7 @@ mod tests {
         let b = [0.25; 4];
         let f = gate_features(&a, &b, 0.02, 4, 1.0);
         assert!((f[1] - 0.7f32 as f64).abs() < 1e-7);
-        assert!((f[2] - 4f64.ln()).abs() < 1e-12);
+        assert!((f[2] - 4f64.ln()).abs() < 1e-6);
         assert!((f[3] - 0.25).abs() < 1e-12);
         assert_eq!(f[4], 0.02);
         assert!((f[5] - 5f64.ln()).abs() < 1e-12);

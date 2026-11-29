@@ -26,13 +26,26 @@ pub fn sum_at(row: &[f32], ids: &[u32]) -> f64 {
     ids.iter().map(|&i| row[i as usize] as f64).sum()
 }
 
-/// The first entry with the largest value (as NumPy's argmax).
+/// The first entry with the largest value (as NumPy's argmax; a NaN is skipped, and a row with no number in it gives 0).
 pub fn argmax(row: &[f32]) -> usize {
-    let mut best = 0;
-    for (i, &v) in row.iter().enumerate() {
-        if v > row[best] {
-            best = i;
-        }
+    crate::simd::first_eq(row, crate::simd::max(row)).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn argmax_is_the_first_of_the_largest() {
+        assert_eq!(argmax(&[0.1, 0.5, 0.2, 0.5, 0.0]), 1);
+        assert_eq!(argmax(&[0.5]), 0);
+        assert_eq!(argmax(&[]), 0);
+        assert_eq!(argmax(&[f32::NEG_INFINITY; 5]), 0);
+        let mut long = vec![0.0f32; 1000];
+        long[777] = 0.3;
+        long[900] = 0.3;
+        assert_eq!(argmax(&long), 777);
+        long[40] = f32::NAN;
+        assert_eq!(argmax(&long), 777, "a NaN is skipped");
     }
-    best
 }
