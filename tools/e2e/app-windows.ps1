@@ -458,6 +458,9 @@ try {
     # ================= Edge and Chrome =================
     $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
     $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    # Edge has text prediction of its own, so Grayling leaves it alone by default (policy.rs, OwnSuggestions): here the person lets it in (`let_in`).
+    Write-Settings '{"welcomed":true,"let_in":["msedge"]}'
+    Start-Sleep -Milliseconds 2500
     foreach ($b in @(@('edge', $edge), @('chrome', $chrome))) {
         $label = $b[0]; $exe = $b[1]
         Say $label
@@ -490,6 +493,8 @@ try {
         Start-Sleep -Milliseconds 800
     }
 
+    Write-Settings '{"welcomed":true}'
+    Start-Sleep -Milliseconds 1500
     } catch { Fail 'section: Edge and Chrome' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
     try {
     # ================= the settings window =================
