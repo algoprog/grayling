@@ -209,6 +209,64 @@ overlay_windows() {
 }
 
 
+# The keyboard input source, through the harness (Text Input Sources): input_source get|list|select|enable [ID] prints one JSON line.
+input_source() {
+  with_timeout 25 "$HARNESS" --input-source "$1" ${2:+--input-source-id "$2"} 2>/dev/null
+}
+# "ka" as key codes (k, a), so that an input method gets them as key presses. (On the runners the Japanese input method does not compose
+# what is typed to it: the document read "ka" with System Events' `keystroke` and with key codes alike.)
+ime_ka() {
+  osa -e 'tell application "System Events"' -e 'key code 40' -e 'delay 0.15' -e 'key code 0' -e 'end tell' >/dev/null
+}
+# The marked text a program publishes: the lengths of AXTextInputMarkedRange in the reads since MARK ("-1": no value), and whether the loop
+# took the box as composing.
+marked_seen() { # MARK
+  since "$1" | jq -r 'select(.kind=="read" and .path!="failed") | "marked=\(.marked) composing=\(.composing)"' | sort | uniq -c | tr '\n' ' '
+}
+# A pending dead key (U.S. International: the acute accent, before the letter that takes it) is marked text in the box, as an input method's
+# composition is: what the program publishes for it is measured and said. The key is finished with a letter; the source goes back.
+ime_measure() { # LABEL
+  [ -n "${USINT:-}" ] || return 0
+  input_source select "$USINT" >/dev/null
+  sleep 1.5
+  local m
+  m=$(mark)
+  osa -e 'tell application "System Events" to keystroke "'"'"'"' >/dev/null
+  sleep 2.5
+  say "$1, a pending dead key: $(marked_seen "$m")"
+  osa -e 'tell application "System Events" to keystroke "e"' >/dev/null
+  sleep 1
+  say "$1, after the letter: $(marked_seen "$m" | head -c 300)"
+  # And a key held: the accent menu of a web box (a window of the browser at the dock level, as in TextEdit?).
+  m=$(mark)
+  local h
+  h="$(hold_key 34 2.5)"
+  say "$1, a key held 2.5 s: windows at the dock level (not the Dock's): $(echo "$h" | jq -c '[.[]? | select(.[1]==20 and .[0]!="Dock")]' 2>/dev/null); reads that saw an accent menu: $(count_since "$m" '.kind=="read" and .accent_menu==true')"
+  press 53
+  sleep 0.5
+  input_source select "${ORIG_SOURCE:-com.apple.keylayout.US}" >/dev/null
+  sleep 2
+}
+
+# windows_now: the windows on the screen as [[owner, layer, width, height]…].
+windows_now() {
+  osa -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.import('Foundation');
+    var l = ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0)));
+    JSON.stringify(l.map(function(w){return [w.kCGWindowOwnerName, w.kCGWindowLayer, Math.round(w.kCGWindowBounds.Width), Math.round(w.kCGWindowBounds.Height)];}))"
+}
+# hold_key KEYCODE SECONDS: a key held down with auto-repeat (as the keyboard sends it; press-and-hold shows the accent menu), then let go.
+# Prints the windows on the screen at the end of the hold as [[owner, layer, width, height]…].
+hold_key() {
+  with_timeout 30 osascript -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.import('Foundation');
+    function ev(down, rep) { var e = \$.CGEventCreateKeyboardEvent(null, $1, down); if (rep) \$.CGEventSetIntegerValueField(e, 8, 1); \$.CGEventPost(0, e); }
+    ev(true, false);
+    var t0 = Date.now();
+    while (Date.now() - t0 < $2 * 1000) { \$.NSThread.sleepForTimeInterval(0.04); ev(true, true); }
+    var l = ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0)));
+    var out = JSON.stringify(l.map(function(w){return [w.kCGWindowOwnerName, w.kCGWindowLayer, Math.round(w.kCGWindowBounds.Width), Math.round(w.kCGWindowBounds.Height)];}));
+    ev(false, false); out" 2>&1
+}
+
 # What the person's programs must not do to the test: correction, completion, quotes (TextEdit, the system, web content).
 prepare_defaults() {
 defaults write com.apple.TextEdit RichText -int 0

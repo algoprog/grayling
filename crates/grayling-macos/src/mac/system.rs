@@ -8,6 +8,7 @@
 use super::announce;
 use super::ax;
 use super::hotkeys;
+use super::input_source;
 use super::main_thread::MainThread;
 use super::overlay::{self, ChipDraw, DrawSpec, GreyDraw};
 use super::post::Typist;
@@ -315,6 +316,7 @@ impl System for MacSystem {
         // running yet) the observers are still made when it gets to them, and the first activation tells the worker.
         let info = MainThread::run(Duration::from_secs(1), move |mtm| {
             announce::look(mtm);
+            input_source::observe(mtm);
             observe_workspace(slot, current, ev)
         });
         report::emit_with(|| {
@@ -476,6 +478,7 @@ impl System for MacSystem {
             hotkeys::release_all();
             overlay::close();
             unobserve_workspace();
+            input_source::unobserve();
         });
     }
 }

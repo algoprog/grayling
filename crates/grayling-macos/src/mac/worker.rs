@@ -10,6 +10,8 @@
 
 use super::ax::{self, AxError, Element, Observer, Value, names};
 use super::hotkeys;
+use super::input_source;
+use super::popup;
 use super::post::Typist;
 use super::reader::{self, Path};
 use super::report::{self, Report};
@@ -345,6 +347,10 @@ struct Core {
     active_since: Instant,
     /// The programs whose accessibility switch we put on (and take off again), with the last moment each was the active program.
     switched: HashMap<i32, Instant>,
+    /// Programs in which `AXTextInputMarkedRange` has been seen with a length (so that none there means that nothing is being composed).
+    marked_seen: HashSet<i32>,
+    /// When the window list was last looked at for the accent menu, for which program, and what it showed (kept for a moment: a read follows every key).
+    menu_seen: Option<(Instant, i32, bool)>,
     /// The active program is a Chromium browser or an Electron program (it has a switch).
     has_switch: bool,
 }
@@ -376,6 +382,8 @@ impl Core {
             loop_wants: true,
             active_since: Instant::now(),
             switched: HashMap::new(),
+            marked_seen: HashSet::new(),
+            menu_seen: None,
             has_switch: false,
         }
     }
@@ -833,6 +841,18 @@ impl Core {
         if !matches!(f.kind, BoxKind::Text { .. }) {
             return;
         }
+        // The accent menu opens a moment after a key goes down and the box tells nothing of it: the window list is looked at here, and a
+        // difference is a change (the loop reads again, and hides what shows, or shows again when the menu is gone).
+        let pid = self.info.pid;
+        let open = popup::accent_menu_open(pid);
+        let was = self.menu_seen.is_some_and(|(_, p, v)| p == pid && v);
+        self.menu_seen = Some((Instant::now(), pid, open));
+        if open != was {
+            report::emit_with(|| Report::new("poll_change").flag("accent_menu", open));
+            self.send(Event::Changed, 0);
+            return;
+        }
+        let Some(f) = &self.focus else { return };
         let sig = signature(&f.el);
         if sig.is_some() && sig != f.sig {
             let first = f.sig.is_none();
@@ -918,7 +938,29 @@ impl Core {
         let own_suggestions = logic::own_suggestions(&f.probe);
         b.own_suggestions = own_suggestions;
         b.bounds = multi.get(3).and_then(|v| v.as_deref().and_then(ax::as_rect)).map(ax::rect_of).filter(|r| r.w > 0.0 && r.h > 0.0);
-        b.composing = multi.get(2).and_then(|v| v.as_deref().and_then(ax::as_range)).is_some_and(|r| r.length > 0);
+        // Composing: marked text in the box, or an input method that composes is the input source (the box cannot be trusted to say, except
+        // in a program where it has been seen to publish marked text: there none means that nothing is being composed).
+        let marked_len = multi.get(2).and_then(|v| v.as_deref().and_then(ax::as_range)).map(|r| r.length.max(0) as usize);
+        if marked_len.is_some_and(|n| n > 0) {
+            self.marked_seen.insert(info.pid);
+        }
+        let marked_real = self.marked_seen.contains(&info.pid);
+        let method = input_source::method_composes();
+        // The accent menu of press-and-hold owns Esc, Tab and the arrows while it is open (looked at only when nothing else says composing, and
+        // not more than ten times a second).
+        let mut menu = false;
+        b.composing = logic::composing(marked_len, method, marked_real);
+        if !b.composing {
+            menu = match self.menu_seen {
+                Some((at, pid, v)) if pid == info.pid && at.elapsed() < Duration::from_millis(100) => v,
+                _ => {
+                    let v = popup::accent_menu_open(info.pid);
+                    self.menu_seen = Some((Instant::now(), info.pid, v));
+                    v
+                }
+            };
+            b.composing = menu;
+        }
         let (caret, caret_path) = reader::caret_rect(&el, &text, b.bounds.as_ref());
         b.caret = caret;
         b.font = reader::font_at(&el, &text);
@@ -948,6 +990,9 @@ impl Core {
                 .flag("altered", text.map.altered)
                 .flag("own_suggestions", own_suggestions)
                 .flag("composing", b.composing)
+                .int("marked", marked_len.map_or(-1, |n| n as i64))
+                .flag("method_composes", method)
+                .flag("accent_menu", menu)
                 .flag("editable", b.editable)
                 .int("classes", b.classes.len() as i64)
                 .flag("font", b.font.is_some())

@@ -489,6 +489,26 @@ mod real {
             dump_ax(pid);
             return;
         }
+        // `--input-source get|list|select ID|enable ID`: the keyboard input source (crate::input_source), as JSON. `enable` enables the source
+        // first and then selects it.
+        if let Some(what) = arg("--input-source") {
+            use grayling_macos::input_source;
+            let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+            let id = arg("--input-source-id").unwrap_or_default();
+            let done = match what.as_str() {
+                "select" | "enable" => Some(
+                    input_source::select(mtm, &id, what == "enable").map(|(en, se)| json!({ "enable_status": en, "select_status": se })),
+                ),
+                _ => None,
+            };
+            // The input source takes a moment to change: look again after a short wait.
+            std::thread::sleep(Duration::from_millis(if done.is_some() { 800 } else { 0 }));
+            let now = input_source::current(mtm).map(|s| json!({ "id": s.id, "kind": s.kind.name(), "ascii": s.ascii, "composes": grayling_macos::logic::source_composes(s.kind, s.ascii) }));
+            let list =
+                (what == "list").then(|| input_source::installed(mtm).iter().map(|(i, k, a)| json!([i, k.name(), a])).collect::<Vec<_>>());
+            out(json!({ "kind": "input_source", "current": now, "result": done, "installed": list }));
+            return;
+        }
         // `--predictions get|on|off`: macOS's own inline predictions (crate::predictions), as JSON.
         if let Some(what) = arg("--predictions") {
             use grayling_macos::predictions;

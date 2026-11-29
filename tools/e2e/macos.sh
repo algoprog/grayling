@@ -370,6 +370,163 @@ defaults delete com.apple.universalaccess voiceOverOnOffKey >/dev/null 2>&1
 # The sign is looked at once a second and the loop asks every 2 s: wait until the app saw it go, and a little more.
 wait_for "$M" '.kind=="voice_over" and .running==false' 8 >/dev/null 2>&1
 sleep 4
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# An input method that composes (Japanese, Chinese, Korean) is the input source: nothing may show, no key may be held and Tab stays the input
+# method's. Its Roman mode, a plain layout and a layout with dead keys leave everything as it is.
+say "== input methods (TextEdit)"
+IMEJ="$(input_source list)"
+ORIG_SOURCE="$(echo "$IMEJ" | jq -r '.current.id // empty')"
+say "the input source now: $(echo "$IMEJ" | jq -c '.current')"
+say "installed input sources of interest: $(echo "$IMEJ" | jq -c '[.installed[]? | select(.[0] | test("Kotoeri|SCIM|Korean|Hangul|Pinyin|USInternational|keylayout[.]US$"))]' | head -c 1800)"
+KOTOERI=com.apple.inputmethod.Kotoeri.RomajiTyping
+HIRA="$(echo "$IMEJ" | jq -r '[.installed[]? | .[0] | select(test("Kotoeri[.]RomajiTyping[.]Japanese$"))][0] // empty')"
+ROMAN="$(echo "$IMEJ" | jq -r '[.installed[]? | .[0] | select(test("Kotoeri[.]RomajiTyping[.]Roman$"))][0] // empty')"
+USINT="$(echo "$IMEJ" | jq -r '[.installed[]? | .[0] | select(test("USInternational-PC$"))][0] // empty')"
+[ -n "$ORIG_SOURCE" ] || ORIG_SOURCE=com.apple.keylayout.US
+say "Hiragana mode: ${HIRA:-none}; Roman mode: ${ROMAN:-none}; U.S. International: ${USINT:-none}; the source to go back to: $ORIG_SOURCE"
+text_fresh() { # an empty document with TextEdit in front
+  osa -e 'tell application "TextEdit"' -e 'activate' -e 'if (count of documents) = 0 then make new document' -e 'set text of front document to ""' -e 'end tell' >/dev/null
+  sleep 1.5
+}
+if [ -n "$HIRA" ]; then
+  text_fresh
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
+    ok "input methods: with the plain layout grey text shows (the starting point)"
+    M=$(mark)
+    R="$(input_source enable "$KOTOERI")"; say "enable the Japanese input method: $(echo "$R" | jq -c '[.result, .current]')"
+    R="$(input_source select "$HIRA")"; say "select Hiragana: $(echo "$R" | jq -c '[.result, .current]')"
+    if echo "$R" | jq -e '.current.composes==true' >/dev/null 2>&1; then
+      ok "Hiragana is the input source (kind $(echo "$R" | jq -r .current.kind), not ASCII-capable)"
+      if wait_for "$M" '.kind=="input_source" and .composes==true' 5; then ok "the app saw the input source change (the notification)"; else fail "the app did not see the input source change" "$(since "$M" | jq -c 'select(.kind=="input_source")' | tail -n 2)"; fi
+      if wait_for "$M" '.kind=="tap_show" and .yes==false' 5; then ok "the grey text went away when the composing input method was selected"; else fail "the grey text stayed after Hiragana was selected" "$(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"; fi
+      sleep 1.5
+      LASTARM="$(jq -c 'select(.kind=="tap_arm")' "$LOG" | tail -n 1)"
+      if echo "$LASTARM" | jq -e '.keys|length==0' >/dev/null 2>&1; then ok "no key is held while a composing input method is selected"; else fail "keys are held with Hiragana selected" "$LASTARM"; fi
+      say "reads with Hiragana: $(marked_seen "$M")"
+      M=$(mark)
+      press 48
+      sleep 1
+      if [ "$(count_since "$M" '.kind=="hotkey"')" = "0" ]; then ok "Tab with Hiragana selected is not taken (no hotkey fired)"; else fail "a hotkey fired with Hiragana selected"; fi
+      GOT="$(doc)"
+      if echo "$GOT" | grep -q "questions"; then fail "Tab put a suggestion in with Hiragana selected: '$GOT'"; else ok "and the document has no completion"; fi
+      # Typing with the input method: the box holds marked text (kana). Nothing may show; what the program publishes is measured.
+      text_fresh
+      M=$(mark)
+      ime_ka
+      sleep 2.5
+      say "TextEdit, Hiragana, after 'ka': $(marked_seen "$M"); the document reads '$(doc)'"
+      pic textedit-hiragana
+      if [ "$(count_since "$M" '.kind=="tap_show" and .yes==true')" = "0" ]; then ok "nothing showed while typing with Hiragana"; else fail "something showed while typing with Hiragana"; fi
+      press 36
+      sleep 0.5
+      # Its Roman mode is ASCII-capable: it shows again.
+      if [ -n "$ROMAN" ]; then
+        M=$(mark)
+        R="$(input_source enable "$ROMAN")"
+        say "select Roman: $(echo "$R" | jq -c '[.result, .current]')"
+        wait_for "$M" '.kind=="input_source" and .composes==false' 5 >/dev/null
+        text_fresh
+        M=$(mark)
+        type_text "Please let me know if you have any ques"
+        if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then ok "with the Japanese input method's Roman mode grey text shows again"; else fail "nothing showed in the Roman mode" "$(since "$M" | jq -c 'select(.kind=="read")' | tail -n 1)"; fi
+      else
+        say "skipped: no Roman mode of the Japanese input method on this computer"
+      fi
+      M=$(mark)
+      R="$(input_source select "$ORIG_SOURCE")"
+      say "back to $ORIG_SOURCE: $(echo "$R" | jq -c '[.result, .current]')"
+      wait_for "$M" '.kind=="input_source" and .composes==false' 5 >/dev/null
+      text_fresh
+      M=$(mark)
+      type_text "Please let me know if you have any ques"
+      if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then ok "after U.S. is selected again grey text shows"; else fail "nothing showed after the U.S. layout was selected again"; fi
+    else
+      say "skipped: Hiragana could not be made the input source here ($R)"
+    fi
+  else
+    fail "input methods: no grey text to start with"
+  fi
+else
+  say "skipped: this computer has no Japanese input method to select ($(echo "$IMEJ" | jq -c '.installed | length'))"
+fi
+input_source select "$ORIG_SOURCE" >/dev/null
+# A layout with dead keys: ´ then e is é, and the layout does not count as composing.
+if [ -n "$USINT" ]; then
+  R="$(input_source enable "$USINT")"
+  say "U.S. International: $(echo "$R" | jq -c '[.result, .current]')"
+  if echo "$R" | jq -e '.current.kind=="layout"' >/dev/null 2>&1; then
+    text_fresh
+    M=$(mark)
+    type_text "Please let me know if you have any ques"
+    if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then ok "with U.S. International (dead keys) grey text shows"; else fail "nothing showed with U.S. International"; fi
+    if [ "$(count_since "$M" '.kind=="read" and .method_composes==true')" = "0" ]; then ok "a layout with dead keys is not a composing input source"; else fail "the loop took U.S. International as composing"; fi
+    press 53
+    sleep 0.5
+    text_fresh
+    osa -e 'tell application "System Events"' -e 'keystroke "q"' -e 'keystroke "'"'"'"' -e 'delay 0.3' -e 'keystroke "e"' -e 'end tell' >/dev/null
+    sleep 1
+    GOT="$(doc)"
+    if [ "$GOT" = "qé" ]; then ok "the dead key (acute, then e) gave é"; else say "the dead key gave '$GOT' (wanted qé; System Events may not send dead keys as a person's keyboard does)"; fi
+    # The dead key left pending: the box holds the accent as marked text. A suggestion shown meanwhile would take the key that finishes it.
+    text_fresh
+    type_text "Please let me know if you have any ques"
+    wait_for "$(mark)" '.kind=="tap_show" and .yes==true' 1 >/dev/null 2>&1
+    M=$(mark)
+    osa -e 'tell application "System Events" to keystroke "'"'"'"' >/dev/null
+    sleep 2.5
+    say "TextEdit, a pending dead key: $(marked_seen "$M"); the document reads '$(doc)'"
+    pic textedit-dead-key
+    osa -e 'tell application "System Events" to keystroke "e"' >/dev/null
+    sleep 1
+    say "TextEdit, after the letter: the document reads '$(doc)'"
+  else
+    say "skipped: U.S. International could not be made the input source ($R)"
+  fi
+  input_source select "$ORIG_SOURCE" >/dev/null
+fi
+# Press and hold: the accent menu of the key held (i) opens over the text of "quest" + i, which has a rest of the word ("ons") to suggest. The menu is a
+# window of TextEdit at the dock level; Esc, Tab and the arrows are its own while it is open: nothing may show, no key may be held, and neither Esc nor
+# Tab may be taken.
+menu_windows() { # JSON of the windows that the hold printed, those of TextEdit above layer 0 and wider than 150 points
+  jq -c '[.[]? | select(.[0]=="TextEdit" and .[1] > 0 and .[2] > 150)]' 2>/dev/null
+}
+for KEYNAME in Esc Tab; do
+  text_fresh
+  M=$(mark)
+  type_text "Please let me know if you have any quest"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
+    M=$(mark)
+    hold_key 34 3 >"$OUT/hold.txt" &
+    HOLD=$!
+    sleep 2.3
+    pic "textedit-accent-menu-$KEYNAME"
+    wait "$HOLD"
+    sleep 0.5
+    MENU="$(menu_windows <"$OUT/hold.txt")"
+    LASTSHOW="$(since "$M" | jq -c 'select(.kind=="tap_show") | [.yes,.chip]' | tail -n 1)"
+    LASTARM="$(jq -c 'select(.kind=="tap_arm")' "$LOG" | tail -n 1)"
+    say "accent menu ($KEYNAME): menu windows at the end of the hold: $MENU; the last show: ${LASTSHOW:-none}; the document reads '$(doc)'; held keys: $LASTARM; reads with the menu: $(count_since "$M" '.kind=="read" and .accent_menu==true')"
+    if [ "$MENU" = "[]" ] || [ -z "$MENU" ]; then
+      say "skipped: no accent menu was seen on the screen (press-and-hold is off here?)"
+    else
+      if [ "$(count_since "$M" '.kind=="read" and .accent_menu==true')" != "0" ]; then ok "the accent menu ($KEYNAME case) was seen as open"; else fail "the accent menu was not seen" "$MENU"; fi
+      if [ "$LASTSHOW" = "[false,false]" ]; then ok "nothing shows while the accent menu is open"; else fail "grey text shows while the accent menu is open: $LASTSHOW"; fi
+      if echo "$LASTARM" | jq -e '.keys|length==0' >/dev/null 2>&1; then ok "no key is held while the accent menu is open"; else fail "keys are held while the accent menu is open" "$LASTARM"; fi
+    fi
+    M=$(mark)
+    if [ "$KEYNAME" = Esc ]; then press 53; else press 48; fi
+    sleep 1
+    pic "textedit-accent-after-$KEYNAME"
+    say "after $KEYNAME: the windows of TextEdit above layer 0: $(windows_now | menu_windows); the document reads '$(doc)'"
+    if [ "$(count_since "$M" '.kind=="hotkey"')" = "0" ]; then ok "$KEYNAME with the accent menu open was not taken"; else fail "$KEYNAME was taken while the accent menu was open"; fi
+    press 53
+  else
+    say "accent menu ($KEYNAME): no grey text to start with"
+  fi
+done
 osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -405,6 +562,11 @@ else
   fail "no grey text in the Safari textarea" "the page title says: $(title)"
   pic safari-textarea-nothing
 fi
+
+safari_open textarea
+osa -e 'tell application "Safari" to activate' >/dev/null
+sleep 1
+ime_measure Safari
 
 safari_open editable
 M=$(mark)
@@ -499,6 +661,8 @@ if [ -d "$CHROME" ]; then
     fail "no grey text in the Chrome textarea" "the page title says: $(ctitle)"
     pic chrome-textarea-nothing
   fi
+  chrome_ready textarea
+  ime_measure Chrome
   chrome_ready editable || say "note: Chrome never showed the contenteditable as the focus"
   M=$(mark)
   type_text "Please let me know if you have any ques"
@@ -746,7 +910,22 @@ FFEOF
   M2=$(mark)
   ff_open textarea
   type_text "Please let me know if you have any ques"
-  if wait_for "$M2" '.kind=="tap_show" and .yes==true and .grey==true' 8; then say "Firefox: grey text shows"; pic firefox-grey; else say "Firefox: no grey text (focus lines: $(since "$M2" | jq -c 'select(.kind=="focus") | [.role,.subrole,.text_box]' | tail -n 2 | tr '\n' ' '))"; pic firefox-nothing; fi
+  FFGREY=no
+  if wait_for "$M2" '.kind=="tap_show" and .yes==true and .grey==true' 8; then say "Firefox: grey text shows"; FFGREY=yes; pic firefox-grey; else say "Firefox: no grey text (focus lines: $(since "$M2" | jq -c 'select(.kind=="focus") | [.role,.subrole,.text_box]' | tail -n 2 | tr '\n' ' '))"; pic firefox-nothing; fi
+  # A textarea with the id mark of grayling/web (`id="grayling-box-1"`) is left alone: Firefox has no class list, the id is what reaches us.
+  page ffgbid '<textarea id="grayling-box-1" rows="4" autofocus></textarea>' grayling-box-1
+  ff_open ffgbid
+  M2=$(mark)
+  type_text "Please let me know if you have any ques"
+  sleep 4
+  N=$(count_since "$M2" '.kind=="tap_show" and .yes==true')
+  GB=$(count_since "$M2" '.kind=="tap_read" and .grayling_box==true')
+  say "Firefox grayling-box id: suggestions shown $N; read as a grayling-box $GB times; focus $(since "$M2" | jq -c 'select(.kind=="focus" and .text_box!="other") | [.role,.text_box]' | tail -n 1)"
+  if [ "$FFGREY" = "yes" ]; then
+    if [ "$N" = "0" ] && [ "$GB" != "0" ]; then ok "a Firefox textarea with id grayling-box-1 is left alone (the id is read as the mark)"; else fail "Firefox grayling-box id: $N suggestions, $GB reads as a grayling-box"; fi
+  else
+    say "skipped: Firefox shows no grey text even in a plain textarea here, so the id check proves nothing"
+  fi
   kill "$FFPID" 2>/dev/null
   osa -e 'tell application "Firefox" to quit' >/dev/null 2>&1
 else
