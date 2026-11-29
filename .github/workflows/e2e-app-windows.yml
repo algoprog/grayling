@@ -88,8 +88,11 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: |
           New-Item -ItemType Directory -Force -Path ../../../dist/new, ../../../winapp | Out-Null
+          # (a file: PowerShell passes a JSON argument to npx without its quotes)
+          Set-Content v010.json '{"version":"0.1.0"}' -Encoding ASCII
+          Set-Content v011.json '{"version":"0.1.1"}' -Encoding ASCII
           # 0.1.0: the setup program, and what the Store's package is made of (the app and the host).
-          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" build --ci --target $env:TARGET --config '{"version":"0.1.0"}' -- --locked
+          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" build --ci --target $env:TARGET --config v010.json -- --locked
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item "target/$env:TARGET/release/bundle/nsis/*-setup.exe" ../../../dist/Grayling-0.1.0-setup.exe
           Copy-Item "target/$env:TARGET/release/grayling-desktop.exe" ../../../winapp/
@@ -99,7 +102,7 @@ jobs:
           $f = "binaries/grayling-$env:TARGET.exe"
           $fs = [IO.File]::Open((Resolve-Path $f).Path, 'Append', 'Write'); $fs.Write((New-Object byte[] 4096), 0, 4096); $fs.Close()
           Remove-Item "target/$env:TARGET/release/bundle/nsis" -Recurse -Force
-          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" build --ci --target $env:TARGET --config '{"version":"0.1.1"}' -- --locked
+          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" build --ci --target $env:TARGET --config v011.json -- --locked
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item "target/$env:TARGET/release/bundle/nsis/*-setup.exe" ../../../dist/Grayling-0.1.1-setup.exe
           Copy-Item "target/$env:TARGET/release/grayling-desktop.exe" ../../../dist/new/
