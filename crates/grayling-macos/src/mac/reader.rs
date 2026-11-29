@@ -73,11 +73,12 @@ fn hung_or(e: AxError) -> Fail {
 
 /// What the element with the focus is: role, subrole, and whether its value or selection can be set (a text box can be typed in).
 pub fn probe(el: &Element) -> Result<Probe, AxError> {
-    let v = el.multi(&[names::ROLE, names::SUBROLE, names::EDITABLE])?;
+    let v = el.multi(&[names::ROLE, names::SUBROLE, names::EDITABLE, names::AUTOCOMPLETE_VALUE])?;
     let role = v.first().and_then(|x| x.as_deref().and_then(ax::as_string)).unwrap_or_default();
     let subrole = v.get(1).and_then(|x| x.as_deref().and_then(ax::as_string)).unwrap_or_default();
     let editable_attr = v.get(2).and_then(|x| x.as_deref().and_then(ax::as_bool));
-    let mut p = Probe { role, subrole, editable_attr, ..Probe::default() };
+    let autocomplete = v.get(3).and_then(|x| x.as_deref().and_then(ax::as_string)).unwrap_or_default();
+    let mut p = Probe { role, subrole, editable_attr, autocomplete, ..Probe::default() };
     p.value_settable = el.is_settable(names::VALUE).unwrap_or(false);
     p.range_settable = el.is_settable(names::SELECTED_TEXT_RANGE).unwrap_or(false);
     // Web content: only worth asking when the element is not an ordinary text box.

@@ -170,6 +170,15 @@ mod real {
             self.inner.draws_without_caret()
         }
 
+        fn screens(&self) -> Vec<grayling_app::system::Rect> {
+            self.inner.screens()
+        }
+
+        fn wanted(&mut self, on: bool) {
+            self.line("tap_wanted", json!({ "on": on }));
+            self.inner.wanted(on);
+        }
+
         fn insert(&mut self, text: &str) -> bool {
             let ok = self.inner.insert(text);
             self.line("tap_insert", json!({ "ok": ok, "chars": text.chars().count() }));
@@ -379,7 +388,133 @@ mod real {
         }
     }
 
+    /// A value of an accessibility attribute as JSON, for `--dump-ax`: strings, numbers, booleans, ranges, rectangles, elements (role, subrole,
+    /// title, description), arrays (the length and the roles of the first few), anything else by the kind of CF object it is.
+    fn describe(v: &objc2_core_foundation::CFType) -> Value {
+        use grayling_macos::ax::{self, Element, names};
+        use objc2_core_foundation::{CFArray, CFType};
+        if let Some(s) = ax::as_string(v) {
+            return json!({ "string": s });
+        }
+        if let Some(b) = ax::as_bool(v) {
+            return json!({ "bool": b });
+        }
+        if let Some(n) = ax::as_f64(v) {
+            return json!({ "number": n });
+        }
+        if let Some(r) = ax::as_range(v) {
+            return json!({ "range": [r.location, r.length] });
+        }
+        if let Some(r) = ax::as_rect(v) {
+            return json!({ "rect": [r.origin.x, r.origin.y, r.size.width, r.size.height] });
+        }
+        if let Some(e) = v.downcast_ref::<objc2_application_services::AXUIElement>() {
+            // SAFETY: the element is live for the call; `retained` keeps its own reference.
+            let e = unsafe { Element::retained(std::ptr::NonNull::from(e)) };
+            return json!({ "element": { "role": e.string(names::ROLE).ok(), "subrole": e.string(names::SUBROLE).ok(), "title": e.string(names::TITLE).ok(), "description": e.string("AXDescription").ok() } });
+        }
+        if let Some(a) = v.downcast_ref::<CFArray>() {
+            // SAFETY: the array holds CF objects.
+            let a: &CFArray<CFType> = unsafe { a.cast_unchecked() };
+            let items: Vec<Value> = a
+                .iter()
+                .take(6)
+                .map(|x| ax::as_string(&x).map_or_else(|| json!(format!("{:?}", x).chars().take(60).collect::<String>()), |s| json!(s)))
+                .collect();
+            return json!({ "array": a.len(), "first": items });
+        }
+        json!({ "other": format!("{v:?}").chars().take(80).collect::<String>() })
+    }
+
+    /// `--dump-ax PID`: every attribute name and value of the focused element of the program (the test of what a page's marks reach), as one JSON line.
+    fn dump_ax(pid: i32) {
+        use grayling_macos::ax::{Element, names};
+        use objc2_core_foundation::{CFArray, CFType};
+        let app = Element::application(pid);
+        // Firefox builds its page content for an accessibility client once it is told one is there.
+        let _ = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+        std::thread::sleep(Duration::from_secs(3));
+        let el = match app.element(names::FOCUSED_UI_ELEMENT) {
+            Ok(e) => e,
+            Err(e) => {
+                out(json!({ "kind": "dump", "error": e.0, "error_name": e.name() }));
+                return;
+            }
+        };
+        let is_box = |e: &Element| matches!(e.string(names::ROLE).as_deref(), Ok("AXTextArea" | "AXTextField" | "AXComboBox"));
+        let mut found = if is_box(&el) { Some(el.clone()) } else { None };
+        let mut how = "focused";
+        if found.is_none() {
+            // The focus is on the window (a browser that has not said which element has it): the first text box below it.
+            how = "first text box below the focused element";
+            let mut queue = std::collections::VecDeque::from([el.clone()]);
+            let mut seen = 0;
+            let mut roles: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+            while let Some(e) = queue.pop_front() {
+                seen += 1;
+                if seen > 20000 {
+                    break;
+                }
+                *roles.entry(e.string(names::ROLE).unwrap_or_default()).or_default() += 1;
+                if is_box(&e) {
+                    found = Some(e);
+                    break;
+                }
+                if let Ok(v) = e.attr("AXChildren")
+                    && let Some(a) = v.downcast_ref::<CFArray>()
+                {
+                    // SAFETY: the array holds accessibility elements.
+                    let a: &CFArray<CFType> = unsafe { a.cast_unchecked() };
+                    for c in a.iter() {
+                        if let Some(c) = c.downcast_ref::<objc2_application_services::AXUIElement>() {
+                            // SAFETY: the child is live for the call; `retained` keeps its own reference.
+                            queue.push_back(unsafe { Element::retained(std::ptr::NonNull::from(c)) });
+                        }
+                    }
+                }
+            }
+            out(json!({ "kind": "dump_roles", "nodes": seen, "roles": roles }));
+        }
+        let target = found.unwrap_or(el);
+        out(json!({ "kind": "dump_walk", "found_a_text_box": is_box(&target) }));
+        let mut attrs = serde_json::Map::new();
+        for n in target.attribute_names().unwrap_or_default() {
+            attrs.insert(n.clone(), target.attr(&n).map_or_else(|e| json!({ "error": e.0 }), |v| describe(&v)));
+        }
+        out(json!({ "kind": "dump", "how": how, "attributes": attrs }));
+    }
+
     pub fn main() {
+        if let Some(pid) = arg("--dump-ax").and_then(|s| s.parse::<i32>().ok()) {
+            dump_ax(pid);
+            return;
+        }
+        // `--predictions get|on|off`: macOS's own inline predictions (crate::predictions), as JSON.
+        if let Some(what) = arg("--predictions") {
+            use grayling_macos::predictions;
+            let before = predictions::state();
+            let ok = match what.as_str() {
+                "on" => Some(predictions::set(true)),
+                "off" => Some(predictions::set(false)),
+                _ => None,
+            };
+            out(
+                json!({ "kind": "predictions", "available": predictions::available(), "before": before, "set_ok": ok, "state": predictions::state() }),
+            );
+            return;
+        }
+        // `--ax-switch PID on|off`: Chromium's accessibility switch by hand (the cost measurement of the notes), as JSON.
+        if let (Some(pid), Some(what)) = (arg("--ax-switch").and_then(|s| s.parse::<i32>().ok()), arg("--ax-switch-to")) {
+            use grayling_macos::ax::{Element, names};
+            let app = Element::application(pid);
+            let on = what == "on";
+            let r = app.set_bool(names::ENHANCED_USER_INTERFACE, on);
+            let m = app.set_bool(names::MANUAL_ACCESSIBILITY, on);
+            out(
+                json!({ "kind": "ax_switch", "pid": pid, "to": on, "error": r.err().map_or(0, |e| e.0), "error_manual": m.err().map_or(0, |e| e.0), "reads_back": app.bool(names::ENHANCED_USER_INTERFACE).ok() }),
+            );
+            return;
+        }
         if let Some(pid) = arg("--probe-ax").and_then(|s| s.parse::<i32>().ok()) {
             probe_ax(pid);
             return;
@@ -411,7 +546,7 @@ mod real {
             .map_or((0.0, 0.0, 1.0), |s| (s.frame().size.width, s.frame().size.height, s.backingScaleFactor()));
         let trusted = grayling_macos::ax::trusted();
         out(
-            json!({ "kind": "harness", "pid": std::process::id(), "trusted": trusted, "e2e": e2e, "seconds": seconds, "os": std::env::consts::ARCH, "screen": [sw, sh], "scale": scale }),
+            json!({ "kind": "harness", "pid": std::process::id(), "trusted": trusted, "e2e": e2e, "seconds": seconds, "os": std::env::consts::ARCH, "screen": [sw, sh], "scale": scale, "screens": grayling_macos::MainThread::run(Duration::from_millis(200), grayling_macos::overlay::visible_frames).unwrap_or_default().iter().map(|r| json!([r.x, r.y, r.w, r.h])).collect::<Vec<_>>() }),
         );
 
         // Does RegisterEventHotKey take Tab, Right, Escape and Ctrl+Space without modifiers (and Control for the last)? Said as `armed`
@@ -458,7 +593,20 @@ mod real {
 
         // The end: after N seconds the loop is quit (on another thread: the main thread must keep running for the system's last work).
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(seconds));
+            // What the loop says about a screen reader (running, quiet), when it changes: a loop that is quiet suggests nothing.
+            let end = Instant::now() + Duration::from_secs(seconds);
+            let mut last = None;
+            while Instant::now() < end {
+                let sr = handle.screen_reader();
+                let now = (sr.running, sr.quiet);
+                if last != Some(now) {
+                    last = Some(now);
+                    out(
+                        json!({ "kind": "loop_state", "t": t0.elapsed().as_millis() as u64, "screen_reader_running": now.0, "quiet": now.1 }),
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
             handle.quit();
             out(json!({ "kind": "end" }));
             std::process::exit(0);

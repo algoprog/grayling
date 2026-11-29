@@ -70,6 +70,8 @@ pub struct FakeInner {
     pub caret_unreadable: bool,
     /// The system draws a chip at the box when the caret cannot be read (`System::draws_without_caret`).
     pub anchors_at_box: bool,
+    /// What `System::wanted` was told, in order.
+    pub wanted: Vec<bool>,
     pub secure: bool,
     pub editable: bool,
     pub composing: bool,
@@ -126,6 +128,7 @@ impl FakeSystem {
             x_shift: 0.0,
             caret_unreadable: false,
             anchors_at_box: false,
+            wanted: Vec::new(),
             secure: false,
             editable: true,
             composing: false,
@@ -400,6 +403,10 @@ impl FakeSystem {
         self.with(|s| s.key_serial += 1);
     }
 
+    pub fn wanted(&self) -> Vec<bool> {
+        self.with(|s| s.wanted.clone())
+    }
+
     pub fn stopped(&self) -> bool {
         self.with(|s| s.stopped)
     }
@@ -460,6 +467,10 @@ impl System for FakeSystem {
 
     fn key_serial(&self) -> u64 {
         self.with(|s| s.key_serial)
+    }
+
+    fn wanted(&mut self, on: bool) {
+        self.with(|s| s.wanted.push(on));
     }
 
     fn insert(&mut self, text: &str) -> bool {

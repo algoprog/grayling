@@ -8,6 +8,10 @@ name: e2e-macos
 on:
   workflow_dispatch:
     inputs:
+      skip:
+        description: "Phases to leave out: cost, firefox, probe (comma separated)"
+        type: string
+        default: ""
       macos_26:
         description: "Unused (macos-26 always runs); kept so that older dispatch calls still work"
         type: boolean
@@ -63,7 +67,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.matrix.outputs.os) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -77,9 +81,10 @@ jobs:
           sudo -n true && echo "passwordless sudo"
           who
       - name: End-to-end
-        timeout-minutes: 28
+        timeout-minutes: 55
         env:
           E2E_OUT: ${{ github.workspace }}/e2e-out
+          E2E_SKIP: ${{ inputs.skip }}
         run: tools/e2e/macos.sh
       - name: Keep the pictures and the log
         if: always()
@@ -92,6 +97,7 @@ jobs:
             e2e-out/*.err
             e2e-out/*.txt
             e2e-out/*.json
+            e2e-out/*.ndjson
             e2e-out/chrome-probe.*
             e2e-out/pages
           if-no-files-found: warn
