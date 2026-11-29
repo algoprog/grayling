@@ -22,7 +22,8 @@ impl Parts {
     /// The real parts over the folders of `paths`, with the fake brain, a set-up that is ready at once and no learning when `fake`.
     pub fn build(paths: &Paths, fake: bool) -> Parts {
         let fetch = fetcher(&paths.data, &paths.cache);
-        let setup: Arc<dyn Setup> = if fake { Arc::new(ReadySetup::new(paths.data.clone())) } else { Arc::new(RealSetup::new(fetch.clone())) };
+        let setup: Arc<dyn Setup> =
+            if fake { Arc::new(ReadySetup::new(paths.data.clone())) } else { Arc::new(RealSetup::new(fetch.clone())) };
         if !fake {
             // Marks the release in use, and clears the folders of older ones that nobody has used for a week.
             fetch.tidy();

@@ -26,7 +26,8 @@ impl Server {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         l.set_nonblocking(true).unwrap();
         let port = l.local_addr().unwrap().port();
-        let http = Http::with_options(Config { port, token: token.map(String::from), origin: origin.map(String::from) }, opts(paths, "http"));
+        let http =
+            Http::with_options(Config { port, token: token.map(String::from), origin: origin.map(String::from) }, opts(paths, "http"));
         let (stop, rx) = tokio::sync::oneshot::channel();
         let thread = std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -144,7 +145,8 @@ fn without_a_token_and_with_an_origin_a_page_of_that_origin_may_read() {
     let host = start(h.path(), &fakes, quiet());
     let srv = Server::start(&host.paths, None, Some("https://app.example"));
     assert_eq!(srv.call("GET", "/v1/state", &[], None).0, 200);
-    let (st, hd, _) = srv.call("OPTIONS", "/v1/suggest", &[("Origin", "https://app.example"), ("Access-Control-Request-Method", "POST")], None);
+    let (st, hd, _) =
+        srv.call("OPTIONS", "/v1/suggest", &[("Origin", "https://app.example"), ("Access-Control-Request-Method", "POST")], None);
     assert_eq!(st, 204);
     assert_eq!(header(&hd, "access-control-allow-origin"), Some("https://app.example"));
     assert!(header(&hd, "access-control-allow-headers").is_some_and(|v| v.contains("Authorization")));
@@ -193,11 +195,18 @@ fn the_routes_speak_for_the_host() {
     assert!(fakes.script.wait_for("session:http::s:2", Duration::from_secs(5)).is_some(), "{:?}", fakes.script.log());
     // A body that is chunked is not taken; a post without a body is an empty one.
     let mut s = srv.connect();
-    s.write_all(format!("POST /v1/keep HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {TOKEN}\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", srv.port).as_bytes())
-        .unwrap();
+    s.write_all(
+        format!(
+            "POST /v1/keep HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {TOKEN}\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+            srv.port
+        )
+        .as_bytes(),
+    )
+    .unwrap();
     assert_eq!(read_response(&mut s).0, 501);
     let mut s = srv.connect();
-    s.write_all(format!("POST /v1/keep HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {TOKEN}\r\n\r\n", srv.port).as_bytes()).unwrap();
+    s.write_all(format!("POST /v1/keep HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {TOKEN}\r\n\r\n", srv.port).as_bytes())
+        .unwrap();
     assert_eq!(read_response(&mut s).0, 400, "no word to keep");
 }
 
@@ -312,7 +321,10 @@ fn the_command_prints_its_token_keeps_it_and_serves_the_fake_brain() {
     let (st, _, body) = call(Some(&token), r#"{"text": "I will definately ", "fix": true}"#);
     assert_eq!(st, 200, "{body}");
     let a: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!((a["fix"]["typed"].clone(), a["fix"]["word"].clone(), a["fix"]["back"].clone()), (json!("definately"), json!("definitely"), json!(11)));
+    assert_eq!(
+        (a["fix"]["typed"].clone(), a["fix"]["word"].clone(), a["fix"]["back"].clone()),
+        (json!("definately"), json!("definitely"), json!(11))
+    );
     // Run again: the token is the one that was kept; and --no-token says so.
     let (_c2, _, second) = run(&[]);
     assert_eq!(second, format!("token: {token}"));

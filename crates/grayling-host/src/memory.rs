@@ -137,7 +137,7 @@ pub fn rss_mb(pid: u32) -> Option<u64> {
             c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
             let ok = GetProcessMemoryInfo(h, &mut c, c.cb) != 0;
             CloseHandle(h);
-            ok.then(|| c.WorkingSetSize as u64 / (1024 * 1024))
+            ok.then_some(c.WorkingSetSize as u64 / (1024 * 1024))
         }
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -153,7 +153,8 @@ pub fn rss_parts_mb(pid: u32) -> Option<(u64, u64)> {
     #[cfg(target_os = "linux")]
     {
         let s = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-        let kb = |key: &str| -> Option<u64> { s.lines().find_map(|l| l.strip_prefix(key))?.trim().trim_end_matches("kB").trim().parse().ok() };
+        let kb =
+            |key: &str| -> Option<u64> { s.lines().find_map(|l| l.strip_prefix(key))?.trim().trim_end_matches("kB").trim().parse().ok() };
         Some((kb("RssAnon:")? / 1024, kb("RssFile:")? / 1024))
     }
     #[cfg(not(target_os = "linux"))]

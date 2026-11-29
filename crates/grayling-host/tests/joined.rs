@@ -43,7 +43,15 @@ fn the_fake_brain_answers_through_the_command_line_and_the_rest_of_the_commands_
 
     let (c, out, _) = run(h.path(), &["status"]);
     assert_eq!(c, 0);
-    for want in ["is ready", "Set up:          yes", "the published model", "Language model:  off (There is no language model with GRAYLING_FAKE)", "Connected:", "Learning:        idle", "Kept as typed:   0 words"] {
+    for want in [
+        "is ready",
+        "Set up:          yes",
+        "the published model",
+        "Language model:  off (There is no language model with GRAYLING_FAKE)",
+        "Connected:",
+        "Learning:        idle",
+        "Kept as typed:   0 words",
+    ] {
         assert!(out.contains(want), "{want:?} not in\n{out}");
     }
     let (c, out, _) = run(h.path(), &["status", "--json"]);
@@ -84,7 +92,22 @@ fn the_fake_brain_answers_through_the_command_line_and_the_rest_of_the_commands_
     assert_eq!(run(h.path(), &["learn"]).0, 2);
 
     // Every command has its own help.
-    for cmd in ["serve", "status", "info", "stop", "suggest", "setup", "settings", "learn", "keep", "forget-kept", "http", "try", "uninstall-data", "version"] {
+    for cmd in [
+        "serve",
+        "status",
+        "info",
+        "stop",
+        "suggest",
+        "setup",
+        "settings",
+        "learn",
+        "keep",
+        "forget-kept",
+        "http",
+        "try",
+        "uninstall-data",
+        "version",
+    ] {
         let (c, out, _) = run(h.path(), &[cmd, "--help"]);
         assert!(c == 0 && out.starts_with(&format!("grayling {cmd}")), "{cmd}: {out}");
     }
@@ -124,7 +147,11 @@ fn what_an_earlier_hydor_kept_is_adopted_once_into_the_real_stores() {
     for (f, c) in [("model.safetensors", "weights"), ("config.json", "{}"), ("meta.json", "{}")] {
         std::fs::write(personal.join(f), c).unwrap();
     }
-    std::fs::write(personal.join("state.json"), json!({"trainedAt": 1_700_000_000_000u64, "since": 5, "base": "oldrev", "tokens": 1234}).to_string()).unwrap();
+    std::fs::write(
+        personal.join("state.json"),
+        json!({"trainedAt": 1_700_000_000_000u64, "since": 5, "base": "oldrev", "tokens": 1234}).to_string(),
+    )
+    .unwrap();
     std::fs::write(personal.join("train/job.json"), "{}").unwrap();
     let llama = hydor.path().join("suggest/llama");
     std::fs::create_dir_all(llama.join("b12498")).unwrap();
@@ -162,7 +189,10 @@ fn what_an_earlier_hydor_kept_is_adopted_once_into_the_real_stores() {
     assert_eq!(host.service.settings().llm, grayling_protocol::messages::LlmMode::Off, "the service has the settings that were adopted");
     // Settings: taken only where ours was default (threads stays 5), and what the protocol has no setting for is left.
     let s = st.settings;
-    assert_eq!((s.llm, s.quant, s.threads, s.user_weight, s.train_gpu), (grayling_protocol::messages::LlmMode::Off, grayling_protocol::messages::Quant::Q4, 5, 8, false));
+    assert_eq!(
+        (s.llm, s.quant, s.threads, s.user_weight, s.train_gpu),
+        (grayling_protocol::messages::LlmMode::Off, grayling_protocol::messages::Quant::Q4, 5, 8, false)
+    );
     let on_disk: Value = serde_json::from_slice(&std::fs::read(h.path().join("settings.json")).unwrap()).unwrap();
     assert_eq!(on_disk, json!({"llm": "off", "quant": "q4", "threads": 5, "user_weight": 8, "train_gpu": false}));
     // The personal model moved into place (not the run's work), and what it says of itself came with it.

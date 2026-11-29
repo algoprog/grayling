@@ -15,7 +15,7 @@ readme = "README.md"
 [features]
 default = ["native"]
 # What a computer has and a web page does not: files mapped into memory, threads, the llama-server client, the faster regex engine.
-native = ["dep:memmap2", "tokenizers/onig"]
+native = ["dep:memmap2", "tokenizers/fancy-regex"]
 # A web page (WebAssembly): one thread, everything from bytes.
 wasm = ["tokenizers/unstable_wasm"]
 

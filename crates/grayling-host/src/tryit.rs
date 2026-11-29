@@ -28,7 +28,7 @@ use crate::cli::options;
 
 /// Where the answers come from.
 enum Backend {
-    Host(Client),
+    Host(Box<Client>),
     /// The fake brain's list, in this process.
     Fake,
 }
@@ -147,14 +147,25 @@ fn draw(s: &Suggester, scr: &Screen, field: &Field) -> std::io::Result<()> {
     queue!(o, cursor::Hide, cursor::MoveTo(0, scr.row), Clear(ClearType::CurrentLine), Print("> "))?;
     // The text, with the marked stretches underlined.
     let mut at = 0;
-    let mut marks: Vec<_> = view.marks.iter().filter(|m| m.start >= at && m.end <= text.len() && text.is_char_boundary(m.start) && text.is_char_boundary(m.end)).collect();
+    let mut marks: Vec<_> = view
+        .marks
+        .iter()
+        .filter(|m| m.start >= at && m.end <= text.len() && text.is_char_boundary(m.start) && text.is_char_boundary(m.end))
+        .collect();
     marks.sort_by_key(|m| m.start);
     for m in marks {
         if m.start < at {
             continue;
         }
         queue!(o, Print(&text[at..m.start]))?;
-        queue!(o, SetAttribute(Attribute::Underlined), SetForegroundColor(Color::Red), Print(&text[m.start..m.end]), ResetColor, SetAttribute(Attribute::NoUnderline))?;
+        queue!(
+            o,
+            SetAttribute(Attribute::Underlined),
+            SetForegroundColor(Color::Red),
+            Print(&text[m.start..m.end]),
+            ResetColor,
+            SetAttribute(Attribute::NoUnderline)
+        )?;
         at = m.end;
     }
     queue!(o, Print(&text[at..]))?;
@@ -273,7 +284,7 @@ pub fn run(rest: &[String]) -> ExitCode {
             }
         }
         let _ = c.warm();
-        Backend::Host(c)
+        Backend::Host(Box::new(c))
     };
     match drive(&backend) {
         Ok(()) => ExitCode::SUCCESS,
@@ -407,7 +418,9 @@ fn drive(backend: &Backend) -> std::io::Result<()> {
                             scr.last_ms = Some(ms);
                             scr.times.push(ms);
                             scr.plan = match (a.plan, a.model.as_deref()) {
-                                (wire::Plan::Mix, m) => format!("both models{}", m.map(|m| format!(", {m} small model")).unwrap_or_default()),
+                                (wire::Plan::Mix, m) => {
+                                    format!("both models{}", m.map(|m| format!(", {m} small model")).unwrap_or_default())
+                                }
                                 (wire::Plan::Llm, _) => "language model".into(),
                                 (wire::Plan::Slm, m) => format!("small model{}", m.map(|m| format!(" ({m})")).unwrap_or_default()),
                             } + &a.lang.as_ref().map(|l| format!(", {l}")).unwrap_or_default();
@@ -452,7 +465,7 @@ fn drive(backend: &Backend) -> std::io::Result<()> {
     }
     // What was counted, to the host (counts only, never any text), and the words kept.
     if let Backend::Host(c) = backend {
-        let counts: wire::Counts = serde_json::from_value(serde_json::to_value(&counts).unwrap_or_default()).unwrap_or_default();
+        let counts: wire::Counts = serde_json::from_value(serde_json::to_value(counts).unwrap_or_default()).unwrap_or_default();
         let _ = c.usage(&counts, None);
         for w in kept {
             let _ = c.keep(&w);
@@ -489,7 +502,12 @@ mod tests {
         };
         let answer = from_wire(&crate::fake::answer_for(&to_wire(&request)));
         let shown = s.answered(110, request_id, Some(answer), Some(field));
-        assert!(shown.iter().any(|e| matches!(e, Effect::Show(v) if v.grey.as_ref().is_some_and(|g| g.word.is_empty() && g.next == " forward"))), "{shown:?}");
+        assert!(
+            shown
+                .iter()
+                .any(|e| matches!(e, Effect::Show(v) if v.grey.as_ref().is_some_and(|g| g.word.is_empty() && g.next == " forward"))),
+            "{shown:?}"
+        );
         assert!(s.takes(Key::Tab));
     }
 }

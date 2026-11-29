@@ -156,7 +156,9 @@ fn thresholds_out(t: &judged::Thresholds) -> wire::Thresholds {
 
 fn judged_in(j: &wire::Judged) -> Judged {
     j.iter()
-        .map(|(plan, b)| (plan.clone(), Bins { right: b.right.iter().map(|n| *n as f64).collect(), total: b.total.iter().map(|n| *n as f64).collect() }))
+        .map(|(plan, b)| {
+            (plan.clone(), Bins { right: b.right.iter().map(|n| *n as f64).collect(), total: b.total.iter().map(|n| *n as f64).collect() })
+        })
         .collect()
 }
 
@@ -332,8 +334,11 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         // A release folder with a table.
         let rel = tempfile::tempdir().unwrap();
-        std::fs::write(rel.path().join("calibration.json"), json!({"mix": {"0.2": 0.3, "0.5": 0.6}, "llm": {"0.2": 0.3}, "slm": {"0.2": 0.3}}).to_string())
-            .unwrap();
+        std::fs::write(
+            rel.path().join("calibration.json"),
+            json!({"mix": {"0.2": 0.3, "0.5": 0.6}, "llm": {"0.2": 0.3}, "slm": {"0.2": 0.3}}).to_string(),
+        )
+        .unwrap();
         let setup = FakeSetup::new(true);
         let setup = Arc::new(FakeSetup { dir: rel.path().to_path_buf(), ..Arc::try_unwrap(setup).ok().unwrap() });
         let s = FileStore::new(d.path(), setup.clone());
@@ -354,7 +359,8 @@ mod tests {
         assert_ne!(th2["mix"], th["mix"], "{th2:?}");
         // Another client has judged nothing; another model (a personal one) has its own counts.
         assert_eq!(s.theta(&who("desktop"), 0.2), None);
-        *setup.personal.lock().unwrap() = Some(crate::seams::Personal { dir: d.path().into(), trained_at: 5, tokens: None, languages: None });
+        *setup.personal.lock().unwrap() =
+            Some(crate::seams::Personal { dir: d.path().into(), trained_at: 5, tokens: None, languages: None });
         assert_eq!(s.theta(&h, 0.2), None);
         assert_eq!(s.usage(&h).1.judged, 0, "counted under the personal model's key");
         s.reset_usage(&h);

@@ -63,11 +63,7 @@ pub struct Resp {
 
 impl Resp {
     fn json(status: u16, v: &Value) -> Resp {
-        Resp {
-            status,
-            headers: vec![("Content-Type".into(), "application/json".into())],
-            body: serde_json::to_vec(v).unwrap_or_default(),
-        }
+        Resp { status, headers: vec![("Content-Type".into(), "application/json".into())], body: serde_json::to_vec(v).unwrap_or_default() }
     }
     fn error(status: u16, code: &str, message: impl Into<String>) -> Resp {
         Resp::json(status, &json!({ "error": { "code": code, "message": message.into() } }))
@@ -173,7 +169,9 @@ impl Http {
         let cors = match (origin, &self.cfg.origin) {
             (None, _) => None,
             (Some(o), Some(allowed)) if o == allowed => Some(o.to_string()),
-            (Some(_), _) => return Some(Resp::error(403, "origin", "a web page may use this server only from the origin given with --origin")),
+            (Some(_), _) => {
+                return Some(Resp::error(403, "origin", "a web page may use this server only from the origin given with --origin"));
+            }
         };
         if r.method == "OPTIONS" {
             return Some(match cors {
@@ -187,12 +185,13 @@ impl Http {
         if r.path != "/v1/openapi.json"
             && let Some(token) = &self.cfg.token
         {
-            let given = r.header("authorization").and_then(|a| a.strip_prefix("Bearer ").or_else(|| a.strip_prefix("bearer "))).unwrap_or("");
+            let given =
+                r.header("authorization").and_then(|a| a.strip_prefix("Bearer ").or_else(|| a.strip_prefix("bearer "))).unwrap_or("");
             if !eq_constant_time(given.trim(), token) {
-                return Some(Resp::error(401, "token", "send the token as `Authorization: Bearer <token>` (it is in the data folder's http-token)").with(
-                    "WWW-Authenticate",
-                    "Bearer",
-                ));
+                return Some(
+                    Resp::error(401, "token", "send the token as `Authorization: Bearer <token>` (it is in the data folder's http-token)")
+                        .with("WWW-Authenticate", "Bearer"),
+                );
             }
         }
         None
@@ -254,7 +253,9 @@ impl Http {
             ("/v1/warm", "POST") => answer(c.request("warm", Value::Null)),
             ("/v1/settings", "PUT") => match json_body() {
                 // `{"settings": {...}}` is taken as the settings too.
-                Ok(Value::Object(m)) if m.len() == 1 && m.get("settings").is_some_and(Value::is_object) => answer(c.request("set", Value::Object(m))),
+                Ok(Value::Object(m)) if m.len() == 1 && m.get("settings").is_some_and(Value::is_object) => {
+                    answer(c.request("set", Value::Object(m)))
+                }
                 Ok(v @ Value::Object(_)) => answer(c.request("set", json!({ "settings": v }))),
                 Ok(_) => Resp::error(400, "bad", "send the settings to change as an object"),
                 Err(e) => e,
@@ -310,7 +311,9 @@ async fn read_request<R: AsyncBufReadExt + AsyncReadExt + Unpin>(r: &mut R, firs
     let idle = if first { Duration::from_secs(10) } else { KEEP_ALIVE_IDLE };
     loop {
         let mut line = Vec::new();
-        let n = match tokio::time::timeout(if head.is_empty() { idle } else { Duration::from_secs(10) }, r.read_until(b'\n', &mut line)).await {
+        let n = match tokio::time::timeout(if head.is_empty() { idle } else { Duration::from_secs(10) }, r.read_until(b'\n', &mut line))
+            .await
+        {
             Ok(Ok(n)) => n,
             Ok(Err(_)) => return Ok(None),
             Err(_) => return if head.is_empty() { Ok(None) } else { Err(Resp::error(408, "timeout", "the request did not come in time")) },
@@ -372,12 +375,18 @@ async fn write_response<W: AsyncWriteExt + Unpin>(w: &mut W, resp: &Resp, keep: 
     if resp.status != 204 {
         out += &format!("Content-Length: {}\r\n", resp.body.len());
     }
-    out += &format!("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: {}\r\n\r\n", if keep { "keep-alive" } else { "close" });
+    out += &format!(
+        "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: {}\r\n\r\n",
+        if keep { "keep-alive" } else { "close" }
+    );
     let mut bytes = out.into_bytes();
     bytes.extend_from_slice(&resp.body);
     w.write_all(&bytes).await?;
     w.flush().await
 }
+
+/// A suggestion on its way: the host's connection, the id of the request (to cancel it), and where its answer will come.
+type Started = (Arc<Client>, u64, std::sync::mpsc::Receiver<Result<Suggestion, ClientError>>);
 
 type Reader = BufReader<tokio::net::tcp::OwnedReadHalf>;
 
@@ -439,7 +448,7 @@ async fn suggest_cancellable(http: &Arc<Http>, req: SuggestRequest, rd: &mut Rea
 
 async fn suggest_inner(http: &Arc<Http>, req: SuggestRequest, rd: &mut Reader) -> Option<Resp> {
     let h = http.clone();
-    let started = tokio::task::spawn_blocking(move || -> Result<(Arc<Client>, u64, std::sync::mpsc::Receiver<Result<Suggestion, ClientError>>), ClientError> {
+    let started = tokio::task::spawn_blocking(move || -> Result<Started, ClientError> {
         let c = h.client()?;
         let (id, rx) = c.suggest_async(&req)?;
         Ok((c, id, rx))
@@ -610,7 +619,8 @@ pub fn run(rest: &[String]) -> ExitCode {
 // ---- the description of the API ------------------------------------------------------------------------------------------------
 
 pub fn openapi(port: u16) -> Value {
-    let err = json!({ "description": "An error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } });
+    let err =
+        json!({ "description": "An error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } });
     let state = json!({ "description": "The settings and the status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/State" } } } });
     json!({
         "openapi": "3.0.3",

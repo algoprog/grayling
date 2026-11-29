@@ -1,5 +1,5 @@
 //! Helpers of the tests: a temporary GRAYLING_HOME (never the real one), a raw socket, the `grayling` program, processes.
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

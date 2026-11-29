@@ -617,7 +617,10 @@ impl Service {
             if used {
                 (State::SettingUp, Some("Getting ready".into()))
             } else {
-                (State::Waiting, Some(format!("Sets itself up the first time you type in a text box (it downloads {})", self.download_text(s))))
+                (
+                    State::Waiting,
+                    Some(format!("Sets itself up the first time you type in a text box (it downloads {})", self.download_text(s))),
+                )
             }
         } else {
             let detail = if g.loaded.is_some() {

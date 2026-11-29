@@ -42,19 +42,39 @@ GRAYLING_FAKE=1 runs the host with a fake brain (no models), for tests; GRAYLING
 
 fn help_of(cmd: &str) -> Option<&'static str> {
     Some(match cmd {
-        "serve" => "grayling serve [--idle-exit SECONDS] [--or-fail]\n\nRuns the engine host: one for each person and computer, on a local socket. Clients start it themselves; this is for\nrunning it by hand. It ends when no client has been connected for 10 minutes (--idle-exit changes that) and nothing is\nbeing learned, or on SIGTERM/Ctrl-C. When another host holds the lock this ends at once with exit code 0, or 3 with --or-fail.",
-        "status" => "grayling status [--json]\n\nWhat the engine host is doing: whether it is set up, the models, the memory it holds, who is connected, and learning.\nExit code 1 when no host is running (it does not start one). --json prints the state as the protocol says it.",
+        "serve" => {
+            "grayling serve [--idle-exit SECONDS] [--or-fail]\n\nRuns the engine host: one for each person and computer, on a local socket. Clients start it themselves; this is for\nrunning it by hand. It ends when no client has been connected for 10 minutes (--idle-exit changes that) and nothing is\nbeing learned, or on SIGTERM/Ctrl-C. When another host holds the lock this ends at once with exit code 0, or 3 with --or-fail."
+        }
+        "status" => {
+            "grayling status [--json]\n\nWhat the engine host is doing: whether it is set up, the models, the memory it holds, who is connected, and learning.\nExit code 1 when no host is running (it does not start one). --json prints the state as the protocol says it."
+        }
         "info" => "grayling info\n\nThe host's process id, folders and connected clients, as JSON. Exit code 1 when no host is running.",
-        "stop" => "grayling stop\n\nEnds the engine host (a client that still wants it starts it again). Exit code 0 also when none was running.",
-        "suggest" => "grayling suggest TEXT [--after TEXT] [--json] [--wait SECONDS]\n\nThe rest of the word at the end of TEXT, then the next word. Starts the host when it is not running, and waits up to\n--wait seconds (60) for it to be set up and loaded. Exit code 1 when there is nothing to show.\n--json prints the whole answer.",
-        "setup" => "grayling setup [--small-only]\n\nDownloads what word suggestions need, now, with a progress line: the small model (about 0.3 GB), and unless --small-only\nor the language model is off in the settings, llama.cpp and the language model (about 0.9 GB more). What an earlier Hydor\nleft on this computer is linked in instead of downloaded. Nothing is downloaded by the host itself.",
-        "settings" => "grayling settings [NAME VALUE] [--json]\n\nWithout arguments, the settings (shared by every program that uses Grayling). With a name and a value, changes one:\n  llm auto|on|off          the language model beside the small one\n  quant q8|q4              its size\n  threads 0-32             threads for suggestions (0: chosen from the cores)\n  personalise true|false   learn from what you write\n  schedule nightly|weekly|manual\n  user_weight 1-16         how much more your own words count\n  train_threads 0-64\n  train_gpu true|false",
-        "learn" => "grayling learn now|pause|stop|forget|status [--yes] [--json]\n\n  now      learn now (a paused run goes on)\n  pause    stop where it is; what was learnt so far is kept\n  stop     end the run and drop what it learnt so far\n  forget   delete the personal model (asks; --yes does not)\n  status   what is being learnt, and when it was last",
+        "stop" => {
+            "grayling stop\n\nEnds the engine host (a client that still wants it starts it again). Exit code 0 also when none was running."
+        }
+        "suggest" => {
+            "grayling suggest TEXT [--after TEXT] [--json] [--wait SECONDS]\n\nThe rest of the word at the end of TEXT, then the next word. Starts the host when it is not running, and waits up to\n--wait seconds (60) for it to be set up and loaded. Exit code 1 when there is nothing to show.\n--json prints the whole answer."
+        }
+        "setup" => {
+            "grayling setup [--small-only]\n\nDownloads what word suggestions need, now, with a progress line: the small model (about 0.3 GB), and unless --small-only\nor the language model is off in the settings, llama.cpp and the language model (about 0.9 GB more). What an earlier Hydor\nleft on this computer is linked in instead of downloaded. Nothing is downloaded by the host itself."
+        }
+        "settings" => {
+            "grayling settings [NAME VALUE] [--json]\n\nWithout arguments, the settings (shared by every program that uses Grayling). With a name and a value, changes one:\n  llm auto|on|off          the language model beside the small one\n  quant q8|q4              its size\n  threads 0-32             threads for suggestions (0: chosen from the cores)\n  personalise true|false   learn from what you write\n  schedule nightly|weekly|manual\n  user_weight 1-16         how much more your own words count\n  train_threads 0-64\n  train_gpu true|false"
+        }
+        "learn" => {
+            "grayling learn now|pause|stop|forget|status [--yes] [--json]\n\n  now      learn now (a paused run goes on)\n  pause    stop where it is; what was learnt so far is kept\n  stop     end the run and drop what it learnt so far\n  forget   delete the personal model (asks; --yes does not)\n  status   what is being learnt, and when it was last"
+        }
         "keep" => "grayling keep WORD\n\nKeeps WORD as typed: it is never offered as a typo again, to any program.",
         "forget-kept" => "grayling forget-kept\n\nForgets the words kept as typed.",
-        "http" => "grayling http [--port 4774] [--token TOKEN | --no-token] [--origin URL]\n\nA small HTTP/1.1 server on 127.0.0.1 only, for programs in other languages (docs/http-api.md):\n  POST /v1/suggest   the request as JSON: 200 with the answer, 204 when there is none\n  POST /v1/warm   GET /v1/state   PUT /v1/settings   POST /v1/usage   POST /v1/keep   GET /v1/openapi.json\nThe token is printed at start and kept in <data>/http-token (0600); send it as `Authorization: Bearer TOKEN`.\n--no-token turns that off (anything on this computer that can reach the port may then ask). --origin URL lets a web page\nof that origin read the answers (CORS); without it none can. --port 0 takes a free port.",
-        "try" => "grayling try [--fake]\n\nA one-line text box in this terminal, with the suggestions as the app shows them: grey text after the cursor, Tab takes it,\n→ takes the word and the next, Esc hides it, and a word typed wrong is underlined with the fix in a line below. Shows the\ntime of each suggestion. Ctrl+C ends. --fake uses the fake brain (no models).",
-        "uninstall-data" => "grayling uninstall-data [--yes]\n\nStops the engine host and removes Grayling's data folder (settings, counts, the personal model) and its cache of downloaded\nmodels. Asks first; --yes does not. Programs that use Grayling keep their own settings.",
+        "http" => {
+            "grayling http [--port 4774] [--token TOKEN | --no-token] [--origin URL]\n\nA small HTTP/1.1 server on 127.0.0.1 only, for programs in other languages (docs/http-api.md):\n  POST /v1/suggest   the request as JSON: 200 with the answer, 204 when there is none\n  POST /v1/warm   GET /v1/state   PUT /v1/settings   POST /v1/usage   POST /v1/keep   GET /v1/openapi.json\nThe token is printed at start and kept in <data>/http-token (0600); send it as `Authorization: Bearer TOKEN`.\n--no-token turns that off (anything on this computer that can reach the port may then ask). --origin URL lets a web page\nof that origin read the answers (CORS); without it none can. --port 0 takes a free port."
+        }
+        "try" => {
+            "grayling try [--fake]\n\nA one-line text box in this terminal, with the suggestions as the app shows them: grey text after the cursor, Tab takes it,\n→ takes the word and the next, Esc hides it, and a word typed wrong is underlined with the fix in a line below. Shows the\ntime of each suggestion. Ctrl+C ends. --fake uses the fake brain (no models)."
+        }
+        "uninstall-data" => {
+            "grayling uninstall-data [--yes]\n\nStops the engine host and removes Grayling's data folder (settings, counts, the personal model) and its cache of downloaded\nmodels. Asks first; --yes does not. Programs that use Grayling keep their own settings."
+        }
         "version" => "grayling version\n\nThe version of this program and of the protocol it speaks.",
         _ => return None,
     })
@@ -138,7 +158,11 @@ impl Args {
 
     /// The words left: an error for anything that looks like an option that was not asked for.
     fn words(self) -> Result<Vec<String>, String> {
-        match self.0.iter().find(|a| a.starts_with("--") || (a.starts_with('-') && a.len() > 1 && !a.chars().nth(1).is_some_and(|c| c.is_ascii_digit()))) {
+        match self
+            .0
+            .iter()
+            .find(|a| a.starts_with("--") || (a.starts_with('-') && a.len() > 1 && !a.chars().nth(1).is_some_and(|c| c.is_ascii_digit())))
+        {
             Some(bad) => Err(format!("not understood: {bad}")),
             None => Ok(self.0),
         }
@@ -295,7 +319,12 @@ pub fn status_text(st: &StateAnswer, info: &Info, llama_mb: Option<(u64, u64)>, 
     let mut out = String::new();
     let state = name_of(&s.state);
     let set_up = matches!(s.state, State::Ready | State::Starting);
-    out += &format!("Grayling {} is {}{}\n", s.engine, state.replace('-', " "), s.detail.as_ref().map(|d| format!(": {d}")).unwrap_or_default());
+    out += &format!(
+        "Grayling {} is {}{}\n",
+        s.engine,
+        state.replace('-', " "),
+        s.detail.as_ref().map(|d| format!(": {d}")).unwrap_or_default()
+    );
     out += &format!(
         "Set up:          {}\n",
         match s.state {
@@ -324,7 +353,12 @@ pub fn status_text(st: &StateAnswer, info: &Info, llama_mb: Option<(u64, u64)>, 
     let mut mem = vec![format!("engine host {}", info.worker_mb.map(mb).unwrap_or_else(|| "unknown".into()))];
     if let Some(pid) = info.llama_pid {
         mem.push(match llama_mb {
-            Some((anon, file)) => format!("language model server {} ({} in memory of its own, {} files mapped; pid {pid})", mb(anon + file), mb(anon), mb(file)),
+            Some((anon, file)) => format!(
+                "language model server {} ({} in memory of its own, {} files mapped; pid {pid})",
+                mb(anon + file),
+                mb(anon),
+                mb(file)
+            ),
             None => format!("language model server (pid {pid})"),
         });
     }
@@ -332,7 +366,15 @@ pub fn status_text(st: &StateAnswer, info: &Info, llama_mb: Option<(u64, u64)>, 
     let clients: Vec<String> = info
         .clients
         .iter()
-        .map(|c| format!("{}{} {} (since {})", c.client, if c.instance.is_empty() { String::new() } else { format!("/{}", c.instance) }, c.version, when(c.since, now)))
+        .map(|c| {
+            format!(
+                "{}{} {} (since {})",
+                c.client,
+                if c.instance.is_empty() { String::new() } else { format!("/{}", c.instance) },
+                c.version,
+                when(c.since, now)
+            )
+        })
         .collect();
     out += &format!("Connected:       {}\n", if clients.is_empty() { "nobody".to_string() } else { clients.join(", ") });
     let t = &s.training;
@@ -545,7 +587,11 @@ fn setup(rest: &[String]) -> ExitCode {
     if missing == 0 {
         println!("Everything is there already.");
     } else {
-        println!("Downloading about {} MB{}.", mb_of(missing), if with_llm { "" } else { " (the small model only)" });
+        println!(
+            "Setting up: about {} MB{} (what an earlier Hydor left on this computer is linked in, not downloaded again).",
+            mb_of(missing),
+            if with_llm { "" } else { ", the small model only" }
+        );
     }
     let r = fetch
         .prepare_release(report.clone(), &cancel)
@@ -651,7 +697,8 @@ fn learn(rest: &[String]) -> ExitCode {
         [w] if w == "status" => None,
         _ => return usage_error("learn", "now, pause, stop, forget or status"),
     };
-    if action == Some(LearnAction::Forget) && !confirm("This deletes the personal model: suggestions go back to the published model.", yes) {
+    if action == Some(LearnAction::Forget) && !confirm("This deletes the personal model: suggestions go back to the published model.", yes)
+    {
         return ExitCode::from(1);
     }
     let c = match connect() {
@@ -751,8 +798,19 @@ fn looks_like_graylings(dir: &std::path::Path) -> bool {
     let names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     names.is_empty()
         || names.iter().any(|n| {
-            matches!(n.as_str(), "engine.lock" | "engine.json" | "engine.sock" | "settings.json" | "host.log" | "kept.json" | "clients" | "used.json" | "personal" | "downloads")
-                || n.starts_with("suggest-49m-")
+            matches!(
+                n.as_str(),
+                "engine.lock"
+                    | "engine.json"
+                    | "engine.sock"
+                    | "settings.json"
+                    | "host.log"
+                    | "kept.json"
+                    | "clients"
+                    | "used.json"
+                    | "personal"
+                    | "downloads"
+            ) || n.starts_with("suggest-49m-")
                 || n.starts_with("qwen3.5-0.8b-base-")
         })
 }
@@ -836,7 +894,7 @@ mod tests {
         let now = 10_000_000_000;
         assert_eq!(when(now - 5_000, now), "just now");
         assert_eq!(when(now - 60_000, now), "1 minute ago");
-        assert_eq!(when(now - 3 * 3600_000, now), "3 hours ago");
+        assert_eq!(when(now - 3 * 3_600_000, now), "3 hours ago");
         assert_eq!(when(now + 2 * 86_400_000, now), "in 2 days");
     }
 
@@ -860,8 +918,13 @@ mod tests {
                 state: State::Ready,
                 detail: None,
                 llm: LlmStatus::with(LlmState::Off, "Turned off in the settings"),
-                model: ModelStatus { kind: "personal".into(), trained_at: Some(10_000_000_000 - 86_400_000), tokens: Some(2_500_000), languages: None },
-                training: TrainingStatus { state: TrainState::Idle, last_at: Some(10_000_000_000 - 3600_000), ..TrainingStatus::idle() },
+                model: ModelStatus {
+                    kind: "personal".into(),
+                    trained_at: Some(10_000_000_000 - 86_400_000),
+                    tokens: Some(2_500_000),
+                    languages: None,
+                },
+                training: TrainingStatus { state: TrainState::Idle, last_at: Some(10_000_000_000 - 3_600_000), ..TrainingStatus::idle() },
                 stats: Some(Stats { requests: 12, p50_ms: Some(30), p90_ms: Some(48) }),
                 usage: Usage::default(),
                 thresholds: Thresholds::default(),
@@ -874,7 +937,12 @@ mod tests {
             engine: "0.1.0".into(),
             data: "/d".into(),
             cache: "/c".into(),
-            clients: vec![ClientInfo { client: "hydor".into(), instance: String::new(), version: "0.124.0".into(), since: 10_000_000_000 - 180_000 }],
+            clients: vec![ClientInfo {
+                client: "hydor".into(),
+                instance: String::new(),
+                version: "0.124.0".into(),
+                since: 10_000_000_000 - 180_000,
+            }],
             worker_mb: Some(140),
             llama_pid: Some(77),
             log: "/l".into(),

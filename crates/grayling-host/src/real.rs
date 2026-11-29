@@ -50,7 +50,14 @@ impl Brain for RealBrain {
         // (`Engine::load` replaces the language model with the one given, so it is given the one that runs now.)
         let loaded = self
             .engine
-            .load(&spec.model_dir, spec.personal_dir.as_deref(), llm(spec.llm_url.as_deref()), &options, spec.calibration.as_ref(), spec.calibration_marg.as_ref())
+            .load(
+                &spec.model_dir,
+                spec.personal_dir.as_deref(),
+                llm(spec.llm_url.as_deref()),
+                &options,
+                spec.calibration.as_ref(),
+                spec.calibration_marg.as_ref(),
+            )
             .map_err(|e| e.to_string())?;
         Ok(BrainLoaded { model: loaded.model, languages: loaded.languages, personal_error: loaded.personal_error })
     }
@@ -76,5 +83,17 @@ impl Brain for RealBrain {
 
     fn unload(&mut self) {
         self.engine = Engine::new();
+        give_back_memory();
+    }
+}
+
+/// The memory the models were in goes back to the system (glibc keeps freed memory of a thread's arena otherwise, and an idle host
+/// would hold on to what the models had).
+#[allow(unsafe_code)]
+fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim only asks the allocator to return free pages; it touches no memory of the program's.
+    unsafe {
+        libc::malloc_trim(0);
     }
 }

@@ -24,8 +24,8 @@ pub mod procs;
 #[cfg(feature = "engine")]
 pub mod real;
 pub mod seams;
-pub mod setup;
 pub mod service;
+pub mod setup;
 pub mod standins;
 pub mod store;
 pub mod testing;
