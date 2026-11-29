@@ -140,12 +140,14 @@ click_named() {
 # baseline NAME: the grey text stands on the baseline of the text before it (a picture measure: tools/e2e/baseline.py); light appearance only.
 baseline() {
   local f sc r
-  python3 -c 'import PIL' 2>/dev/null || python3 -m pip install --quiet --user pillow >/dev/null 2>&1
-  if ! python3 -c 'import PIL' 2>/dev/null; then say "skipped: no PIL for the baseline measure of $1"; return; fi
+  if [ ! -x "$OUT/venv/bin/python" ]; then
+    python3 -m venv "$OUT/venv" >/dev/null 2>&1 && "$OUT/venv/bin/pip" install --quiet pillow >"$OUT/venv.log" 2>&1
+  fi
+  if ! "$OUT/venv/bin/python" -c 'import PIL' 2>/dev/null; then say "skipped: no PIL for the baseline measure of $1 ($(tail -n 2 "$OUT/venv.log" 2>/dev/null | tr '\n' ' '))"; return; fi
   f="$(jq -c 'select(.kind=="grey_frame")' "$LOG" | tail -n 1)"
   sc="$(jq -r 'select(.kind=="harness") | .scale // 1' "$LOG" | head -n 1)"
   [ -s "$OUT/pics/$1.png" ] && [ -n "$f" ] || { say "skipped: no picture or frame for the baseline of $1"; return; }
-  r="$(python3 "$ROOT/tools/e2e/baseline.py" "$OUT/pics/$1.png" "$sc" $(echo "$f" | jq -r '.caret | "\(.[0]) \(.[1]) \(.[3])"'))"
+  r="$("$OUT/venv/bin/python" "$ROOT/tools/e2e/baseline.py" "$OUT/pics/$1.png" "$sc" $(echo "$f" | jq -r '.caret | "\(.[0]) \(.[1]) \(.[3])"'))"
   say "baseline $1: $r"
   if echo "$r" | jq -e '.diff_px != null and (.diff_px|fabs) <= 1' >/dev/null 2>&1; then ok "the grey text is on the baseline in $1 (rows: $(echo "$r" | jq -c '[.black_rows[1], .grey_rows[1]]'))"; else fail "the grey text is not on the baseline in $1" "$r"; fi
 }
@@ -586,7 +588,7 @@ if [ -d "$CHROME" ]; then
   }
   ctitle() { osa -e 'tell application "Google Chrome" to get title of active tab of front window'; }
   M=$(mark)
-  "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen about:blank >"$OUT/chrome.log" 2>&1 &
+  "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --force-renderer-accessibility about:blank >"$OUT/chrome.log" 2>&1 &
   CPID=$!
   sleep 6
   dismiss_dialogs
@@ -648,6 +650,25 @@ if [ -d "$CHROME" ]; then
   N=$(count_since "$M" '.kind=="tap_show" and .yes==true')
   if [ "$N" = "0" ]; then ok "nothing shows in a Chrome grayling-box textarea"; else fail "$N suggestions showed in a Chrome grayling-box textarea"; fi
   osa -e 'tell application "Google Chrome" to quit' >/dev/null 2>&1
+  kill "$CPID" 2>/dev/null
+  sleep 2
+  # Without the flag (what a person's Chrome is): what the system manages by itself; said, not counted.
+  mkdir -p "$OUT/chrome-profile2"
+  M=$(mark)
+  "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile2" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen about:blank >"$OUT/chrome2.log" 2>&1 &
+  CPID=$!
+  sleep 6
+  chrome_ready textarea
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
+    say "Chrome WITHOUT --force-renderer-accessibility: grey text shows"
+    pic chrome-plain-grey
+  else
+    say "Chrome WITHOUT --force-renderer-accessibility: no grey text; $(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="toggle_accessibility" or .kind=="enable")' | tail -n 3 | tr '\n' ' ')"
+    pic chrome-plain-nothing
+  fi
+  kill "$CPID" 2>/dev/null
 else
   say "skipped: no Chrome on this image"
 fi

@@ -325,6 +325,8 @@ struct Core {
     typist: Option<Typist>,
     enabled: HashSet<i32>,
     enable_tries: u32,
+    /// When Chromium's accessibility mode was last switched off and on again (see `read`).
+    last_toggle: Option<Instant>,
 }
 
 fn refcon(ctx: &Arc<CbCtx>) -> *mut c_void {
@@ -351,6 +353,7 @@ impl Core {
             typist: Typist::new(),
             enabled: HashSet::new(),
             enable_tries: 0,
+            last_toggle: None,
         }
     }
 
@@ -846,6 +849,22 @@ impl Core {
                 .rect("bounds", b.bounds)
                 .num("ms", started.elapsed().as_secs_f64() * 1000.0)
         });
+        // Chromium has the rectangles of text only in its complete accessibility mode (with inline text boxes); a page that was loaded in a lesser
+        // mode answers zero rectangles. Switching the mode off and on again (at most every 4 s) makes it build them for the pages open.
+        if b.caret.is_none()
+            && self.info.bundle.as_deref().is_some_and(logic::is_chromium_browser)
+            && self.last_toggle.is_none_or(|t| t.elapsed() > Duration::from_secs(4))
+            && let Some(app) = &self.app
+        {
+            self.last_toggle = Some(Instant::now());
+            let off = app.set_bool(names::ENHANCED_USER_INTERFACE, false);
+            let on = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+            report::emit_with(|| {
+                Report::new("toggle_accessibility")
+                    .int("error_off", off.err().map_or(0, |e| e.0 as i64))
+                    .int("error_on", on.err().map_or(0, |e| e.0 as i64))
+            });
+        }
         self.last = Some(Last { id, map: text.map, caret: text.caret, total: text.total, path: text.path, sel_len: text.sel_len });
         Some(b)
     }
