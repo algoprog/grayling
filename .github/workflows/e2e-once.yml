@@ -15,7 +15,7 @@ name: e2e-once
 on:
   workflow_dispatch:
   push:
-    branches: [main, once]
+    branches: [main]
     paths:
       - "crates/grayling-host/**"
       - "crates/grayling-protocol/**"

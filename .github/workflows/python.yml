@@ -2,14 +2,11 @@
 # and the newest Python it supports. The tests run the tiny golden models, threads, errors, the client against a fake host and (with the
 # program built here) against the real `grayling` program with its fake brain, and download() against a local server.
 #
-# The workflow file itself is not on the default branch until it is merged: a push to the branch `python-pkg` starts it (the paths below), and
-# so does a run by hand.
-
 name: python
 
 on:
   push:
-    branches: [main, python-pkg]
+    branches: [main]
     paths:
       - bindings/python/**
       - crates/**

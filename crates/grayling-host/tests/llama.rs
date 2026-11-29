@@ -275,7 +275,8 @@ async fn one_that_dies_is_a_failure_with_why_and_starts_again_after_the_gap() {
     let work = home();
     let fake = Fake::new("die:0.5");
     let mut c = cfg();
-    c.restart_gap = Duration::from_millis(800);
+    // (Long enough that a busy computer is still inside it when the second start is asked for.)
+    c.restart_gap = Duration::from_millis(3000);
     let (l, procs, _) = llama(work.path(), c);
     assert!(l.start(fake.opts()).await.is_some());
     assert!(until_async(SECS, || l.status().state == LlmState::Failed).await);
@@ -289,7 +290,7 @@ async fn one_that_dies_is_a_failure_with_why_and_starts_again_after_the_gap() {
     fake.mode("healthy");
     assert_eq!(l.start(fake.opts()).await, None);
     assert_eq!(fake.records().len(), 1);
-    tokio::time::sleep(Duration::from_millis(900)).await;
+    tokio::time::sleep(Duration::from_millis(3100)).await;
     assert!(l.start(fake.opts()).await.is_some());
     assert_eq!(l.status().state, LlmState::Ready);
     assert_eq!(fake.records().len(), 2);
