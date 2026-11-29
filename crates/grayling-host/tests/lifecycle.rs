@@ -556,6 +556,7 @@ fn the_guard_ends_the_llama_server_when_the_host_has_gone_and_itself_when_the_ll
 
 /// With `PR_SET_PDEATHSIG` the llama-server ends when the *thread* that started it ends: it is started from a thread that lives as long as the
 /// host, and one started through the host is still there long after the runtime's blocking threads (10 s idle) have gone.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_llama_server_started_by_the_host_is_still_there_on_an_idle_runtime_30_s_later() {
     use std::process::{Command, Stdio};
