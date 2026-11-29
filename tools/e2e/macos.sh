@@ -175,7 +175,7 @@ pic textedit-after-tab
 
 # -- a word typed wrong: chip, Tab
 M=$(mark)
-type_text " I definately "
+type_slow " I definately "
 if wait_for "$M" '.kind=="tap_show" and .chip==true' 8; then
   ok "the chip shows for 'definately'"
   sleep 0.7
@@ -195,7 +195,7 @@ jq -c 'select(.kind=="replace" or .kind=="tap_replace")' "$LOG" | tail -n 2 | se
 
 # -- Esc keeps the word
 M=$(mark)
-type_text "teh "
+type_slow "teh "
 if wait_for "$M" '.kind=="tap_show" and .chip==true' 8; then
   press 53
   sleep 1
@@ -210,7 +210,7 @@ fi
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 sleep 1.5
 M=$(mark)
-type_text "I definately think so "
+type_slow "I definately think so "
 if wait_for "$M" '.kind=="tap_show" and .chip==true' 8; then
   ok "the chip shows for a typo two words before the caret"
   sleep 0.5
@@ -246,7 +246,7 @@ else
 fi
 press 48
 sleep 1.5
-type_text " I definately "
+type_slow " I definately "
 if wait_for "$M" '.kind=="tap_show" and .chip==true' 8; then
   sleep 0.7
   pic textedit-chip-dark
@@ -285,7 +285,7 @@ else
   fail "with no caret nothing shows" "$(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"
 fi
 M=$(mark)
-type_text " I definately "
+type_slow " I definately "
 if wait_for "$M" '.kind=="tap_show" and .chip==true and .caret==null' 8; then
   ok "with no caret the typo chip shows at the box"
   sleep 0.7
@@ -574,7 +574,7 @@ if [ -d "$CHROME" ]; then
   # A word typed wrong, whose rectangle there is none of: the chip of the fix, at the box.
   chrome_ready textarea
   M=$(mark)
-  type_text "I definately "
+  type_slow "I definately "
   if wait_for "$M" '.kind=="tap_show" and .chip==true' 10; then
     ok "the typo chip shows in Chrome without the flag"
     sleep 0.7

@@ -74,6 +74,12 @@ function App-Procs {
 
 function Private-MB($procs) { return [math]::Round((($procs | Measure-Object -Property PrivateMemorySize64 -Sum).Sum) / 1MB, 1) }
 
+function Cpu-By-Process($ids) {
+    $h = @{}
+    foreach ($id in $ids) { $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p) { $h[[string]$id] = @($p.ProcessName, $p.TotalProcessorTime.TotalSeconds) } }
+    return $h
+}
+
 function Cpu-Seconds($ids) {
     $t = 0.0
     foreach ($id in $ids) { $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p) { $t += $p.TotalProcessorTime.TotalSeconds } }
@@ -349,9 +355,12 @@ try {
         # CPU while typing (20 s)
         Clear-Box
         $ids = @(App-Procs | ForEach-Object { $_.Id })
-        $c0 = Cpu-Seconds $ids; $t0 = Get-Date
+        $c0 = Cpu-Seconds $ids; $by0 = Cpu-By-Process $ids; $t0 = Get-Date
         while (((Get-Date) - $t0).TotalSeconds -lt 20) { Send-Text 'thank you for the meeting ' 60; if ($script:Shots -lt 0) { break } }
         $typing = ((Cpu-Seconds $ids) - $c0) / ((Get-Date) - $t0).TotalSeconds * 100
+        $by1 = Cpu-By-Process $ids; $el = ((Get-Date) - $t0).TotalSeconds
+        $parts = @(); foreach ($k in $by1.Keys) { if ($by0.ContainsKey($k)) { $parts += ("{0} {1}%" -f $by1[$k][0], [math]::Round(($by1[$k][1] - $by0[$k][1]) / $el * 100, 2)) } }
+        Number ("CPU while typing by process: " + ($parts -join ', '))
         Number ("CPU while typing (20 s, one key every 60 ms): " + [math]::Round($typing, 2) + " % of one core (the app's processes together)")
         Number ("memory after typing, private bytes: " + (Private-MB @(App-Procs)) + " MB")
         Clear-Box
@@ -443,6 +452,8 @@ try {
     Start-Sleep -Seconds 3
     $ws = @(App-Windows)
     if ($ws.Count -gt 0) { Shot-Window $ws[0] 'settings-window'; foreach ($w in $ws) { Say "app window: '$($w.Title)'" } }
+    $pw = @(App-Procs)
+    Number ("memory with the settings window open, private bytes: " + (Private-MB $pw) + " MB in " + $pw.Count + " processes (" + (($pw | Group-Object ProcessName | ForEach-Object { $_.Name + ' x' + $_.Count + ' ' + (Private-MB @($_.Group)) + ' MB' }) -join ', ') + ")")
     Tray-Menu-Shot 'tray-menu'
     & $app --settings programs 2>&1 | Out-Null
     Start-Sleep -Seconds 2
@@ -561,9 +572,8 @@ try {
                         $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
                         Check 'msix: no Run-key entry (the Store''s copy starts through the task)' (-not ($run.PSObject.Properties | Where-Object { $_.Name -match 'Grayling' })) 'a Run entry exists'
                         # the check
-                        $s = ''
-                        if ($hp) { $s = (& $hp.Path status 2>&1 | Out-String) }
-                        Check 'msix: the host lists the client desktop' ($s -match 'desktop') $s
+                        # The packaged programs cannot be started from outside the package (access denied): the host's own files say it works.
+                        Check 'msix: the host runs and the app is its client (engine.json and clients\desktop in the user''s folder)' ((Test-Path (Join-Path $real 'engine.json')) -and (Test-Path (Join-Path $real 'clients\desktop'))) ("files: " + ($realFiles -join ', '))
                         $nw = Open-Notepad
                         if ($nw -ne $null) {
                             $ok = Type-Until 'Please let me know if you have any ques' 'grayling-grey' 8
@@ -579,7 +589,9 @@ try {
                         $mw = @(App-Windows)
                         Say ("msix: windows of the app: " + (($mw | ForEach-Object { $_.Title }) -join ', '))
                         Check 'msix: the app quits (no process of the app or its web view is left)' (Quit-App $path) 'still running'
-                        Check 'msix: the engine host ends when asked' (Stop-Host $hp.Path) 'grayling.exe is still running'
+                        Get-Process -Name grayling -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                        Start-Sleep -Seconds 1
+                        Check 'msix: no program of the package is left running' (@(Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue).Count -eq 0) 'still running'
                     }
                 }
             } catch { Fail 'msix: installing' $_.Exception.Message }

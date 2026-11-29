@@ -141,8 +141,14 @@ function Read-Box($c, [scriptblock]$pred) {
 function Clear-Box($c) { Send-Keys '^a'; Send-Keys '{DEL}'; Start-Sleep -Milliseconds 300 }
 
 # A completion taken with Tab; with $Shorten, letters of the grey text are typed first and it must shorten.
+function Ensure-Front($c) {
+    # Another window (a toast, Search, a terminal) can have taken the focus since the last test.
+    if ($c.Win -ne $null -and [Win]::GetForegroundWindow() -ne $c.Win.Hwnd) { [void](Bring-To-Front $c.Win); Click-In $c.Win 0.5 0.4; Start-Sleep -Milliseconds 300 }
+}
+
 function Test-Completion($c, [bool]$Shorten = $false) {
     $name = $c.Name
+    Ensure-Front $c
     $m = Mark
     Send-Text 'Please let me know if you have any ques'
     $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 15
@@ -192,6 +198,7 @@ function Next-Typo { $t = $script:Typos[$script:TypoIx % $script:Typos.Count]; $
 # A word typed wrong before the caret: the chip, the underline, Tab puts the right word in; then (with $Esc) another one that Esc keeps.
 function Test-Typo($c, [bool]$Esc = $true) {
     $name = $c.Name
+    Ensure-Front $c
     Clear-Box $c
     $typo = Next-Typo
     $right = $script:TypoRight[$typo]
@@ -236,6 +243,7 @@ function Test-Typo($c, [bool]$Esc = $true) {
 # Nothing is showing: Tab goes to the program (a tab character, or the next field).
 function Test-TabPasses($c) {
     $name = $c.Name
+    Ensure-Front $c
     Clear-Box $c
     $m = Mark
     Send-Text 'xyz '
@@ -252,6 +260,7 @@ function Test-TabPasses($c) {
 # The grey text and a chip under the other theme (the apps theme setting decides the chip's colours and the grey text's default).
 function Test-Theme($c, [int]$light) {
     $name = $c.Name
+    Ensure-Front $c
     Set-Theme $light
     $label = $(if ($light -eq 1) { 'light' } else { 'dark' })
     Clear-Box $c
