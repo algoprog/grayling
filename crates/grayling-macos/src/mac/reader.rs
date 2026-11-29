@@ -12,6 +12,7 @@
 //! Coordinates are Accessibility's: points, origin at the top left of the main screen (the overlay flips them).
 
 use super::ax::{self, AxError, Element, Value, names};
+use super::report::{self, Report};
 use crate::logic::{self, Probe, TextMap, Texts};
 use grayling_app::system::{Font, Rect};
 use objc2_core_foundation::{CFArray, CFAttributedString, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType};
@@ -284,53 +285,81 @@ pub fn caret_rect(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<Rect
     if t.markers.is_some() {
         return caret_rect_markers(el, t, bounds);
     }
+    // What each step found, for the harness when nothing was believable (codes and shapes, never text).
+    let mut why = String::new();
+    let mut note = |step: &str, r: &Result<Rect, AxError>, ok: Option<bool>| {
+        use std::fmt::Write;
+        match r {
+            Ok(r) => {
+                let _ =
+                    write!(why, "{step}:[{:.0},{:.0},{:.0},{:.0}]{} ", r.x, r.y, r.w, r.h, if ok == Some(true) { "" } else { " rejected" });
+            }
+            Err(e) => {
+                let _ = write!(why, "{step}:{} ", e.0);
+            }
+        }
+    };
     let caret = t.caret;
     let line_break = |c: char| c == '\n' || c == '\r' || c == '\u{2028}' || c == '\u{2029}';
     // The character after the caret (at the start of the selection, if there is one).
     let next = if t.sel_len == 0 { t.texts.after.chars().next() } else { t.texts.picked.chars().next() };
     if let Some(c) = next
         && !line_break(c)
-        && let Ok(r) = el.bounds_for_range(caret, c.len_utf16())
     {
-        let r = Rect { w: 0.0, ..r };
-        if logic::caret_ok(&r, bounds) {
-            return (Some(r), "after");
+        let r = el.bounds_for_range(caret, c.len_utf16());
+        let ok = r.as_ref().ok().map(|r| logic::caret_ok(&Rect { w: 0.0, ..*r }, bounds));
+        note("after", &r, ok);
+        if let (Ok(r), Some(true)) = (r, ok) {
+            return (Some(Rect { w: 0.0, ..r }), "after");
         }
     }
     if let Some((n, c)) = first_char_len(&t.texts.before, true)
         && !line_break(c)
         && caret >= n
-        && let Ok(r) = el.bounds_for_range(caret - n, n)
     {
-        let r = Rect { x: r.x + r.w, w: 0.0, ..r };
-        if logic::caret_ok(&r, bounds) {
-            return (Some(r), "before");
+        let r = el.bounds_for_range(caret - n, n);
+        let ok = r.as_ref().ok().map(|r| logic::caret_ok(&Rect { x: r.x + r.w, w: 0.0, ..*r }, bounds));
+        note("before", &r, ok);
+        if let (Ok(r), Some(true)) = (r, ok) {
+            return (Some(Rect { x: r.x + r.w, w: 0.0, ..r }), "before");
         }
     }
     // An empty line, or the start of one: the insertion point itself, then the line's frame.
-    if let Ok(r) = el.bounds_for_range(caret, 0) {
-        let r = Rect { w: 0.0, ..r };
-        if logic::caret_ok(&r, bounds) {
-            return (Some(r), "point");
-        }
+    let r = el.bounds_for_range(caret, 0);
+    let ok = r.as_ref().ok().map(|r| logic::caret_ok(&Rect { w: 0.0, ..*r }, bounds));
+    note("point", &r, ok);
+    if let (Ok(r), Some(true)) = (r, ok) {
+        return (Some(Rect { w: 0.0, ..r }), "point");
     }
-    if let Ok(line) = el.int(names::INSERTION_POINT_LINE) {
-        let n = CFNumber::new_i64(line);
-        // SAFETY: the number is read as the CFType the API takes.
-        let arg: &CFType = n.as_ref();
-        if let Ok(v) = el.param(names::RANGE_FOR_LINE, arg)
-            && let Some(lr) = ax::as_range(&v)
-            && lr.length >= 0
-            && let Ok(r) = el.bounds_for_range(lr.location.max(0) as usize, lr.length as usize)
-        {
-            // The line's frame: the caret stands at its left edge unless the line has text before the caret (then the frame is the
-            // line's, and the caret is at the right edge of the text before it, which `before` took care of above).
-            let r = Rect { w: 0.0, ..r };
-            if logic::caret_ok(&r, bounds) {
-                return (Some(r), "line");
+    match el.int(names::INSERTION_POINT_LINE) {
+        Ok(line) => {
+            let n = CFNumber::new_i64(line);
+            let arg: &CFType = n.as_ref();
+            match el.param(names::RANGE_FOR_LINE, arg) {
+                Ok(v) => match ax::as_range(&v) {
+                    Some(lr) if lr.length >= 0 => {
+                        let r = el.bounds_for_range(lr.location.max(0) as usize, lr.length as usize);
+                        let ok = r.as_ref().ok().map(|r| logic::caret_ok(&Rect { w: 0.0, ..*r }, bounds));
+                        note("line", &r, ok);
+                        // The line's frame: the caret stands at its left edge.
+                        if let (Ok(r), Some(true)) = (r, ok) {
+                            return (Some(Rect { w: 0.0, ..r }), "line");
+                        }
+                    }
+                    _ => why.push_str("line:no-range "),
+                },
+                Err(e) => {
+                    use std::fmt::Write;
+                    let _ = write!(why, "rangeforline:{} ", e.0);
+                }
             }
         }
+        Err(e) => {
+            use std::fmt::Write;
+            let _ = write!(why, "linenumber:{} ", e.0);
+        }
     }
+    report::emit_with(|| Report::new("caret_none").name("why", why.trim()).rect("bounds", bounds.copied()));
     (None, "none")
 }
 

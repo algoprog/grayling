@@ -287,6 +287,10 @@ struct Focus {
     title: String,
     title_at: Option<Instant>,
     observed: bool,
+    /// Notifications of the element not yet registered (the program answered `CannotComplete`: it is still starting); tried again by `poll`.
+    pending: Vec<&'static str>,
+    /// The window's move/resize notifications are registered.
+    window_done: bool,
     /// Selection and length as the last read or poll saw them.
     sig: Option<(isize, isize, i64)>,
 }
@@ -311,6 +315,8 @@ struct Core {
     stopped: bool,
     info: AppInfo,
     app: Option<Element>,
+    /// Notifications of the application not yet registered, tried again by `poll`.
+    pending_app: Vec<&'static str>,
     window: Option<Element>,
     focus: Option<Focus>,
     next_id: u64,
@@ -335,6 +341,7 @@ impl Core {
             stopped: false,
             info: AppInfo::default(),
             app: None,
+            pending_app: Vec::new(),
             window: None,
             focus: None,
             next_id: 0,
@@ -424,16 +431,18 @@ impl Core {
         self.enable_web(&app, &info);
         match Observer::new(info.pid, Some(observer_callback)) {
             Ok(obs) => {
-                for n in [names::N_FOCUSED_ELEMENT, names::N_FOCUSED_WINDOW, names::N_MAIN_WINDOW] {
-                    // SAFETY: the context outlives the observer (see `Core`).
-                    let r = unsafe { obs.add(&app, n, refcon(&self.ctx)) };
-                    if let Err(e) = r {
-                        report::emit_with(|| {
-                            Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
-                        });
+                self.observer = Some(obs);
+                self.pending_app = vec![names::N_FOCUSED_ELEMENT, names::N_FOCUSED_WINDOW, names::N_MAIN_WINDOW];
+                // A program that has only just started answers `CannotComplete`: a few tries a moment apart, and `poll` goes on trying.
+                for i in 0..4 {
+                    self.add_app_notes(&app);
+                    if self.pending_app.is_empty() {
+                        break;
+                    }
+                    if i < 3 {
+                        std::thread::sleep(Duration::from_millis(100));
                     }
                 }
-                self.observer = Some(obs);
             }
             Err(e) => {
                 report::emit_with(|| {
@@ -468,6 +477,69 @@ impl Core {
             report::emit_with(|| {
                 Report::new("enable").name("what", "AXManualAccessibility").int("error", r.err().map_or(0, |e| e.0 as i64))
             });
+        }
+    }
+
+    /// Registers the application's notifications still pending; one that the program is too busy for (`CannotComplete`) stays pending.
+    fn add_app_notes(&mut self, app: &Element) {
+        let Some(obs) = &self.observer else { return };
+        let ctx = refcon(&self.ctx);
+        let mut still = Vec::new();
+        for n in std::mem::take(&mut self.pending_app) {
+            // SAFETY: the context outlives the observer (see `Core`).
+            match unsafe { obs.add(app, n, ctx) } {
+                Ok(()) => report::emit_with(|| Report::new("observe").name("notification", n).int("error", 0)),
+                Err(e) => {
+                    report::emit_with(|| {
+                        Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
+                    });
+                    if e.is_hung() {
+                        still.push(n);
+                    }
+                }
+            }
+        }
+        self.pending_app = still;
+    }
+
+    /// Registers the focused element's notifications (and its window's) that are still pending.
+    fn observe_focus(&mut self) {
+        let Some(obs) = &self.observer else { return };
+        let ctx = refcon(&self.ctx);
+        let app = self.app.clone();
+        let Some(f) = &mut self.focus else { return };
+        if matches!(f.kind, BoxKind::Other) {
+            return;
+        }
+        let mut still = Vec::new();
+        for n in std::mem::take(&mut f.pending) {
+            // SAFETY: as above.
+            match unsafe { obs.add(&f.el, n, ctx) } {
+                Ok(()) => f.observed = true,
+                Err(e) => {
+                    report::emit_with(|| {
+                        Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
+                    });
+                    if e.is_hung() {
+                        still.push(n);
+                    }
+                }
+            }
+        }
+        f.pending = still;
+        if !f.window_done
+            && let Some(app) = app
+            && let Ok(w) = app.element(names::FOCUSED_WINDOW)
+        {
+            let mut all = true;
+            for n in [names::N_WINDOW_MOVED, names::N_WINDOW_RESIZED] {
+                // SAFETY: as above.
+                if unsafe { obs.add(&w, n, ctx) }.is_err() {
+                    all = false;
+                }
+            }
+            f.window_done = all;
+            self.window = Some(w);
         }
     }
 
@@ -517,7 +589,7 @@ impl Core {
             self.next_id += 1;
             let probe = reader::probe(&el).unwrap_or_default();
             let kind = logic::classify(&probe);
-            let mut f = Focus {
+            let f = Focus {
                 el: el.clone(),
                 probe: probe.clone(),
                 kind,
@@ -527,28 +599,10 @@ impl Core {
                 title: String::new(),
                 title_at: None,
                 observed: false,
+                pending: vec![names::N_VALUE, names::N_SELECTED_TEXT, names::N_DESTROYED],
+                window_done: false,
                 sig: None,
             };
-            if !matches!(kind, BoxKind::Other)
-                && let Some(obs) = &self.observer
-            {
-                for n in [names::N_VALUE, names::N_SELECTED_TEXT, names::N_DESTROYED] {
-                    // SAFETY: the context outlives the observer.
-                    match unsafe { obs.add(&el, n, refcon(&self.ctx)) } {
-                        Ok(()) => f.observed = true,
-                        Err(e) => report::emit_with(|| {
-                            Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
-                        }),
-                    }
-                }
-                if let Ok(w) = app.element(names::FOCUSED_WINDOW) {
-                    for n in [names::N_WINDOW_MOVED, names::N_WINDOW_RESIZED] {
-                        // SAFETY: as above.
-                        let _ = unsafe { obs.add(&w, n, refcon(&self.ctx)) };
-                    }
-                    self.window = Some(w);
-                }
-            }
             report::emit_with(|| {
                 let k = match kind {
                     BoxKind::Text { .. } => "text",
@@ -564,9 +618,12 @@ impl Core {
                     .flag("range_settable", probe.range_settable)
                     .flag("marker_range_settable", probe.marker_range_settable)
                     .flag("editable_ancestor", probe.editable_ancestor)
-                    .flag("observed", f.observed)
             });
             self.focus = Some(f);
+            self.observe_focus();
+            if let Some(f) = &self.focus {
+                report::emit_with(|| Report::new("focus_observed").flag("observed", f.observed).int("pending", f.pending.len() as i64));
+            }
         }
         if announce {
             if self.is_text_box() {
@@ -620,8 +677,16 @@ impl Core {
         if self.app.is_none() || !ax::trusted() {
             return;
         }
+        if let Some(app) = self.app.clone()
+            && !self.pending_app.is_empty()
+        {
+            self.add_app_notes(&app);
+        }
         if self.refocus(true) {
             return;
+        }
+        if self.focus.as_ref().is_some_and(|f| !f.pending.is_empty() || !f.window_done) {
+            self.observe_focus();
         }
         let Some(f) = &self.focus else { return };
         if !matches!(f.kind, BoxKind::Text { .. }) {

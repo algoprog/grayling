@@ -377,6 +377,16 @@ impl Overlay {
         let x0 = if spec.rtl { w - total } else { 0.0 };
         let ops = vec![Op::Text { s: s1, at: (x0, 0.0) }, Op::Text { s: s2, at: (x0 + w1, 0.0) }];
         self.grey.put(frame, ops);
+        super::report::emit_with(|| {
+            super::report::Report::new("grey_frame")
+                .rect("frame", Some(Rect::new(x, top, w, line_h)))
+                .rect("caret", Some(caret))
+                .num("font_size", size)
+                .num("ascent", asc)
+                .flag("program_font", spec.font.as_ref().is_some_and(|f| f.family.is_some()))
+                .flag("program_color", base.is_some())
+                .flag("rtl", spec.rtl)
+        });
         true
     }
 
@@ -455,6 +465,9 @@ impl Overlay {
         }
         let frame = NSRect::new(NSPoint::new(cx, cy), NSSize::new(w, h));
         self.chip.put(frame, ops);
+        super::report::emit_with(|| {
+            super::report::Report::new("chip_frame").rect("frame", Some(Rect::new(cx, ph - (cy + h), w, h))).rect("target", Some(target))
+        });
         true
     }
 
