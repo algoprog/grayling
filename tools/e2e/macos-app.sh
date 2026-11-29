@@ -339,6 +339,39 @@ if wait_for "$M" '.kind=="shown" and .grey==true' 10; then ok "the app shows gre
 osa -e 'tell application "Safari" to quit' >/dev/null 2>&1
 
 # ---------------------------------------------------------------------------------------------------------------------------------
+say "== Chrome's accessibility switch: only once a person typed or clicked in it, and taken off when Grayling is paused or ends"
+CHROME="/Applications/Google Chrome.app"
+if [ -d "$CHROME" ]; then
+  mkdir -p "$OUT/chrome-profile"
+  M=$(mark)
+  "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "$URL/textarea.html" >"$OUT/chrome.log" 2>&1 &
+  CPID=$!
+  sleep 6
+  osa -e 'tell application "Google Chrome" to activate' >/dev/null
+  eui() { osa -e "tell application \"System Events\" to get value of attribute \"AXEnhancedUserInterface\" of (first process whose unix id is $CPID)"; }
+  sleep 8
+  if [ "$(count_since "$M" '.kind=="switch" and .on==true')" = "0" ] && [ "$(eui)" != "true" ]; then ok "merely switching to Chrome does not put the switch on (it reads $(eui))"; else fail "the switch was put on without a key or a click: $(eui)"; fi
+  press 53
+  if wait_for "$M" '.kind=="switch" and .on==true' 10; then ok "after a key in Chrome the switch is on ($(since "$M" | jq -c 'select(.kind=="switch" and .on==true)' | head -n 1))"; else fail "no switch after a key in Chrome" "$(since "$M" | jq -c 'select(.kind=="enable" or .kind=="switch")' | tail -n 2 | tr '\n' ' ')"; fi
+  sleep 2
+  [ "$(eui)" = "true" ] && ok "the attribute reads true" || say "note: the attribute reads $(eui)"
+  # Paused: off again.
+  M=$(mark)
+  UNTIL=$(python3 -c 'import time; print(int(time.time()*1000) + 600000)')
+  echo "{\"welcomed\": true, \"paused_until\": $UNTIL}" >"$HOMEB/desktop.json"
+  if wait_for "$M" '.kind=="switch" and .on==false' 10; then ok "pausing took the switch off ($(since "$M" | jq -c 'select(.kind=="switch")' | head -n 1))"; else fail "pausing did not take the switch off"; fi
+  sleep 1
+  [ "$(eui)" != "true" ] && ok "the attribute reads $(eui) after the pause" || fail "the attribute still reads true after the pause"
+  # Not paused any more, and a key again: on again; then the app ends: off.
+  echo '{"welcomed": true}' >"$HOMEB/desktop.json"
+  sleep 3
+  M=$(mark)
+  press 53
+  if wait_for "$M" '.kind=="switch" and .on==true' 10; then ok "after the pause and a key the switch is on again"; else fail "the switch did not come back after the pause"; fi
+  # (Chrome stays open: the app's end is checked below.)
+fi
+
+# ---------------------------------------------------------------------------------------------------------------------------------
 say "== pause from the settings (desktop.json)"
 osa -e 'tell application "TextEdit" to activate' >/dev/null
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
@@ -395,6 +428,14 @@ pic app-settings-suggestions
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== quit leaves nothing running, and no hotkey held"
+CHROME_ON=0
+if [ -n "${CPID:-}" ] && kill -0 "$CPID" 2>/dev/null; then
+  M=$(mark)
+  osa -e 'tell application "Google Chrome" to activate' >/dev/null
+  sleep 1
+  press 53
+  if wait_for "$M" '.kind=="switch" and .on==true' 10; then CHROME_ON=1; say "Chrome's switch is on again before the quit: $(eui)"; else say "note: Chrome's switch did not come on before the quit"; fi
+fi
 osa -e 'tell application "TextEdit" to activate' >/dev/null
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 sleep 1
@@ -404,6 +445,12 @@ wait_for "$M" '.kind=="shown" and .grey==true' 10 && ok "grey text shows (Tab is
 quit_app "$HOMEB"
 sleep 2
 if [ -z "$(app_pid)" ]; then ok "the app ended on --quit"; else fail "the app is still running after --quit"; fi
+if [ "$CHROME_ON" = "1" ]; then
+  if [ "$(eui)" != "true" ]; then ok "quitting took Chrome's switch off (it reads $(eui))"; else fail "Chrome's switch is still on after the app quit"; fi
+  if [ "$(count_since "$M" '.kind=="switch" and .on==false')" != "0" ]; then ok "the app said so before it went"; else fail "no switch-off report on quit"; fi
+  osa -e 'tell application "Google Chrome" to quit' >/dev/null 2>&1
+  kill "$CPID" 2>/dev/null
+fi
 if [ -z "$(host_pid)" ]; then ok "the engine host ended with it"; else say "note: the engine host still runs (it ends by itself after ten idle minutes): $(host_pid)"; GRAYLING_HOME="$HOMEB" "$HOST" stop >/dev/null 2>&1; fi
 sleep 1
 LEFT="$(ps -axo pid=,command= | grep -E "Grayling.app" | grep -v grep | grep -v "macos-app" | grep -v "grayling serve" | head -n 5)"
