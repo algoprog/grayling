@@ -983,7 +983,14 @@ impl Core {
                 }
                 Err(err) => {
                     report::emit_with(|| Report::new("replace_select").int("error", err.0 as i64).name("error_name", err.name()));
-                    // The selection did not take: the Backspace way, if the stretch allows it.
+                    // The selection did not take (Chrome's textarea answers `Failure`), but it may have moved: the caret is put back where it was and
+                    // checked, since Backspaces would take a selection away whole. Then the Backspace way, if the stretch allows it.
+                    let _ = reader::select(&el, caret, caret + last.sel_len);
+                    let back = el.range(names::SELECTED_TEXT_RANGE).ok();
+                    if back.is_none_or(|r| r.location != caret as isize || r.length != last.sel_len as isize) {
+                        report::emit_with(|| Report::new("replace").flag("ok", false).name("why", "selection refused and not put back"));
+                        return false;
+                    }
                     match logic::plan_replace(&last.map, start, end, false) {
                         Some(p) => plan = p,
                         None => {

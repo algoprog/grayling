@@ -570,9 +570,19 @@ fn marker_span(el: &Element, t: &Text, a: usize, z: usize) -> Option<Rect> {
     marker_bounds(el, &at_start, &at_end)
 }
 
-/// Sets the selection to `[start, end)` (UTF-16 units) and checks that it took.
+/// Sets the selection to `[start, end)` (UTF-16 units) and checks that it took. Chrome applies it after a round trip to the page's process, so
+/// the readback is waited for (up to ~150 ms) before it is called a failure.
 pub fn select(el: &Element, start: usize, end: usize) -> Result<(), AxError> {
     el.set_range(names::SELECTED_TEXT_RANGE, CFRange { location: start as isize, length: (end - start) as isize })?;
-    let now = el.range(names::SELECTED_TEXT_RANGE)?;
-    if now.location == start as isize && now.length == (end - start) as isize { Ok(()) } else { Err(AxError::FAILURE) }
+    let t = std::time::Instant::now();
+    loop {
+        let now = el.range(names::SELECTED_TEXT_RANGE)?;
+        if now.location == start as isize && now.length == (end - start) as isize {
+            return Ok(());
+        }
+        if t.elapsed() > std::time::Duration::from_millis(150) {
+            return Err(AxError::FAILURE);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
