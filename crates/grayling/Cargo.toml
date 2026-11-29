@@ -14,7 +14,9 @@ readme = "README.md"
 
 [features]
 default = ["native"]
-# What a computer has and a web page does not: files mapped into memory, threads, the llama-server client, the faster regex engine.
+# What a computer has and a web page does not: files mapped into memory, threads, the llama-server client. The tokenizer's regex engine is
+# fancy-regex, in Rust, as in a web page: onig (C) gives the same token ids on the 1,000 texts of tokens.json and is about 1.0–1.3 times
+# faster (examples/bench_tokens.rs), which is not worth a C compiler on every system the program is built for.
 native = ["dep:memmap2", "tokenizers/fancy-regex"]
 # A web page (WebAssembly): one thread, everything from bytes.
 wasm = ["tokenizers/unstable_wasm"]

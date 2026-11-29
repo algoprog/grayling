@@ -56,3 +56,24 @@ Written when the real parts were joined (docs/host.md). Each item says what was 
   is taken for one that left.
 - **The 2 s timeout of llama-server's client** (the engine's default) means a first request with a cold prompt cache may fall back to the
   small model alone; the numbers below were taken warm.
+
+## Measured (release build, Linux x86-64, 32 cores; the real models; `tests/real.rs` and `test/node-real-models.test.ts`)
+
+Set-up from an earlier Hydor's cache (`~/.cache/hydor/suggest`, read only; `HF_ENDPOINT` pointed at a closed port so that a download could
+not happen): 0.56 s; fifteen files hard-linked (no room used), and only `.complete`, `.used`, `used.json` and the host's own small files
+written. llama.cpp (b12498) given by `GRAYLING_LLAMA_SERVER`.
+
+| | Python engine (`real.json`, first 300) | Rust host, through the socket (protocol client) | Rust host, through the Node client |
+|---|---|---|---|
+| requests that differ in some field | – | 0 of 300 | 0 of 300 |
+| p50 / p90, both models | 176 / 291 ms (engine only) | 186 / 314 ms (host: 194 / 309 ms) | 205 / 325 ms |
+
+- Memory, loaded and used: host 182 MB own + 195 MB mapped files; llama-server 250 MB own + 782 MB mapped. At idle after unloading (6 s
+  here, 10 minutes by default): host 35 MB own + 9 MB mapped, llama-server gone (it was 153 MB own before `malloc_trim`).
+- Two clients at once, 60 requests each, one engine thread: no word differs, none dropped; p50 about 370 ms, p90 about 575 ms (twice one client's).
+- `kill -9` of llama-server: a new one is up after 1.2 s, and 36 suggestions were answered meanwhile (the small model alone).
+- Woken at the next request after the idle unload: 0.6 s.
+- Program size, stripped: 10.55 MB = 10.06 MiB (16.9 MB unstripped; text 10.1 MB). By the symbols' own crate names (generic code is counted under `core`/`std`/`alloc`,
+  about 1.9 MB): the host, engine, protocol, learning, fetch, typing and stores together 1.8 MB; the tokenizer with its regex engines 1.3 MB;
+  TLS and HTTP for downloads (rustls, ring, ureq, webpki) 0.9 MB; tokio 0.25 MB; serde_json 0.2 MB. Under 20 MB without trying; the TLS stack
+  is the one part that could go if downloads were done by a program of the system (they are not: docs/design.md, "Trust").
