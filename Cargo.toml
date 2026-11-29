@@ -4,6 +4,7 @@ members = [
     "crates/grayling",
     "crates/grayling-host",
     "crates/grayling-protocol",
+    "crates/grayling-store",
     "crates/grayling-typing",
 ]
 
