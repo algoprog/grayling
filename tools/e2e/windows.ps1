@@ -530,9 +530,10 @@ try {
 <div id="ce" contenteditable="true"></div>
 <input id="pw" type="password">
 <textarea id="gb" class="grayling-box" aria-autocomplete="inline"></textarea>
-<textarea id="ai" aria-autocomplete="both"></textarea>
+<div id="ai" role="textbox" contenteditable="true" aria-autocomplete="both"></div>
+<input id="ao" type="text" role="combobox" aria-autocomplete="inline">
 <script>
-var ids=['ta','ce','pw','gb','ai'],cur=0;
+var ids=['ta','ce','pw','gb','ai','ao'],cur=0;
 function val(e){return e.value!==undefined?e.value:e.innerText}
 function upd(){var e=document.getElementById(ids[cur]);document.title='T|'+ids[cur]+'|'+(cur==2?'*'.repeat(val(e).length):val(e).replace(/\n/g,'\\n'))}
 function go(i){cur=i;document.getElementById(ids[i]).focus();upd()}
@@ -552,7 +553,7 @@ go(0);
         $ok = Focus-Program $bw $exeRx 0.5 0.3
         Say "$label focus: $ok; foreground '$([Win]::Title([Win]::GetForegroundWindow()))'"
         # Do packets from SendInput reach the page at all (what the harness types with)? A probe from this script.
-        Send-Keys '{F9}{F9}{F9}{F9}{F9}'
+        Send-Keys '{F9}{F9}{F9}{F9}{F9}{F9}'
         Start-Sleep -Milliseconds 800
         $n = [Win]::SendUnicode('Z')
         $tz = Wait-Page { param($x) $x.EndsWith('Z') } $bw 'ta' 4
@@ -589,21 +590,23 @@ go(0);
         $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
         $ariaFact = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'focus *aria=*' }) | ForEach-Object { $_.msg -replace '^focus ', '' } | Select-Object -Last 1
         Say "${label} grayling-box: the box as the loop read it: $ariaFact"
-        if ($label -eq 'firefox' -and $r.Count -eq 0) { Skip "${label} grayling-box: the class list reaches the loop" 'Firefox gives no class list through UI Automation (known: notes-windows.md); its ARIA is what tells' }
-        else { Check "${label} grayling-box: the class list reaches the loop" ($r.Count -ge 1) 'no read with the class grayling-box (UI Automation ClassName)' }
-        Check "${label} grayling-box: its aria-autocomplete=inline reaches the loop (own_suggestions)" ($ro.Count -ge 1) "no read with own_suggestions; the box's ARIA: $ariaFact"
+        # (A browser may tell it by the class, by its ARIA, or both: Chromium gives a textarea's class, not its aria-autocomplete; Firefox the other way round and both.)
+        Check "${label} grayling-box: the loop knows that it completes by itself (its class or its aria-autocomplete)" (($ro.Count -ge 1) -or ($r.Count -ge 1)) "neither the class nor own_suggestions; the box as read: $ariaFact"
         Check "${label} grayling-box: nothing shows" ($shown.Count -eq 0) 'something showed in a grayling-box'
         Shot "$label-graylingbox"
-        # a textarea with aria-autocomplete="both" and no class: left alone too
-        $m = Mark
-        Send-Keys '{F9}'
-        Start-Sleep -Milliseconds 800
-        Send-Text 'Please let me know if you have any ques'
-        Start-Sleep -Milliseconds 2000
-        $ro = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.editable -eq $true -and $e.own_suggestions -eq $true })
-        $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
-        Check "${label} aria-autocomplete=both: it reaches the loop (own_suggestions)" ($ro.Count -ge 1) 'no read with own_suggestions'
-        Check "${label} aria-autocomplete=both: nothing shows" ($shown.Count -eq 0) 'something showed in a box that completes by itself'
+        # boxes with aria-autocomplete and no class: left alone too (a div with role=textbox, an input with role=combobox)
+        foreach ($ab in @(@('div role=textbox, aria-autocomplete=both'), @('input role=combobox, aria-autocomplete=inline'))) {
+            $m = Mark
+            Send-Keys '{F9}'
+            Start-Sleep -Milliseconds 800
+            Send-Text 'Please let me know if you have any ques'
+            Start-Sleep -Milliseconds 2000
+            $ro = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.editable -eq $true -and $e.own_suggestions -eq $true })
+            $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+            $ariaFact = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'focus *aria=*' }) | ForEach-Object { $_.msg -replace '^focus ', '' } | Select-Object -Last 1
+            Check "${label} ($($ab[0])): it reaches the loop (own_suggestions)" ($ro.Count -ge 1) "no read with own_suggestions; the box as read: $ariaFact"
+            Check "${label} ($($ab[0])): nothing shows" ($shown.Count -eq 0) 'something showed in a box that completes by itself'
+        }
         Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -like 'T|*' } | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 800
     }
