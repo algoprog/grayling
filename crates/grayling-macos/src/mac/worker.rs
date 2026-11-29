@@ -559,7 +559,7 @@ impl Core {
                     .int("pid", self.info.pid as i64)
                     .name("role", &probe.role)
                     .name("subrole", &probe.subrole)
-                    .name("kind", k)
+                    .name("text_box", k)
                     .flag("value_settable", probe.value_settable)
                     .flag("range_settable", probe.range_settable)
                     .flag("marker_range_settable", probe.marker_range_settable)
