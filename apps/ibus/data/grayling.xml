@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component>
+    <name>org.freedesktop.IBus.Grayling</name>
+    <description>Grayling: suggestions as you type</description>
+    <exec>/usr/lib/grayling/grayling-ibus --ibus</exec>
+    <version>0.1.0</version>
+    <author>Grayling contributors</author>
+    <license>AGPL-3.0-only</license>
+    <homepage>https://github.com/algoprog/grayling</homepage>
+    <textdomain>grayling</textdomain>
+    <engines>
+        <engine>
+            <name>grayling</name>
+            <language>other</language>
+            <license>AGPL-3.0-only</license>
+            <author>Grayling contributors</author>
+            <icon>grayling</icon>
+            <layout>default</layout>
+            <longname>Grayling</longname>
+            <description>Suggestions as you type</description>
+            <rank>0</rank>
+            <symbol>G</symbol>
+            <setup>/usr/bin/grayling-desktop --settings</setup>
+            <version>0.1.0</version>
+            <textdomain>grayling</textdomain>
+            <icon_prop_key>grayling</icon_prop_key>
+        </engine>
+    </engines>
+</component>

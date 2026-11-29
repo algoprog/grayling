@@ -119,11 +119,13 @@ TOPMOST | NOACTIVATE | TOOLWINDOW`) drawn with DirectWrite, per-monitor DPI awar
 ## Linux: an IBus input method
 
 `grayling-ibus` (zbus): factory and engine on IBus's own bus. Keys pass through (`ProcessKeyEvent` answers false) but Tab, Esc and → while
-something shows. The text comes from `SetSurroundingText` (a box whose program does not send it is left alone), the content type says
+something shows, and the dead keys and the Compose key, which GTK and Qt leave to an engine (`apps/ibus/src/compose.rs`). The text comes from `SetSurroundingText` (a box whose program does not send it is left alone), the content type says
 password, PIN, terminal or private (left alone). The grey text is the pre-edit text with the caret before it (grey foreground, and the
 prediction hint where IBus knows it), the typo chip is the auxiliary text (`Tab: definitely`) and the fix replaces with
-`DeleteSurroundingText` and `CommitText`. The engine is listed as an input source; `grayling-ibus setup` adds it on GNOME (gsettings),
-explains KDE, and keeps the person's layout. X11 and Wayland alike. The panel's menu has Pause and Settings: it is what always shows.
+`DeleteSurroundingText` and `CommitText`. The engine is listed as an input source; `grayling-ibus setup` puts the component file where IBus looks (the system folder; the person's own
+folder and `IBUS_COMPONENT_PATH` without root), adds the source on GNOME (gsettings), explains KDE, and keeps the person's layout. X11 and
+Wayland alike. The panel's menu has Suggestions, Pause, Learning and Settings: it is what always shows. `docs/notes-linux.md` has what was
+found in IBus and what is open.
 
 ## Windows of the app
 

@@ -1,0 +1,59 @@
+# The Linux input method, end to end: a real ibus-daemon, a real GTK 3 text box with IBus's input module, Xvfb, xdotool typing, and
+# pictures with the grey text showing (tools/e2e/ibus.sh). The engine host is replaced by the small brain of the harness.
+name: e2e-ibus
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/ibus/**"
+      - "crates/grayling-app/**"
+      - "crates/grayling-typing/**"
+      - "tools/e2e/**"
+      - ".github/workflows/e2e-ibus.yml"
+  pull_request:
+    paths:
+      - "apps/ibus/**"
+      - "crates/grayling-app/**"
+      - "crates/grayling-typing/**"
+      - "tools/e2e/**"
+      - ".github/workflows/e2e-ibus.yml"
+  workflow_dispatch:
+
+jobs:
+  ibus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ibus ibus-gtk3 gir1.2-gtk-3.0 gir1.2-ibus-1.0 python3-gi \
+            xvfb xdotool x11-apps x11-xkb-utils xkb-data xauth \
+            dbus dbus-bin dbus-x11 libglib2.0-bin fonts-dejavu-core adwaita-icon-theme
+          ibus version
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.94"
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests of the crate
+        run: cargo test -p grayling-ibus
+
+      - name: Clippy
+        run: cargo clippy -p grayling-ibus --all-targets -- -D warnings
+
+      - name: End to end
+        run: tools/e2e/ibus.sh --out "$GITHUB_WORKSPACE/e2e-ibus"
+
+      - name: Pictures and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-ibus
+          path: e2e-ibus/
+          if-no-files-found: ignore

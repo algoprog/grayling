@@ -1,0 +1,338 @@
+#!/bin/sh
+# End to end test of grayling-ibus: a real ibus-daemon, a real GTK 3 text box (with its IBus input module), Xvfb, xdotool typing, pictures.
+# No root is needed and nothing outside a temporary folder (and the pictures) is touched.
+#
+#   tools/e2e/ibus.sh [--out DIR] [--binary PATH] [--root DIR]
+#
+#   --out DIR      where the pictures and logs go (default: target/e2e-ibus under the repository)
+#   --binary PATH  the grayling-ibus to test (default: built with cargo, debug)
+#   --root DIR     where the IBus pieces are unpacked when this computer has none (default: /tmp/grayling-ibus-root)
+#
+# What it needs: ibus-daemon, the GTK 3 input module of IBus (ibus-gtk3), python3-gi with GTK 3, Xvfb, xdotool, xwd, dbus-run-session,
+# setxkbmap. On GitHub's Ubuntu: `apt-get install ibus ibus-gtk3 gir1.2-gtk-3.0 python3-gi xvfb xdotool x11-apps dbus-x11 x11-xkb-utils`.
+# Where something is missing and apt-get is there, the packages are downloaded (no root: `apt-get download`) and unpacked with `dpkg -x` in
+# --root, and run from there with LD_LIBRARY_PATH; the daemon's compiled-in paths (/usr/libexec/ibus-x11 for --xim, the component folder) are
+# then missing, which this script copes with: it names its component folder itself and leaves --xim out when ibus-x11 is not found.
+#
+# The engine host is replaced by the small brain of the harness (GRAYLING_FAKE_LINK=1): `ques` becomes `questions about`, `tomor` becomes
+# `tomorrow at`, `definately ` is a typo for `definitely`.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+out="$repo/target/e2e-ibus"
+binary=""
+root="${GRAYLING_IBUS_ROOT:-/tmp/grayling-ibus-root}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) out=$2; shift 2 ;;
+    --binary) binary=$2; shift 2 ;;
+    --root) root=$2; shift 2 ;;
+    --inner) shift; inner=yes ;;
+    *) echo "unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+inner="${inner:-no}"
+
+# ---- the pieces ------------------------------------------------------------------------------------------------------------------
+
+fetch_root() {
+  command -v apt-get >/dev/null 2>&1 || { echo "ibus.sh: missing tools and no apt-get to get them" >&2; exit 3; }
+  echo "unpacking IBus and friends in $root (apt-get download + dpkg -x, no root)"
+  mkdir -p "$root" "$root.debs"
+  (
+    cd "$root.debs"
+    apt-get download ibus libibus-1.0-5 gir1.2-ibus-1.0 ibus-gtk3 gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-pango-1.0 gir1.2-atk-1.0 \
+      gir1.2-harfbuzz-0.0 gir1.2-freedesktop xdotool libxdo3 libxtst6 x11-apps libdbusmenu-glib4 libdbusmenu-gtk3-4 libnotify4 >/dev/null
+    for d in ./*.deb; do dpkg -x "$d" "$root"; done
+  )
+}
+
+use_root() {
+  lib="$root/usr/lib/x86_64-linux-gnu"
+  [ -d "$lib" ] || lib="$root/usr/lib/aarch64-linux-gnu"
+  export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  export GI_TYPELIB_PATH="$lib/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TYPELIB_PATH}"
+  export PATH="$root/usr/bin:$root/usr/libexec:$PATH"
+  export GTK_PATH="$lib/gtk-3.0/3.0.0"
+  immodule="$lib/gtk-3.0/3.0.0/immodules/im-ibus.so"
+}
+
+pick_python() {
+  for p in /usr/bin/python3 python3; do
+    if "$p" -c "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk" >/dev/null 2>&1; then
+      echo "$p"
+      return 0
+    fi
+  done
+  return 1
+}
+
+complete_set() {
+  command -v ibus-daemon >/dev/null 2>&1 && command -v xdotool >/dev/null 2>&1 && command -v xwd >/dev/null 2>&1 &&
+    command -v Xvfb >/dev/null 2>&1 && command -v dbus-run-session >/dev/null 2>&1 && command -v setxkbmap >/dev/null 2>&1 &&
+    pick_python >/dev/null 2>&1 && return 0
+  return 1
+}
+
+# ---- the test, run inside Xvfb and a private D-Bus session -------------------------------------------------------------------------
+
+if [ "$inner" = yes ]; then
+  # Everything below runs under dbus-run-session, with the environment the outer part made.
+  fails=0
+  say() { printf '%s\n' "$*"; }
+  check() { # name, expected, actual
+    if [ "$2" = "$3" ]; then say "PASS  $1"; else say "FAIL  $1: expected [$2] got [$3]"; fails=$((fails + 1)); fi
+  }
+  box_text() { cat "$boxdir/text" 2>/dev/null || true; }
+  box_pre() { cat "$boxdir/preedit" 2>/dev/null || true; }
+  wait_for() { # seconds, command... : retries until the command succeeds
+    n=$(( $1 * 10 )); shift
+    while [ "$n" -gt 0 ]; do
+      if "$@" >/dev/null 2>&1; then return 0; fi
+      sleep 0.1; n=$((n - 1))
+    done
+    return 1
+  }
+  pre_is() { [ "$(box_pre)" = "$1" ]; }
+  text_is() { [ "$(box_text)" = "$1" ]; }
+  start_box() { # flags: a fresh text box with the focus
+    [ -z "${boxpid:-}" ] || { kill -9 "$boxpid" 2>/dev/null || true; wait "$boxpid" 2>/dev/null || true; }
+    boxdir="$work/box$((boxn += 1))"; rm -rf "$boxdir"; mkdir -p "$boxdir"
+    "$py" "$here/gtk_box.py" "$boxdir" "$@" >"$work/box.log" 2>&1 &
+    boxpid=$!
+    wait_for 15 test -f "$boxdir/ready" || { say "FAIL  the box did not start: $(tail -3 "$work/box.log")"; exit 1; }
+    wid=$(xdotool search --name "Grayling test box" | tail -1)
+    xdotool windowmove "$wid" 0 0 2>/dev/null || true
+    xdotool windowfocus "$wid"
+    sleep 0.4
+  }
+  shot() { # name: a picture of the window and what is under it
+    geo=$(xdotool getwindowgeometry --shell "$wid" 2>/dev/null || true)
+    w=$(echo "$geo" | sed -n 's/^WIDTH=//p'); h=$(echo "$geo" | sed -n 's/^HEIGHT=//p')
+    xwd -root -display "$DISPLAY" >"$work/shot.xwd"
+    "$py" "$here/xwd2png.py" "$out/$1.png" 0 0 "${w:-360}" "${h:-100}" <"$work/shot.xwd"
+    say "      picture: $out/$1.png"
+  }
+  type_slowly() { xdotool type --delay 130 "$1"; }
+
+  boxn=0; boxpid=""
+  mkdir -p "$out"
+
+  # The daemon, with nothing but our engine in its registry.
+  panel=disable
+  for p in "$(command -v ibus-ui-gtk3 2>/dev/null || true)" /usr/libexec/ibus-ui-gtk3 "$root/usr/libexec/ibus-ui-gtk3"; do
+    [ -n "$p" ] && [ -x "$p" ] && { panel=$p; break; }
+  done
+  xim=""
+  [ -x /usr/libexec/ibus-x11 ] && xim="--xim"
+  # shellcheck disable=SC2086
+  ibus-daemon $xim --panel "$panel" --emoji-extension disable --config disable --cache none >"$work/ibus-daemon.log" 2>&1 &
+  daemon=$!
+  wait_for 20 ibus address || { say "FAIL  ibus-daemon did not start"; tail -5 "$work/ibus-daemon.log"; exit 1; }
+  ibus_version=$(ibus version 2>/dev/null || echo unknown)
+  say "using $ibus_version, panel: $panel, xim: ${xim:-no}"
+
+  # The person's layout (US here, with a few dead keys typed by keysym below). The engine must leave it as it is.
+  setxkbmap -display "$DISPLAY" -layout us
+  layout_before=$(setxkbmap -display "$DISPLAY" -query | sed -n 's/^layout: *//p;s/^variant: *//p' | tr '\n' ' ')
+  # `ibus engine NAME` answers before the engine has started (and says failure then): ask, then wait for it to be the one.
+  engine_is_grayling() { [ "$(ibus engine 2>/dev/null)" = grayling ]; }
+  ibus engine grayling >/dev/null 2>&1 || true
+  wait_for 20 engine_is_grayling || { say "FAIL  the engine cannot be activated"; tail -8 "$work/ibus-daemon.log"; exit 1; }
+  check "the engine is active" grayling "$(ibus engine)"
+
+  # 1. Grey text, then Tab takes the word.
+  start_box
+  layout_after=$(setxkbmap -display "$DISPLAY" -query | sed -n 's/^layout: *//p;s/^variant: *//p' | tr '\n' ' ')
+  check "the person's layout is kept" "$layout_before" "$layout_after"
+  type_slowly "Hello ques"
+  if wait_for 6 pre_is "tions about"; then say "PASS  grey text shows: the pre-edit is [tions about]"; else say "FAIL  no grey text: [$(box_pre)] after [$(box_text)]"; fails=$((fails + 1)); fi
+  check "what is typed is in the box, the grey text is not" "Hello ques" "$(box_text)"
+  sleep 0.5
+  shot 01-grey-text
+  xdotool key Tab
+  wait_for 4 text_is "Hello questions" || true
+  check "Tab takes the word" "Hello questions" "$(box_text)"
+  # The word after it (" about") is now the suggestion: Tab again takes that.
+  check "the next word is what is grey after Tab" " about" "$(box_pre)"
+  shot 02-after-tab
+
+  # 2. Letters that continue the grey text, typed through.
+  start_box
+  type_slowly "Hello ques"
+  wait_for 6 pre_is "tions about" || true
+  xdotool type --delay 150 "tio"
+  wait_for 4 pre_is "ns about" || true
+  check "typed-through letters shorten the grey text" "ns about" "$(box_pre)"
+  check "and are in the box" "Hello questio" "$(box_text)"
+  xdotool type --delay 150 "x"
+  wait_for 4 pre_is "" || true
+  check "a letter that does not continue it hides it" "" "$(box_pre)"
+  check "and is typed" "Hello questiox" "$(box_text)"
+
+  # 3. Esc hides it, and the text is untouched.
+  start_box
+  type_slowly "see you tomor"
+  wait_for 6 pre_is "row at" || true
+  check "a second suggestion shows" "row at" "$(box_pre)"
+  shot 03-before-escape
+  xdotool key Escape
+  wait_for 4 pre_is "" || true
+  check "Esc hides the grey text" "" "$(box_pre)"
+  check "Esc leaves the text" "see you tomor" "$(box_text)"
+
+  # 4. Tab with nothing showing is the program's: a text view types a tab.
+  start_box --textview
+  type_slowly "nothing"
+  sleep 0.6
+  check "no grey text for text the brain does not know" "" "$(box_pre)"
+  xdotool key Tab
+  wait_for 4 text_is "$(printf 'nothing\t')" || true
+  check "Tab with nothing showing types a tab" "$(printf 'nothing\t')" "$(box_text)"
+
+  # 5. A typo: the chip, and Tab puts the right word in place of the wrong one.
+  start_box
+  type_slowly "I definately "
+  sleep 1.2
+  for w in $(xdotool search --onlyvisible --name "" 2>/dev/null); do say "      window $w: $(xdotool getwindowname "$w" 2>/dev/null) $(xdotool getwindowgeometry --shell "$w" 2>/dev/null | tr '\n' ' ')"; done
+  say "      panel running: $(pgrep -f ibus-ui-gtk3 | head -1)"
+  shot 04-typo-chip
+  xdotool key Tab
+  wait_for 5 text_is "I definitely " || true
+  check "Tab fixes the typo (the right characters are replaced)" "I definitely " "$(box_text)"
+
+  # 6. Dead keys and Compose keep working.
+  start_box
+  xdotool key dead_acute
+  xdotool key e
+  wait_for 3 text_is "é" || true
+  check "dead_acute then e is é" "é" "$(box_text)"
+  xdotool key Multi_key
+  xdotool key apostrophe
+  xdotool key a
+  wait_for 3 text_is "éá" || true
+  check "Compose ' a is á" "éá" "$(box_text)"
+  xdotool key dead_diaeresis
+  xdotool key u
+  wait_for 3 text_is "éáü" || true
+  check "dead_diaeresis then u is ü" "éáü" "$(box_text)"
+  xdotool key Multi_key
+  xdotool key o
+  xdotool key e
+  wait_for 3 text_is "éáüœ" || true
+  check "Compose o e is œ" "éáüœ" "$(box_text)"
+  # Dead keys while grey text shows: the grey text steps aside and the accented letter is typed.
+  start_box
+  type_slowly "Hello ques"
+  wait_for 6 pre_is "tions about" || true
+  xdotool key dead_acute
+  xdotool key e
+  wait_for 4 text_is "Hello quesé" || true
+  check "a dead key while grey text shows" "Hello quesé" "$(box_text)"
+  check "and the grey text is gone" "" "$(box_pre)"
+
+  # 7. Boxes that are left alone.
+  start_box --password
+  type_slowly "Hello ques"
+  sleep 1
+  check "a password box shows nothing" "" "$(box_pre)"
+  check "and holds what was typed" "Hello ques" "$(box_text)"
+  xdotool key Tab
+  sleep 0.3
+  check "and Tab is not taken there" "Hello ques" "$(box_text)"
+  start_box --pin
+  type_slowly "Hello ques"
+  sleep 1
+  check "a PIN box shows nothing" "" "$(box_pre)"
+
+  # 8. Focus moves: nothing is left grey and nothing is committed.
+  start_box
+  type_slowly "Hello ques"
+  wait_for 6 pre_is "tions about" || true
+  xdotool key alt+Tab 2>/dev/null || true
+  kill -9 "$boxpid" 2>/dev/null || true; wait "$boxpid" 2>/dev/null || true; boxpid=""
+  sleep 0.3
+  check "the engine is still there after a box goes" grayling "$(ibus engine)"
+  start_box
+  type_slowly "tomor"
+  wait_for 6 pre_is "row at" || true
+  check "a fresh box gets suggestions again" "row at" "$(box_pre)"
+
+  [ -z "$boxpid" ] || kill -9 "$boxpid" 2>/dev/null || true
+  kill -9 "$daemon" 2>/dev/null || true
+  cp "$work/ibus-daemon.log" "$out/ibus-daemon.log" 2>/dev/null || true
+  if [ "$fails" -eq 0 ]; then say "ALL PASSED"; exit 0; else say "$fails FAILED"; exit 1; fi
+fi
+
+# ---- the outer part: tools, binary, display, session ------------------------------------------------------------------------------
+
+if ! complete_set; then
+  [ -d "$root/usr/bin" ] || fetch_root
+  use_root
+fi
+complete_set || { echo "ibus.sh: still missing tools (ibus-daemon, xdotool, xwd, Xvfb, dbus-run-session, setxkbmap, python3-gi with GTK 3)" >&2; exit 3; }
+py=$(pick_python)
+
+if [ -z "$binary" ]; then
+  ( cd "$repo" && cargo build -p grayling-ibus >&2 )
+  binary="${CARGO_TARGET_DIR:-$repo/target}/debug/grayling-ibus"
+fi
+[ -x "$binary" ] || { echo "ibus.sh: $binary is not there" >&2; exit 3; }
+binary=$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/grayling-ibus-e2e.XXXXXX")
+mkdir -p "$work/home" "$work/run" "$work/components" "$out"
+chmod 700 "$work/run"
+xpid=""
+cleanup() {
+  [ -z "$xpid" ] || kill -9 "$xpid" 2>/dev/null || true
+  [ -n "${GRAYLING_E2E_KEEP:-}" ] || rm -rf "$work"
+}
+trap cleanup EXIT INT TERM
+
+# The component file: our program, with the harness brain.
+"$binary" --xml >"$work/components/grayling.xml"
+export IBUS_COMPONENT_PATH="$work/components"
+
+# A home of its own: nothing of the real ~/.config, ~/.local/share/grayling or the engine host is touched.
+export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" XDG_CACHE_HOME="$work/home/.cache"
+export XDG_RUNTIME_DIR="$work/run" GRAYLING_HOME="$work/grayling" GRAYLING_FAKE_LINK=1 GRAYLING=on
+unset IBUS_ADDRESS IBUS_ADDRESS_FILE WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus
+# Dark, as the pictures of apps are (the Adwaita theme is built into GTK).
+export GTK_THEME=Adwaita:dark NO_AT_BRIDGE=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11
+# GSettings in memory (nothing of the real dconf is read or written); the schemas of the unpacked IBus are compiled in the work folder.
+export GSETTINGS_BACKEND=memory
+if [ -d "$root/usr/share/glib-2.0/schemas" ] && command -v glib-compile-schemas >/dev/null 2>&1; then
+  mkdir -p "$work/schemas"
+  cp "$root"/usr/share/glib-2.0/schemas/*.xml "$work/schemas/" 2>/dev/null || true
+  glib-compile-schemas "$work/schemas" 2>/dev/null || true
+  export GSETTINGS_SCHEMA_DIR="$work/schemas${GSETTINGS_SCHEMA_DIR:+:$GSETTINGS_SCHEMA_DIR}"
+fi
+if [ -n "${immodule:-}" ]; then
+  # The IBus module of the unpacked GTK: a cache file of its own names it.
+  cat >"$work/immodules.cache" <<EOF
+"$immodule"
+"ibus" "IBus (Intelligent Input Bus)" "ibus" "/usr/share/locale" "ja:ko:zh"
+
+EOF
+  export GTK_IM_MODULE_FILE="$work/immodules.cache"
+fi
+
+# The display: Xvfb picks a free number.
+Xvfb -displayfd 5 -screen 0 1024x600x24 -nolisten tcp 5>"$work/display" >"$work/xvfb.log" 2>&1 &
+xpid=$!
+n=50; while [ ! -s "$work/display" ] && [ $n -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+[ -s "$work/display" ] || { echo "ibus.sh: Xvfb did not start" >&2; exit 3; }
+export DISPLAY=":$(cat "$work/display")"
+
+export here work out root py
+GRAYLING_IBUS_VERSION="${GRAYLING_IBUS_VERSION:-}"
+[ -n "$GRAYLING_IBUS_VERSION" ] || unset GRAYLING_IBUS_VERSION
+set +e
+dbus-run-session -- sh "$here/ibus.sh" --inner --out "$out" --root "$root" --binary "$binary"
+status=$?
+set -e
+cp "$work/box.log" "$out/gtk-box.log" 2>/dev/null || true
+exit $status

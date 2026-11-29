@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "apps/ibus",
     "crates/grayling",
     "crates/grayling-fetch",
     "crates/grayling-app",
