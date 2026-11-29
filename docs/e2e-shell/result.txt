@@ -1,7 +1,7 @@
-The shell on Linux with the real pages (round two), run in an Ubuntu 24.04 container (WebKitGTK 2.52, Xvfb 1100 × 800, a session bus,
+The shell on Linux with the real pages, run in an Ubuntu 24.04 container (WebKitGTK 2.52, Xvfb 1100 × 800, a session bus,
 GRAYLING_FAKE=1, GRAYLING_HOME and the XDG folders in a temporary place), a debug build with `apps/desktop/ui/dist` built by `npm run build`.
 
-1. `tools/smoke/desktop-smoke.sh /tmp/gray-target-d/debug/grayling-desktop /tmp/gray-target-d/debug/grayling` printed:
+1. `tools/smoke/desktop-smoke.sh <grayling-desktop> <grayling>` (debug builds) printed:
 
    == 1. the program the app carries, and the pages
    grayling 0.1.0 (protocol 1)

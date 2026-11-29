@@ -19,4 +19,4 @@ docker run --rm --init -u "$(id -u):$(id -g)" -v "$HOME:$HOME" -v /tmp:/tmp -v /
 ```
 (The Rust toolchain and the cargo cache are the computer's own, mounted; node 22 too. A second run with `light` makes the light pictures.)
 
-`dark/` and `light/` hold the pictures, and `result.txt` of each what was checked.
+`dark/` and `light/` hold the pictures, and each a `result.txt` of what was checked.

@@ -18,7 +18,7 @@ and marks words typed wrong. Everything runs on the person's own computer. It is
 | Engine | Rust (no Python for suggesting; PyTorch, fetched on first use, only for learning) |
 | Desktop app | suggests in every program; a tray app |
 | Learning in the app | on from the start, and the welcome screen says so with the switch beside it |
-| Published on | GitHub releases, npm, PyPI, crates.io, a Homebrew tap, winget |
+| Published on | GitHub releases, npm, PyPI, crates.io, a Homebrew tap, winget, the Microsoft Store |
 | One copy | one engine per person and computer: the app, Hydor and everything else share it; suggestions show once |
 | Not a keylogger | no keyboard hook, no key log, and nothing that hides from scanners (see "Trust") |
 
@@ -68,10 +68,11 @@ newer host. The protocol has a number; a host serves clients of its own and the 
 2. A text box drawn by `grayling/web` or `grayling/react` carries the class `grayling-box` while suggestions are on in it,
    and says it completes inline by itself: `aria-autocomplete` is `inline` when the page gave none or `none`, `both` when it
    gave `list` (what the page gave is put back when suggestions are off or the box is detached, and a page that changes it
-   meanwhile is followed). Browsers show a box's class list and ARIA properties to accessibility clients (macOS `AXDOMClassList`,
-   UI Automation `ClassName` and `AriaProperties`, AT-SPI `class` and `autocomplete`), so the desktop app leaves it alone, in
-   any browser, wherever its server runs. The same rule holds for any box that says `aria-autocomplete` `inline` or `both`
-   (`BoxState::own_suggestions`): the page has predictions of its own there. Firefox shows accessibility clients neither of the
+   meanwhile is followed). Browsers show a box's class list and ARIA properties to accessibility clients (macOS `AXDOMClassList` and
+   `AXAutocompleteValue`, UI Automation `ClassName`), so the desktop app leaves it alone on macOS and Windows, in
+   any browser, wherever its server runs. On macOS the same rule holds for any box that says `aria-autocomplete` `inline` or `both`
+   (`BoxState::own_suggestions`): the page has predictions of its own there. The Linux input method cannot see a page's markup:
+   there rule 3 does the work (and a claim, for a program that claims its own windows). Firefox shows accessibility clients neither of the
    two on macOS, but a box's `id`: a box that has none gets `grayling-box-…`; and there a page of a web app that is known to have
    Grayling in it (Hydor) is found by its window's title.
 3. When a client asked about the same text in the last two seconds (the same last 40 characters before the caret), the
@@ -102,8 +103,9 @@ Reading what people type, everywhere, is what a keylogger does, so the app is bu
   keychain, in no order, with no time, program, window or address. Sentences with digits in runs of four or more, mail
   addresses, links, or a token that looks like a key or a password are dropped. At most two million tokens; the oldest
   bags go.
-- **Never** in password fields or while the system says input is secure, in terminals, password managers, private browser
-  windows, or programs the person leaves out.
+- **Never** in password fields or while the system says input is secure, in terminals, password managers, or programs the person
+  leaves out. In private browser windows suggestions still work, but nothing typed there is kept (on Linux the browser tells the
+  input method that the box is private, and there nothing is suggested either).
 - **No network where the text is.** The engine host and the app open no connection but to the language model on this
   computer (a loopback address). Downloads run in a process of their own (`grayling fetch`), which never sees text; so does the app's look
   for a newer version (`grayling-desktop --updates`).
