@@ -51,6 +51,11 @@ count_since() { since "$1" | jq -c "select($2)" 2>/dev/null | wc -l | tr -d ' ';
 type_text() {
   osa -e 'on run argv' -e 'tell application "System Events" to keystroke (item 1 of argv)' -e 'end run' -- "$1" >/dev/null
 }
+# type_slow TEXT: one key at a time, 60 ms apart (as a person types: the loop reads the box at most every 8 ms, and text that grows by several letters
+# between two reads counts as pasted, which is never checked for a typo).
+type_slow() {
+  osa -e 'on run argv' -e 'tell application "System Events"' -e 'repeat with c in characters of (item 1 of argv)' -e 'keystroke c' -e 'delay 0.06' -e 'end repeat' -e 'end tell' -e 'end run' -- "$1" >/dev/null
+}
 press() { # key code
   osa -e "tell application \"System Events\" to key code $1" >/dev/null
 }

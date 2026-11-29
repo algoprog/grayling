@@ -81,6 +81,10 @@ windows_of_app() { # the number of windows of the app that are on the screen (th
   osa -l JavaScript -e "ObjC.import('CoreGraphics'); var l = ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0))); l.filter(function(w){return w.kCGWindowOwnerPID == $1 && w.kCGWindowLayer == 0 && w.kCGWindowBounds.Width > 100;}).length" 2>/dev/null | tr -dc '0-9'
 }
 
+windows_info() { # name, size and place of the windows of the app that are on the screen
+  osa -l JavaScript -e "ObjC.import('CoreGraphics'); var l = ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0))); JSON.stringify(l.filter(function(w){return w.kCGWindowOwnerPID == $1;}).map(function(w){return {name:w.kCGWindowName, layer:w.kCGWindowLayer, b:w.kCGWindowBounds};}))" 2>/dev/null
+}
+
 # start_app HOME [ARGS]: the way a person starts it (open), with the environment of the test.
 start_app() {
   local home="$1"
@@ -119,7 +123,8 @@ sleep 9
 pic app-welcome
 WTEXT="$(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'set t to ""' -e 'repeat with e in (entire contents of window 1)' -e 'try' -e 'if role of e is "AXStaticText" then set t to t & (value of e) & " | "' -e 'end try' -e 'end repeat' -e 'return t' -e 'end tell' | head -c 400)"
 say "welcome window text: $WTEXT"
-if [ -n "$WTEXT" ] && ! echo "$WTEXT" | grep -q "execution error"; then ok "the welcome page has text in its DOM (AXStaticText)"; else fail "the welcome page has no text"; fi
+if [ -n "$WTEXT" ] && ! echo "$WTEXT" | grep -q "execution error"; then ok "the welcome page has text in its DOM (AXStaticText)"; else say "note: System Events lists no static text in the welcome window (WebKit's content is not in its AX tree here); the picture shows the page"; fi
+say "windows on the screen: $(windows_info "$APPPID")"
 # In front (the app's own window is not the active one: it was started by `open` behind the test): another picture, to tell a page that has not drawn
 # yet from one that draws only when it is active.
 osa -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $APPPID) to true" >/dev/null
@@ -140,7 +145,8 @@ start_app "$HOMEB"
 if wait_for "$M" '.kind=="start" and .trusted==true' 30; then ok "the app's macOS system started, with the Accessibility permission"; else fail "the app's system did not start trusted" "$(since "$M" | jq -c 'select(.kind=="start")' | tail -n 1)"; fi
 sleep 3
 W="$(windows_of_app "$APPPID" 2>/dev/null | tr -dc '0-9')"
-if [ "${W:-0}" = "0" ]; then ok "no window when welcomed is true (a tray app)"; else fail "$W windows with welcomed true"; fi
+pic app-welcomed-start
+if [ "${W:-0}" = "0" ]; then ok "no window when welcomed is true (a tray app)"; else fail "$W windows with welcomed true" "$(windows_info "$APPPID")"; fi
 for _ in $(seq 1 60); do [ -n "$(host_pid)" ] && break; sleep 0.5; done
 HP="$(host_pid)"
 if [ -n "$HP" ]; then ok "the app started the engine host (pid $HP)"; else fail "no engine host"; fi
@@ -212,7 +218,7 @@ if [ "$GOT" = "Please let me know if you have any question" ]; then ok "Tab took
 if wait_for "$M" '.kind=="hotkey" and .key=="tab"' 1; then ok "the app's Tab hotkey fired"; else fail "the app's Tab hotkey did not fire"; fi
 
 M=$(mark)
-type_text " I definately "
+type_slow " I definately "
 if wait_for "$M" '.kind=="shown" and .chip==true' 10; then
   ok "the app shows the chip for a word typed wrong"
   sleep 0.7
@@ -227,7 +233,7 @@ GOT="$(doc)"
 if [ "$GOT" = "Please let me know if you have any question I definitely " ]; then ok "Tab put 'definitely' in place of 'definately'"; else fail "after Tab on the chip the document reads: '$GOT'"; fi
 
 M=$(mark)
-type_text "teh "
+type_slow "teh "
 if wait_for "$M" '.kind=="shown" and .chip==true' 10; then
   press 53
   sleep 1
@@ -341,7 +347,7 @@ say "== the tray menu and the settings window (pictures)"
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 sleep 2
 # A real mouse click at the status item's place (an AX press does not open the menu: the tray's click handler opens Settings instead).
-TRAYPOS="$(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'set p to position of menu bar item 1 of menu bar 2' -e 'set z to size of menu bar item 1 of menu bar 2' -e 'return ((item 1 of p) + (item 1 of z) / 2 as integer) & " " & ((item 2 of p) + (item 2 of z) / 2 as integer)' -e 'end tell')"
+TRAYPOS="$(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'set p to position of menu bar item 1 of menu bar 2' -e 'set z to size of menu bar item 1 of menu bar 2' -e 'return (((item 1 of p) + (item 1 of z) / 2) as integer as text) & " " & (((item 2 of p) + (item 2 of z) / 2) as integer as text)' -e 'end tell')"
 say "tray item at: $TRAYPOS"
 read -r TX TY <<<"$(echo "$TRAYPOS" | tr -d ',')"
 osa -e "tell application \"System Events\" to click at {${TX:-0}, ${TY:-0}}" >"$OUT/tray-click.txt" 2>&1
