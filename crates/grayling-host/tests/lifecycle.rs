@@ -513,3 +513,54 @@ fn the_guard_ends_the_llama_server_when_the_host_has_gone_and_itself_when_the_ll
     host.kill().unwrap();
     host.wait().unwrap();
 }
+
+/// With `PR_SET_PDEATHSIG` the llama-server ends when the *thread* that started it ends: it is started from a thread that lives as long as the
+/// host, and one started through the host is still there long after the runtime's blocking threads (10 s idle) have gone.
+#[test]
+fn a_llama_server_started_by_the_host_is_still_there_on_an_idle_runtime_30_s_later() {
+    use std::process::{Command, Stdio};
+    let h = home();
+    let dir = h.path().join("llama");
+    std::fs::create_dir_all(&dir).unwrap();
+    // The stand-in (docs/host.md): a copy of the program under the name llama-server, and a file for the model.
+    let llama = dir.join("llama-server");
+    std::fs::copy(BIN, &llama).unwrap();
+    let gguf = dir.join("model.gguf");
+    std::fs::write(&gguf, b"x").unwrap();
+    std::fs::write(h.path().join("settings.json"), br#"{"llm":"on"}"#).unwrap();
+    let envs: Vec<(&str, String)> = vec![
+        ("GRAYLING_HOME", h.path().display().to_string()),
+        ("GRAYLING_FAKE", "1".into()),
+        ("GRAYLING_LLAMA_SERVER", llama.display().to_string()),
+        ("GRAYLING_GGUF", gguf.display().to_string()),
+        ("GRAYLING_TEST_TIMINGS", "idle_exit=3600000".into()),
+    ];
+    let run = |args: &[&str]| Command::new(BIN).args(args).envs(envs.clone()).stdin(Stdio::null()).stderr(Stdio::null()).output().unwrap();
+    let llama_pid = || -> Option<u32> {
+        let o = run(&["info"]);
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).ok()?;
+        v["llamaPid"].as_u64().or_else(|| v["llama_pid"].as_u64()).map(|p| p as u32)
+    };
+    let mut host = spawn_serve(h.path(), &[], &envs.iter().map(|(k, v)| (*k, v.as_str())).collect::<Vec<_>>());
+    let t0 = Instant::now();
+    let pid = loop {
+        let _ = run(&["suggest", "Please send me your ques", "--json"]);
+        if let Some(p) = llama_pid() {
+            break p;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(30), "the llama-server did not start");
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    assert!(std::path::Path::new(&format!("/proc/{pid}")).exists());
+    std::thread::sleep(Duration::from_secs(32));
+    assert!(std::path::Path::new(&format!("/proc/{pid}")).exists(), "the llama-server went away while the host lived");
+    assert_eq!(llama_pid(), Some(pid), "the host still says it is the same one");
+    host.kill().unwrap();
+    host.wait().unwrap();
+    // ...and with the host killed it goes.
+    let t1 = Instant::now();
+    while std::path::Path::new(&format!("/proc/{pid}")).exists() && t1.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists(), "the llama-server stayed after the host was killed");
+}
