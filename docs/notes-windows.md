@@ -291,3 +291,7 @@ task (`State=2`) work with the new folder.
 6. The Node client leaves `<data>\bin\<version>` folders of the *current* version behind on purpose; older ones are removed only when nothing holds them. Whether a person should get a way to remove
    them (`grayling uninstall-data` does, with the rest) was left as is.
 7. windows-11-arm: `e2e-windows` ran there in earlier rounds; `e2e-app-windows` is on windows-2022 and windows-2025 only (the app build for arm64 is not in the workflow).
+8. windows-11-arm (`e2e-windows`, which does not fail the workflow there): the last run had four failures, all in Notepad's screen-reader and replace checks, with a console window
+   saying "Windows Subsystem for Linux must be updated" holding the focus; windows-2022 and windows-2025 pass. Not looked into further.
+9. Edge: since main's policy leaves programs with suggestions of their own alone (`OwnSuggestions`: Edge, Word, Outlook), both e2e scripts let Edge in with `let_in` for their Edge section; the default
+   (nothing shows in Edge) is the policy's unit tests', not e2e's.
