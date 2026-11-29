@@ -482,13 +482,17 @@ impl Core {
             // Chromium honours both names; either taking is enough.
             let a = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
             let b = app.set_bool(names::MANUAL_ACCESSIBILITY, true);
-            report::emit_with(|| {
-                Report::new("enable")
-                    .name("what", "AXEnhancedUserInterface+AXManualAccessibility")
-                    .int("error", a.err().map_or(0, |e| e.0 as i64))
-                    .int("error_manual", b.err().map_or(0, |e| e.0 as i64))
-            });
             ok = a.is_ok() || b.is_ok();
+            // Said on the first try, every twentieth and when it took, not on all sixty.
+            if self.enable_tries == 0 || ok || self.enable_tries.is_multiple_of(20) {
+                report::emit_with(|| {
+                    Report::new("enable")
+                        .int("try", self.enable_tries as i64)
+                        .name("what", "AXEnhancedUserInterface+AXManualAccessibility")
+                        .int("error", a.err().map_or(0, |e| e.0 as i64))
+                        .int("error_manual", b.err().map_or(0, |e| e.0 as i64))
+                });
+            }
         }
         let electron = info.bundle_path.as_deref().is_some_and(|p| std::path::Path::new(p).join(logic::ELECTRON_FRAMEWORK).exists());
         if electron {

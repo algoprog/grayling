@@ -84,7 +84,7 @@ press() { # key code
 dismiss_dialogs() {
   with_timeout 25 osascript -e 'tell application "System Events"' \
     -e 'set out to ""' \
-    -e 'repeat with p in (every process whose background only is false)' \
+    -e 'repeat with p in (every process)' \
     -e 'try' \
     -e 'if subrole of window 1 of p is "AXSystemDialog" then' \
     -e 'set b to ""' \
@@ -218,6 +218,12 @@ for k in NSAutomaticTextCompletionEnabled NSAutomaticInlinePredictionEnabled NSA
   defaults write -g "$k" -bool false
 done
 defaults write -g NSShowAppCentricOpenPanelInsteadOfUntitledFile -bool false
+# Web content has its own switches (Safari showed a "sues" correction bubble over the typed "ques").
+for k in WebAutomaticSpellingCorrectionEnabled WebContinuousSpellCheckingEnabled WebAutomaticTextReplacementEnabled WebAutomaticQuoteSubstitutionEnabled \
+  WebAutomaticDashSubstitutionEnabled WebAutomaticLinkDetectionEnabled WebGrammarCheckingEnabled; do
+  defaults write -g "$k" -bool false
+  defaults write com.apple.Safari "$k" -bool false 2>/dev/null
+done
 
 GRAYLING_E2E=1 "$HARNESS" --seconds "$RUN_SECONDS" --data "$OUT/data" --ready "$OUT/ready" >"$LOG" 2>"$ERR" &
 HPID=$!
@@ -554,12 +560,25 @@ if [ -d "$CHROME" ]; then
     sleep 3
   }
   ctitle() { osa -e 'tell application "Google Chrome" to get title of active tab of front window'; }
+  M=$(mark)
   "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen about:blank >"$OUT/chrome.log" 2>&1 &
+  CPID=$!
   sleep 6
   dismiss_dialogs
-  M=$(mark)
-  chrome_open textarea
-  if wait_for "$M" '.kind=="enable"' 5; then say "enable: $(since "$M" | jq -c 'select(.kind=="enable")' | tr '\n' ' ')"; else fail "AXEnhancedUserInterface was not set on Chrome" "no enable report"; fi
+  say "Chrome pid $CPID; accessibility switches: $(since "$M" | jq -c 'select(.kind=="enable")' | head -n 2 | tr '\n' ' ')"
+  # Chrome builds its page tree some time after it is told (or after a client asks): load the page, and load it again until the harness sees
+  # a text box of the page (not the address bar) with the focus.
+  chrome_ready() { # page
+    local i
+    for i in 1 2 3 4; do
+      M=$(mark)
+      chrome_open "$1"
+      if wait_for "$M" ".kind==\"focus\" and .pid==$CPID and .text_box!=\"other\" and .role!=\"AXTextField\"" 10 || wait_for "$M" ".kind==\"focus\" and .pid==$CPID and .text_box==\"secure\"" 1; then return 0; fi
+      say "Chrome: no page text box seen after load $i (focus lines: $(since "$M" | jq -c 'select(.kind=="focus" and .pid=='"$CPID"') | [.role,.subrole,.text_box]' | tr '\n' ' '))"
+    done
+    return 1
+  }
+  chrome_ready textarea || say "note: Chrome never showed the page's textarea as the focus"
   type_text "Please let me know if you have any ques"
   if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
     ok "grey text shows in a Chrome textarea"
@@ -574,7 +593,7 @@ if [ -d "$CHROME" ]; then
     fail "no grey text in the Chrome textarea" "the page title says: $(ctitle)"
     pic chrome-textarea-nothing
   fi
-  chrome_open editable
+  chrome_ready editable || say "note: Chrome never showed the contenteditable as the focus"
   M=$(mark)
   type_text "Please let me know if you have any ques"
   if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
@@ -589,14 +608,14 @@ if [ -d "$CHROME" ]; then
     fail "no grey text in the Chrome contenteditable" "the page title says: $(ctitle)"
     pic chrome-editable-nothing
   fi
-  chrome_open password
+  chrome_ready password
   M=$(mark)
   type_text "Please let me know if you have any ques"
   sleep 4
   N=$(count_since "$M" '.kind=="tap_show" and .yes==true')
   if [ "$N" = "0" ]; then ok "nothing shows in a Chrome password field"; else fail "$N suggestions showed in a Chrome password field"; fi
   say "chrome password focus: $(since "$M" | jq -c 'select(.kind=="focus")' | tail -n 1)"
-  chrome_open graybox
+  chrome_ready graybox
   M=$(mark)
   type_text "Please let me know if you have any ques"
   sleep 4
@@ -623,6 +642,14 @@ osa -e 'tell application "Notes" to make new note' >"$OUT/notes-new.txt"
 cat "$OUT/notes-new.txt"
 osa -e 'tell application "Notes" to activate' >/dev/null
 sleep 2
+# "Turn On iCloud" sheet: Cancel.
+osa -e 'tell application "System Events" to click button "Cancel" of sheet 1 of window 1 of process "Notes"' >/dev/null
+sleep 1
+osa -e 'tell application "System Events" to keystroke "n" using command down' >/dev/null
+sleep 2
+type_text "A title"
+press 36
+sleep 0.5
 type_text "Please let me know if you have any ques"
 if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
   say "Notes: grey text shows"

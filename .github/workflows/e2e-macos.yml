@@ -90,5 +90,6 @@ jobs:
             e2e-out/*.log
             e2e-out/*.err
             e2e-out/*.txt
+            e2e-out/*.json
             e2e-out/pages
           if-no-files-found: warn
