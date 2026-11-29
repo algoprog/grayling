@@ -198,8 +198,8 @@ order they were found:
   (`paused_until`: nothing shows, no key held; edited back: it shows again); `--settings general`; quit ends the app, and a Tab right after goes to the program
   (no hotkey held). Costs and pictures below.
 * **What the app costs** (hidden, welcomed, 20 s after the start; `ps` RSS and `footprint`; CPU from `top -l`, first sample left out): macOS 15.8: app process
-  47 MB RSS (footprint about 10 MB), engine host 6 MB; CPU 0.24 % idle for 60 s (max 0.5), 0.32 % while typing (max 1.4); macOS 26.7: 65 MB RSS (footprint
-  11 MB), host 8.7 MB; idle 0.30 % (max 2.3), typing 0.24 % (max 0.7). With the Settings window open the app process is about 67 MB (15) and 90 MB (26).
+  47 MB RSS (footprint about 10 MB), engine host 6 MB; CPU 0.24 % idle for 60 s (max 0.5), 0.29 % while typing (max 1.5); macOS 26.7: 68 MB RSS (footprint
+  11 MB), host 8.7 MB; idle 0.23 % (max 1.0), typing 0.26 % (max 0.8). With the Settings window open the app process is about 67 MB (15) and 90 MB (26).
   The engine host is the fake brain here.
 * **Quit leaves the engine host running** (by design, docs/design.md: it ends after ten idle minutes, and it is shared); the app itself ends at `--quit`, nothing
   of the app's bundle is left, and no hotkey is held. The script stops the host with `grayling stop`.
@@ -208,9 +208,13 @@ order they were found:
 * **The welcome window on macOS 15.8 is blank in the first step** (the heading, the picture and the try-it box are missing; the dots and *Next* are there), also
   15 s after the start and with the app activated; macOS 26.7 draws it. Settings draws on both. The only thing in `welcome.css` that hides the content until
   something runs is `.welcome-inner { animation: step-in 220ms ease-out both }` with `from { opacity: 0 }`: if the animation does not start in a window that is not the
-  active one, the content stays at `opacity: 0` (a fill mode of `forwards` or none would not). Not changed here (the pages are another author's); look at it.
+  active one, the content stays at `opacity: 0` (a fill mode of `forwards` or none would not). The same built pages (`?window=welcome&mock=ready`) served to Safari 18 on the same macOS 15 draw the first step (`welcome-in-safari.png`), which fits: it is the window that is never
+  active (the app is started behind the test) that does not run the animation. Not changed here (the pages are another author's); look at it.
 * **A fix is shown once per word and place in a session** (`shown_fixes` of the controller): the e2e tests use a word of their own for each place (definately,
   teh, seperate, recieve); typing the same typo in the same context again shows no chip, by design.
+* **Replacing in Chrome's textarea.** `AXSelectedTextRange` is applied after a round trip to the page's process: the readback right after the set shows the old range.
+  `reader::select` now waits for it (up to 150 ms); the earlier version called that a failure and fell back to Backspaces while the selection was still arriving, which
+  deleted "I " as well. When it really does not take, the selection is put back where it was and checked before any Backspace is sent.
 * **Typing speed.** The loop reads a box at most every 8 ms, and text that grows by several letters between two reads counts as pasted (never checked for a typo):
   `System Events keystroke "text"` is faster than that, so the typo tests type a key at a time (`type_slow`, 60 ms).
 
@@ -244,3 +248,7 @@ order they were found:
 9. **Safari on macOS 26 in the VM** does not put web content in screenshots: a way to see it (`screencapture -l <window>` was not tried) would let the
    baseline be measured there too.
 10. **The dark Chrome/Safari/Notes pictures** were not taken (TextEdit only).
+11. **Chrome without the flag, the first seconds.** Chrome's page content has no tree until the switch has been set 1–3 s earlier; for those seconds the chip at the box
+    is what shows (if the box's frame is known). A person who types in Chrome in the first second after switching to it sees nothing yet.
+12. **The tray's left click** is the menu on macOS (checked with a real mouse event); the welcome window on 15 (above) is for the pages' author.
+13. **Should the app stop the engine host it started when it quits** and nobody else is connected? Today it stays for ten idle minutes (design.md).

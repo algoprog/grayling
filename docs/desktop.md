@@ -109,7 +109,10 @@ versions for web content), `AXAttributedStringForRange` for the font; `AXSubrole
 messaging timeout of 0.25 s, so a hung program costs nothing. Electron programs get `AXManualAccessibility`, Chromium browsers
 `AXEnhancedUserInterface`, once. Keys: `RegisterEventHotKey` without modifiers. Typing: `CGEventKeyboardSetUnicodeString` posted to the
 program; replacing: `AXSelectedTextRange`, then typing, else Backspace. Overlay: a borderless non-activating `NSPanel` per thing shown,
-over all spaces and full-screen programs, mouse ignored.
+over all spaces and full-screen programs, mouse ignored. Chromium browsers and Electron programs only give their page content a tree (and rectangles) after
+`AXEnhancedUserInterface` is set on the application: it answers `NotImplemented` and works, so the app asks until the attribute reads back true; meanwhile a
+box whose caret has no rectangle gets the chip at the box. The chips (Hydor's look: opaque, 8 pt corners, hairline, soft shadow, an amber bar for a word
+typed wrong, the Tab key cap) are drawn by the overlay; see docs/notes-macos.md.
 
 ## Windows
 
