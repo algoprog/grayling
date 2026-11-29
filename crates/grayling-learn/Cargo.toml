@@ -1,0 +1,25 @@
+[package]
+name = "grayling-learn"
+description = "Learning for Grayling: personalising the small model on what the person writes. Runs the Python trainer at the lowest priority, picks the device, swaps the new model in, keeps the schedule."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords = ["autocomplete", "learning", "personalisation"]
+categories = ["text-processing"]
+
+[dependencies]
+grayling-protocol = { path = "../grayling-protocol" }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+# The engine loads the personal model the real trainer made (tests/real.rs).
+grayling = { path = "../grayling" }

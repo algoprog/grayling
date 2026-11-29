@@ -11,6 +11,7 @@ pub mod cli;
 pub mod conn;
 pub mod host;
 pub mod ipc;
+pub mod learn;
 pub mod llama;
 pub mod lock;
 pub mod log;

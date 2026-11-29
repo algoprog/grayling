@@ -26,6 +26,7 @@ engine = ["dep:grayling"]
 
 [dependencies]
 grayling-protocol = { path = "../grayling-protocol" }
+grayling-learn = { path = "../grayling-learn" }
 grayling = { path = "../grayling", optional = true }
 serde.workspace = true
 serde_json.workspace = true
