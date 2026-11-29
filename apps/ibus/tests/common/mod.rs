@@ -199,6 +199,7 @@ impl Rig {
                 clock,
                 settings: SettingsFile::open(dir.path().join("desktop.json")),
                 bag,
+                speech: grayling_app::plain_speech(),
             })
             .unwrap()
         });

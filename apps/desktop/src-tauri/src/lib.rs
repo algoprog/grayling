@@ -74,6 +74,7 @@ fn supervise(core: Arc<Core>) {
         let mut tick: u64 = 0;
         let mut was_paused = core.is_paused();
         let mut granted = core.permission().granted;
+        let mut screen_reader = core.screen_reader_running();
         while !core.quitting.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_secs(1));
             tick += 1;
@@ -91,6 +92,12 @@ fn supervise(core: Arc<Core>) {
             let g = core.permission().granted;
             if g != granted {
                 granted = g;
+                changed = true;
+            }
+            // A screen reader that came or went (the loop asks the system itself; on Linux input.rs asks `grayling-ibus`).
+            let r = core.screen_reader_running();
+            if r != screen_reader {
+                screen_reader = r;
                 changed = true;
             }
             let windows_open = core.app().is_some_and(panes::any_open);

@@ -10,7 +10,8 @@
         "languages": ["English", "German", "Spanish", "French", "PortugueseBR", "Japanese", "SimpChinese"],
         "compression": "lzma",
         "startMenuFolder": "Grayling",
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "windows/hooks.nsh"
       }
     }
   }

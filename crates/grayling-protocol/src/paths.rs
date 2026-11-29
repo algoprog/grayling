@@ -128,10 +128,9 @@ impl Paths {
                     None => home().ok_or_else(no_home)?.join(".local/share/grayling"),
                 },
                 Os::MacOs => home().ok_or_else(no_home)?.join("Library/Application Support/Grayling"),
-                Os::Windows => match get("LOCALAPPDATA") {
-                    Some(l) => PathBuf::from(l).join("Grayling"),
-                    None => home().ok_or_else(no_home)?.join("AppData").join("Local").join("Grayling"),
-                },
+                // Not under AppData: a packaged (Store) app's writes there are redirected into its package, which would give the Store copy and
+                // every other client two data folders and two engines; and `%LOCALAPPDATA%\Grayling` is where the setup program installs.
+                Os::Windows => home().ok_or_else(no_home)?.join(".grayling"),
             }
         };
 
@@ -334,9 +333,10 @@ mod tests {
 
     #[test]
     fn windows_pipe_depends_on_user_and_folder() {
-        let e = env(&[("LOCALAPPDATA", r"C:\Users\a\AppData\Local")]);
+        let e = env(&[("USERPROFILE", r"C:\Users\a"), ("LOCALAPPDATA", r"C:\Users\a\AppData\Local")]);
         let p = Paths::resolve_with(&facts(Os::Windows, false), &e).unwrap();
-        assert_eq!(p.data, PathBuf::from(r"C:\Users\a\AppData\Local").join("Grayling"));
+        // The person's own folder, not AppData (a packaged app's AppData is redirected; see the rule above).
+        assert_eq!(p.data, PathBuf::from(r"C:\Users\a").join(".grayling"));
         assert_eq!(p.cache, p.data.join("cache"));
         let Socket::Pipe(n) = &p.socket else { panic!() };
         assert!(n.starts_with(r"\\.\pipe\grayling-"));
@@ -345,7 +345,7 @@ mod tests {
         other.user = "S-1-5-21-9-9-9-1002".into();
         let q = Paths::resolve_with(&other, &e).unwrap();
         assert_ne!(p.socket, q.socket);
-        let r = Paths::resolve_with(&facts(Os::Windows, false), &env(&[("LOCALAPPDATA", r"D:\x"), ("GRAYLING_HOME", r"D:\g")])).unwrap();
+        let r = Paths::resolve_with(&facts(Os::Windows, false), &env(&[("USERPROFILE", r"D:\x"), ("GRAYLING_HOME", r"D:\g")])).unwrap();
         assert_ne!(p.socket, r.socket);
     }
 
@@ -353,10 +353,7 @@ mod tests {
     /// fallback folder, or it would never find the host.
     #[test]
     fn names_the_node_client_computes_too() {
-        assert_eq!(
-            pipe_name("S-1-5-21-1-2-3-1001", Path::new(r"C:\Users\a\AppData\Local\Grayling")),
-            r"\\.\pipe\grayling-dfd99784de6b1eb1"
-        );
+        assert_eq!(pipe_name("S-1-5-21-1-2-3-1001", Path::new(r"C:\Users\a\.grayling")), r"\\.\pipe\grayling-cc8fb76aecf5cc5e");
         assert_eq!(sha256_hex(&format!("/tmp/{}", "x".repeat(90)), 12), "4e12f28eea80");
     }
 

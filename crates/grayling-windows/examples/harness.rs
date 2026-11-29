@@ -106,6 +106,8 @@ mod harness {
         /// How long each read took (microseconds), and when the text last changed (the loop's `Changed`), for the latency of the grey text.
         reads: Arc<Mutex<Vec<u64>>>,
         last_changed: Arc<Mutex<Option<Instant>>>,
+        /// What `screen_reader` said last.
+        sign: std::sync::atomic::AtomicBool,
     }
 
     impl System for Tap {
@@ -237,6 +239,20 @@ mod harness {
         fn stop(&mut self) {
             self.inner.stop();
         }
+
+        fn screen_reader(&self) -> bool {
+            // Told when it changes (the loop asks at every focus and every 2 s).
+            let now = self.inner.screen_reader();
+            if self.sign.swap(now, std::sync::atomic::Ordering::SeqCst) != now {
+                line("screen_reader", json!({ "running": now }));
+            }
+            now
+        }
+
+        fn announce(&mut self, text: &str) {
+            line("announce", json!({ "chars": text.chars().count() }));
+            self.inner.announce(text);
+        }
     }
 
     /// Prints where the overlay's windows are, when that changes.
@@ -331,8 +347,13 @@ mod harness {
             log: Some(Box::new(|m| line("fact", json!({ "msg": m })))),
             problems: Some(Box::new(|p| line("problem", json!({ "msg": p.to_string() })))),
         });
-        let mut tap =
-            Tap { inner: system, last_read: None, reads: Arc::new(Mutex::new(Vec::new())), last_changed: Arc::new(Mutex::new(None)) };
+        let mut tap = Tap {
+            inner: system,
+            last_read: None,
+            reads: Arc::new(Mutex::new(Vec::new())),
+            last_changed: Arc::new(Mutex::new(None)),
+            sign: Default::default(),
+        };
         let (tx, rx) = channel::<Event>();
         if let Err(e) = tap.start(tx) {
             line("problem", json!({ "msg": format!("start: {e}") }));
@@ -349,6 +370,97 @@ mod harness {
         tap.arm(&[]);
         tap.stop();
         line("end", json!({}));
+    }
+
+    /// `--gallery --box x,y,w,h --low x,y,w,h`: draws states the loop does not make and waits, after each, for the test to take a picture
+    /// and create the file `next` in the data folder: a chip over a word typed wrong (Tab's, and not), a suggestion with no caret under a
+    /// box and (a box low on the screen) above it, a word inside a text.
+    fn gallery(args: &[String], data: &std::path::Path) {
+        use grayling_windows::{ChipDraw, Frame, Where};
+        let rect = |name: &str| -> Rect {
+            let v: Vec<f64> = args
+                .iter()
+                .position(|a| a == name)
+                .and_then(|i| args.get(i + 1))
+                .map(|s| s.split(',').filter_map(|n| n.parse().ok()).collect())
+                .unwrap_or_default();
+            if v.len() == 4 { Rect::new(v[0], v[1], v[2], v[3]) } else { Rect::new(100.0, 100.0, 500.0, 200.0) }
+        };
+        let (b, low) = (rect("--box"), rect("--low"));
+        let mut sys = WinSystem::with_options(Options { log: Some(Box::new(|m| line("fact", json!({ "msg": m })))), problems: None });
+        let (tx, _rx) = channel::<Event>();
+        if let Err(e) = sys.start(tx) {
+            line("problem", json!({ "msg": format!("start: {e}") }));
+            return;
+        }
+        let chip = |bar: bool, pre: &str, strong: &str, post: &str, rest: &str, dim: bool, at: Where| ChipDraw {
+            bar,
+            pre: pre.into(),
+            strong: strong.into(),
+            post: post.into(),
+            rest: rest.into(),
+            cap: Some("Tab".into()),
+            cap_dim: dim,
+            at,
+        };
+        let word = Rect::new(b.x + 60.0, b.y + 40.0, 80.0, 20.0);
+        let states: Vec<(&str, Frame)> = vec![
+            (
+                "typo",
+                Frame {
+                    chip: Some(chip(true, "re", "ce", "ive", "", false, Where::Over(word))),
+                    marks: vec![word],
+                    opacity: 0.55,
+                    ..Frame::default()
+                },
+            ),
+            (
+                "typo-tab-not-its",
+                Frame {
+                    chip: Some(chip(true, "re", "ce", "ive", "", true, Where::Over(word))),
+                    marks: vec![word],
+                    opacity: 0.55,
+                    ..Frame::default()
+                },
+            ),
+            (
+                "suggest-over-caret",
+                Frame { chip: Some(chip(false, "hello", "", "", " there", false, Where::Over(word))), opacity: 0.55, ..Frame::default() },
+            ),
+            (
+                "suggest-no-caret-under-box",
+                Frame { chip: Some(chip(false, "ques", "", "", "tion", false, Where::Box(b))), opacity: 0.55, ..Frame::default() },
+            ),
+            (
+                "suggest-no-caret-above-box",
+                Frame { chip: Some(chip(false, "ques", "", "", "tion", false, Where::Box(low))), opacity: 0.55, ..Frame::default() },
+            ),
+            (
+                "typo-no-word-rect",
+                Frame { chip: Some(chip(true, "re", "ce", "ive", "", false, Where::Box(b))), opacity: 0.55, ..Frame::default() },
+            ),
+        ];
+        line("ready", json!({ "gallery": states.len() }));
+        for (name, frame) in states {
+            sys.draw(frame);
+            std::thread::sleep(Duration::from_millis(300));
+            line(
+                "gallery",
+                json!({ "name": name, "placed": sys.placed().map(|p| json!({"chip": rect_arr(&p.chip), "marks": rect_arr(&p.marks)})) }),
+            );
+            let t0 = Instant::now();
+            while !data.join("next").exists() && t0.elapsed() < Duration::from_secs(30) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let _ = std::fs::remove_file(data.join("next"));
+        }
+        sys.draw(Frame::default());
+        sys.stop();
+        line("end", json!({}));
+    }
+
+    fn rect_arr(r: &Option<Rect>) -> Value {
+        rect(r)
     }
 
     pub fn run() {
@@ -376,6 +488,12 @@ mod harness {
         let args: Vec<String> = std::env::args().collect();
         let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
         let seconds: u64 = arg("--seconds").and_then(|s| s.parse().ok()).unwrap_or(60);
+        if args.iter().any(|a| a == "--gallery") {
+            let d = std::path::PathBuf::from(arg("--data").unwrap_or_else(|| ".".into()));
+            let _ = std::fs::create_dir_all(&d);
+            gallery(&args, &d);
+            return;
+        }
         if args.iter().any(|a| a == "--probe-keys") {
             probe_keys(seconds);
             return;
@@ -399,11 +517,18 @@ mod harness {
         let clock = Arc::new(SystemClock::new());
         let bag = Bag::new(grayling_app::bag_dir(&data), Box::new(MemoryKeyStore::new()), clock.clone()).shared();
         let config = Config {
-            system: Box::new(Tap { inner: system, last_read: None, reads: reads.clone(), last_changed: Arc::new(Mutex::new(None)) }),
+            system: Box::new(Tap {
+                inner: system,
+                last_read: None,
+                reads: reads.clone(),
+                last_changed: Arc::new(Mutex::new(None)),
+                sign: Default::default(),
+            }),
             link: Box::new(link),
             clock,
             settings: SettingsFile::open(grayling_app::settings_path(&data)),
             bag,
+            speech: grayling_app::plain_speech(),
         };
         let handle = match spawn(config) {
             Ok(h) => h,

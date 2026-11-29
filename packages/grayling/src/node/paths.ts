@@ -79,8 +79,9 @@ export function resolvePaths(facts: PathFacts, env: (name: string) => string | u
     data = x ? join(os, x, 'grayling') : join(os, home(), '.local/share/grayling');
   } else if (os === 'macos') data = join(os, home(), 'Library/Application Support/Grayling');
   else {
-    const l = get('LOCALAPPDATA');
-    data = l ? join(os, l, 'Grayling') : join(os, join(os, join(os, home(), 'AppData'), 'Local'), 'Grayling');
+    // Not under AppData: a packaged (Store) app's writes there are redirected into its package (two data folders, two engines), and
+    // %LOCALAPPDATA%\Grayling is where the setup program installs. The person's own folder, like the other systems' dot folders.
+    data = join(os, home(), '.grayling');
   }
 
   let cache: string;

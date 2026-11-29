@@ -9,7 +9,7 @@ use crate::text::digest_parts;
 use crate::win::emit::Emitter;
 use crate::win::hub::Hub;
 use crate::win::input;
-use crate::win::overlay::{ChipDraw, Frame, GreyDraw, Overlay, Placed};
+use crate::win::overlay::{ChipDraw, Frame, GreyDraw, Overlay, Placed, Where};
 use crate::win::uia::Uia;
 use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
 use std::collections::HashMap;
@@ -45,7 +45,8 @@ pub struct Options {
 struct Last {
     id: u64,
     digest: u64,
-    caret: Option<Rect>,
+    /// The letters of the word at the caret, up to the caret (a suggestion without a caret's place is shown with them).
+    typed_tail: String,
 }
 
 pub struct WinSystem {
@@ -107,6 +108,13 @@ impl WinSystem {
         self.overlay.as_ref().map(|o| o.placed())
     }
 
+    /// Draws a frame as it is (the harness's gallery draws states the loop does not make).
+    pub fn draw(&mut self, frame: Frame) {
+        if let Some(o) = &self.overlay {
+            o.show(frame);
+        }
+    }
+
     /// The cell that holds where the overlay's windows are (the harness watches it).
     pub fn placed_cell(&self) -> Option<Arc<Mutex<Placed>>> {
         self.overlay.as_ref().map(|o| o.placed_cell())
@@ -153,18 +161,18 @@ impl WinSystem {
 
     fn frame_of(&mut self, v: &Shown) -> Frame {
         let mut f = Frame { opacity: v.opacity, ..Frame::default() };
-        let caret = v.caret.or_else(|| self.last.as_ref().filter(|l| l.id == v.box_id).and_then(|l| l.caret));
-        if let (Some(g), Some(caret)) = (&v.grey, caret) {
+        let cap = self.cap_text();
+        let caret = v.caret;
+        // Where a chip goes when it has no word or caret to stand over: under the box's corner.
+        let chip_at = |near: Option<Rect>| near.map(Where::Over).or(v.bounds.map(Where::Box));
+        let tail = self.last.as_ref().filter(|l| l.id == v.box_id).map(|l| l.typed_tail.clone()).unwrap_or_default();
+        if let Some(g) = &v.grey {
             if g.mid {
                 // A suggestion inside a text: a chip over the caret.
-                f.chip = Some(ChipDraw {
-                    typed: String::new(),
-                    word: format!("{}{}", g.word, g.next),
-                    cap: Some(self.cap_text()),
-                    anchor: caret,
-                    plain: true,
-                });
-            } else {
+                if let Some(at) = chip_at(caret) {
+                    f.chip = Some(chip(false, &g.word, "", "", &g.next, Some(cap.clone()), false, at));
+                }
+            } else if let Some(caret) = caret {
                 f.grey = Some(GreyDraw {
                     word: g.word.clone(),
                     next: g.next.clone(),
@@ -174,6 +182,9 @@ impl WinSystem {
                     size: if v.size > 0.0 { v.size } else { 1.0 },
                     rtl: v.rtl,
                 });
+            } else if let Some(b) = v.bounds {
+                // The program did not say where the caret is: the letters typed, the rest dim, the key, under the box.
+                f.chip = Some(chip(false, &tail, "", "", &format!("{}{}", g.word, g.next), Some(cap.clone()), false, Where::Box(b)));
             }
         }
         // The words typed wrong: underlined, and the chip stands over the first of them (the one to fix).
@@ -186,24 +197,26 @@ impl WinSystem {
             let mark_count = v.marks.len();
             f.marks = rects.iter().take(mark_count).flatten().copied().collect();
             if let Some(c) = &v.chip {
-                let own = rects.get(mark_count).and_then(|r| r.first().copied());
-                if let Some(anchor) = own.or(caret) {
-                    f.chip = Some(ChipDraw {
-                        typed: c.typed.clone(),
-                        word: c.word.clone(),
-                        cap: c.tab.then(|| self.cap_text()),
-                        anchor: if own.is_some() {
-                            union_all(rects.get(mark_count).map(|v| v.as_slice()).unwrap_or(&[])).unwrap_or(anchor)
-                        } else {
-                            anchor
-                        },
-                        plain: false,
-                    });
+                let own = rects.get(mark_count).map(|v| v.as_slice()).and_then(union_all);
+                if let Some(at) = chip_at(own.or(caret)) {
+                    let (pre, strong, post) = crate::layout::diff_parts(&c.typed, &c.word);
+                    f.chip = Some(chip(true, &pre, &strong, &post, "", Some(cap), !c.tab, at));
                 }
             }
         }
         f
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn chip(bar: bool, pre: &str, strong: &str, post: &str, rest: &str, cap: Option<String>, cap_dim: bool, at: Where) -> ChipDraw {
+    ChipDraw { bar, pre: pre.into(), strong: strong.into(), post: post.into(), rest: rest.into(), cap, cap_dim, at }
+}
+
+/// The letters at the end of `before`: the word being typed, up to the caret.
+fn word_tail(before: &str) -> String {
+    let rev: String = before.chars().rev().take_while(|c| c.is_alphabetic() || *c == '\'' || *c == '\u{2019}').take(40).collect();
+    rev.chars().rev().collect()
 }
 
 fn union_all(r: &[Rect]) -> Option<Rect> {
@@ -236,7 +249,7 @@ impl System for WinSystem {
     fn read(&mut self) -> Option<BoxState> {
         let uia = self.uia.as_mut()?;
         let b = uia.read(self.limit)?;
-        self.last = Some(Last { id: b.id, digest: digest_parts(&b.before, &b.picked, &b.after), caret: b.caret });
+        self.last = Some(Last { id: b.id, digest: digest_parts(&b.before, &b.picked, &b.after), typed_tail: word_tail(&b.before) });
         Some(b)
     }
 
@@ -301,6 +314,16 @@ impl System for WinSystem {
     }
 
     fn ask_permission(&mut self) {}
+
+    fn screen_reader(&self) -> bool {
+        crate::win::a11y::screen_reader()
+    }
+
+    fn announce(&mut self, text: &str) {
+        if let Some(o) = &self.overlay {
+            o.announce(text);
+        }
+    }
 
     fn stop(&mut self) {
         if let Some(o) = &self.overlay {

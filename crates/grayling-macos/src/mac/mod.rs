@@ -1,4 +1,5 @@
 //! The macOS system.
+pub mod announce;
 pub mod ax;
 pub mod hotkeys;
 pub mod main_thread;

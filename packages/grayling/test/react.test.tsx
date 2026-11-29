@@ -291,6 +291,44 @@ describe('createSuggest: useTextareaSuggest', () => {
   });
 });
 
+describe('createSuggest: what a screen reader is told', () => {
+  const live = () => page.document.querySelector('[data-grayling-live]') as HTMLElement | null;
+
+  it('puts a suggestion that has stood for 1.2 s in the live region, once, and takes the region away with the box', async () => {
+    const t = setup();
+    await t.mount();
+    await t.type('wor');
+    await settle();
+    assert.deepEqual(t.grey(), ['ld', ' is']);
+    assert.equal(live()?.textContent, '', 'not at once');
+    await settle(1_300);
+    assert.equal(live()?.textContent, 'Suggestion: world. Tab takes it.');
+    assert.equal(live()?.getAttribute('aria-live'), 'polite');
+    assert.equal(page.document.querySelectorAll('[data-grayling-live]').length, 1);
+    // The chips are hidden from screen readers; the grey text was already.
+    await t.key('Escape');
+    await settle(10);
+    assert.equal(live()?.textContent, '', 'cleared when hidden');
+    await act(async () => root.unmount());
+    assert.equal(live(), null, 'gone with the box');
+    root = createRoot(host);
+  });
+
+  it('is off with `announce: false`', async () => {
+    const t = setup({ announce: false });
+    await t.mount();
+    await t.type('wor');
+    await settle(1_300);
+    assert.deepEqual(t.grey(), ['ld', ' is']);
+    assert.equal(live(), null);
+  });
+
+  it('hides the chips from a screen reader', async () => {
+    await act(async () => root.render(<MidChip typed="wo" word="rld" anchor={() => null} within={() => null} onTake={() => {}} />));
+    assert.equal((page.document.body.querySelector('[data-grayling-chip]') as HTMLElement).getAttribute('aria-hidden'), 'true');
+  });
+});
+
 describe('the pieces on their own', () => {
   it('GreyMirror draws the text before the caret unseen and the grey words after it', async () => {
     const ta = page.document.createElement('textarea');

@@ -12,6 +12,7 @@
 //! | [`panel`] | the menu of the panel (on/off, pause, learning, settings) |
 //! | [`service`] | the factory and engine objects on D-Bus |
 //! | [`bus`] | finding IBus's bus |
+//! | [`a11y`] | whether a screen reader runs (`org.a11y.Status` on the session bus) and speaking to Orca |
 //! | [`harness`] | the fake brain of `GRAYLING_FAKE_LINK=1` |
 //! | [`setup`] | `grayling-ibus setup`, `status`, `--xml`: the component file and the input sources |
 //!
@@ -22,6 +23,7 @@
 #![cfg(target_os = "linux")]
 #![deny(unsafe_code)]
 
+pub mod a11y;
 pub mod bus;
 pub mod compose;
 pub mod content;

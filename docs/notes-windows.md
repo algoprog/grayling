@@ -173,3 +173,61 @@ in a program that builds its accessibility tree (Chromium, Firefox) or a window 
 * **The read limit is 400 ms, not the loop's 250 ms default** (`WinSystem::read_limit`): on windows-2025 a WPF text box that answered slowly once
   (`read timed out`, then `no focused element hresult=0x80131505`, a .NET timeout) made the loop treat the program as hung at the moment Tab was
   pressed, and Tab was passed to the program. The UI Automation calls keep their own 250 ms timeouts.
+
+## Round two: Hydor's chips, no caret, the packed app, the Store package, Windows 11's Notepad
+
+**The chips** (`overlay.rs`, pictures in the gallery of `windows.ps1`, light and dark): an opaque body (no alpha: nothing shows through), 8 DIP
+corners, a one-pixel hairline, a soft shadow (eight faint rounded layers 2 DIP lower; Direct2D has no blur here), the word at 13 DIP in Segoe UI
+(the letters that changed semibold), the Tab key cap (dim when Tab is not the chip's); for a word typed wrong a 3 DIP amber (`#f0b429`) bar at the
+left, which follows the body's rounded corners (a polygon along the arcs), and none for a suggested word. The mark under a word typed wrong is an amber
+dotted line, 2 DIP (a dotted `ID2D1StrokeStyle` with round caps), so that it does not look like the program's own spell checker. A chip stands with its
+left edge on the word's (above it, under it when there is no room), as in `packages/grayling/demo/screenshots/dark-3-typo.png`; that picture has a close
+button and a tinted background behind the word, which are not drawn (the seam has no click, and the chip is the loop's).
+
+**No caret** (`Shown.caret: None`, `bounds: Some`): the suggestion is a chip (the letters typed, the rest dim, Tab) just under the box's bottom-left
+corner, above its top-left corner when there is no room under it, inside the box at the bottom when it fills the screen's height, always inside the
+monitor's work area (`geom::chip_origin_box`, tested). A typo chip whose word has no rectangle is placed the same way (`typo-no-word-rect` in the
+gallery); with neither caret nor bounds nothing is drawn. The letters typed come from the last read (`typed_tail`).
+
+**Overlay windows are named** `grayling-grey`, `grayling-chip` and `grayling-marks` (class `GraylingOverlay`), so that a test of the packed app, which
+has no log, can tell what shows. The overlay does not draw a frame that is the one on the screen again (the loop repeats `show` every 100 ms).
+
+**The packed app** (`.github/workflows/e2e-app-windows.yml`, `tools/e2e/app-windows.ps1`, shared helpers in `tools/e2e/win-lib.ps1`): builds the pages, the
+engine host and the app (`tauri build`, NSIS, unsigned), installs per user and silently, starts the app with `GRAYLING_FAKE=1`, and checks: the welcome
+window when `welcomed` is not set (it rendered in WebView2 after a few seconds); with `welcomed` true: the host started by the app, grey text, Tab, a typo and its
+chip, Esc, Tab with nothing showing, the dark theme, pause by editing `desktop.json`, a console window (nothing shows), Edge and Chrome (grey text, Tab,
+a password field shows nothing), the settings window, quit, hotkeys (Tab, →, Esc, Ctrl+Space can be registered by another program afterwards, and Tab
+could not while a suggestion showed), uninstall; Defender on the installer, the installed folder and (`Get-MpThreatDetection`) the whole run.
+What the runs showed:
+
+* **Quit leaves the engine host running, by design** (one engine per person and computer, shared with Hydor and the command line; it ends by
+  itself after ten idle minutes). The test accepts that and asks it to stop. **A running `grayling.exe` cannot be replaced or deleted**, so the NSIS
+  uninstaller left it behind: `apps/desktop/src-tauri/windows/hooks.nsh` (`installerHooks` in `tauri.windows.conf.json`) runs `grayling.exe stop` before
+  installing and before uninstalling. Open for the person who owns the shell: whether quitting the app should also stop the host when no other client is
+  connected (the tray's "Quit Grayling" and "nothing left running" read as if it would).
+* **The silent uninstaller keeps the person's data** (`desktop.json`, bags, the host's files: they are in the install folder, `%LOCALAPPDATA%\Grayling`, which is
+  also the data folder) and removes the programs. There is no switch for the data in the silent path; the installer's own page was not tried.
+* **The tray icon's menu** was photographed (found with UI Automation in the notification area, opened with a right click): it works on both systems.
+  It offers "Leave out <program>" for whatever was in front (on the runner `SystemPropertiesPerformance`).
+* **Memory** (private bytes; the fake host has no model): the hidden app at rest 4.7–5.1 MB, its host 1.6–1.7 MB, 10–11 MB after typing for 20 s; with the
+  settings window open 107–110 MB in 8 processes (six `msedgewebview2` processes carry 95 MB of that, as WebView2 does). **CPU**: 0 to 0.08 % of one
+  core idle for 60 s; typing a key every 60 ms: the app 0.2–4 % (windows-2022; it varied between runs) and 10–13 % (windows-2025) of a core, the host 0.1–0.4 %. Open: why 2025 costs more per key (its reads are the cheaper ones, 5 ms; the Direct2D device-context target draws in software, and each draw makes text formats, layouts and brushes anew: to be profiled). Each key costs a read
+  (5–9 ms on 2025) and a draw; the read's UI Automation calls about the box (control type, class, patterns, the classes round it) are now asked once a
+  second and not for every read, and an unchanged frame is not drawn twice.
+* **Windows 11's Notepad has autocorrect**: it corrected the typo itself before Tab or Esc could act. The test reports that as skipped for that program.
+
+**The Store package** (`packaging/msix`, placeholder identity `Grayling.Unconfigured`, `CN=Grayling contributors`): `build-msix.ps1` had a bug that stopped it
+on every run (`$out` is `$Out`: PowerShell names are not case sensitive, so the folder's `DirectoryInfo` replaced the string parameter): fixed. The test signs the
+bundle with a self-signed certificate that is made on the runner and put in `LocalMachine\TrustedPeople` there only (and removed), installs it with
+`Add-AppxPackage`, and finds: it starts (`shell:AppsFolder\<family>!Grayling`; the user's `GRAYLING_FAKE` reaches it), runs from `C:\Program Files\WindowsApps\...`, the
+engine host starts from the package's folder, the data (`engine.json`, `host.log`, `desktop.json`) is in the user's own `%LOCALAPPDATA%\Grayling` and the package's redirected folder is empty
+(no virtualization of these writes), the startup task `GraylingStartup` is `State=2` and there is no Run-key entry, and grey text and Tab work in Notepad. A packaged program cannot be
+started from outside the package (access denied), so `grayling stop` and `--quit` are not used there. Open: the Store's real identity and a signed bundle (needs the Partner Center values).
+
+**Windows 11's Notepad** is on the **`windows-11-arm` runner** (Windows 11, build 26200; `Microsoft.WindowsNotepad` 11.2605, packaged), not on the Server images (their Notepad is the classic
+`Edit`). It is now one of the three systems of `e2e-windows.yml` (it does not fail the workflow yet: it is an ARM runner with a toast, Search and a Microsoft-account window that
+take the focus; the script closes them and checks the focus before each test). Its text box is a `Document` of class **`RichEditD2DPT`** (inside `NotepadTextBox`) with a TextPattern and a caret range; it is
+read as a RichEdit: `caret=range`, the font Calibri/Segoe, and `edit_kind("RichEditD2DPT")` is a RichEdit (Microsoft documents the Rich Edit control's UI Automation provider and its D2D
+variant `RichEditD2DPT`; messages such as `EM_GETSEL` are used only where the text has no line end before the caret, UI Automation first). The caret rectangle is 34 px tall for a 14.7 px font (the paragraph spacing is
+below the line), which the baseline rule handles as for WordPad. Grey text, chips, Tab and replacing worked there (164–175 of 170–176 checks in three runs; the failures were the program's autocorrect and focus taken by other windows during Edge's and Notepad's tests, not the same ones twice).
+Open: x64 Windows 11 desktop (the arm runner runs x64 programs emulated; the harness was built for aarch64).

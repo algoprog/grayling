@@ -78,6 +78,8 @@ d('every screen, in both themes, is accessible (axe) and quiet (no console error
       { name: `settings general problem ${theme}`, o: { scenario: 'problem', theme } },
       { name: `settings general setting-up ${theme}`, o: { scenario: 'setting-up', theme } },
       { name: `settings general paused ${theme}`, o: { scenario: 'paused', theme } },
+      { name: `settings general screen-reader ${theme}`, o: { scenario: 'screen-reader', theme } },
+      { name: `settings suggestions screen-reader ${theme}`, o: { scenario: 'screen-reader', page: 'suggestions', theme } },
       { name: `settings model no-llm ${theme}`, o: { scenario: 'no-llm', page: 'model', theme } },
       { name: `settings programs windows ${theme}`, o: { scenario: 'ready', platform: 'windows', page: 'programs', theme } },
       { name: `settings learning bag ${theme}`, o: { scenario: 'bag', page: 'learning', theme } },
@@ -110,7 +112,7 @@ d('every screen, in both themes, is accessible (axe) and quiet (no console error
   }
   for (const lang of ['de', 'el', 'ja', 'es', 'fr', 'pt', 'zh']) {
     it(`settings and welcome in ${lang}`, async () => {
-      for (const o of [{ scenario: 'learning', page: 'general', lang }, { scenario: 'ready', page: 'suggestions', lang }, { window: 'welcome' as const, scenario: 'first-mac', lang }]) {
+      for (const o of [{ scenario: 'learning', page: 'general', lang }, { scenario: 'screen-reader', page: 'general', lang }, { scenario: 'ready', page: 'suggestions', lang }, { window: 'welcome' as const, scenario: 'first-mac', lang }]) {
         const { page, context, problems } = await open(o);
         try {
           expect(await page.evaluate(() => document.documentElement.lang)).toBe(lang);
@@ -202,6 +204,38 @@ d('settings: what each control does', () => {
       await ex(on).attr('aria-checked', 'false');
       await page.keyboard.press('Enter');
       await ex(on).attr('aria-checked', 'true');
+    } finally {
+      await context.close();
+    }
+  });
+  it('says it is quiet while a screen reader runs, and the button opens the switch that changes that', async () => {
+    const { page, context } = await open({ scenario: 'screen-reader' });
+    try {
+      await ex(page.locator('.status-title')).text('Quiet while a screen reader is on');
+      await page.getByRole('button', { name: 'Open the switch' }).click();
+      // The Suggestions page, with the switch focused (a keyboard or a screen reader user is where the switch is).
+      await ex(page.getByRole('heading', { level: 1 })).text('Suggestions');
+      const on = sw(page, 'Suggest while a screen reader is on');
+      await ex(on).attr('aria-checked', 'false');
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('switch');
+      await page.keyboard.press('Space');
+      await ex(on).attr('aria-checked', 'true');
+      expect(await page.evaluate(() => (globalThis as any).__graylingMock.state().settings.with_screen_reader)).toBe(true);
+      expect(await page.evaluate(() => (globalThis as any).__graylingMock.state().screen_reader)).toEqual({ running: true, quiet: false });
+      // With it on, the line on General is the usual one.
+      await page.getByRole('button', { name: 'General' }).click();
+      await ex(page.locator('.status-title')).text('Suggestions are on');
+    } finally {
+      await context.close();
+    }
+  });
+  it('has no screen reader line when none runs, and the switch is off by default', async () => {
+    const { page, context } = await open({ scenario: 'ready', page: 'suggestions' });
+    try {
+      await ex(sw(page, 'Suggest while a screen reader is on')).attr('aria-checked', 'false');
+      await page.getByRole('button', { name: 'General' }).click();
+      await ex(page.locator('.status-title')).text('Suggestions are on');
+      expect(await page.getByRole('button', { name: 'Open the switch' }).count()).toBe(0);
     } finally {
       await context.close();
     }

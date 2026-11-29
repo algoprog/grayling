@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>start</title>
+<style>body{font:20px Segoe UI;margin:16px}textarea,div[contenteditable],input{display:block;box-sizing:border-box;width:640px;margin:8px 0;padding:6px;font:20px Segoe UI}textarea{height:70px}div[contenteditable]{height:70px;border:1px solid #888}</style>
+<textarea id="ta"></textarea>
+<div id="ce" contenteditable="true"></div>
+<input id="pw" type="password">
+<textarea id="gb" class="grayling-box"></textarea>
+<script>
+var ids=['ta','ce','pw','gb'],cur=0;
+function val(e){return e.value!==undefined?e.value:e.innerText}
+function upd(){var e=document.getElementById(ids[cur]);document.title='T|'+ids[cur]+'|'+(cur==2?'*'.repeat(val(e).length):val(e).replace(/\n/g,'\\n'))}
+function go(i){cur=i;document.getElementById(ids[i]).focus();upd()}
+document.addEventListener('input',upd);
+document.addEventListener('keydown',function(e){if(e.key==='F9'){e.preventDefault();go((cur+1)%ids.length)}});
+go(0);
+</script>

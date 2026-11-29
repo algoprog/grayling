@@ -178,7 +178,8 @@ export class Overlay {
     if (this.chip && this.chip.kind !== kind) this.dropChip();
     let c = this.chip;
     if (!c) {
-      const layer = el(this.doc, 'div', this.classes.layer, { 'data-grayling-chip': '', ...this.o.attributes?.chip });
+      // Hidden from screen readers: the box's own text is what is read, and `announce` says what is suggested (announce.ts).
+      const layer = el(this.doc, 'div', this.classes.layer, { 'data-grayling-chip': '', 'aria-hidden': 'true', ...this.o.attributes?.chip });
       style(layer, LAYER_STYLE);
       // Never takes the focus: a press on it must leave the caret where it is in the box.
       const keep = (e: Event) => e.preventDefault();

@@ -314,6 +314,60 @@ sleep 1
 GOT="$(doc)"
 if [ "$GOT" = "$(printf '\t')" ]; then ok "Tab with nothing showing went to TextEdit (a tab character)"; else fail "Tab with nothing showing: the document reads '$(printf '%s' "$GOT" | od -c | head -n 2 | tr '\n' ' ')'" "wanted one tab character"; fi
 if [ "$(count_since "$M" '.kind=="hotkey"')" = "0" ]; then ok "no hotkey fired for it"; else fail "a hotkey fired for a Tab with nothing showing"; fi
+
+# -- a screen reader runs (docs/accessibility.md): nothing shows and Tab stays Tab; with "Suggest while a screen reader is on" it shows, and is
+# spoken. The sign is the preference that NSWorkspace's isVoiceOverEnabled reads (com.apple.universalaccess voiceOverOnOffKey); VoiceOver itself
+# is not started (a runner has no one to hear it). Where the preference does not take, the script says so and tests what it can (docs/notes-macos.md).
+say "-- a screen reader"
+M=$(mark)
+if wait_for "$M" '.kind=="voice_over"' 3 || jq -e 'select(.kind=="voice_over")' "$LOG" >/dev/null 2>&1; then ok "the app looks at VoiceOver (isVoiceOverEnabled) and says what it found"; else fail "no look at VoiceOver was reported"; fi
+defaults write com.apple.universalaccess voiceOverOnOffKey -bool true 2>"$OUT/voiceover-write.txt"
+if wait_for "$M" '.kind=="voice_over" and .running==true' 8; then
+  ok "VoiceOver's sign (voiceOverOnOffKey) is seen by isVoiceOverEnabled"
+  osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+  osa -e 'tell application "TextEdit" to activate' >/dev/null
+  sleep 3
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  sleep 3
+  if [ "$(count_since "$M" '.kind=="tap_show" and .yes==true')" = "0" ]; then ok "VoiceOver's sign is set: nothing shows"; else fail "something showed while VoiceOver's sign was set"; fi
+  LASTARM="$(jq -c 'select(.kind=="tap_arm")' "$LOG" | tail -n 1)"
+  if echo "$LASTARM" | jq -e '.keys|length==0' >/dev/null 2>&1; then ok "and no key is held"; else fail "a key is held while VoiceOver's sign is set" "$LASTARM"; fi
+  press 48
+  sleep 1
+  GOT="$(doc)"
+  if [ "$GOT" = "Please let me know if you have any ques$(printf '\t')" ]; then ok "and Tab stays Tab (the program got a tab character)"; else fail "with VoiceOver's sign set Tab gave: '$(printf '%s' "$GOT" | od -c | head -n 2 | tr '\n' ' ')'"; fi
+  # The person allows suggestions with a screen reader (the harness looks at desktop.json every second).
+  echo '{"with_screen_reader": true}' >"$OUT/data/desktop.json"
+  sleep 2.5
+  osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+  sleep 1
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then ok "VoiceOver's sign is set and the setting is on: grey text shows"; else fail "no grey text with VoiceOver's sign set and the setting on" "the doc reads: $(doc)"; fi
+  if wait_for "$M" '.kind=="announce"' 4; then ok "and the suggestion is told to VoiceOver (an announcement was posted)"; else fail "no announcement was posted for the suggestion"; fi
+  press 53
+  rm -f "$OUT/data/desktop.json"
+else
+  say "skipped: the preference did not make isVoiceOverEnabled true on this computer ($(cat "$OUT/voiceover-write.txt" 2>/dev/null | head -c 200)); the harness only said: $(jq -c 'select(.kind=="voice_over")' "$LOG" | tail -n 1)"
+  # What can be tested: with the setting on and no screen reader, nothing changes (it shows, and nothing is announced).
+  echo '{"with_screen_reader": true}' >"$OUT/data/desktop.json"
+  sleep 2.5
+  osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+  sleep 1
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then ok "with the setting on and no screen reader, grey text shows as ever"; else fail "no grey text with the setting on"; fi
+  sleep 2
+  if [ "$(count_since "$M" '.kind=="announce"')" = "0" ]; then ok "and nothing is announced (no screen reader runs)"; else fail "an announcement was posted with no screen reader"; fi
+  press 53
+  rm -f "$OUT/data/desktop.json"
+fi
+M=$(mark)
+defaults delete com.apple.universalaccess voiceOverOnOffKey >/dev/null 2>&1
+# The sign is looked at once a second and the loop asks every 2 s: wait until the app saw it go, and a little more.
+wait_for "$M" '.kind=="voice_over" and .running==false' 8 >/dev/null 2>&1
+sleep 4
 osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
 
 # ---------------------------------------------------------------------------------------------------------------------------------

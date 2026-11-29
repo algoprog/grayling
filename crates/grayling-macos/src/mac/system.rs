@@ -5,6 +5,7 @@
 //! ([`worker`](super::worker)) holds the `AXObserver` of the active program and answers reads, typing and rectangles through a queue.
 //! Requests wait at most the read limit; a thread that is stuck in a hung program gives `None` at once and is replaced after 5 s.
 
+use super::announce;
 use super::ax;
 use super::hotkeys;
 use super::main_thread::MainThread;
@@ -182,6 +183,8 @@ impl PermWatch {
                     }
                     std::thread::sleep(Duration::from_millis(100));
                 }
+                // VoiceOver is looked at on the main thread; `screen_reader` reads what it found.
+                MainThread::post(announce::look);
                 let now = ax::trusted();
                 if now != last {
                     last = now;
@@ -310,7 +313,10 @@ impl System for MacSystem {
         let (slot, current, ev) = (self.slot.clone(), self.current.clone(), events.clone());
         // The main thread registers the observers and says which program has the focus. When it does not answer in time (its run loop is not
         // running yet) the observers are still made when it gets to them, and the first activation tells the worker.
-        let info = MainThread::run(Duration::from_secs(1), move |_mtm| observe_workspace(slot, current, ev));
+        let info = MainThread::run(Duration::from_secs(1), move |mtm| {
+            announce::look(mtm);
+            observe_workspace(slot, current, ev)
+        });
         report::emit_with(|| {
             Report::new("start")
                 .flag("main_thread_answered", info.is_some())
@@ -420,6 +426,16 @@ impl System for MacSystem {
 
     fn permission(&self) -> bool {
         ax::trusted()
+    }
+
+    fn screen_reader(&self) -> bool {
+        announce::voice_over()
+    }
+
+    fn announce(&mut self, text: &str) {
+        let text = text.to_string();
+        report::emit_with(|| Report::new("announce").int("chars", text.chars().count() as i64));
+        MainThread::post(move |mtm| announce::say(mtm, &text));
     }
 
     fn ask_permission(&mut self) {

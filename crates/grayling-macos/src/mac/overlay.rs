@@ -12,6 +12,10 @@
 //!   colour at the opacity given (next word dimmer), its baseline on the caret line's, cut at the box's right edge (right-to-left text
 //!   goes to the left of the caret). The chip uses dynamic system colours, so it is light or dark as the effective appearance is.
 //!
+//! * **Increase contrast and Reduce motion** (`NSWorkspace`, read at each draw: docs/accessibility.md). With Increase contrast the grey text is
+//!   drawn at no less than 0.85 ([`crate::logic::grey_strength`]) and the chips in the system's own colours (window background, label) with a
+//!   full 1 pt border. With Reduce motion the panels' own animation is off (`NSWindowAnimationBehaviorNone`), so nothing fades or slides in.
+//!
 //! Nothing here logs text.
 
 use crate::logic;
@@ -23,10 +27,10 @@ use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, defi
 use objc2_app_kit::{
     NSAccessibility, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAttributedStringNSStringDrawing,
     NSBackingStoreType, NSBezierPath, NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSGraphicsContext, NSPanel,
-    NSScreen, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSScreen, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSAttributedString, NSDictionary, NSPoint, NSRect, NSSize, NSString};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// The grey text to show.
 #[derive(Debug, Clone, PartialEq)]
@@ -108,7 +112,38 @@ enum Op {
     },
 }
 
-fn color(p: &Paint, dark: bool) -> Retained<NSColor> {
+/// How the system asks to be drawn for: the appearance, and Increase contrast.
+#[derive(Clone, Copy, Default)]
+struct Mode {
+    dark: bool,
+    high: bool,
+}
+
+/// What the person's accessibility settings ask of the overlay (read on the main thread).
+#[derive(Clone, Copy, Default)]
+struct Look {
+    high_contrast: bool,
+    reduce_motion: bool,
+}
+
+impl Look {
+    fn now() -> Look {
+        let ws = NSWorkspace::sharedWorkspace();
+        Look { high_contrast: ws.accessibilityDisplayShouldIncreaseContrast(), reduce_motion: ws.accessibilityDisplayShouldReduceMotion() }
+    }
+}
+
+fn color(p: &Paint, m: Mode) -> Retained<NSColor> {
+    let dark = m.dark;
+    if m.high {
+        // Increase contrast: the system's own colours, never fainter than 0.85.
+        match p {
+            Paint::ChipBg => return NSColor::windowBackgroundColor(),
+            Paint::ChipBorder => return NSColor::labelColor(),
+            Paint::ChipText(a) => return NSColor::labelColor().colorWithAlphaComponent(logic::grey_strength(*a, true)),
+            _ => {}
+        }
+    }
     let rgb = |r: f64, g: f64, b: f64, a: f64| NSColor::colorWithSRGBRed_green_blue_alpha(r / 255.0, g / 255.0, b / 255.0, a);
     match p {
         Paint::ChipBg => {
@@ -142,6 +177,8 @@ fn color(p: &Paint, dark: bool) -> Retained<NSColor> {
 #[derive(Default)]
 struct Ivars {
     ops: RefCell<Vec<Op>>,
+    /// Increase contrast was on when the ops were put.
+    high: Cell<bool>,
 }
 
 define_class!(
@@ -155,21 +192,21 @@ define_class!(
     impl PaintView {
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
-            let dark = self.is_dark();
+            let m = Mode { dark: self.is_dark(), high: self.ivars().high.get() };
             for op in self.ivars().ops.borrow().iter() {
                 match op {
                     Op::Text { text, font, paint, at } => {
-                        attributed(text, font, paint, dark).drawAtPoint(NSPoint::new(at.0, at.1));
+                        attributed(text, font, paint, m).drawAtPoint(NSPoint::new(at.0, at.1));
                     }
                     Op::RoundRect { r, radius, fill, stroke } => {
                         let rect = NSRect::new(NSPoint::new(r.0, r.1), NSSize::new(r.2, r.3));
                         let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect, *radius, *radius);
                         if let Some(f) = fill {
-                            color(f, dark).setFill();
+                            color(f, m).setFill();
                             path.fill();
                         }
                         if let Some((c, w)) = stroke {
-                            color(c, dark).set();
+                            color(c, m).set();
                             path.setLineWidth(*w);
                             path.stroke();
                         }
@@ -177,20 +214,22 @@ define_class!(
                     Op::Chip { r, radius, bar } => {
                         let rect = NSRect::new(NSPoint::new(r.0, r.1), NSSize::new(r.2, r.3));
                         let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect, *radius, *radius);
-                        color(&Paint::ChipBg, dark).setFill();
+                        color(&Paint::ChipBg, m).setFill();
                         path.fill();
                         if *bar {
                             NSGraphicsContext::saveGraphicsState_class();
                             path.addClip();
-                            color(&Paint::Amber, dark).setFill();
+                            color(&Paint::Amber, m).setFill();
                             NSBezierPath::fillRect(NSRect::new(NSPoint::new(r.0, r.1), NSSize::new(3.0, r.3)));
                             NSGraphicsContext::restoreGraphicsState_class();
                         }
-                        // The hairline, inside the edge.
-                        let inner = NSRect::new(NSPoint::new(r.0 + 0.25, r.1 + 0.25), NSSize::new(r.2 - 0.5, r.3 - 0.5));
+                        // The hairline, inside the edge (a full border with Increase contrast).
+                        let inset = if m.high { 0.5 } else { 0.25 };
+                        let inner =
+                            NSRect::new(NSPoint::new(r.0 + inset, r.1 + inset), NSSize::new(r.2 - 2.0 * inset, r.3 - 2.0 * inset));
                         let line = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(inner, *radius, *radius);
-                        color(&Paint::ChipBorder, dark).set();
-                        line.setLineWidth(0.5);
+                        color(&Paint::ChipBorder, m).set();
+                        line.setLineWidth(if m.high { 1.0 } else { 0.5 });
                         line.stroke();
                     }
                     Op::Line { from, to, paint, width } => {
@@ -198,7 +237,7 @@ define_class!(
                         path.moveToPoint(NSPoint::new(from.0, from.1));
                         path.lineToPoint(NSPoint::new(to.0, to.1));
                         path.setLineWidth(*width);
-                        color(paint, dark).set();
+                        color(paint, m).set();
                         path.stroke();
                     }
                 }
@@ -224,8 +263,9 @@ impl PaintView {
             .is_some_and(|n| n.isEqualToString(unsafe { NSAppearanceNameDarkAqua }))
     }
 
-    fn set_ops(&self, ops: Vec<Op>) {
+    fn set_ops(&self, ops: Vec<Op>, high: bool) {
         *self.ivars().ops.borrow_mut() = ops;
+        self.ivars().high.set(high);
         self.setNeedsDisplay(true);
     }
 }
@@ -272,8 +312,14 @@ impl PaintPanel {
     }
 
     /// Puts the panel at `frame` (AppKit coordinates) with `ops`, in place; shows it if it was hidden.
-    fn put(&mut self, frame: NSRect, ops: Vec<Op>) {
-        self.view.set_ops(ops);
+    fn put(&mut self, frame: NSRect, ops: Vec<Op>, look: Look) {
+        self.view.set_ops(ops, look.high_contrast);
+        // Reduce motion: the panel does not fade or slide in.
+        self.panel.setAnimationBehavior(if look.reduce_motion {
+            NSWindowAnimationBehavior::None
+        } else {
+            NSWindowAnimationBehavior::Default
+        });
         self.panel.setFrame_display(frame, true);
         if !self.visible || !self.panel.isVisible() {
             self.panel.orderFrontRegardless();
@@ -293,6 +339,8 @@ impl PaintPanel {
 /// The three panels.
 pub struct Overlay {
     mtm: MainThreadMarker,
+    /// What Increase contrast and Reduce motion say, as of the last draw.
+    look: Look,
     grey: PaintPanel,
     chip: PaintPanel,
     marks: PaintPanel,
@@ -309,10 +357,12 @@ pub fn draw(mtm: MainThreadMarker, spec: &DrawSpec) {
         let mut o = o.borrow_mut();
         let ov = o.get_or_insert_with(|| Overlay {
             mtm,
+            look: Look::default(),
             grey: PaintPanel::new(mtm, false),
             chip: PaintPanel::new(mtm, true),
             marks: PaintPanel::new(mtm, false),
         });
+        ov.look = Look::now();
         ov.draw(spec);
     });
 }
@@ -372,8 +422,8 @@ fn font_for(f: &Option<Font>, size: f64, bold: bool) -> Retained<NSFont> {
     if bold { NSFont::boldSystemFontOfSize(size) } else { NSFont::systemFontOfSize(size) }
 }
 
-fn attributed(text: &str, font: &NSFont, paint: &Paint, dark: bool) -> Retained<NSAttributedString> {
-    let col = color(paint, dark);
+fn attributed(text: &str, font: &NSFont, paint: &Paint, m: Mode) -> Retained<NSAttributedString> {
+    let col = color(paint, m);
     // SAFETY: the keys are AppKit's attribute-name constants and the values an NSFont and an NSColor, which is what they hold.
     unsafe {
         let keys: [&objc2_foundation::NSAttributedStringKey; 2] = [NSFontAttributeName, NSForegroundColorAttributeName];
@@ -422,15 +472,18 @@ impl Overlay {
         let size = spec.font.as_ref().and_then(|f| f.size).unwrap_or(caret.h * 0.75) * k;
         let font = font_for(&spec.font, size.max(6.0), false);
         let base = spec.font.as_ref().and_then(|f| f.color);
-        let op = spec.opacity.clamp(0.05, 1.0);
+        let hi = self.look.high_contrast;
+        let op = logic::grey_strength(spec.opacity.clamp(0.05, 1.0), hi);
+        // The next word is dimmer, but not under Increase contrast.
+        let op2 = logic::grey_strength(spec.opacity.clamp(0.05, 1.0) * 0.6, hi);
         let paint = |a: f64| match base {
             Some([r, gr, b, al]) => {
                 Paint::Fixed(f64::from(r) / 255.0, f64::from(gr) / 255.0, f64::from(b) / 255.0, (f64::from(al) / 255.0) * a)
             }
             None => Paint::Label(a),
         };
-        let s1 = attributed(&g.word, &font, &paint(op), false);
-        let s2 = attributed(&g.next, &font, &paint(op * 0.6), false);
+        let s1 = attributed(&g.word, &font, &paint(op), Mode::default());
+        let s2 = attributed(&g.next, &font, &paint(op2), Mode::default());
         let (w1, w2) = (text_size(&s1).width, text_size(&s2).width);
         let total = w1 + w2;
         if total <= 0.5 {
@@ -449,9 +502,9 @@ impl Overlay {
         let x0 = if spec.rtl { w - total } else { 0.0 };
         let ops = vec![
             Op::Text { text: g.word.clone(), font: font.clone(), paint: paint(op), at: (x0, 0.0) },
-            Op::Text { text: g.next.clone(), font: font.clone(), paint: paint(op * 0.6), at: (x0 + w1, 0.0) },
+            Op::Text { text: g.next.clone(), font: font.clone(), paint: paint(op2), at: (x0 + w1, 0.0) },
         ];
-        self.grey.put(frame, ops);
+        self.grey.put(frame, ops, self.look);
         super::report::emit_with(|| {
             super::report::Report::new("grey_frame")
                 .rect("frame", Some(Rect::new(x, top, w, line_h)))
@@ -494,7 +547,7 @@ impl Overlay {
             if text.is_empty() {
                 continue;
             }
-            let sz = text_size(&attributed(text, f, &paint, false));
+            let sz = text_size(&attributed(text, f, &paint, Mode::default()));
             laid.push(Laid { text: text.to_string(), font: f.clone(), paint, w: sz.width, h: sz.height, cap });
         }
         let height = laid.iter().map(|l| l.h).fold(0.0, f64::max);
@@ -540,7 +593,7 @@ impl Overlay {
             }
         };
         let frame = NSRect::new(NSPoint::new(cx, cy), NSSize::new(w, h));
-        self.chip.put(frame, ops);
+        self.chip.put(frame, ops, self.look);
         super::report::emit_with(|| {
             super::report::Report::new("chip_frame")
                 .name("anchor", how)
@@ -618,7 +671,7 @@ impl Overlay {
                 Op::Line { from: (r.x - x0, y), to: (r.x - x0 + r.w, y), paint: Paint::Red(0.85), width: 1.5 }
             })
             .collect();
-        self.marks.put(frame, ops);
+        self.marks.put(frame, ops, self.look);
         true
     }
 }

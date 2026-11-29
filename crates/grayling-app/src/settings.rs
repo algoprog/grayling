@@ -57,6 +57,8 @@ pub struct Settings {
     pub mid_text: bool,
     pub fix_typos: bool,
     pub learn: bool,
+    /// Suggest while a screen reader runs, and say each suggestion aloud (docs/accessibility.md). Off: the app stays quiet then.
+    pub with_screen_reader: bool,
     pub accept: Accept,
     /// Programs (bundle id, exe name or wm_class) the person leaves out, over the list that comes with the app.
     pub left_out: Vec<String>,
@@ -86,6 +88,7 @@ impl Default for Settings {
             mid_text: true,
             fix_typos: true,
             learn: true,
+            with_screen_reader: false,
             accept: Accept::Tab,
             left_out: Vec::new(),
             let_in: Vec::new(),
@@ -100,7 +103,7 @@ impl Default for Settings {
     }
 }
 
-const NAMES: [&str; 16] = [
+const NAMES: [&str; 17] = [
     "enabled",
     "paused_until",
     "precision",
@@ -108,6 +111,7 @@ const NAMES: [&str; 16] = [
     "mid_text",
     "fix_typos",
     "learn",
+    "with_screen_reader",
     "accept",
     "left_out",
     "let_in",
@@ -164,6 +168,7 @@ impl Settings {
             "mid_text" => self.mid_text = boolean(v, name)?,
             "fix_typos" => self.fix_typos = boolean(v, name)?,
             "learn" => self.learn = boolean(v, name)?,
+            "with_screen_reader" => self.with_screen_reader = boolean(v, name)?,
             "accept" => {
                 self.accept =
                     v.as_str().and_then(Accept::from_name).ok_or_else(|| format!("{name}: one of {}", Accept::NAMES.join(", ")))?
@@ -232,6 +237,7 @@ impl Settings {
         put!(mid_text, json!(self.mid_text));
         put!(fix_typos, json!(self.fix_typos));
         put!(learn, json!(self.learn));
+        put!(with_screen_reader, json!(self.with_screen_reader));
         put!(accept, json!(self.accept.name()));
         put!(left_out, json!(self.left_out));
         put!(let_in, json!(self.let_in));
@@ -254,6 +260,7 @@ impl Settings {
         m.insert("mid_text".into(), json!(self.mid_text));
         m.insert("fix_typos".into(), json!(self.fix_typos));
         m.insert("learn".into(), json!(self.learn));
+        m.insert("with_screen_reader".into(), json!(self.with_screen_reader));
         m.insert("accept".into(), json!(self.accept.name()));
         m.insert("left_out".into(), json!(self.left_out));
         m.insert("let_in".into(), json!(self.let_in));
@@ -390,6 +397,23 @@ mod tests {
     }
 
     #[test]
+    fn with_screen_reader_is_off_by_default_and_kept_when_on() {
+        let s = Settings::default();
+        assert!(!s.with_screen_reader);
+        assert_eq!(s.to_value()["with_screen_reader"], json!(false));
+        let s = s.merged(&json!({"with_screen_reader": true})).unwrap();
+        assert!(s.with_screen_reader);
+        assert_eq!(s.diff()["with_screen_reader"], json!(true));
+        assert_eq!(s.diff().len(), 1);
+        let back = Settings::from_value(&Value::Object(s.diff()));
+        assert!(back.with_screen_reader);
+        // Off again: the file keeps nothing of it.
+        assert!(s.merged(&json!({"with_screen_reader": false})).unwrap().diff().is_empty());
+        // A damaged value is the default.
+        assert!(!Settings::from_value(&json!({"with_screen_reader": "yes"})).with_screen_reader);
+    }
+
+    #[test]
     fn checked() {
         let s = Settings::default();
         for bad in [
@@ -402,6 +426,8 @@ mod tests {
             json!({"paused_until": -1}),
             json!({"language": "no spaces"}),
             json!({"check_updates": "yes"}),
+            json!({"with_screen_reader": "yes"}),
+            json!({"with_screen_reader": 1}),
             json!({"nope": 1}),
             json!([]),
         ] {

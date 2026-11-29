@@ -14,6 +14,10 @@ export interface Labels {
   complete: (word: string) => string;
   /** The key shown beside a word on a chip. */
   tab: () => string;
+  /** What a screen reader hears for a suggestion that has stood for 1.2 s (a polite live region); `key` is `tab()`. `announce: false` turns it off. */
+  suggestion: (word: string, key: string) => string;
+  /** What it hears for a word typed wrong: the right word, what was typed, and the key. */
+  correction: (word: string, typed: string, key: string) => string;
 }
 
 export const DEFAULT_LABELS: Labels = {
@@ -21,6 +25,8 @@ export const DEFAULT_LABELS: Labels = {
   keep: () => 'Keep as typed',
   complete: (word) => `Complete with ${word}`,
   tab: () => 'Tab',
+  suggestion: (word, key) => `Suggestion: ${word}. ${key} takes it.`,
+  correction: (word, typed, key) => `Correction: ${word} for ${typed}. ${key} takes it.`,
 };
 
 /** The class names of every element drawn (one string each, with spaces for several). The defaults are the ones of style.css. */

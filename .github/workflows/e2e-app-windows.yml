@@ -1,0 +1,109 @@
+name: e2e-app-windows
+
+# The packed desktop app on Windows, as a person has it: built here like release.yml builds it (unsigned, the pages built), its NSIS
+# installer run silently for the user, the app started with GRAYLING_FAKE=1 and tried in Notepad, Edge, Chrome and a console window; its
+# memory and CPU; quit, uninstall; Windows Defender on the installer, the installed folder and (Get-MpThreatDetection) the whole run; and the
+# Microsoft Store package (packaging/msix, placeholder identity) installed with a self-signed certificate trusted on that computer only.
+# tools/e2e/app-windows.ps1 does the work; pictures and the numbers are artifacts. (tools/e2e/windows.ps1 and e2e-windows.yml try the
+# system with a harness; this tries the app.)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "apps/desktop/**"
+      - "crates/grayling-windows/**"
+      - "crates/grayling-app/**"
+      - "tools/e2e/app-windows.ps1"
+      - "tools/e2e/win-lib.ps1"
+      - "tools/e2e/e2e-page.html"
+      - "packaging/msix/**"
+      - ".github/workflows/e2e-app-windows.yml"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  TAURI_CLI: "2.13.0"
+  TARGET: x86_64-pc-windows-msvc
+
+jobs:
+  # The Store package's build alone, with stand-in programs: a few seconds, so that a mistake in packaging/msix shows at once.
+  msix-build:
+    name: msix build (stand-in programs)
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path fake | Out-Null
+          Copy-Item "$env:SystemRoot\System32\notepad.exe" fake\grayling-desktop.exe
+          Copy-Item "$env:SystemRoot\System32\notepad.exe" fake\grayling.exe
+          try { ./packaging/msix/build-msix.ps1 -Version 0.0.1 -X64Dir fake -Out msix-out }
+          catch { Write-Host $_.InvocationInfo.PositionMessage; Write-Host $_.ScriptStackTrace; Write-Host $_.Exception.Message; exit 1 }
+          Get-ChildItem msix-out | Format-Table Name, Length
+
+  app:
+    name: app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: app-${{ matrix.os }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: The pages
+        shell: powershell
+        run: |
+          Push-Location apps/desktop/ui
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Pop-Location
+      - name: The engine host the app carries
+        shell: powershell
+        run: |
+          node apps/desktop/scripts/stage-program.mjs --target $env:TARGET --profile release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: The app and its installer (NSIS, per user, unsigned)
+        shell: powershell
+        working-directory: apps/desktop/src-tauri
+        run: |
+          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" build --ci --target $env:TARGET --config '{}' -- --locked
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory -Force -Path ../../../dist, ../../../winapp | Out-Null
+          Copy-Item "target/$env:TARGET/release/bundle/nsis/*-setup.exe" ../../../dist/Grayling-setup.exe
+          Copy-Item "target/$env:TARGET/release/grayling-desktop.exe" ../../../winapp/
+          Copy-Item "binaries/grayling-$env:TARGET.exe" ../../../winapp/grayling.exe
+          Get-ChildItem ../../../dist, ../../../winapp | Format-Table Name, Length
+      - name: The Store package (placeholder identity; unsigned here, signed by the test with its own certificate)
+        shell: powershell
+        run: |
+          try { ./packaging/msix/build-msix.ps1 -Version 0.0.1 -X64Dir winapp -Out msix-out }
+          catch { Write-Host $_.InvocationInfo.PositionMessage; Write-Host $_.ScriptStackTrace; Write-Host $_.Exception.Message; exit 1 }
+          Copy-Item msix-out/Grayling-0.0.1.msixbundle dist/Grayling-test.msixbundle
+      - name: End to end, the app
+        shell: powershell
+        run: .\tools\e2e\app-windows.ps1 -Setup dist\Grayling-setup.exe -Msix dist\Grayling-test.msixbundle -Out app-out
+      - name: Keep the pictures and the numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-app-windows-${{ matrix.os }}
+          path: |
+            app-out/*.png
+            app-out/summary.txt
+          if-no-files-found: warn

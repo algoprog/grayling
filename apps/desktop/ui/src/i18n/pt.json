@@ -335,5 +335,11 @@
  "Once a day, on github.com.": "Uma vez por dia, em github.com.",
  "A line being typed: grey letters show after the cursor, and Tab takes them, one word at a time.": "Uma linha sendo digitada: letras cinzas aparecem depois do cursor, e Tab as aceita, uma palavra por vez.",
  "It is your input method: keys pass straight through, and none is kept.": "É o seu método de entrada: as teclas passam direto, e nenhuma é guardada.",
- "Grayling could not draw this window.": "O Grayling não conseguiu desenhar esta janela."
+ "Grayling could not draw this window.": "O Grayling não conseguiu desenhar esta janela.",
+ "Screen reader": "Leitor de tela",
+ "Suggest while a screen reader is on": "Sugerir enquanto um leitor de tela estiver ativo",
+ "Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.": "Cada palavra é falada uma vez, depois do que o leitor de tela estiver dizendo. Desativado: o Grayling fica em silêncio e todas as teclas são suas.",
+ "Quiet while a screen reader is on": "Em silêncio enquanto um leitor de tela estiver ativo",
+ "Nothing is shown and nothing is read, and every key goes to your program.": "Nada é mostrado nem lido, e todas as teclas vão para o seu programa.",
+ "Open the switch": "Abrir a chave"
 }

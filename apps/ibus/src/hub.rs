@@ -18,6 +18,7 @@ use crate::wire::{self, Attr, Prop};
 use grayling_app::settings::{Accept, SettingsFile};
 use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -144,6 +145,10 @@ pub struct Hub {
     wakes: async_channel::Receiver<()>,
     /// The Compose table, read by a thread of its own when the hub is made (or by the first dead key, if that comes first).
     table: Arc<OnceLock<Arc<Table>>>,
+    /// A screen reader runs (a11y.rs keeps it true; false where nothing says).
+    screen_reader: AtomicBool,
+    /// Where what is to be said to a screen reader goes (a11y.rs).
+    speaker: Mutex<Option<async_channel::Sender<String>>>,
 }
 
 /// The text of a grey suggestion and how it looks: the word in grey, the next word in a lighter one, and (IBus 1.5.33 and later) the
@@ -220,6 +225,8 @@ impl Hub {
             wake,
             wakes,
             table,
+            screen_reader: AtomicBool::new(false),
+            speaker: Mutex::new(None),
         })
     }
 
@@ -241,6 +248,36 @@ impl Hub {
 
     pub fn is_down(&self) -> bool {
         self.lock().down
+    }
+
+    /// Whether a screen reader runs, as the accessibility bus says (false where it says nothing).
+    pub fn screen_reader(&self) -> bool {
+        self.screen_reader.load(Ordering::SeqCst)
+    }
+
+    /// The accessibility bus said that a screen reader runs or does not. The loop is told at once (it would find out within 2 s anyway).
+    pub fn set_screen_reader(&self, on: bool) {
+        if self.screen_reader.swap(on, Ordering::SeqCst) != on {
+            let g = self.lock();
+            Hub::tell(&g, Event::Focus);
+            let _ = self.wake.try_send(());
+        }
+    }
+
+    /// A screen reader runs and the person has not allowed suggestions then: the engine shows nothing and holds no key.
+    fn quiet(&self, g: &Inner) -> bool {
+        self.screen_reader() && !g.settings.get().with_screen_reader
+    }
+
+    /// Where to send what a screen reader is to say.
+    pub fn set_speaker(&self, tx: async_channel::Sender<String>) {
+        *self.speaker.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+    }
+
+    fn speak(&self, text: &str) {
+        if let Some(tx) = self.speaker.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = tx.try_send(text.to_string());
+        }
     }
 
     /// Reads the settings file again if another program changed it, and puts the menu right (false: nothing changed).
@@ -435,7 +472,8 @@ impl Hub {
         let now = (self.now)();
         let focused = g.focused == Some(eid);
         let held_now = if focused { g.held.filter(|(_, released)| !released).map(|(s, _)| s) } else { None };
-        let armed = if focused { g.armed.clone() } else { Vec::new() };
+        // A screen reader runs and the setting is off: every key passes (the dead keys and Compose are the input method's job, as always).
+        let armed = if focused && !self.quiet(&g) { g.armed.clone() } else { Vec::new() };
         if focused {
             let release = state & keys::RELEASE != 0;
             // Read already by the thread that began it, or now (the first dead key waits for it: a few milliseconds, once).
@@ -779,6 +817,7 @@ impl System for IbusSystem {
         let mut g = h.lock();
         h.check_settings(&mut g);
         let accept = g.accept;
+        let quiet = h.quiet(&g);
         let Some(eid) = g.focused else { return };
         let box_now = Hub::focused_engine(&g).map(|(_, _, f)| f.id);
         let current = box_now == Some(v.box_id);
@@ -791,7 +830,7 @@ impl System for IbusSystem {
         }
 
         // The grey text: the pre-edit, with the caret before it.
-        let want = match (&v.grey, current && caps & content::CAP_PREEDIT_TEXT != 0) {
+        let want = match (&v.grey, current && !quiet && caps & content::CAP_PREEDIT_TEXT != 0) {
             (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => Some(preedit_of(&g.word, &g.next, h.config.hint)),
             _ => None,
         };
@@ -805,7 +844,7 @@ impl System for IbusSystem {
 
         // The chip of a word typed wrong: the auxiliary text. Whether the program draws it (it says so in its capabilities) or the panel does
         // (the daemon sends it there when the program does not), it is sent. Where Tab is not held there is nothing to tell the person to press.
-        let want_aux = match (&v.chip, current) {
+        let want_aux = match (&v.chip, current && !quiet) {
             (Some(c), true) if c.tab => Some(chip_text(accept, &c.word)),
             _ => None,
         };
@@ -850,6 +889,14 @@ impl System for IbusSystem {
     }
 
     fn ask_permission(&mut self) {}
+
+    fn screen_reader(&self) -> bool {
+        self.hub.screen_reader()
+    }
+
+    fn announce(&mut self, text: &str) {
+        self.hub.speak(text);
+    }
 
     fn stop(&mut self) {
         let h = &self.hub;
