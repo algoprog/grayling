@@ -65,8 +65,8 @@ function Find-MakeAppx {
 }
 $makeappx = Find-MakeAppx
 
-$out = New-Item -ItemType Directory -Force -Path $Out
-$work = Join-Path $out.FullName 'work'
+$outDir = New-Item -ItemType Directory -Force -Path $Out
+$work = Join-Path $outDir.FullName 'work'
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 $msixDir = Join-Path $work 'msix'
@@ -97,10 +97,10 @@ foreach ($build in @(@{ Arch = 'x64'; Dir = $X64Dir }, @{ Arch = 'arm64'; Dir = 
   & $makeappx pack /d $stage /p $msix /o /nv
   if ($LASTEXITCODE -ne 0) { throw "makeappx pack failed for $($build.Arch)" }
   $packages += $msix
-  Copy-Item $msix $out.FullName
+  Copy-Item $msix $outDir.FullName
 }
 
-$bundle = Join-Path $out.FullName "Grayling-$Version.msixbundle"
+$bundle = Join-Path $outDir.FullName "Grayling-$Version.msixbundle"
 & $makeappx bundle /d $msixDir /bv "$Version.0" /p $bundle /o
 if ($LASTEXITCODE -ne 0) { throw 'makeappx bundle failed' }
 Remove-Item -Recurse -Force $work
