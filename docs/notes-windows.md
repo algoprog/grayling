@@ -133,7 +133,7 @@ shown in the middle of one would take that Tab. So `composing` (nothing shows, n
 `TextEditPattern.GetActiveComposition` says so, or the input context's composition string is not empty (`ImmGetCompositionStringW`; it answers
 only for windows of this process in practice), or — **where the box does not say** — the keyboard of the focused window's thread is an input
 method (`ImmIsIME` of its layout) that is open (`WM_IME_CONTROL`/`IMC_GETOPENSTATUS` to `ImmGetDefaultIMEWnd`, sent with a 50 ms limit) in a
-native mode (`IMC_GETCONVERSIONMODE` has `IME_CMODE_NATIVE`). A box whose TextEditPattern answers "nothing is being composed" is believed.
+native mode (`IMC_GETCONVERSIONMODE` has `IME_CMODE_NATIVE`). A box whose TextEditPattern answers "nothing is being composed" is believed, except Chromium's (Edge, Chrome, Electron): its provider answers "no composition" whatever the input method does, so it does not say.
 Plain layouts, dead keys, a closed input method and one in its ASCII mode are not touched. The decision is `text::ime_native_open` and
 `text::composing`.
 
@@ -223,8 +223,9 @@ Plain layouts, dead keys, a closed input method and one in its ASCII mode are no
 - The display is 1024×768, where Windows offers up to 125 %; `ChangeDisplaySettings` to 1920×1080 (the Hyper-V video driver offers it) lifts it
   to 175 %, and `DisplayConfigSetDeviceInfo` with the packet type −4 (the one the Settings page uses, relative to the recommended step; not
   in the headers) sets 150 %. Programs are told (`WM_DPICHANGED`). .NET's `Screen` keeps the size it had when the script began.
-- Server 2025 has no WordPad; Server images have no Consolas or Calibri (GDI and DirectWrite each substitute their own). The Windows
-  Server images carry the Japanese, Chinese and Korean input methods as optional features.
+- Server 2025 has no WordPad; Server images have no Consolas or Calibri (GDI and DirectWrite each substitute their own). On Server 2022 and 2025
+  `LoadKeyboardLayout("00000411")` loads the Japanese layout (`0x4110411`) and `ImmIsIME` is true, so a real input method can be tested; the test puts
+  it on the window with `WM_INPUTLANGCHANGEREQUEST` and opens or closes it with `WM_IME_CONTROL` (`IMC_SETOPENSTATUS`, `IMC_SETCONVERSIONMODE`).
 - A runner's clock ticks every 15.6 ms (thread times are coarse). A runner's CPU numbers vary by a point from run to run.
 - The arm64 Windows 11 runner has a toast, Search and a Microsoft-account window that take the focus, and a console that says "Windows
   Subsystem for Linux must be updated"; it runs x64 programs emulated.
@@ -304,8 +305,9 @@ Plain layouts, dead keys, a closed input method and one in its ASCII mode are no
   after the CPU numbers. Windows Defender scans the installer, the installed folder and the whole run.
 - **Shared helpers** are in `tools/e2e/win-lib.ps1`: the Win32 helpers in C#, screenshots, `SendInput` typing, window finding, the
   measurements from the screen (`Ink`), the display's resolution and scale (`Resolution`, `DpiScale`), input methods (`Ime`).
-- **The input method** is tested with a real one where the image has it (`Ime-Available` loads the Japanese, Chinese or Korean layout and
-  asks `ImmIsIME`); where it has none the test says so and the decision is tested with fake answers in `text.rs`.
+- **The input method** is tested with the real Japanese one on the Server images, in Notepad and Chrome: open in a native mode, the box is read as
+  composing, nothing shows and no key is held; closed, the grey text shows. (`Ime-Available` loads the Japanese, Chinese or Korean layout and
+  asks `ImmIsIME`; where an image has none the test says so and the decision is tested with fake answers in `text.rs`.)
 
 ## Known limits and open questions
 

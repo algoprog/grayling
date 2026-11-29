@@ -461,7 +461,8 @@ impl Worker {
         });
         b.classes = classes;
         b.own_suggestions = cls.own_suggestions;
-        b.composing = crate::win::perf::R_COMPOSING.time(|| self.composing(&el, gti.as_ref(), got.path == Path::Classic));
+        b.composing =
+            crate::win::perf::R_COMPOSING.time(|| self.composing(&el, gti.as_ref(), got.path == Path::Classic, cls.framework == "Chrome"));
         // One line for each change of what is read and how, not for each letter typed: the counts go in the line, not in its key.
         let key = format!(
             "focus {kind} path={} caret={how} editable={} font={} aria=[{}] own_suggestions={}",
@@ -741,7 +742,7 @@ impl Worker {
 
     /// Whether a composition may be running in the box (`text::composing`): what the box says through `TextEditPattern.GetActiveComposition`, else the input method's composition
     /// string; and, where the box does not say, that an input method is open in a native mode.
-    fn composing(&self, el: &IUIAutomationElement, gti: Option<&GUITHREADINFO>, classic: bool) -> bool {
+    fn composing(&self, el: &IUIAutomationElement, gti: Option<&GUITHREADINFO>, classic: bool, chromium: bool) -> bool {
         let focus = gti.map(|g| g.hwndFocus).filter(|h| !h.is_invalid());
         // SAFETY: COM calls on a pattern and a range we hold; the IMM calls take the window that has the focus and release the context.
         unsafe {
@@ -763,7 +764,8 @@ impl Worker {
                 }
             }
             // The keyboard is only asked about when it can matter.
-            let ime = !uia && !imm && !box_says && focus.is_some_and(ime_native_open);
+            // (Chromium's provider answers "no composition" whatever the input method does: it does not say.)
+            let ime = !uia && !imm && (!box_says || chromium) && focus.is_some_and(ime_native_open);
             text::composing(box_says, uia, imm, ime)
         }
     }
