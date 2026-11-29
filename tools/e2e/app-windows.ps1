@@ -550,7 +550,7 @@ try {
         if ($bw -eq $null) { Fail "${label}: the test page opens" 'no window'; continue }
         Clear-Desktop; [void](Bring-To-Front $bw); Click-In $bw 0.5 0.3
         Start-Sleep -Milliseconds 1500
-        Send-Keys '{F9}{F9}{F9}{F9}'
+        Send-Keys '{F9}{F9}{F9}{F9}{F9}'
         Start-Sleep -Milliseconds 600
         $ok = $false
         for ($i = 0; $i -lt 6 -and -not $ok; $i++) { Clear-Box; Send-Text 'Please let me know if you have any ques'; $ok = Wait-Overlay 'grayling-grey' 6 }

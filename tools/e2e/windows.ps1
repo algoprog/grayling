@@ -87,8 +87,17 @@ function Mark { Pump-Log; return $script:Events.Count }
 # The monitors the loop was last told of (the harness says a line when they change): a list of @(x, y, w, h), or $null.
 function Last-Screens {
     Pump-Log
-    for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { if ($script:Events[$i].ev -eq 'screens') { return $script:Events[$i].rects } }
-    return $null
+    for ($i = $script:Events.Count - 1; $i -ge 0; $i--) {
+        if ($script:Events[$i].ev -eq 'screens') {
+            # as text "x,y,w,h" for each monitor (PowerShell unrolls a list of one list)
+            $raw = $script:Events[$i].rects
+            $nums = @($raw | ForEach-Object { $_ } | ForEach-Object { $_ })
+            $out = @()
+            for ($n = 0; $n + 3 -lt $nums.Count; $n += 4) { $out += ("{0},{1},{2},{3}" -f [int]$nums[$n], [int]$nums[$n + 1], [int]$nums[$n + 2], [int]$nums[$n + 3]) }
+            return $out
+        }
+    }
+    return @()
 }
 
 # The first event at or after $From that $Pred says yes to (within $Sec seconds), else $null.
@@ -505,8 +514,9 @@ try {
             # The system's monitors, in the units of the boxes': the loop asks when the focus goes to a box (docs: `System::screens`)
             $scr = Last-Screens
             $pb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $has = $false; foreach ($q in @($scr)) { if ($q -ne $null -and @($q).Count -eq 4 -and [int]$q[0] -eq $pb.X -and [int]$q[1] -eq $pb.Y -and [int]$q[2] -eq $pb.Width -and [int]$q[3] -eq $pb.Height) { $has = $true } }
-            Check 'screens: the monitors the loop was told of include the primary screen, in pixels' $has ("told: " + ($scr | ConvertTo-Json -Compress) + "; primary: $($pb.X),$($pb.Y),$($pb.Width),$($pb.Height)")
+            $want = "$($pb.X),$($pb.Y),$($pb.Width),$($pb.Height)"
+            $has = (@($scr) -contains $want)
+            Check 'screens: the monitors the loop was told of include the primary screen, in pixels' $has ("told: " + (@($scr) -join ' ') + "; primary: $want")
         }
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
@@ -542,7 +552,7 @@ go(0);
         $ok = Focus-Program $bw $exeRx 0.5 0.3
         Say "$label focus: $ok; foreground '$([Win]::Title([Win]::GetForegroundWindow()))'"
         # Do packets from SendInput reach the page at all (what the harness types with)? A probe from this script.
-        Send-Keys '{F9}{F9}{F9}{F9}'
+        Send-Keys '{F9}{F9}{F9}{F9}{F9}'
         Start-Sleep -Milliseconds 800
         $n = [Win]::SendUnicode('Z')
         $tz = Wait-Page { param($x) $x.EndsWith('Z') } $bw 'ta' 4
@@ -725,10 +735,10 @@ user_pref("accessibility.uia.enable", true);
                     $dpb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
                     $t0 = Get-Date; $now = $false
                     while (-not $now -and ((Get-Date) - $t0).TotalSeconds -lt 8) {
-                        foreach ($q in @(Last-Screens)) { if ($q -ne $null -and @($q).Count -eq 4 -and [int]$q[2] -eq $dpb.Width -and [int]$q[3] -eq $dpb.Height) { $now = $true } }
+                        if (@(Last-Screens) | Where-Object { $_ -match "^-?\d+,-?\d+,$($dpb.Width),$($dpb.Height)$" }) { $now = $true }
                         if (-not $now) { Start-Sleep -Milliseconds 300 }
                     }
-                    Check 'screens: after the display changed, the loop was told the new size' $now ("told: " + ((Last-Screens) | ConvertTo-Json -Compress) + "; now: $($dpb.Width)x$($dpb.Height)")
+                    Check 'screens: after the display changed, the loop was told the new size' $now ("told: " + (@(Last-Screens) -join ' ') + "; now: $($dpb.Width)x$($dpb.Height)")
                 }
                 if ($ok) {
                     $c = @{ Name = 'notepad 150%'; Win = $dnw; Exe = '(?i)notepad'; Kind = 'uia' }
