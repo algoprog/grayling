@@ -97,11 +97,15 @@ const AUTOCOMPLETE = 'aria-autocomplete';
 /** What `aria-autocomplete` says while suggestions are on, given what the page set (`null`: nothing): a box that completes inline says so. */
 const saying = (page: string | null): string => (page === 'inline' || page === 'both' ? page : page === 'list' ? 'both' : 'inline');
 
+/** How many boxes were given an `id` of ours. */
+let named = 0;
+
 /**
  * Keep the class `grayling-box` and `aria-autocomplete` on a box exactly while `on()` says so, even when something else (a framework's
  * render) rewrites the box's attributes. Both say, to the desktop app and to assistive technology, that the box completes by itself,
  * so that suggestions never show twice in it: `aria-autocomplete` is `inline` when the page gave none or `none`, `both` when it gave
- * `list` (and what it gave when that already says inline). What the page set is put back when `on()` says no, and by `stop`; a page
+ * `list` (and what it gave when that already says inline). Firefox shows neither of them to accessibility clients on macOS, but a box's
+ * `id`: one without an `id` gets `grayling-box-…`. What the page set is put back when `on()` says no, and by `stop`; a page
  * that changes it meanwhile is followed. Returns `refresh` (check now) and what stops it.
  */
 export function keepBoxClass(el: Element, on: () => boolean): { refresh: () => void; stop: () => void } {
@@ -112,9 +116,19 @@ export function keepBoxClass(el: Element, on: () => boolean): { refresh: () => v
     if (v === null) el.removeAttribute(AUTOCOMPLETE);
     else if (el.getAttribute(AUTOCOMPLETE) !== v) el.setAttribute(AUTOCOMPLETE, v);
   };
+  let id: string | null = null;
+  const name = (want: boolean) => {
+    if (id !== null && el.id !== id) id = null; // the page gave it an id of its own
+    if (want && !el.id) el.id = id = `${BOX_CLASS}-${++named}`;
+    else if (!want && id !== null) {
+      el.removeAttribute('id');
+      id = null;
+    }
+  };
   const refresh = () => {
     const want = on();
     if (el.classList.contains(BOX_CLASS) !== want) el.classList.toggle(BOX_CLASS, want);
+    name(want);
     // A value that is not the one we put is the page's, also when it changed it meanwhile.
     const cur = el.getAttribute(AUTOCOMPLETE);
     if (ours === null || cur !== ours) page = cur;
@@ -126,12 +140,13 @@ export function keepBoxClass(el: Element, on: () => boolean): { refresh: () => v
   // A render that sets the box's className drops the class, one that sets the attribute drops ours: put back (a change that is already
   // right does nothing, so no loop).
   const mo = typeof MutationObserver === 'function' ? new MutationObserver(refresh) : null;
-  mo?.observe(el, { attributes: true, attributeFilter: ['class', AUTOCOMPLETE] });
+  mo?.observe(el, { attributes: true, attributeFilter: ['class', 'id', AUTOCOMPLETE] });
   return {
     refresh,
     stop() {
       mo?.disconnect();
       el.classList.remove(BOX_CLASS);
+      name(false);
       if (ours !== null && el.getAttribute(AUTOCOMPLETE) === ours) put(page);
       ours = null;
     },

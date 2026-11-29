@@ -228,6 +228,7 @@ none or `none`, `both` when it gave `list`, and what the page gave when that alr
 away when suggestions are off or the box is detached (what the page set is put back), put back if something rewrites the box's class
 or the attribute, and a page that changes `aria-autocomplete` meanwhile is followed. Browsers show a box's class list and its
 `aria-autocomplete` to accessibility tools, so the Grayling desktop app leaves that box alone and suggestions show once, not twice.
+Firefox on macOS shows neither, but a box's `id`: a box without one has `grayling-box-…` while suggestions are on.
 
 ## Labels and theming
 

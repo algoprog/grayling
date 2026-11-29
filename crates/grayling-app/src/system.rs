@@ -296,6 +296,11 @@ pub trait System: Send {
     fn permission(&self) -> bool;
     /// Asks for the permission (the system's own prompt).
     fn ask_permission(&mut self);
+    /// Whether the loop wants suggestions in the program with the focus now (added): `false` while paused, off, without the permission, quiet for a
+    /// screen reader, or while the program with the focus is left out (the person's list, what comes with the app, a claimed program). Called when it
+    /// changes, and with `true` first. A system that has switched something on in a program to be able to read it (macOS: Chromium's accessibility mode)
+    /// takes it off again on `false` and on [`System::stop`], and puts it on only while `true`.
+    fn wanted(&mut self, _on: bool) {}
     /// The app ends: release everything (added; the loop has hidden and disarmed already).
     fn stop(&mut self) {}
     /// Whether a screen reader runs (VoiceOver, Narrator, NVDA, JAWS, Orca…), as the system says. Cheap: the loop asks at its start, at

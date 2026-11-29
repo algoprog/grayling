@@ -73,11 +73,12 @@ fn hung_or(e: AxError) -> Fail {
 
 /// What the element with the focus is: role, subrole, and whether its value or selection can be set (a text box can be typed in).
 pub fn probe(el: &Element) -> Result<Probe, AxError> {
-    let v = el.multi(&[names::ROLE, names::SUBROLE, names::EDITABLE])?;
+    let v = el.multi(&[names::ROLE, names::SUBROLE, names::EDITABLE, names::AUTOCOMPLETE_VALUE])?;
     let role = v.first().and_then(|x| x.as_deref().and_then(ax::as_string)).unwrap_or_default();
     let subrole = v.get(1).and_then(|x| x.as_deref().and_then(ax::as_string)).unwrap_or_default();
     let editable_attr = v.get(2).and_then(|x| x.as_deref().and_then(ax::as_bool));
-    let mut p = Probe { role, subrole, editable_attr, ..Probe::default() };
+    let autocomplete = v.get(3).and_then(|x| x.as_deref().and_then(ax::as_string)).unwrap_or_default();
+    let mut p = Probe { role, subrole, editable_attr, autocomplete, ..Probe::default() };
     p.value_settable = el.is_settable(names::VALUE).unwrap_or(false);
     p.range_settable = el.is_settable(names::SELECTED_TEXT_RANGE).unwrap_or(false);
     // Web content: only worth asking when the element is not an ordinary text box.
@@ -98,8 +99,14 @@ pub fn classes(el: &Element) -> Vec<String> {
     for depth in 0..4 {
         match cur.strings(names::DOM_CLASS_LIST) {
             Ok(mut c) => out.append(&mut c),
-            // A native element has no class list: nothing above it has one either.
-            Err(e) if depth == 0 && e.is_absent() => return out,
+            // A native element has no class list: nothing above it has one either. Firefox gives none for web boxes, but their `id`, and
+            // `grayling/web` gives a box without an `id` one of its own.
+            Err(e) if depth == 0 && e.is_absent() => {
+                if cur.string(names::DOM_IDENTIFIER).is_ok_and(|id| id.starts_with("grayling-box")) {
+                    out.push("grayling-box".to_string());
+                }
+                return out;
+            }
             Err(_) => {}
         }
         if cur.string(names::ROLE).is_ok_and(|r| r == "AXWebArea") {
