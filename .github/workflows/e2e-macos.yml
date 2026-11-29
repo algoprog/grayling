@@ -76,6 +76,7 @@ jobs:
           sudo -n true && echo "passwordless sudo"
           who
       - name: End-to-end
+        timeout-minutes: 28
         env:
           E2E_OUT: ${{ github.workspace }}/e2e-out
         run: tools/e2e/macos.sh

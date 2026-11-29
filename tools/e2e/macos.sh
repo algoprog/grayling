@@ -112,7 +112,7 @@ start_dismisser() {
       [ -n "$r" ] && echo "$(date +%T) $r" >>"$OUT/dialogs.log"
       sleep 2
     done
-  ) &
+  ) >/dev/null 2>&1 &
   DISMISSER=$!
 }
 
@@ -236,7 +236,8 @@ fi
 
 start_dismisser
 cleanup() {
-  [ -n "${DISMISSER:-}" ] && kill "$DISMISSER" 2>/dev/null
+  [ -n "${DISMISSER:-}" ] && { pkill -P "$DISMISSER" 2>/dev/null; kill "$DISMISSER" 2>/dev/null; }
+  [ -n "${SERVER:-}" ] && kill "$SERVER" 2>/dev/null
   [ -n "$HPID" ] && kill "$HPID" 2>/dev/null
   osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
   osa -e 'tell application "Safari" to quit' >/dev/null 2>&1
@@ -271,16 +272,16 @@ jq -c 'select(.kind=="armed")' "$LOG" | head -n 3 | sed 's/^/        /'
 say "== TextEdit"
 osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
 sleep 1
-open -a TextEdit
+M0=$(mark)
+with_timeout 30 open -a TextEdit
 sleep 3
 dismiss_dialogs
 osa -e 'tell application "TextEdit"' -e 'activate' -e 'if (count of documents) = 0 then make new document' -e 'set text of front document to ""' -e 'end tell' >"$OUT/textedit-open.txt"
 cat "$OUT/textedit-open.txt"
 dismiss_dialogs
 sleep 1
-M=$(mark)
 osa -e 'tell application "TextEdit" to activate' >/dev/null
-if wait_for "$M" '.kind=="focus" and .role=="AXTextArea"' 8; then
+if wait_for "$M0" '.kind=="focus" and .role=="AXTextArea"' 8; then
   ok "TextEdit's text area is seen as the focus (role AXTextArea)"
 else
   fail "TextEdit's text area was not seen as the focus within 8 s" "front app: $(osa -e 'tell application "System Events" to get name of first process whose frontmost is true')"
@@ -463,13 +464,18 @@ page editable '<div id="ce" class="ce" contenteditable="true" autofocus></div>' 
 page password '<input id="pw" type="password" autofocus>' pw
 page graybox '<textarea id="gb" class="grayling-box" rows="4" autofocus></textarea>' gb
 
+# Safari asks "Confirm the file to load" for a file:// page outside its sandbox: the pages are served on localhost instead.
+python3 -m http.server 8765 --bind 127.0.0.1 --directory "$OUT/pages" >"$OUT/http.log" 2>&1 &
+SERVER=$!
+sleep 1
+URL="http://127.0.0.1:8765"
 safari_open() { # page
-  osa -e 'on run argv' -e 'tell application "Safari"' -e 'activate' -e 'if (count of windows) = 0 then make new document' -e 'set URL of front document to (item 1 of argv)' -e 'end tell' -e 'end run' -- "file://$OUT/pages/$1.html" >/dev/null
+  osa -e 'on run argv' -e 'tell application "Safari"' -e 'activate' -e 'if (count of windows) = 0 then make new document' -e 'set URL of front document to (item 1 of argv)' -e 'end tell' -e 'end run' -- "$URL/$1.html" >/dev/null
   sleep 3
 }
 title() { osa -e 'tell application "Safari" to get name of front document'; }
 
-open -a Safari
+with_timeout 30 open -a Safari
 sleep 4
 dismiss_dialogs
 safari_open textarea
@@ -544,12 +550,12 @@ CHROME="/Applications/Google Chrome.app"
 if [ -d "$CHROME" ]; then
   mkdir -p "$OUT/chrome-profile"
   chrome_open() { # page
-    osa -e 'on run argv' -e 'tell application "Google Chrome"' -e 'activate' -e 'if (count of windows) = 0 then make new window' -e 'set URL of active tab of front window to (item 1 of argv)' -e 'end tell' -e 'end run' -- "file://$OUT/pages/$1.html" >/dev/null
+    osa -e 'on run argv' -e 'tell application "Google Chrome"' -e 'activate' -e 'if (count of windows) = 0 then make new window' -e 'set URL of active tab of front window to (item 1 of argv)' -e 'end tell' -e 'end run' -- "$URL/$1.html" >/dev/null
     sleep 3
   }
   ctitle() { osa -e 'tell application "Google Chrome" to get title of active tab of front window'; }
-  open -na "Google Chrome" --args --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen about:blank
-  sleep 5
+  "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen about:blank >"$OUT/chrome.log" 2>&1 &
+  sleep 6
   dismiss_dialogs
   M=$(mark)
   chrome_open textarea
@@ -604,7 +610,7 @@ fi
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== Notes (what it does, not counted)"
 M=$(mark)
-open -a Notes
+with_timeout 30 open -a Notes
 sleep 5
 dismiss_dialogs
 osa -e 'tell application "Notes" to activate' >/dev/null
