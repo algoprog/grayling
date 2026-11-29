@@ -146,6 +146,39 @@ public static class Win {
         return SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT)));
     }
 
+    [DllImport("user32.dll")] static extern short VkKeyScan(char c);
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+
+    static INPUT KeyInput(ushort vk, bool up, bool ext) {
+        INPUT i = new INPUT();
+        i.type = 1;
+        i.u.ki.wVk = vk;
+        i.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
+        i.u.ki.dwFlags = (up ? 2u : 0u) | (ext ? 1u : 0u);
+        return i;
+    }
+
+    /// A key pressed and let go (with Ctrl and Shift held when asked), as one SendInput: what a keyboard sends. SendKeys is not used for
+    /// the keys that Grayling holds as hotkeys: its playback waits for the program to process the key, which a hotkey swallows.
+    public static uint Press(ushort vk, bool ctrl, bool shift, bool ext) {
+        List<INPUT> l = new List<INPUT>();
+        if (ctrl) { l.Add(KeyInput(0x11, false, false)); }
+        if (shift) { l.Add(KeyInput(0x10, false, false)); }
+        l.Add(KeyInput(vk, false, ext));
+        l.Add(KeyInput(vk, true, ext));
+        if (shift) { l.Add(KeyInput(0x10, true, false)); }
+        if (ctrl) { l.Add(KeyInput(0x11, true, false)); }
+        INPUT[] a = l.ToArray();
+        return SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    /// A character typed on the keyboard layout (Unicode packets for what the layout has no key for).
+    public static void TypeChar(char c) {
+        short s = VkKeyScan(c);
+        if (s == -1) { SendUnicode(c.ToString()); return; }
+        Press((ushort)(s & 0xff), false, (s & 0x100) != 0, false);
+    }
+
     public static void Click(int x, int y) {
         SetCursorPos(x, y);
         mouse_event(0x2, 0, 0, 0, UIntPtr.Zero);  // left down
@@ -202,14 +235,14 @@ function Shot-Placed([string]$name) {
     for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { if ($script:Events[$i].ev -eq 'placed') { $p = $script:Events[$i]; break } }
     $rect = $null
     if ($p -ne $null) {
-        $all = @($p.grey, $p.chip, $p.marks) | Where-Object { $_ -ne $null }
-        if ($all.Count -gt 0) {
-            $x0 = ($all | ForEach-Object { $_[0] } | Measure-Object -Minimum).Minimum
-            $y0 = ($all | ForEach-Object { $_[1] } | Measure-Object -Minimum).Minimum
-            $x1 = ($all | ForEach-Object { $_[0] + $_[2] } | Measure-Object -Maximum).Maximum
-            $y1 = ($all | ForEach-Object { $_[1] + $_[3] } | Measure-Object -Maximum).Maximum
-            $rect = @(($x0 - 160), ($y0 - 50), (($x1 - $x0) + 220), (($y1 - $y0) + 100))
+        $x0 = 100000; $y0 = 100000; $x1 = -100000; $y1 = -100000
+        foreach ($r in @($p.grey, $p.chip, $p.marks)) {
+            if ($r -ne $null -and @($r).Count -eq 4) {
+                $x0 = [Math]::Min($x0, [double]$r[0]); $y0 = [Math]::Min($y0, [double]$r[1])
+                $x1 = [Math]::Max($x1, [double]$r[0] + [double]$r[2]); $y1 = [Math]::Max($y1, [double]$r[1] + [double]$r[3])
+            }
         }
+        if ($x1 -gt $x0) { $rect = @(($x0 - 200), ($y0 - 60), (($x1 - $x0) + 260), (($y1 - $y0) + 120)) }
     }
     Shot $name $rect
 }
@@ -279,14 +312,23 @@ function Last-Read([string]$exeRx) {
 
 function Send-Text([string]$s, [int]$delay = 25) {
     foreach ($ch in $s.ToCharArray()) {
-        $k = [string]$ch
-        if ('+^%~(){}[]'.Contains($k)) { $k = '{' + $k + '}' }
-        [System.Windows.Forms.SendKeys]::SendWait($k)
+        [Win]::TypeChar($ch)
         Start-Sleep -Milliseconds $delay
     }
 }
 
-function Send-Keys([string]$k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 60 }
+# Keys in the SendKeys notation that the tests use: {TAB} {ESC} {RIGHT} {DEL} {BACKSPACE} {F9}, ^a, ^( ) for Ctrl+Space; typed with SendInput.
+function Send-Keys([string]$k) {
+    $names = @{ 'TAB' = 0x09; 'ESC' = 0x1B; 'RIGHT' = 0x27; 'LEFT' = 0x25; 'DEL' = 0x2E; 'BACKSPACE' = 0x08; 'ENTER' = 0x0D; 'F9' = 0x78 }
+    $ext = @('RIGHT', 'LEFT', 'DEL')
+    foreach ($m in [regex]::Matches($k, '\{(\w+)\}|\^\((.)\)|\^(.)')) {
+        if ($m.Groups[1].Success) { [void][Win]::Press([uint16]$names[$m.Groups[1].Value], $false, $false, ($ext -contains $m.Groups[1].Value)) }
+        elseif ($m.Groups[2].Success) { [void][Win]::Press([uint16]0x20, $true, $false, $false) }
+        else { [void][Win]::Press([uint16][char]($m.Groups[3].Value.ToUpper()), $true, $false, $false) }
+        Start-Sleep -Milliseconds 40
+    }
+    Start-Sleep -Milliseconds 40
+}
 
 function Find-Window([scriptblock]$Pred, [double]$Sec = 20) {
     $t0 = Get-Date
@@ -303,19 +345,20 @@ function Find-Window([scriptblock]$Pred, [double]$Sec = 20) {
 
 # The runner's own console (the terminal this script runs in) must not hold the focus: everything is minimised first, and again before
 # a program is brought to the front.
-function Clear-Desktop {
-    try { (New-Object -ComObject Shell.Application).MinimizeAll() } catch { }
+function Clear-Desktop([bool]$All = $false) {
+    if ($All) { try { (New-Object -ComObject Shell.Application).MinimizeAll() } catch { } }
     foreach ($w in [Win]::Windows()) {
         $p = $w.Split('|', 4)
         if ($p[2] -in @('CASCADIA_HOSTING_WINDOW_CLASS', 'ConsoleWindowClass', 'PseudoConsoleWindow')) { [void][Win]::ShowWindow([IntPtr][int64]$p[0], 6) }
     }
-    Start-Sleep -Milliseconds 400
+    Start-Sleep -Milliseconds 300
 }
 
 function Bring-To-Front($win) {
     for ($i = 0; $i -lt 12; $i++) {
         if ([Win]::Force($win.Hwnd)) { Start-Sleep -Milliseconds 300; if ([Win]::GetForegroundWindow() -eq $win.Hwnd) { return $true } }
         if ($i -eq 3 -or $i -eq 7) { Clear-Desktop }
+        if ($i -eq 5) { [void][Win]::ShowWindow($win.Hwnd, 9) }
         Start-Sleep -Milliseconds 250
     }
     Say "could not bring '$($win.Title)' to the front; foreground is: '$([Win]::Title([Win]::GetForegroundWindow()))' class $([Win]::Class([Win]::GetForegroundWindow()))"
@@ -390,6 +433,12 @@ function Set-Theme([int]$light) {
     Start-Sleep -Milliseconds 2600   # the system reads the setting every 2 s
 }
 
+# Waits for the text of the program $c to satisfy $pred and gives it: through UI Automation (Kind 'uia') or from the window's title (Kind 'title', Id).
+function Read-Box($c, [scriptblock]$pred) {
+    if ($c.Kind -eq 'title') { return (Wait-Page $pred $c.Win $c.Id 6) }
+    return (Wait-Text $pred 6)
+}
+
 # $c: a program under test: Name, Win, Exe (a regex for the harness's `exe`), Read (a scriptblock: waits for a text condition and gives the text).
 function Clear-Box($c) { Send-Keys '^a'; Send-Keys '{DEL}'; Start-Sleep -Milliseconds 300 }
 
@@ -427,7 +476,7 @@ function Test-Completion($c, [bool]$Shorten = $false) {
     }
     $m2 = Mark
     Send-Keys '{TAB}'
-    $t = & $c.Read { param($x) $x.TrimEnd().EndsWith('any questions') }
+    $t = Read-Box $c { param($x) $x.TrimEnd().EndsWith('any questions') }
     Check "${name}: Tab takes the word ('any questions')" ($t -ne $null -and $t.TrimEnd().EndsWith('any questions')) ("text ends: '" + $(if ($t) { $t.Substring([Math]::Max(0, $t.Length - 30)) } else { '(unreadable)' }) + "'")
     $ins = Wait-Ev { param($e) $e.ev -eq 'insert' } $m2 5
     Check "${name}: the harness inserted" ($ins -ne $null -and $ins.ok -eq $true) 'no successful insert'
@@ -436,14 +485,22 @@ function Test-Completion($c, [bool]$Shorten = $false) {
     return $true
 }
 
-# A word typed wrong before the caret: the chip, the underline, Tab puts the right word in; then Esc keeps the typo.
+# Words typed wrong that the harness's brain knows, in this order: each test takes the next (a word kept with Esc is never offered again).
+$script:Typos = @('definately', 'recieve', 'seperate', 'occured', 'untill', 'wich', 'accomodate', 'arguement', 'beleive', 'calender', 'commited', 'enviroment', 'goverment', 'harrass', 'immediatly', 'knowlege', 'libary', 'neccessary', 'occassion', 'publically')
+$script:TypoRight = @{ 'definately' = 'definitely'; 'recieve' = 'receive'; 'seperate' = 'separate'; 'occured' = 'occurred'; 'untill' = 'until'; 'wich' = 'which'; 'accomodate' = 'accommodate'; 'arguement' = 'argument'; 'beleive' = 'believe'; 'calender' = 'calendar'; 'commited' = 'committed'; 'enviroment' = 'environment'; 'goverment' = 'government'; 'harrass' = 'harass'; 'immediatly' = 'immediately'; 'knowlege' = 'knowledge'; 'libary' = 'library'; 'neccessary' = 'necessary'; 'occassion' = 'occasion'; 'publically' = 'publicly' }
+$script:TypoIx = 0
+function Next-Typo { $t = $script:Typos[$script:TypoIx % $script:Typos.Count]; $script:TypoIx++; return $t }
+
+# A word typed wrong before the caret: the chip, the underline, Tab puts the right word in; then (with $Esc) another one that Esc keeps.
 function Test-Typo($c, [bool]$Esc = $true) {
     $name = $c.Name
     Clear-Box $c
+    $typo = Next-Typo
+    $right = $script:TypoRight[$typo]
     $m = Mark
-    Send-Text 'I definately '
-    $e = Wait-Ev { param($e) Ev-ChipIs $e 'definately' 'definitely' } $m 15
-    Check "${name}: the chip for a typo shows" ($e -ne $null) 'no chip of definately -> definitely'
+    Send-Text "I $typo "
+    $e = Wait-Ev { param($e) Ev-ChipIs $e $typo $right } $m 15
+    Check "${name}: the chip for a typo shows" ($e -ne $null) "no chip of $typo -> $right"
     if ($e -ne $null) {
         if ($e.since_change_ms -ne $null) { [void]$script:Latency.Add([double]$e.since_change_ms) }
         $p = Wait-Ev { param($e) $e.ev -eq 'placed' -and $e.chip -ne $null } $m 5
@@ -453,23 +510,25 @@ function Test-Typo($c, [bool]$Esc = $true) {
         Shot-Placed "$name-chip"
         $m2 = Mark
         Send-Keys '{TAB}'
-        $t = & $c.Read { param($x) $x -match 'definitely' }
-        Check "${name}: Tab puts the right word in" ($t -ne $null -and $t -match 'I definitely\s*$') ("text: '" + $t + "'")
+        $t = Read-Box $c { param($x) $x -match [regex]::Escape($right) }
+        Check "${name}: Tab puts the right word in" ($t -ne $null -and $t -match ('I ' + [regex]::Escape($right) + '\s*$')) ("text: '" + $t + "'")
         $rep = Wait-Ev { param($e) $e.ev -eq 'replace' } $m2 5
         Check "${name}: the harness replaced" ($rep -ne $null -and $rep.ok -eq $true) 'no successful replace'
     }
     if ($Esc) {
         Clear-Box $c
+        $typo = Next-Typo
+        $right = $script:TypoRight[$typo]
         $m = Mark
-        Send-Text 'I definately '
-        $e = Wait-Ev { param($e) Ev-ChipIs $e 'definately' 'definitely' } $m 15
+        Send-Text "I $typo "
+        $e = Wait-Ev { param($e) Ev-ChipIs $e $typo $right } $m 15
         if ($e -eq $null) { Fail "${name}: Esc: the chip shows" 'no chip' } else {
             $m2 = Mark
             Send-Keys '{ESC}'
             $d = Wait-Ev { param($e) Ev-Disarmed $e } $m2 5
             Check "${name}: Esc releases the keys" ($d -ne $null) 'keys still armed'
-            $t = & $c.Read { param($x) $x -match 'definately' }
-            Check "${name}: Esc keeps the typo" ($t -ne $null -and $t -match 'definately') ("text: '" + $t + "'")
+            $t = Read-Box $c { param($x) $x -match [regex]::Escape($typo) }
+            Check "${name}: Esc keeps the typo" ($t -ne $null -and $t -match [regex]::Escape($typo)) ("text: '" + $t + "'")
             Start-Sleep -Milliseconds 300
             Check "${name}: nothing shows after Esc" ((Overlay-Visible) -eq 0) 'an overlay window is still visible'
         }
@@ -488,7 +547,7 @@ function Test-TabPasses($c) {
     $armedNow = @(Events-Since $m { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
     Check "${name}: no key is held then" ($armedNow.Count -eq 0) 'keys were armed with nothing showing'
     Send-Keys '{TAB}'
-    $t = & $c.Read { param($x) $x.Contains("`t") }
+    $t = Read-Box $c { param($x) $x.Contains("`t") }
     Check "${name}: Tab with nothing showing goes to the program" ($t -ne $null -and $t.Contains("`t")) ("text: '" + $t + "'")
 }
 
@@ -506,9 +565,11 @@ function Test-Theme($c, [int]$light) {
     Shot-Placed "$name-$label-grey"
     Send-Keys '{ESC}'
     Clear-Box $c
+    $typo = Next-Typo
+    $right = $script:TypoRight[$typo]
     $m = Mark
-    Send-Text 'I definately '
-    $e = Wait-Ev { param($e) Ev-ChipIs $e 'definately' 'definitely' } $m 15
+    Send-Text "I $typo "
+    $e = Wait-Ev { param($e) Ev-ChipIs $e $typo $right } $m 15
     Check "${name}: the chip shows ($label apps)" ($e -ne $null) 'no chip'
     Start-Sleep -Milliseconds 500
     Shot-Placed "$name-$label-chip"
@@ -591,7 +652,7 @@ $env:GRAYLING_E2E = '1'
 $hp = $null
 
 try {
-    Clear-Desktop
+    Clear-Desktop $true
 
     # ================= the hotkeys: Tab, Right, Escape, Ctrl+Space can all be taken =================
     Say 'hotkeys'
@@ -631,7 +692,7 @@ try {
         if ($ok) {
             $r = Last-Read '(?i)notepad'
             Say ("notepad read: caret=" + ($r.caret -join ',') + " bounds=" + ($r.bounds -join ',') + " font=" + ($r.font | ConvertTo-Json -Compress))
-            $c = @{ Name = 'notepad'; Win = $nw; Exe = '(?i)notepad'; Read = { param($p) Wait-Text $p 6 } }
+            $c = @{ Name = 'notepad'; Win = $nw; Exe = '(?i)notepad'; Kind = 'uia' }
             [void](Test-Completion $c $true)
             Test-Typo $c $true
             Test-TabPasses $c
@@ -680,9 +741,7 @@ go(0);
         Start-Sleep -Milliseconds 300
         foreach ($t in @(@('ta', 'textarea', $true), @('ce', 'contenteditable', $false))) {
             $id = $t[0]
-            $c = @{ Name = "$label $($t[1])"; Win = $bw; Exe = $exeRx; Read = $null }
-            $wref = $bw
-            $c.Read = { param($p) Wait-Page $p $wref $id 6 }.GetNewClosure()
+            $c = @{ Name = "$label $($t[1])"; Win = $bw; Exe = $exeRx; Kind = 'title'; Id = $id }
             if ($id -ne 'ta') { Send-Keys '{F9}'; Start-Sleep -Milliseconds 700 }
             [void](Test-Completion $c $t[2])
             if ($id -eq 'ta') { Test-Typo $c $true }
@@ -737,7 +796,7 @@ go(0);
         if ($ww -eq $null) { Fail 'wordpad: a window' 'no WordPad window' } else {
             $ok = Focus-Program $ww '(?i)wordpad' 0.5 0.5
             Check 'wordpad: in front and read by the harness' $ok 'not read'
-            $c = @{ Name = 'wordpad'; Win = $ww; Exe = '(?i)wordpad'; Read = { param($p) Wait-Text $p 6 } }
+            $c = @{ Name = 'wordpad'; Win = $ww; Exe = '(?i)wordpad'; Kind = 'uia' }
             [void](Test-Completion $c $true)
             Test-Typo $c $true
         }
@@ -747,7 +806,7 @@ go(0);
     # ================= WPF TextBox =================
     Say 'WPF'
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
-    $refs = @([System.Windows.Window], [System.Windows.Controls.TextBox], [System.Windows.DependencyObject], [System.Xaml.XamlReader]) | ForEach-Object { $_.Assembly.Location }
+    $refs = @([System.Windows.Window], [System.Windows.UIElement], [System.Windows.Controls.TextBox], [System.Windows.DependencyObject], [System.Xaml.XamlReader]) | ForEach-Object { $_.Assembly.Location }
     $wpfExe = Build-Exe 'wpfbox' $script:WpfSrc $refs
     if ($wpfExe -eq $null) { Fail 'wpf: the test program builds' 'csc failed (see above)' } else {
         $wproc = Start-Process $wpfExe -PassThru
@@ -755,7 +814,7 @@ go(0);
         if ($xw -eq $null) { Fail 'wpf: the window opens' 'no WPF window' } else {
             $ok = Focus-Program $xw '(?i)wpfbox' 0.5 0.5
             Check 'wpf: in front and read by the harness' $ok 'not read'
-            $c = @{ Name = 'wpf'; Win = $xw; Exe = '(?i)wpfbox'; Read = { param($p) Wait-Page $p $xw 'wpf' 6 } }
+            $c = @{ Name = 'wpf'; Win = $xw; Exe = '(?i)wpfbox'; Kind = 'title'; Id = 'wpf' }
             [void](Test-Completion $c $false)
             Test-Typo $c $false
         }
@@ -771,7 +830,7 @@ go(0);
         if ($zw -eq $null) { Fail 'win32: the window opens' 'no Win32 window' } else {
             $ok = Focus-Program $zw '(?i)winbox' 0.5 0.25
             Check 'win32: in front and read by the harness' $ok 'not read'
-            $c = @{ Name = 'win32 edit'; Win = $zw; Exe = '(?i)winbox'; Read = { param($p) Wait-Page $p $zw 'win' 6 } }
+            $c = @{ Name = 'win32 edit'; Win = $zw; Exe = '(?i)winbox'; Kind = 'title'; Id = 'win' }
             [void](Test-Completion $c $true)
             Test-Typo $c $true
             # the password Edit (ES_PASSWORD): nothing may show
@@ -798,6 +857,15 @@ finally {
         try { New-Item -ItemType File -Force -Path (Join-Path $data 'stop') | Out-Null; [void]$hp.WaitForExit(10000) } catch { }
     }
     Pump-Log
+    if ($hp -ne $null) {
+        Say ("harness: exited=" + $hp.HasExited + $(if ($hp.HasExited) { " exit code " + $hp.ExitCode } else { '' }))
+        try {
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = @('Application Error', 'Windows Error Reporting'); StartTime = (Get-Date).AddMinutes(-30) } -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match 'harness|wpfbox|winbox' } | Select-Object -First 4 | ForEach-Object { Say ("crash report: " + ($_.Message -replace "`r?`n", ' | ').Substring(0, [Math]::Min(500, $_.Message.Length))) }
+        } catch { }
+        $beats = @($script:Events | Where-Object { $_.ev -eq 'beat' })
+        Say ("harness heartbeats: " + $beats.Count + "; the last line at t=" + $(if ($script:Events.Count -gt 0) { $script:Events[$script:Events.Count - 1].t } else { '-' }))
+    }
     $probs = @($script:Events | Where-Object { $_.ev -eq 'problem' })
     foreach ($p in $probs) { Say "harness problem: $($p.msg)" }
     $facts = @($script:Events | Where-Object { $_.ev -eq 'fact' -and $_.msg -match '^focus ' } | Select-Object -Last 60)

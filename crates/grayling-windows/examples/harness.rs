@@ -54,6 +54,21 @@ mod harness {
     }
 
     static OUT: std::sync::OnceLock<Out> = std::sync::OnceLock::new();
+    /// Lines go to a thread that prints them, so that a stdout that blocks never holds up the loop or the system's threads.
+    static LINES: std::sync::OnceLock<Mutex<Sender<String>>> = std::sync::OnceLock::new();
+
+    fn start_writer() {
+        let (tx, rx) = channel::<String>();
+        let _ = LINES.set(Mutex::new(tx));
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let mut out = std::io::stdout();
+            while let Ok(l) = rx.recv() {
+                let _ = writeln!(out, "{l}");
+                let _ = out.flush();
+            }
+        });
+    }
 
     /// One JSON line on stdout.
     fn line(ev: &str, mut v: Value) {
@@ -62,7 +77,10 @@ mod harness {
             o.insert("t".into(), json!(t));
             o.insert("ev".into(), json!(ev));
         }
-        println!("{v}");
+        match LINES.get().and_then(|l| l.lock().ok().map(|l| l.send(v.to_string()))) {
+            Some(_) => {}
+            None => println!("{v}"),
+        }
     }
 
     fn rect(r: &Option<Rect>) -> Value {
@@ -248,6 +266,30 @@ mod harness {
         }
     }
 
+    /// The words typed wrong that the brain knows (the test uses a new one each time: a word kept with Esc is never offered again).
+    const TYPOS: [(&str, &str); 20] = [
+        ("definately", "definitely"),
+        ("recieve", "receive"),
+        ("seperate", "separate"),
+        ("occured", "occurred"),
+        ("untill", "until"),
+        ("wich", "which"),
+        ("accomodate", "accommodate"),
+        ("arguement", "argument"),
+        ("beleive", "believe"),
+        ("calender", "calendar"),
+        ("commited", "committed"),
+        ("enviroment", "environment"),
+        ("goverment", "government"),
+        ("harrass", "harass"),
+        ("immediatly", "immediately"),
+        ("knowlege", "knowledge"),
+        ("libary", "library"),
+        ("neccessary", "necessary"),
+        ("occassion", "occasion"),
+        ("publically", "publicly"),
+    ];
+
     /// A small brain: knows a few words.
     fn brain(r: &Request) -> Reply {
         let t = r.text.as_str();
@@ -255,16 +297,10 @@ mod harness {
             Some(answer("tions", ""))
         } else if t.ends_with("tomor") {
             Some(answer("row", ""))
-        } else if t.ends_with("definately ") {
+        } else if let Some((typed, right)) = TYPOS.iter().find(|(typed, _)| t.ends_with(&format!("{typed} "))) {
             Some(Answer {
                 show: false,
-                fix: Some(Fix { back: 11, typed: "definately".into(), word: "definitely".into(), conf: 0.99, open: false }),
-                ..answer("", "")
-            })
-        } else if t.ends_with("recieve ") {
-            Some(Answer {
-                show: false,
-                fix: Some(Fix { back: 8, typed: "recieve".into(), word: "receive".into(), conf: 0.99, open: false }),
+                fix: Some(Fix { back: typed.len() as i64 + 1, typed: (*typed).into(), word: (*right).into(), conf: 0.99, open: false }),
                 ..answer("", "")
             })
         } else if t.ends_with("thank ") {
@@ -324,6 +360,19 @@ mod harness {
             );
         }
         let _ = OUT.set(Out { start: Instant::now() });
+        start_writer();
+        // A panic anywhere says so in the log and on stderr (the harness is a test: it should not die quietly).
+        std::panic::set_hook(Box::new(|info| {
+            line("problem", json!({ "msg": format!("panic: {info}") }));
+            eprintln!("panic: {info}");
+        }));
+        std::thread::spawn(|| {
+            // A heartbeat: when the lines stop, the process is hung or gone.
+            loop {
+                std::thread::sleep(Duration::from_secs(5));
+                line("beat", json!({}));
+            }
+        });
         let args: Vec<String> = std::env::args().collect();
         let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
         let seconds: u64 = arg("--seconds").and_then(|s| s.parse().ok()).unwrap_or(60);
