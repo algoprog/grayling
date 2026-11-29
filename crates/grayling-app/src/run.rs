@@ -272,6 +272,9 @@ pub struct Looper {
     caret_due: Option<Millis>,
     /// The requests out, with the box each was for.
     asks: HashMap<u64, u64>,
+    /// The system's [`System::key_serial`] as it was when the box a request was made for was read.
+    ask_serial: HashMap<u64, u64>,
+    read_serial: u64,
     own: Own,
 
     // Counts.
@@ -325,6 +328,8 @@ impl Looper {
             wake: None,
             caret_due: None,
             asks: HashMap::new(),
+            ask_serial: HashMap::new(),
+            read_serial: 0,
             own: Own::Nothing,
             counts: Counts::default(),
             judged: Judged::default(),
@@ -535,6 +540,7 @@ impl Looper {
                 } else {
                     // Asks that were out will never be answered.
                     self.asks.clear();
+                    self.ask_serial.clear();
                     self.hide_all();
                     self.regate(now);
                 }
@@ -557,6 +563,11 @@ impl Looper {
 
     fn on_answer(&mut self, id: u64, reply: Reply) {
         let Some(box_id) = self.asks.remove(&id) else { return };
+        // A key that changes the text was passed on after the box was read for this request: the answer is for text from before it.
+        let stale = self.ask_serial.remove(&id).is_some_and(|s| s != self.sys.key_serial());
+        if stale {
+            self.dirty = true;
+        }
         let now = self.clock.mono();
         if let Reply::None(NoAnswer::Elsewhere) = reply {
             self.elsewhere = Some(box_id);
@@ -570,8 +581,8 @@ impl Looper {
             return;
         }
         let answer = match reply {
-            Reply::Answer(a) => Some(*a),
-            Reply::None(_) => None,
+            Reply::Answer(a) if !stale => Some(*a),
+            _ => None,
         };
         let field = self.box_now.as_ref().map(field_of);
         let effects = self.sug.answered(now, id, answer, field);
@@ -590,6 +601,8 @@ impl Looper {
             self.hide_all();
         }
         let limit = self.sys.read_limit().as_millis() as Millis;
+        // Before the read, so that a key that comes during it counts as after it.
+        self.read_serial = self.sys.key_serial();
         let t0 = self.clock.mono();
         let r = self.sys.read();
         let took = self.clock.mono().saturating_sub(t0);
@@ -863,10 +876,12 @@ impl Looper {
                 Effect::Ask { request_id, request } => {
                     let tab = self.box_now.as_ref().map_or(0, |b| b.id);
                     self.asks.insert(request_id, tab);
+                    self.ask_serial.insert(request_id, self.read_serial);
                     let o = self.ask_options();
                     self.link.ask(request_id, tab, &request, &o);
                 }
                 Effect::Cancel { request_id } => {
+                    self.ask_serial.remove(&request_id);
                     if self.asks.remove(&request_id).is_some() {
                         self.link.cancel(request_id);
                     }

@@ -171,6 +171,23 @@ if [ "$inner" = yes ]; then
   check "a letter that does not continue it hides it" "" "$(box_pre)"
   check "and is typed" "Hello questiox" "$(box_text)"
 
+  # 2b. A burst of keys, 8, 4 and 0 ms apart (more than a hundred a second): what shows is cut or hidden at once, an answer made for text from before a key
+  # is dropped, and Tab takes a word only when it fits the text as it is. After the burst the word shows and Tab puts it in once; at no moment is a
+  # letter twice or a pre-edit over text it does not belong to (check_events.py reads the box's own log of every change).
+  for d in 8 4 0; do
+    for round in 1 2 3; do
+      start_box
+      xdotool type --delay "$d" "Hello ques"
+      wait_for 6 pre_is "tions about" || true
+      check "burst at $d ms ($round): the text is what was typed" "Hello ques" "$(box_text)"
+      check "burst at $d ms ($round): the grey text shows after it" "tions about" "$(box_pre)"
+      xdotool key Tab
+      wait_for 4 text_is "Hello questions" || true
+      check "burst at $d ms ($round): Tab puts the word in once" "Hello questions" "$(box_text)"
+      check "burst at $d ms ($round): nothing doubled or stale in any moment" ok "$("$py" "$here/check_events.py" "$boxdir/events.log" "Hello ques" questions 2>&1)"
+    done
+  done
+
   # 3. Esc hides it, and the text is untouched.
   start_box
   type_slowly "see you tomor"
@@ -337,6 +354,7 @@ export IBUS_COMPONENT_PATH="$work/components"
 # A home of its own: nothing of the real ~/.config, ~/.local/share/grayling or the engine host is touched.
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" XDG_CACHE_HOME="$work/home/.cache"
 export XDG_RUNTIME_DIR="$work/run" GRAYLING_HOME="$work/grayling" GRAYLING_FAKE_LINK=1 GRAYLING=on
+[ -z "${GRAYLING_E2E_TRACE:-}" ] || export GRAYLING_IBUS_TRACE="$out/engine-trace.txt"
 unset IBUS_ADDRESS IBUS_ADDRESS_FILE WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus
 # Dark, as the pictures of apps are (the Adwaita theme is built into GTK).

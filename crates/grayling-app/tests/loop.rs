@@ -34,6 +34,27 @@ fn fix_answer(typed: &str, word: &str, back: i64) -> Answer {
 }
 
 #[test]
+fn an_answer_asked_before_a_key_that_was_passed_on_is_dropped() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    let (id, ..) = r.link.last_ask().expect("asked");
+    // A key was passed on to the program after the request was made (the system's text is still behind it): the answer is for older text.
+    r.sys.pass_key_on();
+    r.link.answer(id, answer("orld", " and"));
+    r.pump();
+    assert!(r.sys.shown().is_empty(), "nothing shows for text from before the key");
+    assert!(r.sys.armed().is_empty());
+    // The text then moves on (the key reaches the box): what is asked about is the text as it is, and its answer shows.
+    r.sys.type_char('o');
+    r.advance(200);
+    let (id2, _, req, _) = r.link.last_ask().expect("asked again");
+    assert!(id2 > id && req.text == "Hello wo");
+    r.link.answer(id2, answer("rld", " and"));
+    r.pump();
+    assert_eq!(r.sys.shown().grey.unwrap().word, "rld");
+}
+
+#[test]
 fn the_grey_word_shows_and_letters_of_it_are_typed_through() {
     let (mut r, _d) = rig();
     hello(&mut r);

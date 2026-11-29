@@ -81,6 +81,45 @@ impl Surround {
         self.anchor = self.cursor;
     }
 
+    /// Takes out of the text what a program that puts the pre-edit in its own text says of it: one of `preedits` standing right after the caret
+    /// (no selection). The longest that fits is taken out.
+    pub fn without_preedit<'a>(&mut self, preedits: impl Iterator<Item = &'a str>) {
+        if self.cursor != self.anchor || !self.is_sane() {
+            return;
+        }
+        let at = byte_of(&self.text, self.cursor);
+        let best = preedits.filter(|p| !p.is_empty() && self.text[at..].starts_with(p)).max_by_key(|p| p.len());
+        if let Some(p) = best {
+            self.text.replace_range(at..at + p.len(), "");
+        }
+    }
+
+    /// What the program holds after BackSpace: the selection, or the character before the caret, is gone.
+    pub fn backspace(&mut self) {
+        if !self.is_sane() {
+            return;
+        }
+        if self.cursor == self.anchor {
+            if self.cursor > 0 {
+                self.delete(-1, 1);
+            }
+        } else {
+            self.commit("");
+        }
+    }
+
+    /// What the program holds after Delete: the selection, or the character after the caret, is gone.
+    pub fn delete_forward(&mut self) {
+        if !self.is_sane() {
+            return;
+        }
+        if self.cursor == self.anchor {
+            self.delete(0, 1);
+        } else {
+            self.commit("");
+        }
+    }
+
     /// The text split at the selection (the caret alone when there is none), cut to what the loop wants.
     pub fn split(&self) -> Split {
         let (a, b) = (self.cursor.min(self.anchor), self.cursor.max(self.anchor));
@@ -175,6 +214,23 @@ mod tests {
         let mut s = Surround::new("one two", 0, 3);
         s.commit("1");
         assert_eq!((s.text.as_str(), s.cursor), ("1 two", 1));
+    }
+
+    #[test]
+    fn a_pre_edit_in_the_programs_own_text_is_taken_out() {
+        let mut s = Surround::new("Hello questions about", 10, 10);
+        s.without_preedit(["ions about", "tions about"].into_iter());
+        assert_eq!((s.text.as_str(), s.cursor), ("Hello ques", 10));
+        // Not after the caret, or no pre-edit: nothing changes. A selection is left as it is.
+        let mut s = Surround::new("Hello tions about", 4, 4);
+        s.without_preedit(["tions about"].into_iter());
+        assert_eq!(s.text, "Hello tions about");
+        let mut s = Surround::new("Hello tions", 6, 3);
+        s.without_preedit(["tions"].into_iter());
+        assert_eq!(s.text, "Hello tions");
+        let mut s = Surround::new("abc", 3, 3);
+        s.without_preedit(["".to_string().as_str()].into_iter());
+        assert_eq!(s.text, "abc");
     }
 
     #[test]

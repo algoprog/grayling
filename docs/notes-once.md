@@ -61,11 +61,11 @@ against it: still one `grayling serve` (the same pid) and one `llama-server` (th
 
 ## Open questions / things I did not do
 
-- **A burst of keys faster than ~10 ms apart (more than 100 a second)**: with the old host the input method showed `stion` for `que` after `ques` was typed, in a plain box too,
+- **Fixed by the input method, see docs/notes-linux.md ("No stale word"):** a burst of keys faster than ~10 ms apart (more than 100 a second)**: with the old host the input method showed `stion` for `que` after `ques` was typed, in a plain box too,
   and Tab put it in (`quesstion`): the input method's view of the text (`SetSurroundingText`) is behind the box and an answer is shown on it. The new wait hides it in a box that is
   a page's, and in a plain box nothing showed at 8 ms in my runs, but the cause is in the loop (`crates/grayling-app/src/run.rs`, which others are changing, so I left it): an answer
   should be dropped when a key was pressed after the request, and Tab should not commit a word made for other text.
-- `elsewhere` is sticky per input context. A browser has one context for every box of a page, so a plain `<textarea>` next to a `grayling/web` box gets no grey text from the
+- **Fixed (docs/notes-linux.md): `elsewhere` now holds per box, not per input context** (a text with nothing of the box's beginning is another box). It was sticky per input context. A browser has one context for every box of a page, so a plain `<textarea>` next to a `grayling/web` box gets no grey text from the
   input method until the window loses the focus. Acceptable? The other way (the page not asking while the input method shows) costs the page its suggestions.
 - The cost: while a page's or Hydor's box was in use in the last 5 s, the input method's suggestion in any other program comes up to 120 ms later. `elsewhere_wait=0` turns it off.
 - The input method knows a program only by its GTK client name (`gtk3-im:firefox`), never by WM_CLASS. The WM_CLASS `hydor` check passes because Firefox started with `--name hydor` is
