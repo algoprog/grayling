@@ -295,7 +295,7 @@ fn stop_if_alone_ends_the_host_only_when_the_asker_is_its_only_client() {
     let a = until(SECS, || Client::connect(&opts(&paths, "a"), |_| {}).ok()).unwrap();
     let b = Client::connect(&opts(&paths, "b"), |_| {}).unwrap();
     // Another client is connected: the host says it goes on, and does.
-    assert_eq!(a.stop_if_alone(Duration::from_secs(5)).unwrap(), false);
+    assert!(!a.stop_if_alone(Duration::from_secs(5)).unwrap());
     assert!(b.state().is_ok());
     assert!(a.state().is_ok());
     assert!(s.try_wait().unwrap().is_none());
