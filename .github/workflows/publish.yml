@@ -5,7 +5,8 @@ name: publish
 # is missing is skipped with a notice, and nothing else is affected.
 #
 #   npm        NPM_TOKEN (granular, publish rights for `grayling` and the six `grayling-<system>-<arch>` packages)
-#   PyPI       PYPI_API_TOKEN (the package is built from bindings/python when that exists)
+#   PyPI       trusted publishing (the variable PYPI_TRUSTED_PUBLISHING is `true`; the environment `pypi`), or the secret PYPI_API_TOKEN: the wheels and
+#              the source package that release.yml built (bindings/python) are taken from the release
 #   crates.io  CARGO_REGISTRY_TOKEN
 #   Homebrew   HOMEBREW_TAP_TOKEN (may push to algoprog/homebrew-grayling)
 #   winget     WINGET_TOKEN (a personal access token with public_repo, for pull requests to microsoft/winget-pkgs)
@@ -48,6 +49,7 @@ jobs:
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+          PYPI_TRUSTED_PUBLISHING: ${{ vars.PYPI_TRUSTED_PUBLISHING }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
@@ -57,7 +59,7 @@ jobs:
             if [ -n "$2" ]; then echo "$1=true" >> "$GITHUB_OUTPUT"; else echo "$1=false" >> "$GITHUB_OUTPUT"; echo "::notice title=$1 is skipped::its token secret is not set"; fi
           }
           check npm "$NPM_TOKEN"
-          check pypi "$PYPI_API_TOKEN"
+          check pypi "$PYPI_API_TOKEN$([ "$PYPI_TRUSTED_PUBLISHING" = true ] && echo trusted)"
           check crates "$CARGO_REGISTRY_TOKEN"
           check tap "$HOMEBREW_TAP_TOKEN"
           check winget "$WINGET_TOKEN"
@@ -112,32 +114,33 @@ jobs:
     needs: plan
     if: needs.plan.outputs.pypi == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    # Trusted publishing: PyPI trusts this workflow and this environment (owner algoprog, repository grayling, workflow publish.yml,
+    # environment pypi), so there is no token. With the secret PYPI_API_TOKEN set, that is used instead.
+    environment:
+      name: pypi
+      url: https://pypi.org/project/grayling/
+    permissions:
+      contents: read
+      id-token: write
     env:
       VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
-      - name: Is there a Python package yet?
-        id: has
-        run: |
-          if [ -f bindings/python/pyproject.toml ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "yes=false" >> "$GITHUB_OUTPUT"; echo "::notice::bindings/python does not exist: nothing to publish to PyPI"; fi
-      - uses: actions/setup-python@v5
-        if: steps.has.outputs.yes == 'true'
-        with:
-          python-version: "3.12"
-      - name: Build and upload
-        if: steps.has.outputs.yes == 'true'
-        working-directory: bindings/python
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+      - name: The wheels and the source package of the release
         run: |
           set -eu
-          python -m pip install build twine
-          python -m build
-          python -m twine upload dist/*
+          mkdir dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "grayling-$VERSION-*.whl" --pattern "grayling-$VERSION.tar.gz" --dir dist
+          ls -la dist
+          [ -f "dist/grayling-$VERSION.tar.gz" ] || { echo "::error::the release has no source package (grayling-$VERSION.tar.gz)"; exit 1; }
+          wheels="$(ls dist/*.whl | wc -l)"
+          [ "$wheels" -ge 8 ] || { echo "::error::the release has $wheels wheels, not the 8 that release.yml builds"; exit 1; }
+      - name: Upload
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          password: ${{ secrets.PYPI_API_TOKEN }}
 
   crates:
     needs: plan

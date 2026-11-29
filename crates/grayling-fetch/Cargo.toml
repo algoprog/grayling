@@ -12,6 +12,7 @@ publish = false
 
 [dependencies]
 flate2 = "1"
+grayling-pins = { path = "../grayling-pins" }
 fs4 = { version = "1", default-features = false }
 serde.workspace = true
 serde_json.workspace = true

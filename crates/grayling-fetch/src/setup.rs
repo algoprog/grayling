@@ -176,9 +176,8 @@ pub fn hydor_cache_dir(p: &Platform) -> Option<PathBuf> {
     Some(base.join("suggest"))
 }
 
-const RELEASE_PREFIX: &str = "suggest-49m-";
+use crate::pins::{GGUF_PREFIX, RELEASE_PREFIX, folder_name};
 const HYDOR_RELEASE_PREFIX: &str = "hydor-suggest-49m-";
-const GGUF_PREFIX: &str = "qwen3.5-0.8b-base-";
 
 pub(crate) fn mb(n: u64) -> u64 {
     (n as f64 / (1u64 << 20) as f64).round() as u64
@@ -410,7 +409,7 @@ impl Setup {
     pub fn release_dir(&self) -> PathBuf {
         match &self.env.model_dir {
             Some(d) => d.clone(),
-            None => self.cache.join(format!("{RELEASE_PREFIX}{}", &self.pins.small_revision[..12.min(self.pins.small_revision.len())])),
+            None => self.cache.join(folder_name(RELEASE_PREFIX, &self.pins.small_revision)),
         }
     }
 
@@ -445,8 +444,7 @@ impl Setup {
     }
 
     pub fn gguf_dir(&self) -> PathBuf {
-        let r = &self.pins.gguf_revision;
-        self.cache.join(format!("{GGUF_PREFIX}{}", &r[..12.min(r.len())]))
+        self.cache.join(folder_name(GGUF_PREFIX, &self.pins.gguf_revision))
     }
 
     fn gguf_pin(&self, q: Quant) -> &PinFile {

@@ -31,7 +31,8 @@
 pub mod download;
 pub mod fetch;
 mod flight;
-pub mod pins;
+/// What is pinned: sizes and SHA-256 (the crate `grayling-pins`, which has no network code, so that other programs can have the numbers).
+pub use grayling_pins as pins;
 pub mod plan;
 pub mod python;
 pub mod run;

@@ -1,0 +1,11 @@
+[package]
+name = "grayling-pins"
+description = "What Grayling downloads, pinned (sizes and SHA-256), and the thresholds of the small model: plain data, no network code, shared by the downloader and the Python package."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false

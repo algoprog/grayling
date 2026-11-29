@@ -184,6 +184,16 @@ pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
         sha256: "fe000e3ed39ed12b8d2481d527d44f93c65d37e87645d2dcc80d1bf9d50d2927",
     },
 ];
+/// The folders of the cache: `suggest-49m-<the first 12 digits of the revision>` and `qwen3.5-0.8b-base-<…>`. (A release folder holds a
+/// `.complete` file with the whole revision once every file is there.)
+pub const RELEASE_PREFIX: &str = "suggest-49m-";
+pub const GGUF_PREFIX: &str = "qwen3.5-0.8b-base-";
+
+/// The name of a revision's folder in the cache, with `prefix`.
+pub fn folder_name(prefix: &str, revision: &str) -> String {
+    format!("{prefix}{}", &revision[..12.min(revision.len())])
+}
+
 /// The files a folder must hold to run the small model (a release has more: the card and the licence).
 pub const SMALL_MODEL_NEEDS: &[&str] = &[
     "config.json",
