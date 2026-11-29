@@ -230,7 +230,7 @@ fn ia2_attributes(el: &IUIAutomationElement) -> Option<String> {
     use windows::Win32::UI::Accessibility::{IUIAutomationLegacyIAccessiblePattern, UIA_LegacyIAccessiblePatternId};
     use windows::core::{BSTR, GUID, Interface};
     /// IAccessible2's interface id.
-    const IID_IACCESSIBLE2: GUID = GUID::from_u128(0xE89F726E_C4F4_4c19_BB19_B647D7FA8478);
+    const IID_IACCESSIBLE2: GUID = GUID::from_u128(0xE89F726E_C4F4_4C19_BB19_B647D7FA8478);
     // SAFETY: COM calls on interfaces we hold; the IAccessible2 pointer is an owned reference that is released below, and `get_attributes` is called through the
     // interface's own table with the signature `HRESULT (IAccessible2*, BSTR*)`, its BSTR taken over (and freed) by `BSTR`.
     unsafe {
