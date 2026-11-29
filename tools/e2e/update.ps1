@@ -51,6 +51,10 @@ $Node = (Get-Command node).Source
 $env:GRAYLING_HOME = $HomeDir
 $env:GRAYLING_FAKE = '1'
 Remove-Item Env:GRAYLING_PROGRAM, Env:GRAYLING_TEST_UPDATE, Env:GRAYLING_TEST_UPDATE_STALL -ErrorAction SilentlyContinue
+# The setup program that the updater runs starts the new app through the shell (explorer), which does not hand on this process's environment: the
+# two variables that make this a test are also the person's own, for the length of the run (set here, taken away in Cleanup).
+[Environment]::SetEnvironmentVariable('GRAYLING_HOME', $HomeDir, 'User')
+[Environment]::SetEnvironmentVariable('GRAYLING_FAKE', '1', 'User')
 
 # ---- processes -------------------------------------------------------------------------------------------------------------------
 
@@ -112,7 +116,8 @@ function Write-Data {
 function Hash-Of($paths) { ($paths | ForEach-Object { (Get-FileHash $_ -Algorithm SHA256).Hash }) -join '' }
 function Data-Hash { Hash-Of @((Join-Path $HomeDir 'desktop.json'), (Join-Path $HomeDir 'kept\marker.txt')) }
 function Install-Hash {
-  $files = Get-ChildItem $InstallDir -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName.Substring($InstallDir.Length)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" }
+  # The programs and the uninstaller (files the running app holds open for writing, such as the engine host's lock and log, are not the installation's).
+  $files = Get-ChildItem $InstallDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.exe', '.dll' } | Sort-Object Name | ForEach-Object { "$($_.Name) $((Get-FileHash $_.FullName -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash)" }
   $bytes = [Text.Encoding]::UTF8.GetBytes(($files -join "`n"))
   [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes))
 }
@@ -198,6 +203,8 @@ function Stop-Sampler {
 }
 
 function Cleanup {
+  [Environment]::SetEnvironmentVariable('GRAYLING_HOME', $null, 'User')
+  [Environment]::SetEnvironmentVariable('GRAYLING_FAKE', $null, 'User')
   Stop-Sampler
   Stop-Holder
   Stop-Server
@@ -307,6 +314,8 @@ for ($i = 0; $i -lt 240; $i++) {
 }
 if ($doneIn -ne $null) { Ok "0.1.1 runs (the app, the engine host and the other client) after $doneIn s" } else { Bad "0.1.1 is not running after two minutes: app $(Probe 'desktop'), host $(Probe 'engine'), holder: $(Holder-Last)" }
 Start-Sleep -Seconds 5
+$running = (Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'grayling' } | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.CommandLine }) -join ' | '
+Say ("     the installed program: {0}; running: {1}" -f (Get-Item $App).VersionInfo.ProductVersion, $running)
 Say "     the app said: $((Get-Content (Join-Path $HomeDir 'app.log') -ErrorAction SilentlyContinue | Where-Object { $_ -match 'update-test' }) -join ';')"
 Check 'the app that runs is not the one that was started' ((PidsOf 'app' | Select-Object -First 1) -ne $appPid0)
 Check 'exactly one app is running' ((CountOf 'app') -eq 1)
@@ -319,6 +328,8 @@ Check 'desktop.json and the data are kept' ((Data-Hash) -eq $beforeData)
 Check 'the installed copy is the new one' ((Install-Hash) -ne $beforeInstall)
 $ver = (& cmd /c "`"$App`" --version 2>&1" | Out-String)
 Check 'the app says 0.1.1' ($ver -match 'grayling-desktop 0\.1\.1')
+# (The new app removes the folder the setup program ran from: it may take a moment.)
+WaitFor 60 { (Leftovers).Count -eq 0 } | Out-Null
 No-Leftovers 'the update'
 # The app is back (in the tray): its single instance answers a second start, which ends by itself.
 $second = Start-Process -FilePath $App -ArgumentList '--settings' -PassThru -WindowStyle Hidden

@@ -238,6 +238,9 @@ pub fn run() {
                 updates::start_checking(core.clone());
             }
             updates::test_hook(&handle, &core);
+            if cfg!(windows) {
+                updates::clean_leftovers();
+            }
             // At sign-in (`--hidden`, or the Store's startup task) the tray is enough. A start by hand opens a window: the welcome the first
             // time, Settings after.
             let hidden = args.hidden || (core.channel == updates::Channel::Store && updates::started_by_startup_task());

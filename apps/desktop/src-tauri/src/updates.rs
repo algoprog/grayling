@@ -140,6 +140,37 @@ fn stall_limit() -> Duration {
     STALL_LIMIT
 }
 
+/// Whether a name in the temporary folder is what the updater's process leaves after an installation: Windows keeps the setup program it
+/// downloaded in a folder `Grayling-<version>-updater-<random>` (the setup program runs after the process that made it has ended, so
+/// nobody is left to remove it).
+pub fn is_updater_leftover(name: &str) -> bool {
+    name.starts_with("Grayling-") && name.contains("-updater-")
+}
+
+/// Removes those folders: after an update the new copy tries for a minute (the setup program may still be ending). Only the temporary folder
+/// is looked at, and only for folders of that name.
+pub fn clean_leftovers() {
+    let _ = std::thread::Builder::new().name("grayling-update-clean".into()).spawn(|| {
+        for _ in 0..12 {
+            let mut left = 0;
+            if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
+                for e in rd.flatten() {
+                    if is_updater_leftover(&e.file_name().to_string_lossy())
+                        && e.path().is_dir()
+                        && std::fs::remove_dir_all(e.path()).is_err()
+                    {
+                        left += 1;
+                    }
+                }
+            }
+            if left == 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    });
+}
+
 /// `GRAYLING_TEST_UPDATE=install` (with `GRAYLING_FAKE=1`): the app looks for a newer version and installs it three seconds after its
 /// start, as a person's click on "Check for updates" and "Install" would. What happens is told to `<data>/app.log` as technical lines
 /// (`update-test …`), with the words the page would show for a failure.
@@ -404,6 +435,14 @@ mod tests {
         }
         assert_eq!(serde_json::to_string(&Said::Newest).unwrap(), "\"newest\"");
         assert_eq!(serde_json::to_string(&Said::Progress(0.5)).unwrap(), "{\"progress\":0.5}");
+    }
+
+    #[test]
+    fn what_the_updater_leaves_behind_is_known_by_its_name() {
+        assert!(is_updater_leftover("Grayling-0.1.1-updater-Mk801n"));
+        assert!(!is_updater_leftover("Grayling"));
+        assert!(!is_updater_leftover("Grayling-notes"));
+        assert!(!is_updater_leftover("Other-0.1.1-updater-x"));
     }
 
     #[cfg(unix)]
