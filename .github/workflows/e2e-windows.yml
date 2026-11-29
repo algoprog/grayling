@@ -65,21 +65,6 @@ jobs:
           cargo build -p grayling-windows --example harness
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: Windows Defender on the built programs
-        shell: powershell
-        run: |
-          cargo build -p grayling-windows --release --example harness
-          $mp = @("$env:ProgramFiles\Windows Defender\MpCmdRun.exe") + @(Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Recurse -Filter MpCmdRun.exe -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object { $_.FullName }) | Where-Object { Test-Path $_ } | Select-Object -First 1
-          Write-Host "MpCmdRun: $mp"
-          Get-Service WinDefend -ErrorAction SilentlyContinue | Format-List Status, StartType
-          & $mp -GetFiles 2>&1 | Select-Object -First 3
-          foreach ($f in @("target\debug\examples\harness.exe", "target\release\examples\harness.exe")) {
-            $full = (Resolve-Path $f).Path
-            Write-Host "== scanning $full"
-            & $mp -Scan -ScanType 3 -File $full -DisableRemediation
-            Write-Host "MpCmdRun exit code: $LASTEXITCODE (0: nothing found)"
-          }
-
       - name: The desktop the test runs on
         shell: powershell
         run: |
@@ -105,3 +90,45 @@ jobs:
             e2e-out/summary.txt
             e2e-out/page.html
           if-no-files-found: warn
+
+  # Windows Defender's answer on what is built here: the harness, the engine host and the desktop app (release builds, as they ship).
+  defender:
+    name: defender (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: defender-${{ matrix.os }}
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+      - name: Build
+        shell: powershell
+        run: |
+          cargo build --release -p grayling -p grayling-windows --example harness
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Scan with MpCmdRun
+        shell: powershell
+        run: |
+          $mp = @("$env:ProgramFiles\Windows Defender\MpCmdRun.exe") + @(Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Recurse -Filter MpCmdRun.exe -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object { $_.FullName }) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          Write-Host "MpCmdRun: $mp"
+          Get-Service WinDefend -ErrorAction SilentlyContinue | Format-List Status, StartType
+          & $mp -GetFiles 2>&1 | Select-Object -First 3
+          $bad = 0
+          foreach ($f in @("target\release\examples\harness.exe", "target\release\grayling.exe", "apps\desktop\src-tauri\target\release\grayling-desktop.exe")) {
+            if (-not (Test-Path $f)) { Write-Host "missing: $f"; $bad = 1; continue }
+            $full = (Resolve-Path $f).Path
+            Write-Host "== scanning $full ($([math]::Round((Get-Item $full).Length / 1MB, 1)) MB)"
+            & $mp -Scan -ScanType 3 -File $full -DisableRemediation
+            Write-Host "MpCmdRun exit code: $LASTEXITCODE (0: nothing found)"
+            if ($LASTEXITCODE -ne 0) { $bad = 1 }
+          }
+          exit $bad

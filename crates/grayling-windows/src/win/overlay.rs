@@ -475,7 +475,7 @@ impl Renderer {
         }
         let t = self.text(&all, &family, px, None, g.rtl)?;
         let (left, vis_w) = grey_span(g.caret.x, t.w, g.rtl, g.bounds.as_ref())?;
-        let top = grey_top(&g.caret, t.baseline, px);
+        let top = grey_top(&g.caret, t.baseline, t.h, px);
         let (w, h) = (vis_w.ceil() as i32 + 1, t.h.ceil() as i32 + 1);
         let rgb = layout::text_rgb(g.font.as_ref(), dark);
         let a = opacity.clamp(0.1, 1.0);

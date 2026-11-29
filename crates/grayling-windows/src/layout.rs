@@ -41,11 +41,14 @@ pub fn grey_span(caret_x: f64, text_w: f64, rtl: bool, bounds: Option<&Rect>) ->
 /// Most fonts' descent is about this many ems (Segoe UI 0.25, Calibri 0.25, Consolas 0.26, Arial 0.21, Times 0.22).
 pub const DESCENT_EM: f64 = 0.24;
 
-/// The top of the grey text so that its baseline is the program's: the caret's rectangle ends at the bottom of the program's line,
-/// a descent below its baseline (the caret's height is the program's own line height, which differs from ours; the descent is about the
-/// same in every font, so the baselines are aligned and not the middles of the lines). `baseline` is the layout's distance from its top.
-pub fn grey_top(caret: &Rect, baseline: f64, px: f64) -> f64 {
-    caret.y + caret.h - DESCENT_EM * px - baseline
+/// The top of the grey text so that its baseline is the program's. `baseline` is the layout's distance from its top, `line_h` its height.
+///
+/// The caret's rectangle is the program's line. Where it is about as tall as our line (Edit, WPF, a web page), its bottom is a descent
+/// below the program's baseline, and the descent is about the same in every font (the lines' own heights differ, so the middles of the
+/// lines would not do). Where it is much taller (a RichEdit adds the space between paragraphs below the line: WordPad's rectangle is
+/// 34 px for a 14.7 px font), the program's baseline is an ascent below its top, and ours is put there.
+pub fn grey_top(caret: &Rect, baseline: f64, line_h: f64, px: f64) -> f64 {
+    if caret.h > line_h * 1.12 { caret.y } else { caret.y + caret.h - DESCENT_EM * px - baseline }
 }
 
 /// The parts of a chip's word: the letters shared with the typed word and the ones that differ (shown strong).
@@ -101,10 +104,12 @@ mod tests {
     #[test]
     fn centred_on_the_caret() {
         // A 22 px Segoe UI: baseline 23.7 from the top of a 29.3 px line: the line sits where the program's does.
-        let top = grey_top(&Rect::new(0.0, 100.0, 1.0, 29.3), 23.7, 22.0);
+        let top = grey_top(&Rect::new(0.0, 100.0, 1.0, 29.3), 23.7, 29.3, 22.0);
         assert!((top - 100.32).abs() < 0.01);
-        // A taller line in the program (the caret 35 px): ours goes down with its baseline.
-        assert!(grey_top(&Rect::new(0.0, 100.0, 1.0, 35.0), 23.7, 22.0) > top + 5.0);
+        // A rectangle much taller than the line (the space below a RichEdit's paragraph): top to top.
+        assert_eq!(grey_top(&Rect::new(0.0, 242.0, 1.0, 34.0), 15.8, 19.5, 14.67), 242.0);
+        // A little shorter than ours (Notepad): by the bottoms.
+        assert!(grey_top(&Rect::new(0.0, 100.0, 1.0, 15.0), 15.8, 19.5, 14.67) < 100.0);
     }
 
     #[test]
