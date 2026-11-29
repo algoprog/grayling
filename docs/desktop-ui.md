@@ -47,7 +47,7 @@ off there before you let Grayling in.", and for Edge where: Settings → Languag
 programs that are open follow when they are started again. The welcome's "Allow" step (macOS only, only once the permission is given, and only while `system_predictions` is true; the numbered steps and the two buttons are gone by then, so that the page fits the 720 × 560 window in every language: a test measures it) asks once:
 "macOS shows grey words of its own. Two sets get in each other's way." with [Turn macOS's off] and [Keep both] (after the first it says "Off. Programs
 that are open follow when you start them again."); General has a row with a switch for it where the state is not null. The mock has `system_predictions: true`
-on macOS and `null` elsewhere. Both functions of `predictions.rs` answer `None` and `false` until the Mac's crate has the real ones.
+on macOS and `null` elsewhere. On the other systems both functions of `predictions.rs` answer `None` and `false`.
 
 **`try_suggest`.** The box in the last step of the welcome is `attach()` of `grayling/web` with `send: (req) => invoke('try_suggest',
 { request: req })`. `request` is the JSON of a `SuggestRequest` (packages/grayling/src/index.ts) and the answer is the JSON of a
@@ -86,7 +86,7 @@ The tray's "Keystrokes saved today" is the same sum.
 ## The tray (menu bar)
 
 The fish; hollow while paused or off, with a dot while setting up or learning. Menu: what it is doing now (one line, not clickable) ·
-Suggestions on · Pause for an hour / until tomorrow (6 in the morning) · Leave out <the program in front> · Keystrokes saved today · Settings… · Quit Grayling.
+Suggestions on · Pause for an hour / until tomorrow (6 in the morning) · Leave out <the program in front> · Keystrokes saved today · Settings… · Quit Grayling (the engine host ends with it when no other client uses it: `stop` with `if_alone`, docs/protocol.md).
 A left click opens Settings on Windows and Linux, the menu on macOS. While `screen_reader.quiet` the fish is hollow (as paused) and the line says "Quiet while a screen reader is on".
 
 ## Welcome (first start; a window of 720 × 560)

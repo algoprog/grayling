@@ -54,7 +54,7 @@ stopped by the installer's hooks (`grayling.exe stop`) before the files are repl
 ## Suggestions
 
 - `warm` → the state. A text box got the focus: what is set up is loaded. The first `warm` or `suggest` ever starts the set-up
-  (about 1.2 GB of downloads).
+  (about 1.1 GB of downloads, 0.3 GB without the language model).
 - `suggest`: the fields of `Request` (crates/grayling/src/api.rs), and `"tab"` (a text box or browser tab: a newer request of the
   tab drops the one before). The host adds `theta`, fitted for this client, and gives the client's sessions names of their own.
   → `Answer`, or `{"id", "none": "<why>"}`: `starting` (loading or setting up: it starts now), `dropped` (a newer request of the

@@ -23,5 +23,11 @@
     el.addEventListener('focus', () => rep({ k: 'focus', box: id }));
   }
   rep({ k: 'ready' });
-  window.addEventListener('load', () => { document.getElementById('t').focus(); rep({ k: 'layout' }); });
+  // Where the boxes are, in the page and on the screen (the script clicks there: the window's own offset is the browser's frame, which the page can only estimate).
+  const layout = () => {
+    const boxes = {};
+    for (const id of ['t', 'line', 'ce', 'pw']) { const r = document.getElementById(id).getBoundingClientRect(); boxes[id] = [r.left, r.top, r.width, r.height]; }
+    rep({ k: 'layout', boxes, sx: window.screenX, sy: window.screenY, ow: window.outerWidth, oh: window.outerHeight, iw: window.innerWidth, ih: window.innerHeight, mx: window.mozInnerScreenX, my: window.mozInnerScreenY });
+  };
+  window.addEventListener('load', () => { document.getElementById('t').focus(); layout(); setInterval(layout, 1000); });
 </script>

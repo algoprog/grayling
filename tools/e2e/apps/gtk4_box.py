@@ -8,7 +8,8 @@ import sys
 import gi
 
 gi.require_version('Gtk', '4.0')
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version('Graphene', '1.0')
+from gi.repository import GLib, Graphene, Gtk  # noqa: E402
 
 out = sys.argv[1]
 password = '--password' in sys.argv[2:]
@@ -36,7 +37,30 @@ def activate(app):
     entry.connect('changed', lambda e: write('text', e.get_text()))
     # The entry delegates to a Gtk.Text, which is what has the pre-edit.
     entry.get_delegate().connect('preedit-changed', lambda w, s: write('preedit', s))
-    win.set_child(entry)
+    if '--two' in sys.argv[2:]:
+        # A second box in the same window; `<out>/layout`: where the two are in the window's coordinates.
+        entry2 = Gtk.Entry()
+        entry2.set_margin_bottom(24)
+        entry2.set_margin_start(20)
+        entry2.set_margin_end(20)
+        entry2.connect('changed', lambda e: write('text2', e.get_text()))
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        column.append(entry)
+        column.append(entry2)
+        win.set_child(column)
+        win.set_default_size(420, 170)
+
+        def layout():
+            def centre(w):
+                ok, p = w.compute_point(win, Graphene.Point().init(w.get_width() / 2, w.get_height() / 2))
+                return p.x, p.y
+            a, b = centre(entry), centre(entry2)
+            write('layout', '%d %d %d %d %d %d' % (a[0], a[1], b[0], b[1], entry.get_height(), entry2.get_height()))
+            return False
+
+        GLib.timeout_add(600, layout)
+    else:
+        win.set_child(entry)
     write('text', '')
     write('preedit', '')
     win.present()

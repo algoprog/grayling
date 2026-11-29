@@ -2,11 +2,11 @@
 
 The tray app: `src-tauri` is the shell (Rust, Tauri 2.13), `ui` the pages of its two windows (Vite, TypeScript, Preact), `scripts` what builds
 and checks them. They meet in [docs/desktop-ui.md](../../docs/desktop-ui.md); [docs/notes-shell.md](../../docs/notes-shell.md) says what the
-shell does, what was chosen, and what is open.
+shell does, why, and what is not known.
 
 | Folder | What |
 |---|---|
-| `src-tauri/src` | the shell: `core` (the state), `host` (the connection to the engine host), `engine` (the loop on macOS and Windows), `tray`, `panes` (the windows), `commands` (what the pages call), `updates`, `autostart`, `programs`, `bagview`, `input` (Linux's input source), `problems`, `crashlog`, `urls`, `words` (the tray's words in eight languages) |
+| `src-tauri/src` | the shell: `core` (the state), `host` (the connection to the engine host), `engine` (the loop on macOS and Windows), `tray`, `panes` (the windows), `commands` (what the pages call), `updates`, `autostart`, `programs`, `bagview`, `input` (Linux's input source), `predictions` (macOS' own grey words), `problems`, `crashlog`, `urls`, `args`, `words` (the tray's words in eight languages) |
 | `src-tauri/tauri.conf.json` | the app: identifier `com.algoprog.grayling`, product name Grayling, program `grayling-desktop`, the CSP; `tauri.{macos,windows,linux}.conf.json` add what each system packages |
 | `src-tauri/capabilities` | what the pages may call: their own commands, listening to events, closing their window; nothing else |
 | `src-tauri/icons` | the app's icons and the tray's, made from `brand/*.svg` by `tools/icons` (committed) |
@@ -40,7 +40,7 @@ target folder, else on the PATH, else `GRAYLING_PROGRAM`). `GRAYLING_FAKE=1` giv
 
 On **Linux** the build needs the WebKitGTK headers: `sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
 librsvg2-dev libxdo-dev`. Without root, `apt-get download` the same `-dev` packages and what they need, `dpkg -x` them into a folder, and
-point `PKG_CONFIG_PATH`, `LIBRARY_PATH` and `LD_LIBRARY_PATH` at it (what `docs/notes-shell.md` did).
+point `PKG_CONFIG_PATH`, `LIBRARY_PATH` and `LD_LIBRARY_PATH` at it.
 
 ## Checking it
 

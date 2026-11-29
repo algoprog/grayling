@@ -94,7 +94,7 @@ export type SuggestSchedule = 'nightly' | 'weekly' | 'manual';
 
 /** The settings, kept by the engine. */
 export interface SuggestSettings {
-  /** On or off. On from the start: it sets itself up the first time a text box is used (downloading about 1.2 GB then). */
+  /** On or off. On from the start: it sets itself up the first time a text box is used (downloading about 1.1 GB then). */
   enabled: boolean;
   /** Qwen3.5-0.8B beside the small model: auto (when the computer has the memory), on, or off. */
   llm: SuggestLlmMode;

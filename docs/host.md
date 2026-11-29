@@ -81,7 +81,7 @@ download failed), 2 not understood, 3 `serve --or-fail` found another host.
 | `info`, `stop`, `version` | |
 | `fetch` (hidden) | the child of the host's downloads: a plan on stdin, progress on stdout |
 
-## Choices where this file left room
+## Choices
 
 - A change of the language model's address is `Brain::set_llm` (cheap), not a full `load`; a new personal model or other threads load again.
 - `grayling stop --wait` comes back only when the host's process has ended (up to 10 s; exit code 1 when it has not). On Windows `--folder` then ends, as a last resort, the programs whose
@@ -106,5 +106,5 @@ download failed), 2 not understood, 3 `serve --or-fail` found another host.
 ## Tests
 
 `cargo test -p grayling-host` (a host on a thread of its own with fakes; the program itself with `GRAYLING_FAKE`). With the real models,
-not in the normal run: `tests/real.rs` (its header says how: `GRAYLING_REAL_HOME` in /tmp, `GRAYLING_REAL_JSON`, `GRAYLING_LLAMA_SERVER`).
+not in the normal run: `tests/real.rs` (its header says how: `GRAYLING_REAL_HOME`, a scratch folder, `GRAYLING_REAL_JSON`, `GRAYLING_LLAMA_SERVER`; what it measured is in [notes-host.md](notes-host.md)). Clients of the host are tested together in [notes-once.md](notes-once.md).
 The Node client against the program: `GRAYLING_TEST_PROGRAM=<program> npm test` in packages/grayling.

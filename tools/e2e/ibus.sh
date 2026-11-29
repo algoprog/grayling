@@ -199,6 +199,28 @@ if [ "$inner" = yes ]; then
   check "Esc hides the grey text" "" "$(box_pre)"
   check "Esc leaves the text" "see you tomor" "$(box_text)"
 
+  # 3b. The grey word never becomes text by itself: whatever moves the focus or the caret leaves what was typed as it was (read from the program after a second).
+  for what in click left home focus ctrl_a ctrl_return; do
+    start_box
+    type_slowly "Hello ques"
+    wait_for 6 pre_is "tions about" || true
+    case $what in
+      click) xdotool mousemove --window "$wid" 60 47; sleep 0.2; xdotool click 1 ;;
+      left) xdotool key Left ;;
+      home) xdotool key Home ;;
+      focus) # another window (a box of its own) takes the focus, and the first one has it back
+        "$py" "$here/gtk_box.py" "$work/other-box" >/dev/null 2>&1 &
+        otherpid=$!
+        wait_for 15 test -f "$work/other-box/ready" || true
+        sleep 1; xdotool windowfocus "$(xdotool search --pid "$otherpid" | tail -1)"; sleep 1
+        xdotool windowfocus "$wid"; kill -9 "$otherpid" 2>/dev/null || true; rm -rf "$work/other-box" ;;
+      ctrl_a) xdotool key ctrl+a ;;
+      ctrl_return) xdotool key ctrl+Return ;;
+    esac
+    sleep 1.2
+    check "the grey word does not become text ($what)" "Hello ques" "$(box_text)"
+  done
+
   # 4. Tab with nothing showing is the program's: a text view types a tab.
   start_box --textview
   type_slowly "nothing"

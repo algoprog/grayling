@@ -85,7 +85,7 @@ impl World {
         let base = Instant::now();
         let c = clock.clone();
         let hub = Hub::with_clocks(
-            hub::Config::new(dir.path().join("desktop.json")),
+            hub::Config { suggest: hub::Suggest::Preedit, ..hub::Config::new(dir.path().join("desktop.json")) },
             Arc::new(move || base + Duration::from_millis(c.mono())),
             Arc::new(|| 1_796_040_000_000),
         );

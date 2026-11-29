@@ -67,8 +67,32 @@ widget.set_margin_top(24)
 widget.set_margin_start(20)
 widget.set_margin_end(20)
 widget.set_margin_bottom(24)
-win.add(widget)
+if '--two' in flags:
+    # A second box in the same window (tools/e2e/ibus-apps.sh: "another box of the window is clicked"); `<out>/layout` says where the two are, in the window's own coordinates.
+    box2 = Gtk.Entry()
+    box2.set_margin_start(20)
+    box2.set_margin_end(20)
+    box2.set_margin_bottom(24)
+    box2.connect('changed', lambda e: write('text2', e.get_text()))
+    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    column.pack_start(widget, False, False, 0)
+    column.pack_start(box2, False, False, 0)
+    win.set_size_request(360, 170)
+    win.add(column)
+else:
+    win.add(widget)
 win.show_all()
+
+
+def write_layout():
+    if '--two' in flags:
+        a = widget.translate_coordinates(win, widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
+        b = box2.translate_coordinates(win, box2.get_allocated_width() // 2, box2.get_allocated_height() // 2)
+        write('layout', '%d %d %d %d %d %d' % (a[0], a[1], b[0], b[1], widget.get_allocated_height(), box2.get_allocated_height()))
+    return False
+
+
+GLib.timeout_add(600, write_layout)
 write('text', '')
 write('preedit', '')
 widget.grab_focus()
