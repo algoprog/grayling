@@ -1,0 +1,51 @@
+# Privacy
+
+Grayling suggests words, so it has to read the text box you are typing in. This page says what it reads, what it keeps, what leaves your
+computer (nothing you type), and where in the code to check it.
+
+## What it reads
+
+- The text box that has the focus: up to 2,000 characters before the cursor and 300 after it, the box's place on the screen and its font,
+  and the program's name. macOS and Windows: through the accessibility interface (`crates/grayling-macos`, `crates/grayling-windows`).
+  Linux: what the program tells its input method (`apps/ibus`).
+- **No keyboard hook.** It does not watch the keyboard. It takes Tab, Esc and → (Ctrl+Space if you choose it), only while a suggestion
+  shows, as hotkeys. On Linux every key passes through the input method on to the program; it looks only at those keys and at dead keys
+  and Compose, and keeps none.
+- Window titles are looked at only to notice private browser windows, and are never kept.
+
+It leaves alone, always: password boxes, password managers, system password prompts, the lock screen, and anything while the system says
+input is secure. By default also terminals, remote desktops, virtual machines and code editors; you can change those, and leave out any
+program (`crates/grayling-app/src/policy.rs`).
+
+## What it keeps on your computer
+
+| What | Where, and how to delete it |
+|---|---|
+| The models it downloads | a cache folder; `grayling uninstall-data` |
+| Counts: suggestions shown, taken, right, keystrokes saved. Numbers only | Settings → About → Reset |
+| Words you kept as you typed them (Esc on a typo) | Settings → Suggestions → Forget |
+| Sentences to learn from, if learning is on | Settings → Learning: read them, delete one, or all |
+| A personal copy of the small model | Settings → Learning → Forget what it learned |
+
+**Learning is on when you install Grayling**; the first screen says so, with the switch beside it. What it keeps for that
+(`crates/grayling-app/src/bag.rs`): sentences you typed and finished, of three words or more. They are kept shuffled, with no time,
+no program and no window, encrypted with a key in your system's keychain (or in a file only you can read, where there is none; the settings
+say which). Left out: anything from the boxes above or from a private browser window, text that was pasted or already there, and every
+sentence with a run of four digits, a mail address, a link, a word that mixes letters and digits, or a very long word. At night, or when
+you press Learn now, a copy of the small model is trained on them, on your computer.
+
+## What leaves your computer
+
+Nothing you type, no counts, no identifier, no telemetry. The program opens these connections, all from a process of its own that never
+sees text (`grayling fetch`, crates/grayling-fetch):
+
+- huggingface.co: the models, once (about 0.3 GB, or 1.1 GB with the language model).
+- github.com: llama.cpp, once; uv, the first time it learns; and a look for a newer version of the app, which you can turn off.
+- pypi.org, download.pytorch.org: PyTorch and its Python, the first time it learns.
+
+The process that sees your text talks only to llama.cpp on your own computer (127.0.0.1).
+
+## Programs that use Grayling
+
+Apps on your computer that use Grayling share one engine. Each sees only its own requests and counts; the words you kept, the
+settings and the personal model are shared. The engine listens on a socket only you can open.

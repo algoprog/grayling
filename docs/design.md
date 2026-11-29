@@ -76,9 +76,11 @@ All private (0700, files 0600). `GRAYLING=off` turns everything off (tests, demo
 Reading what people type, everywhere, is what a keylogger does, so the app is built not to be one, and to be seen not to be:
 
 - **No keyboard hook.** The app never sees the keys pressed. It reads the text box that has the focus through the system's
-  accessibility interface (macOS, Windows) or is the input method of the box (Linux IBus, which passes every key on).
-  The only keys it takes are Tab, Esc and → and only while a suggestion shows: they are registered as hotkeys when it
-  appears (`RegisterEventHotKey`, `RegisterHotKey`) and released when it goes.
+  accessibility interface (macOS, Windows). The only keys it takes are Tab, Esc and → and only while a suggestion shows: they are
+  registered as hotkeys when it appears (`RegisterEventHotKey`, `RegisterHotKey`) and released when it goes. On Linux it is the input
+  method of the box, which is how Linux lets a program help with typing: every key passes through it and on to the program, and it
+  looks only at those same keys, and at dead keys and Compose, which an input method has to put together (´ and e make é). It keeps
+  none of them.
 - **No key log.** Nothing is kept of when, where or in which order things were typed. For learning, the sentences a person
   finished (what they typed, not what was in the box or pasted) are kept in a bag: encrypted with a key in the system's
   keychain, in no order, with no time, program, window or address. Sentences with digits in runs of four or more, mail
