@@ -1,0 +1,119 @@
+# The protocol between a client and the engine host
+
+Newline-delimited JSON (UTF-8, at most 8 MB a line) over a local socket. A client sends requests, `{"id", "op", …}`, with an id of
+its own (a number or a string); each gets one answer with that id, in any order: `{"id", …}`, or `{"id", "error": {"code",
+"message"}}`. The host also sends events, `{"event", …}`, to clients that asked for them. Unknown fields are ignored on both sides,
+unknown ops get the error `op`. Names are in snake_case. Times are milliseconds since 1970.
+
+## Where
+
+| System | Socket |
+|---|---|
+| Linux | `$XDG_RUNTIME_DIR/grayling/engine.sock`, else `<data>/run/engine.sock` |
+| macOS | `<data>/run/engine.sock` |
+| Windows | `\\.\pipe\grayling-<first 16 hex digits of SHA-256 of the user's SID and the data folder>` |
+
+`<data>` is `GRAYLING_HOME`, else `$XDG_DATA_HOME/grayling` (`~/.local/share/grayling`), `~/Library/Application Support/Grayling`,
+`%LOCALAPPDATA%\Grayling`. With `GRAYLING_HOME` set the socket is `<data>/run/engine.sock` on every Unix, and the cache is
+`<data>/cache`. A Unix socket path over 100 bytes is replaced by `/tmp/grayling-<uid>-<first 12 hex digits of SHA-256 of the data
+folder>/engine.sock` (the folder 0700, refused when it is not the person's). The host writes `<data>/engine.json`
+`{"pid", "engine", "protocol", "socket"}` for people who look; clients go by the rules above.
+
+The host holds an exclusive lock on `<data>/engine.lock` for as long as it lives. A `grayling serve` that does not get the lock
+ends at once with exit code 0 (3 when it was asked to say so: `--or-fail`). Holding the lock, it removes a socket file that was
+left over and binds.
+
+A client connects; when that fails it starts `grayling serve` (detached, in its own process group or session, stdio to null, its
+environment only what it needs) and tries again every 50 ms for 15 s.
+
+## hello
+
+First on every connection (anything else before it is refused and the connection closed):
+
+`{"id": 1, "op": "hello", "protocol": 1, "client": "hydor", "instance": "", "version": "0.124.0", "engine": "0.1.0"}`
+→ `{"id": 1, "protocol": 1, "engine": "0.1.0", "pid": 4711}`
+
+`client`: who it is (`hydor`, `desktop`, `cli`, or a name of one's own: letters, digits, `.`, `_`, `-`, at most 40). `instance`:
+tells two copies of one client apart (empty for one). `version`: the client's own. `engine`: the version of the `grayling` program
+it would start. A protocol the host does not speak is the error `protocol`, with `"protocols": [1]` beside it.
+
+A client that brought a newer program than the host's (by the version numbers) sends `{"id", "op": "replace", "engine": "0.2.0"}`.
+The host answers `{"id", "ok": true}`, stops taking requests (the error `replaced`), finishes what it is decoding, stops its
+processes (a learning run saves its place), lets go of the lock and ends, within 5 s. Every client then connects again as above; the
+one that asked starts its own program. A host that was started less than 10 s ago refuses (`busy`), so two clients cannot play
+ping-pong.
+
+## Suggestions
+
+- `warm` → the state. A text box got the focus: what is set up is loaded. The first `warm` or `suggest` ever starts the set-up
+  (about 1.2 GB of downloads).
+- `suggest`: the fields of `Request` (crates/grayling/src/api.rs), and `"tab"` (a text box or browser tab: a newer request of the
+  tab drops the one before). The host adds `theta`, fitted for this client, and gives the client's sessions names of their own.
+  → `Answer`, or `{"id", "none": "<why>"}`: `starting` (loading or setting up: it starts now), `dropped` (a newer request of the
+  tab, a cancel, or it waited 2 s), `memory`, `failed`, `off` (`GRAYLING=off`), `elsewhere` (to `desktop` only: another client asked
+  about the same text in the last 2 s: the last 40 characters before the caret are the same and there are at least 8).
+- `cancel` `{"target": <id>}` → `{"id", "ok": true}`.
+- `session` `{"session", "texts": [..], "own"?: [..]}` → `{"id", "ok": true}`.
+
+## The state
+
+- `state` → `{"id", "settings", "status"}`.
+- `set` `{"settings": {…part…}}` → the state. Every field is checked; a bad one is the error `bad` and changes nothing.
+- `watch` `{"events": ["state", "claims", "texts"]}` → `{"id", "ok": true}`; replaces what was watched. `{"event": "state",
+  "settings", "status"}` comes at most every 150 ms while something changes.
+
+`settings` (shared by every client, in `<data>/settings.json`, only what differs from the default): `llm` `auto`|`on`|`off` (auto),
+`quant` `q8`|`q4` (q8), `threads` 0–32 (0), `personalise` (true), `schedule` `nightly`|`weekly`|`manual` (nightly), `user_weight`
+1–16 (4), `train_threads` 0–64 (0), `train_gpu` (true).
+
+`status`:
+```
+state        "waiting" (never used: nothing downloaded yet) | "setting-up" | "starting" | "ready" | "failed" | "off" (GRAYLING=off)
+detail       text: progress, or why
+llm          {state: "off"|"starting"|"ready"|"memory"|"failed", detail?, free_mb?, total_mb?, need_mb?}
+model        {kind: "base"|"personal", trained_at?, tokens?, languages?}
+training     {state: "idle"|"waiting"|"running"|"paused"|"failed", progress?: {done, total}, started_at?, last_at?, next?, detail?, device?: {kind: "cpu"|"cuda"|"mps", name?}, no_gpu?}
+stats        {requests, p50_ms?, p90_ms?}
+usage        this client's: {since, total, today, week} (each with the counts of api "usage")
+thresholds   this client's: {judged, needed, fitted}
+kept         how many words are kept as typed
+engine       the version
+```
+
+## Counts, judged guesses, kept words (never any text but the kept words)
+
+- `usage` `{"counts": {…}, "judged"?: {plan: {"right": [40], "total": [40]}}}` → `{"id", "usage", "thresholds"}`. Counts (whole
+  numbers, 0–5000 each): `shown taken typed_through wrong saved typed_chars mid_shown mid_taken mid_through mid_wrong mid_saved
+  fix_shown fix_taken fix_kept`. Kept per client and instance, as totals and the last 31 local days.
+- `usage.reset` → the state.
+- `keep` `{"word"}` → `{"id", "kept"}`: never offered as a typo again, to any client. `kept.forget` → the state.
+
+## Learning
+
+- `learn` `{"action": "now"|"pause"|"stop"|"forget"}` → the state. `now` goes on with a paused run. Errors `cannot` with the reason.
+- `provide` `{"on": true, "typed_at": <ms, 0: unknown>}` → `{"id", "ok": true}`: this client has texts to learn from. Sent again when
+  the person has typed (at most once a minute). When a run begins the host sends each provider
+  `{"event": "texts", "ref", "file", "since", "until", "fresh_since"}`: it writes its texts as JSON lines (`{"kind": "user"|"agent"|
+  "doc", "text", "ts", "session"?, "reply"?}`, later than `since`, not later than `until`) to `file` (an empty private file that
+  exists), and sends `texts` `{"ref", "user", "agent", "doc", "fresh"}` (how many of each, and how many of the person's own are newer
+  than `fresh_since`), or `{"ref", "error"}`. Ten minutes at most. The files are deleted when the run ends.
+- A run waits until every provider that was seen in the last 14 days is connected, so that nothing one of them taught is lost.
+
+## Claims
+
+- `claim` `{"apps": [{"bundle"?: "com.hydor.app", "exe"?: "Hydor", "wm_class"?: "hydor"}]}` → `{"id", "ok": true}`: these programs show
+  suggestions of their own. They are this connection's until it sends others or closes. `{"event": "claims", "apps": [..]}` goes to
+  who watches `claims`, with everyone's.
+
+## Bringing things in
+
+- `adopt` `{"usage"?, "judged"?, "kept"?, "settings"?, "personal"?: dir, "llama"?: dir, "venv"?: dir, "venv_gpu"?: dir,
+  "models"?: [dir]}` → `{"id", "adopted": [..]}`: what an earlier Hydor kept for itself, once, each only where the host has none:
+  folders are renamed into place (linked or copied across file systems), counts and words are merged.
+
+## The host itself
+
+- `info` → `{"id", "pid", "engine", "data", "cache", "clients": [{client, instance, version, since}], "worker_mb", "llama_pid", "log"}`.
+- `stop` → `{"id", "ok": true}`: it ends (a client that still wants it starts it again).
+
+Errors: `op`, `bad`, `protocol`, `replaced`, `busy`, `cannot`, `failed`, `hello`.
