@@ -346,29 +346,20 @@ pub fn aria_own_suggestions(aria: &str) -> bool {
         .any(|(k, v)| k.trim().eq_ignore_ascii_case("autocomplete") && matches!(v.trim().to_ascii_lowercase().as_str(), "inline" | "both"))
 }
 
-/// IAccessible2's attributes of an object: `name:value` pairs, `;` between them, `\` before a `;`, `:` or `\` in a name or value (`autocomplete:inline;tag:textarea;`).
-/// Whether the box completes inline by itself (`autocomplete` `inline` or `both`).
-pub fn ia2_own_suggestions(attrs: &str) -> bool {
-    let mut parts: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    let mut chars = attrs.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => cur.extend(chars.next()),
-            ';' => parts.push(std::mem::take(&mut cur)),
-            c => cur.push(c),
-        }
-    }
-    parts.push(cur);
-    parts
-        .iter()
-        .filter_map(|p| p.split_once(':'))
-        .any(|(k, v)| k.trim().eq_ignore_ascii_case("autocomplete") && matches!(v.trim().to_ascii_lowercase().as_str(), "inline" | "both"))
+/// `IMC_GETCONVERSIONMODE`'s bit for a native mode (Japanese kana, Chinese, Hangul): an input method in its ASCII ("direct input", "half-width alphanumeric") mode has it clear.
+pub const IME_CMODE_NATIVE: u32 = 0x0001;
+
+/// Whether the keyboard of the focused window is an input method that is open **in a native mode**: it will take Tab, Space, the arrows and the letters itself, and what is typed is
+/// a composition. A plain layout, a dead key and an input method that is closed or in its ASCII mode are not.
+pub fn ime_native_open(is_ime: bool, open: bool, conversion: u32) -> bool {
+    is_ime && open && conversion & IME_CMODE_NATIVE != 0
 }
 
-/// Whether IAccessible2's attributes name `autocomplete` at all (Firefox does, with its value; Chromium does not).
-pub fn ia2_has_autocomplete(attrs: &str) -> bool {
-    attrs.split(';').any(|p| p.split_once(':').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("autocomplete")))
+/// Whether a composition may be running, for a box: what the program says (UI Automation's `TextEditPattern.GetActiveComposition`, when it has the pattern), or else the input
+/// method's own composition string, or else, **where the program does not say**, that an input method is open in a native mode (a suggestion shown in the middle of a composition
+/// would take the Tab that the input method uses). `box_says` is whether the program answers at all; what it answers is `uia`.
+pub fn composing(box_says: bool, uia: bool, imm_string: bool, ime_native: bool) -> bool {
+    uia || imm_string || (!box_says && ime_native)
 }
 
 /// The names of the pairs of `AriaProperties`, without their values (a value may be a label that was typed or written: facts never say text).
@@ -381,13 +372,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ia2_attributes_say_it_too() {
-        assert!(ia2_own_suggestions("autocomplete:inline;tag:textarea;"));
-        assert!(ia2_own_suggestions("tag:textarea;autocomplete:both"));
-        assert!(!ia2_own_suggestions("autocomplete:list;"));
-        assert!(!ia2_own_suggestions("placeholder:autocomplete\\:inline;"));
-        assert!(!ia2_own_suggestions(""));
-        assert!(ia2_has_autocomplete("tag:textarea;autocomplete:list;") && !ia2_has_autocomplete("tag:textarea;"));
+    fn an_input_method_open_in_a_native_mode_is_a_composition_unless_the_box_says_otherwise() {
+        // Plain layouts, dead keys, a closed input method and one in its ASCII mode: not.
+        assert!(!ime_native_open(false, true, IME_CMODE_NATIVE));
+        assert!(!ime_native_open(true, false, IME_CMODE_NATIVE));
+        assert!(!ime_native_open(true, true, 0));
+        assert!(!ime_native_open(true, true, 0x8)); // full shape, not native
+        assert!(ime_native_open(true, true, IME_CMODE_NATIVE | 0x8));
+        // The box that cannot say is taken to be composing while the input method is native and open.
+        assert!(composing(false, false, false, true));
+        // One that answers "nothing is being composed" is believed.
+        assert!(!composing(true, false, false, true));
+        // One that answers "a composition" is, whatever the input method says.
+        assert!(composing(true, true, false, false));
+        assert!(composing(false, false, true, false));
+        assert!(!composing(false, false, false, false));
     }
 
     #[test]
