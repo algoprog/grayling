@@ -130,6 +130,46 @@ describe('attach: a textarea', () => {
     assert.ok(el.classList.contains('grayling-box'));
   });
 
+  describe('an id, for browsers that show accessibility clients no class (Firefox)', () => {
+    it('a box without one gets grayling-box-… while suggestions are on, each its own, and loses it again', () => {
+      let on = true;
+      const el = make('textarea');
+      const other = make('textarea');
+      at = attach(el, { send: fake(), enabled: () => on });
+      const b = attach(other, { send: fake() });
+      assert.match(el.id, /^grayling-box-\d+$/);
+      assert.match(other.id, /^grayling-box-\d+$/);
+      assert.notEqual(el.id, other.id);
+      b.detach();
+      assert.equal(other.hasAttribute('id'), false);
+      on = false;
+      at.refresh();
+      assert.equal(el.hasAttribute('id'), false);
+      on = true;
+      at.refresh();
+      assert.match(el.id, /^grayling-box-/);
+      at.detach();
+      at = null;
+      assert.equal(el.hasAttribute('id'), false);
+    });
+
+    it('the page own id is left alone, also one it sets or takes away later', async () => {
+      const el = make('textarea');
+      el.id = 'message';
+      at = attach(el, { send: fake() });
+      assert.equal(el.id, 'message');
+      el.removeAttribute('id');
+      await sleep(10);
+      assert.match(el.id, /^grayling-box-/);
+      el.id = 'later';
+      await sleep(10);
+      assert.equal(el.id, 'later');
+      at.detach();
+      at = null;
+      assert.equal(el.id, 'later');
+    });
+  });
+
   describe('aria-autocomplete: the box says that it completes by itself', () => {
     const ac = (el: Element) => el.getAttribute('aria-autocomplete');
 

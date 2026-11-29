@@ -99,8 +99,14 @@ pub fn classes(el: &Element) -> Vec<String> {
     for depth in 0..4 {
         match cur.strings(names::DOM_CLASS_LIST) {
             Ok(mut c) => out.append(&mut c),
-            // A native element has no class list: nothing above it has one either.
-            Err(e) if depth == 0 && e.is_absent() => return out,
+            // A native element has no class list: nothing above it has one either. Firefox gives none for web boxes, but their `id`, and
+            // `grayling/web` gives a box without an `id` one of its own.
+            Err(e) if depth == 0 && e.is_absent() => {
+                if cur.string(names::DOM_IDENTIFIER).is_ok_and(|id| id.starts_with("grayling-box")) {
+                    out.push("grayling-box".to_string());
+                }
+                return out;
+            }
             Err(_) => {}
         }
         if cur.string(names::ROLE).is_ok_and(|r| r == "AXWebArea") {
