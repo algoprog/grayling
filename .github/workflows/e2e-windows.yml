@@ -108,12 +108,26 @@ jobs:
           workspaces: |
             .
             apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: The pages and the program the app carries
+        shell: powershell
+        run: |
+          Push-Location apps/desktop/ui
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Pop-Location
       - name: Build
         shell: powershell
         run: |
-          cargo build --release -p grayling-host
-          if ($LASTEXITCODE -ne 0) { exit 1 }
           cargo build --release -p grayling-windows --example harness
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node apps/desktop/scripts/stage-program.mjs --target x86_64-pc-windows-msvc --profile release
           if ($LASTEXITCODE -ne 0) { exit 1 }
           cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit 1 }
