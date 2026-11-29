@@ -103,6 +103,9 @@ pub struct BoxState {
     pub rtl: bool,
     /// Whether text can be typed in it (added: a box that cannot be edited is left alone).
     pub editable: bool,
+    /// The box says that it completes inline by itself (ARIA `autocomplete` `inline` or `both`): it is left alone, so that
+    /// suggestions never show twice in it.
+    pub own_suggestions: bool,
 }
 
 impl BoxState {
@@ -123,6 +126,7 @@ impl BoxState {
             font: None,
             rtl: false,
             editable: true,
+            own_suggestions: false,
         }
     }
 
@@ -209,7 +213,8 @@ impl std::fmt::Debug for Chip {
 }
 
 /// What shows now. `Shown::default()` shows nothing and hides everything a system drew; it is what [`System::show`] gets to hide.
-/// The look (`size`, `opacity`) is the person's setting; the place (`caret`, `bounds`, `font`, `rtl`) is as the last read said.
+/// The look (`size`, `opacity`) is the person's setting; the place (`caret`, `bounds`, `font`, `rtl`) is as the last read said. `caret` may be
+/// `None` with `bounds` given, only for a system whose [`System::draws_without_caret`] is true.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Shown {
     /// The box it is for.
@@ -246,6 +251,18 @@ pub trait System: Send {
     fn read_limit(&self) -> Duration {
         Duration::from_millis(250)
     }
+    /// Whether the system can draw a suggestion for a box whose caret it cannot place, from the box's `bounds` alone (a chip just under the
+    /// box's bottom-left corner, or above its top-left when there is no room below). The loop then hands [`Shown`] with `caret: None` and
+    /// `bounds: Some(..)` and arms the keys as for anything drawn; when it is `false` (the default: Windows, the fake) a box without a caret
+    /// shows nothing and holds no key. Also a typo chip whose word has no rectangle is drawn this way.
+    fn draws_without_caret(&self) -> bool {
+        false
+    }
+    /// The screens' rectangles, in the units of the boxes' (added): a box outside every one of them is one nobody sees (a web editor's hidden
+    /// input) and is left alone. A system that cannot tell says nothing, and nothing is judged by it.
+    fn screens(&self) -> Vec<Rect> {
+        Vec::new()
+    }
     /// Types `text` at the caret, as typing would (so that Undo takes it out).
     fn insert(&mut self, text: &str) -> bool;
     /// Puts `word` in place of the bytes `start..end` of `before + picked + after` of `b`, as one change that can be undone, and leaves
@@ -264,4 +281,13 @@ pub trait System: Send {
     fn ask_permission(&mut self);
     /// The app ends: release everything (added; the loop has hidden and disarmed already).
     fn stop(&mut self) {}
+    /// Whether a screen reader runs (VoiceOver, Narrator, NVDA, JAWS, Orca…), as the system says. Cheap: the loop asks at its start, at
+    /// every [`Event::Focus`] and every 2 s while anything could show, from its own thread. A system that cannot tell says `false`.
+    fn screen_reader(&self) -> bool {
+        false
+    }
+    /// Has the screen reader say `text` after what it is saying now (politely: it is never cut off). Called from the loop's thread; a
+    /// system whose API wants another thread hands it over. Only called while a screen reader runs and the person turned
+    /// `with_screen_reader` on.
+    fn announce(&mut self, _text: &str) {}
 }

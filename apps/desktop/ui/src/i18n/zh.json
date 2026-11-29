@@ -335,5 +335,22 @@
  "Once a day, on github.com.": "每天一次，在 github.com 上查找。",
  "A line being typed: grey letters show after the cursor, and Tab takes them, one word at a time.": "一行字正在输入：灰色的字出现在光标后面，按 Tab 一次采纳一个词。",
  "It is your input method: keys pass straight through, and none is kept.": "它是你的输入法：按键直接通过，不会保存任何一个。",
- "Grayling could not draw this window.": "Grayling 无法显示这个窗口。"
+ "Grayling could not draw this window.": "Grayling 无法显示这个窗口。",
+ "Screen reader": "屏幕阅读器",
+ "Suggest while a screen reader is on": "屏幕阅读器运行时也显示建议",
+ "Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.": "每个词会在屏幕阅读器读完当前内容后朗读一次。关闭时，Grayling 保持安静，所有按键都由你使用。",
+ "Quiet while a screen reader is on": "屏幕阅读器运行时保持安静",
+ "Nothing is shown and nothing is read, and every key goes to your program.": "不显示也不读取任何内容，所有按键都交给你的程序。",
+ "Open the switch": "打开开关",
+ "Has grey words of its own": "自带灰色文字",
+ "Tab moves to the next cell in spreadsheets": "在电子表格中，Tab 键会移到下一个单元格",
+ "Turn them off there before you let Grayling in.": "请先在那里关闭，再让 Grayling 进入。",
+ "In Edge: Settings → Languages → Use text prediction.": "在 Edge 中：设置 → 语言 → 使用文本预测。",
+ "macOS shows grey words of its own. Two sets get in each other’s way.": "macOS 会显示自己的灰色文字。两套同时出现会互相干扰。",
+ "Turn macOS’s off": "关闭 macOS 的",
+ "Keep both": "两者都保留",
+ "Off. Programs that are open follow when you start them again.": "已关闭。已打开的程序会在重新启动后生效。",
+ "macOS’s own grey words": "macOS 自带的灰色文字",
+ "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "两套灰色文字同时出现会互相干扰。在“系统设置”→“键盘”→“文字输入”→“编辑”中：“显示文内预测文本”。",
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "自带灰色文字的程序和网页，例如 Edge、Word、Outlook 和 Google 文档，以及电子表格（其中 Tab 键用来移到下一个单元格）。"
 }

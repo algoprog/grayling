@@ -26,6 +26,7 @@ const COMMANDS: &[&str] = &[
     "finish_welcome",
     "quit",
     "try_suggest",
+    "set_system_predictions",
 ];
 
 fn main() {

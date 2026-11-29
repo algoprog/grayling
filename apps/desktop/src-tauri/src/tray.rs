@@ -112,7 +112,8 @@ static PARTS: OnceLock<Parts> = OnceLock::new();
 /// The look the state asks for.
 pub fn look_of(state: &AppState, paused: bool) -> Look {
     let enabled = state.settings.get("enabled").and_then(Value::as_bool).unwrap_or(true);
-    if !enabled || paused {
+    // Quiet for a screen reader is shown as paused: nothing shows, nothing is held.
+    if !enabled || paused || state.screen_reader.quiet {
         return Look::Paused;
     }
     let status = state.host.status.as_ref();
@@ -145,6 +146,9 @@ pub fn status_line(state: &AppState, paused_until: u64, now_wall: u64, lang: &st
         } else {
             fill(&t(lang, "Paused: {n} h left"), "", minutes.div_ceil(60))
         };
+    }
+    if state.screen_reader.quiet {
+        return t(lang, "Quiet while a screen reader is on");
     }
     if !state.host.connected {
         return t(lang, "Starting…");
@@ -356,6 +360,8 @@ mod tests {
             update: None,
             autostart: true,
             update_by: "app",
+            screen_reader: crate::core::ScreenReaderOut::default(),
+            system_predictions: None,
         }
     }
 
@@ -380,6 +386,15 @@ mod tests {
         let learning = state(json!({"welcomed": true}), Some(json!({"state": "ready", "training": {"state": "running"}})), true, vec![]);
         assert_eq!(look_of(&learning, false), Look::Busy);
         assert_eq!(status_line(&learning, 0, 0, ""), "Learning how you write…");
+        // A screen reader runs and the setting is off: quiet, shown as paused. With the setting on it is as usual.
+        let mut quiet = state(json!({"enabled": true, "welcomed": true}), Some(json!({"state": "ready"})), true, vec![]);
+        quiet.screen_reader = crate::core::ScreenReaderOut { running: true, quiet: true };
+        assert_eq!(status_line(&quiet, 0, 0, ""), "Quiet while a screen reader is on");
+        assert_eq!(status_line(&quiet, 0, 0, "de"), "Leise, solange ein Screenreader läuft");
+        assert_eq!(look_of(&quiet, false), Look::Paused);
+        quiet.screen_reader = crate::core::ScreenReaderOut { running: true, quiet: false };
+        assert_eq!(status_line(&quiet, 0, 0, ""), "Suggestions are on");
+        assert_eq!(look_of(&quiet, false), Look::Normal);
         let off = state(json!({"enabled": false, "welcomed": true}), None, true, vec![]);
         assert_eq!(status_line(&off, 0, 0, ""), "Suggestions are off");
         assert_eq!(look_of(&off, false), Look::Paused);

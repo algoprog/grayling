@@ -45,7 +45,7 @@ export function todayNumbers(c: Counts | undefined): Today {
 
 // ---- what it is doing now
 
-export type ActivityKind = 'host-gone' | 'permission' | 'input' | 'failed' | 'off' | 'paused' | 'waiting' | 'setting-up' | 'starting' | 'learning' | 'learning-paused' | 'ready';
+export type ActivityKind = 'host-gone' | 'permission' | 'input' | 'failed' | 'off' | 'paused' | 'quiet' | 'waiting' | 'setting-up' | 'starting' | 'learning' | 'learning-paused' | 'ready';
 export interface Activity {
   kind: ActivityKind;
   /** 0..1, or null for work under way whose size is not known; undefined for no bar. */
@@ -80,6 +80,8 @@ export function activityOf(s: AppState, now = Date.now(), extra: { setupEta?: nu
   if (st?.state === 'failed') return { kind: 'failed', detail: st.detail };
   if (!s.settings.enabled) return { kind: 'off' };
   if (isPaused(s.settings, now)) return { kind: 'paused', until: s.settings.paused_until };
+  // A screen reader runs and the setting is off: as paused (nothing shown, nothing read, no key held).
+  if (s.screen_reader?.quiet) return { kind: 'quiet' };
   if (st?.state === 'setting-up') {
     const u = st.setup;
     return {
@@ -114,6 +116,7 @@ export function toneOf(a: Activity): 'on' | 'busy' | 'quiet' | 'warn' | 'bad' {
       return 'busy';
     case 'off':
     case 'paused':
+    case 'quiet':
     case 'learning-paused':
     case 'waiting':
       return 'quiet';

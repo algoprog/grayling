@@ -78,6 +78,11 @@ export function Suggestions() {
           <Segmented value={st.accept} onChange={(accept) => void setSetting({ accept })} options={keys} />
         </Row>
       </Group>
+      <Group title={t('Screen reader')}>
+        <Row label={t('Suggest while a screen reader is on')} hint={t('Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.')}>
+          <Switch target="screen-reader" on={st.with_screen_reader} onChange={(with_screen_reader) => void setSetting({ with_screen_reader })} />
+        </Row>
+      </Group>
       <Group title={t('The grey words')}>
         <div class="preview-wrap">
           <Preview size={st.size} opacity={st.opacity} />

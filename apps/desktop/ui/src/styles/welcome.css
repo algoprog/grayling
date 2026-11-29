@@ -39,11 +39,12 @@
   width: 100%;
   max-width: 35rem;
   margin: auto;
-  animation: step-in 220ms ease-out both;
+  /* Only the place moves, never from an opacity of 0: a web view that is not the active window may never start the animation (seen on macOS 15),
+     and the step must be there to read all the same. */
+  animation: step-in 220ms ease-out;
 }
 @keyframes step-in {
   from {
-    opacity: 0;
     transform: translateY(6px);
   }
 }
@@ -440,4 +441,16 @@
 }
 .step-lead + .card {
   margin-top: 1.1rem;
+}
+
+/* The Allow step has the most to say on macOS (the picture, the question about macOS' own grey words): its spacing is tighter so that it fits
+   the 720 × 560 window in every language without scrolling (a test measures it). */
+.step-allow .pic {
+  margin: 0.8rem auto 0.7rem;
+}
+.step-allow .allow-state {
+  margin-top: 0.6rem;
+}
+.step-allow .step-note {
+  margin-top: 0.6rem;
 }

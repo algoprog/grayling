@@ -87,6 +87,11 @@ impl Engine {
         let _ = core;
     }
 
+    /// Whether a screen reader runs, and whether the loop is quiet for that reason (nothing runs without a loop: nothing is said then).
+    pub fn screen_reader(&self) -> grayling_app::ScreenReader {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).handle.as_ref().map(Handle::screen_reader).unwrap_or_default()
+    }
+
     /// Asks the system for the permission to read text boxes (macOS). Works with no loop running, too.
     pub fn ask_permission(&self) {
         #[cfg(target_os = "macos")]
@@ -201,7 +206,23 @@ fn start(core: &Arc<Core>) -> Result<Started, String> {
     use grayling_macos::{MacSystem, set_reporter};
     let weak = Arc::downgrade(core);
     // Facts of the system, put in words once each. Only the kinds that mean a problem are looked at.
+    // For the end-to-end test of the packed app (tools/e2e/macos-app.sh): `GRAYLING_E2E_REPORT=<file>` also writes every report of the system as a JSON
+    // line (technical facts only: error codes, roles, counts, rectangles; never a text), with the milliseconds since the app began.
+    let log = std::env::var_os("GRAYLING_E2E_REPORT")
+        .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok())
+        .map(std::sync::Mutex::new);
+    let t0 = std::time::Instant::now();
     set_reporter(Some(Arc::new(move |r| {
+        if let Some(f) = &log {
+            use std::io::Write;
+            let mut j = r.json();
+            if let Some(m) = j.as_object_mut() {
+                m.insert("t".into(), serde_json::json!(t0.elapsed().as_millis() as u64));
+            }
+            if let Ok(mut f) = f.lock() {
+                let _ = writeln!(f, "{j}");
+            }
+        }
         let Some(core) = weak.upgrade() else { return };
         match r.kind {
             "hotkey_refused" => {
@@ -258,6 +279,16 @@ fn start(_core: &Arc<Core>) -> Result<Started, String> {
     Err("this system has no loop in the app".into())
 }
 
+/// What a screen reader is told, in the language of the app (words.rs; the language is looked at each time: the person may change it).
+#[allow(dead_code)]
+fn speech(core: &Arc<Core>) -> grayling_app::Speech {
+    let weak = Arc::downgrade(core);
+    Box::new(move |s| {
+        let lang = weak.upgrade().map(|c| c.lang()).unwrap_or_default();
+        crate::words::spoken(&lang, &s)
+    })
+}
+
 #[allow(dead_code)]
 fn config(core: &Arc<Core>, system: Box<dyn grayling_app::System>) -> Result<Config, String> {
     let program = core.program.clone().unwrap_or_else(|| std::path::PathBuf::from(if cfg!(windows) { "grayling.exe" } else { "grayling" }));
@@ -269,6 +300,7 @@ fn config(core: &Arc<Core>, system: Box<dyn grayling_app::System>) -> Result<Con
         clock: core.clock.clone(),
         settings: grayling_app::SettingsFile::open(grayling_app::settings_path(&core.data)),
         bag: core.bag.clone(),
+        speech: speech(core),
     })
 }
 

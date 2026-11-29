@@ -5,6 +5,7 @@
 //! ([`worker`](super::worker)) holds the `AXObserver` of the active program and answers reads, typing and rectangles through a queue.
 //! Requests wait at most the read limit; a thread that is stuck in a hung program gives `None` at once and is replaced after 5 s.
 
+use super::announce;
 use super::ax;
 use super::hotkeys;
 use super::main_thread::MainThread;
@@ -182,6 +183,8 @@ impl PermWatch {
                     }
                     std::thread::sleep(Duration::from_millis(100));
                 }
+                // VoiceOver is looked at on the main thread; `screen_reader` reads what it found.
+                MainThread::post(announce::look);
                 let now = ax::trusted();
                 if now != last {
                     last = now;
@@ -213,6 +216,8 @@ pub struct MacSystem {
     armed: Vec<Key>,
     limit: Duration,
     drawn: Drawn,
+    /// The letters of the word being typed, from the last read (shown as typed letters on a chip).
+    typed: String,
     perm: Option<PermWatch>,
     stopped: bool,
 }
@@ -233,6 +238,7 @@ impl MacSystem {
             armed: Vec::new(),
             limit: Duration::from_millis(250),
             drawn: Drawn::default(),
+            typed: String::new(),
             perm: None,
             stopped: false,
         }
@@ -307,7 +313,10 @@ impl System for MacSystem {
         let (slot, current, ev) = (self.slot.clone(), self.current.clone(), events.clone());
         // The main thread registers the observers and says which program has the focus. When it does not answer in time (its run loop is not
         // running yet) the observers are still made when it gets to them, and the first activation tells the worker.
-        let info = MainThread::run(Duration::from_secs(1), move |_mtm| observe_workspace(slot, current, ev));
+        let info = MainThread::run(Duration::from_secs(1), move |mtm| {
+            announce::look(mtm);
+            observe_workspace(slot, current, ev)
+        });
         report::emit_with(|| {
             Report::new("start")
                 .flag("main_thread_answered", info.is_some())
@@ -321,11 +330,19 @@ impl System for MacSystem {
 
     fn read(&mut self) -> Option<BoxState> {
         let limit = self.limit;
-        self.ask(limit, Cmd::Read).flatten()
+        let b = self.ask(limit, Cmd::Read).flatten();
+        if let Some(b) = &b {
+            self.typed = crate::logic::typed_tail(&b.before);
+        }
+        b
     }
 
     fn read_limit(&self) -> Duration {
         self.limit
+    }
+
+    fn draws_without_caret(&self) -> bool {
+        true
     }
 
     fn insert(&mut self, text: &str) -> bool {
@@ -345,6 +362,7 @@ impl System for MacSystem {
         if v.is_empty() {
             if self.drawn.spec.take().is_some() {
                 self.drawn.marks_key = None;
+                report::emit(Report::new("hidden"));
                 MainThread::post(|_| overlay::hide());
             }
             return;
@@ -368,6 +386,7 @@ impl System for MacSystem {
             opacity: v.opacity,
             marks,
             chip_target,
+            typed: self.typed.clone(),
         };
         if self.drawn.spec.as_ref() == Some(&spec) {
             return;
@@ -407,6 +426,16 @@ impl System for MacSystem {
 
     fn permission(&self) -> bool {
         ax::trusted()
+    }
+
+    fn screen_reader(&self) -> bool {
+        announce::voice_over()
+    }
+
+    fn announce(&mut self, text: &str) {
+        let text = text.to_string();
+        report::emit_with(|| Report::new("announce").int("chars", text.chars().count() as i64));
+        MainThread::post(move |mtm| announce::say(mtm, &text));
     }
 
     fn ask_permission(&mut self) {

@@ -43,6 +43,14 @@ const TABLE: &[(&str, [&str; 7])] = &[
     ("Switch to the Grayling input source to use it.", ["Wechsle zur Eingabequelle Grayling, um sie zu nutzen.", "Cambia a la fuente de entrada Grayling para usarla.", "Passez à la source de saisie Grayling pour l'utiliser.", "Mude para a fonte de entrada Grayling para usá-la.", "Μεταβείτε στην πηγή εισαγωγής Grayling για να τη χρησιμοποιήσετε.", "使うには、入力ソースを Grayling に切り替えてください。", "切换到 Grayling 输入源即可使用。"]),
     ("The input source could not be set up. Try again, or install Grayling from its package.", ["Die Eingabequelle konnte nicht eingerichtet werden. Versuche es erneut oder installiere Grayling aus dem Paket.", "No se pudo configurar la fuente de entrada. Inténtalo de nuevo o instala Grayling desde su paquete.", "La source de saisie n'a pas pu être configurée. Réessayez ou installez Grayling depuis son paquet.", "Não foi possível configurar a fonte de entrada. Tente de novo ou instale o Grayling a partir do pacote.", "Δεν ήταν δυνατή η ρύθμιση της πηγής εισαγωγής. Δοκιμάστε ξανά ή εγκαταστήστε το Grayling από το πακέτο του.", "入力ソースを設定できませんでした。もう一度試すか、パッケージから Grayling をインストールしてください。", "无法设置输入源。请重试，或通过软件包安装 Grayling。"]),
     ("Leave out the program in front", ["Das vorderste Programm auslassen", "Excluir el programa en primer plano", "Ignorer le programme au premier plan", "Ignorar o programa em primeiro plano", "Εξαίρεση του προγράμματος στο προσκήνιο", "前面のプログラムを除外", "不在最前面的程序中使用"]),
+    ("Quiet while a screen reader is on", ["Leise, solange ein Screenreader läuft", "En silencio mientras hay un lector de pantalla activo", "Silencieux tant qu'un lecteur d'écran est actif", "Em silêncio enquanto um leitor de tela estiver ativo", "Σιωπηλό όσο είναι ενεργό ένα πρόγραμμα ανάγνωσης οθόνης", "スクリーンリーダーの使用中は静かにしています", "屏幕阅读器运行时保持安静"]),
+    // What a screen reader is told: the word and the key, or the right word for the wrong one (docs/accessibility.md).
+    ("{word}, {key}", ["{word}, {key}", "{word}, {key}", "{word}, {key}", "{word}, {key}", "{word}, {key}", "{word}、{key}", "{word}，{key}"]),
+    ("{word}, for {typed}, {key}", ["{word}, statt {typed}, {key}", "{word}, en vez de {typed}, {key}", "{word}, à la place de {typed}, {key}", "{word}, no lugar de {typed}, {key}", "{word}, αντί για {typed}, {key}", "{word}、{typed} の代わりに、{key}", "{word}，替代 {typed}，{key}"]),
+    ("{word}, for {typed}", ["{word}, statt {typed}", "{word}, en vez de {typed}", "{word}, à la place de {typed}", "{word}, no lugar de {typed}", "{word}, αντί για {typed}", "{word}、{typed} の代わりに", "{word}，替代 {typed}"]),
+    ("Tab", ["Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab"]),
+    ("Right arrow", ["Pfeil nach rechts", "Flecha derecha", "Flèche droite", "Seta para a direita", "Δεξί βέλος", "右矢印", "向右箭头"]),
+    ("Control Space", ["Strg+Leertaste", "Control más espacio", "Contrôle plus espace", "Control mais espaço", "Ctrl+Διάστημα", "Control+スペース", "Ctrl+空格"]),
 ];
 
 /// The sentence in the language (`lang` is a code such as `de`, `pt-BR` or `zh-Hans`; "" and unknown ones give English).
@@ -55,6 +63,30 @@ pub fn t(lang: &str, key: &str) -> String {
 /// `{n}` and `{name}` replaced.
 pub fn fill(text: &str, name: &str, n: u64) -> String {
     text.replace("{name}", name).replace("{n}", &n.to_string())
+}
+
+/// What a screen reader is told for a suggestion, in the language of the app: the whole word and the key ("questions, Tab"), or for a word
+/// typed wrong the right one and the wrong one ("definitely, for definately, Tab").
+pub fn spoken(lang: &str, s: &grayling_app::Spoken) -> String {
+    use grayling_app::Spoken;
+    use grayling_app::settings::Accept;
+    let key = |k: Accept| {
+        t(
+            lang,
+            match k {
+                Accept::Tab => "Tab",
+                Accept::Right => "Right arrow",
+                Accept::CtrlSpace => "Control Space",
+            },
+        )
+    };
+    match s {
+        Spoken::Word { word, key: k } => t(lang, "{word}, {key}").replace("{word}", word).replace("{key}", &key(*k)),
+        Spoken::Fix { word, typed, key: Some(k) } => {
+            t(lang, "{word}, for {typed}, {key}").replace("{word}", word).replace("{typed}", typed).replace("{key}", &key(*k))
+        }
+        Spoken::Fix { word, typed, key: None } => t(lang, "{word}, for {typed}").replace("{word}", word).replace("{typed}", typed),
+    }
 }
 
 /// The language to speak: the person's setting, else the system's.
@@ -73,12 +105,34 @@ mod tests {
                 assert!(!c.is_empty(), "{key} in {}", LANGS[i]);
                 assert_eq!(key.contains("{n}"), c.contains("{n}"), "{key} in {}: {{n}}", LANGS[i]);
                 assert_eq!(key.contains("{name}"), c.contains("{name}"), "{key} in {}: {{name}}", LANGS[i]);
+                for hole in ["{word}", "{typed}", "{key}"] {
+                    assert_eq!(key.contains(hole), c.contains(hole), "{key} in {}: {hole}", LANGS[i]);
+                }
             }
         }
         let mut keys: Vec<_> = TABLE.iter().map(|(k, _)| *k).collect();
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), TABLE.len(), "a key twice");
+    }
+
+    #[test]
+    fn what_a_screen_reader_is_told() {
+        use grayling_app::Spoken;
+        use grayling_app::settings::Accept;
+        let w = Spoken::Word { word: "questions".into(), key: Accept::Tab };
+        assert_eq!(spoken("", &w), "questions, Tab");
+        assert_eq!(spoken("de", &w), "questions, Tab");
+        assert_eq!(spoken("ja", &w), "questions、Tab");
+        let f = Spoken::Fix { word: "definitely".into(), typed: "definately".into(), key: Some(Accept::Tab) };
+        assert_eq!(spoken("", &f), "definitely, for definately, Tab");
+        assert_eq!(spoken("de", &f), "definitely, statt definately, Tab");
+        let r = Spoken::Word { word: "Welt".into(), key: Accept::Right };
+        assert_eq!(spoken("de", &r), "Welt, Pfeil nach rechts");
+        assert_eq!(spoken("", &r), "Welt, Right arrow");
+        let c = Spoken::Fix { word: "the".into(), typed: "teh".into(), key: None };
+        assert_eq!(spoken("fr", &c), "the, à la place de teh");
+        assert_eq!(spoken("", &c), "the, for teh");
     }
 
     #[test]

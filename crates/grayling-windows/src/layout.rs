@@ -10,6 +10,15 @@ pub const FONT_MAX_PX: f64 = 120.0;
 /// The next word is this much dimmer than the rest of the word.
 pub const NEXT_DIM: f64 = 0.6;
 
+/// The least strength text is drawn at with a contrast theme on (docs/accessibility.md): 0.85 of the system's text colour.
+pub const CONTRAST_MIN: f64 = 0.85;
+
+/// The strength the grey text (and what is dim on a chip) is drawn at: the person's setting, and under a contrast theme no less than
+/// [`CONTRAST_MIN`], the next word too (which is otherwise dimmer).
+pub fn grey_strength(strength: f64, contrast_theme: bool) -> f64 {
+    if contrast_theme { strength.max(CONTRAST_MIN) } else { strength }
+}
+
 /// The size of the grey text in pixels: the program's own (times the person's `size`), else what the caret's height says.
 pub fn font_px(font: Option<&Font>, caret_h: f64, size_mult: f64) -> f64 {
     let base = font.and_then(|f| f.size).filter(|s| *s >= 4.0).unwrap_or(caret_h / LINE_PER_EM);
@@ -71,6 +80,15 @@ pub fn scale_of(dpi: u32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_contrast_theme_lifts_the_grey_text_to_at_least_0_85() {
+        assert_eq!(grey_strength(0.55, false), 0.55);
+        assert_eq!(grey_strength(0.55, true), 0.85);
+        assert_eq!(grey_strength(0.55 * NEXT_DIM, true), 0.85);
+        assert_eq!(grey_strength(0.5, true), 0.85);
+        assert_eq!(grey_strength(1.0, true), 1.0);
+    }
 
     #[test]
     fn size_from_the_program_else_the_caret() {

@@ -37,7 +37,7 @@ pub mod system;
 pub use bag::{Bag, SharedBag};
 pub use clock::{Clock, SystemClock};
 pub use link::{HostLink, Link};
-pub use run::{Config, Handle, Looper, spawn};
+pub use run::{Config, Handle, Looper, ScreenReader, Speech, Spoken, plain_speech, spawn};
 pub use settings::{Settings, SettingsFile};
 pub use system::{BoxState, Event, Key, System};
 

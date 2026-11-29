@@ -8,10 +8,14 @@ import type { SuggestCounts, SuggestPlan, SuggestRequest, SuggestResponse } from
 import { BoxAdapter, bindBox, isOn, keepBoxClass } from '../web/box.js';
 import { LAYER_STYLE, MIRROR_STYLE, followBox, followChip, isTouch, placeChip, placeMirror, segments, typedLetters, type TextBox } from '../web/dom.js';
 import { chipsOf, diffLetters, moveSpot, type FixView, type Gate, type Grey, type Place, type Spot, type View } from '../web/logic.js';
+import { Announcer, spokenOf } from '../web/announce.js';
 import { Suggester, type Adapter } from '../web/suggester.js';
 import { CLOSE_ICON, DEFAULT_CLASSES, DEFAULT_LABELS, type Attributes, type Classes, type Labels } from '../web/ui.js';
 
 export { newClientId, typedLetters } from '../web/dom.js';
+// For a box that is not a textarea (`makeSuggester`): `new Announcer(document, { labels })`, then `announcer.show(spokenOf(view, before))` whenever the view
+// changes, `announcer.listen(box)` for composing, and `announcer.destroy()` when the box goes.
+export { ANNOUNCE_MS, Announcer, spokenOf, type AnnouncerOptions, type Spoken } from '../web/announce.js';
 export { BOX_CLASS, DEFAULT_CLASSES, DEFAULT_LABELS, type Attributes, type Classes, type Labels } from '../web/ui.js';
 export { insertInto, replaceIn } from '../web/dom.js';
 
@@ -133,7 +137,7 @@ export function Layer({ anchor, within, children, ...l }: LayerProps) {
   const { c } = look(l);
   return createPortal(
     // Never takes the focus: a press on it must leave the caret where it is in the box.
-    <div ref={ref} data-grayling-chip="" {...l.attributes?.chip} className={c.layer} style={LAYER_STYLE} onPointerDown={keepFocus} onMouseDown={keepFocus}>
+    <div ref={ref} data-grayling-chip="" aria-hidden="true" {...l.attributes?.chip} className={c.layer} style={LAYER_STYLE} onPointerDown={keepFocus} onMouseDown={keepFocus}>
       <div className={c.chip}>{children}</div>
     </div>,
     document.body,
@@ -206,6 +210,11 @@ export interface CreateSuggestOptions extends Look {
   keep?: (word: string) => void;
   /** This page's client id: a new request cancels the client's one before (see `newClientId`). */
   client: string;
+  /**
+   * Tell a screen reader about a suggestion that has stood for 1.2 s, in a polite live region that cannot be seen (default true; the words are
+   * `labels.suggestion` and `labels.correction`). `useTextareaSuggest` does it for its box; a `makeSuggester` box can use `Announcer`.
+   */
+  announce?: boolean;
   /** How long the caret rests before its word is checked (ms). */
   rest?: number;
 }
@@ -253,6 +262,21 @@ export function createSuggest(o: CreateSuggestOptions) {
     }
     const { ad, ctl } = made.current;
 
+    // What a screen reader is told (a polite live region, one for the page).
+    const ann = useRef<Announcer | null>(null);
+    useEffect(() => {
+      if (o.announce === false) return;
+      const a = new Announcer(document, { labels: o.labels });
+      ann.current = a;
+      return () => {
+        a.destroy();
+        ann.current = null;
+      };
+    }, []);
+    useEffect(() => {
+      ann.current?.show(view && spokenOf(view.v, view.before));
+    }, [view]);
+
     // The class the box carries while suggestions are on in it. A render that sets the box's className drops it: put back after
     // every render, and by the observer in between.
     const cls = useRef<{ el: Element; k: ReturnType<typeof keepBoxClass> } | null>(null);
@@ -279,7 +303,9 @@ export function createSuggest(o: CreateSuggestOptions) {
       unbind.current?.();
       bound.current = el;
       if (!el) return;
-      unbind.current = bindBox(el, ctl, ad, o.warm);
+      const stop = bindBox(el, ctl, ad, o.warm);
+      const unlisten = ann.current?.listen(el);
+      unbind.current = () => (stop(), unlisten?.());
     });
     useEffect(
       () => () => {

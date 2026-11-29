@@ -72,6 +72,14 @@ pub struct UpdateOut {
     pub progress: Option<f64>,
 }
 
+/// docs/desktop-ui.md, `screen_reader`: whether a screen reader runs, and whether the app is quiet for that reason (it runs and the setting
+/// `with_screen_reader` is off).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct ScreenReaderOut {
+    pub running: bool,
+    pub quiet: bool,
+}
+
 /// docs/desktop-ui.md, `AppState`, and `update_by` (how this copy is brought up to date: `app`, `store`, `package`, or `none` for a build
 /// that has no signing key for it).
 #[derive(Debug, Clone, Serialize)]
@@ -88,6 +96,9 @@ pub struct AppState {
     pub update: Option<UpdateOut>,
     pub autostart: bool,
     pub update_by: &'static str,
+    pub screen_reader: ScreenReaderOut,
+    /// Whether macOS shows grey words of its own (`Some(true)`), or not (`Some(false)`); `None`: this system has none to turn off.
+    pub system_predictions: Option<bool>,
 }
 
 pub fn platform() -> &'static str {
@@ -130,6 +141,9 @@ pub struct Core {
     /// This run has set the host's language model off for the smaller download (so that the full one can turn it on again).
     pub chose_small: AtomicBool,
     pub quitting: AtomicBool,
+    /// Linux: whether the accessibility bus said that a screen reader runs when `grayling-ibus status` was last asked (input.rs). On macOS
+    /// and Windows the loop says it.
+    pub screen_reader_linux: AtomicBool,
     /// The program in front of the one asked about (the tray's "Leave out …"): macOS and Windows.
     pub front: Mutex<Option<crate::programs::Program>>,
     app: OnceLock<AppHandle<Wry>>,
@@ -166,6 +180,7 @@ impl Core {
             autostart: AtomicBool::new(false),
             chose_small: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
+            screen_reader_linux: AtomicBool::new(false),
             front: Mutex::new(None),
             app: OnceLock::new(),
             wake: (Mutex::new(false), Condvar::new()),
@@ -371,6 +386,8 @@ impl Core {
             update: self.update.out(),
             autostart: self.autostart.load(Ordering::SeqCst),
             update_by: self.update_by(),
+            screen_reader: self.screen_reader(&s),
+            system_predictions: crate::predictions::state(),
         }
     }
 
@@ -386,6 +403,17 @@ impl Core {
                 }
             }
         }
+    }
+
+    /// Whether a screen reader runs: the loop knows (macOS, Windows), or `grayling-ibus` said (Linux).
+    pub fn screen_reader_running(&self) -> bool {
+        if cfg!(target_os = "linux") { self.screen_reader_linux.load(Ordering::SeqCst) } else { self.engine.screen_reader().running }
+    }
+
+    /// What the pages and the tray are told about a screen reader.
+    pub fn screen_reader(&self, settings: &grayling_app::Settings) -> ScreenReaderOut {
+        let running = self.screen_reader_running();
+        ScreenReaderOut { running, quiet: running && !settings.with_screen_reader }
     }
 
     pub fn is_paused(&self) -> bool {

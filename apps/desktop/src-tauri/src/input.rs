@@ -72,13 +72,20 @@ pub fn view_of(j: &Value, lang: &str) -> InputOut {
 /// Looks again. True when it changed.
 pub fn refresh(core: &Core) -> bool {
     let lang = core.lang();
+    let mut screen_reader = None;
     let next = match find_ibus().and_then(|p| run(&p, &["status", "--json"], Duration::from_secs(8))) {
         Some((_, out)) => match serde_json::from_str::<Value>(out.trim()) {
-            Ok(j) => view_of(&j, &lang),
+            Ok(j) => {
+                screen_reader = Some(j.get("screen_reader").and_then(Value::as_bool).unwrap_or(false));
+                view_of(&j, &lang)
+            }
             Err(_) => return false,
         },
         None => InputOut { needed: true, installed: false, active: false, detail: None },
     };
+    if let Some(r) = screen_reader {
+        core.screen_reader_linux.store(r, std::sync::atomic::Ordering::SeqCst);
+    }
     let mut cur = core.input.lock().unwrap_or_else(|e| e.into_inner());
     let changed = cur.installed != next.installed || cur.active != next.active || cur.detail != next.detail;
     *cur = next;

@@ -353,6 +353,61 @@ function Build-Exe([string]$name, [string]$src, [string[]]$refs) {
     } catch { Say "building $name failed: $($_.Exception.Message)"; return $null }
 }
 
+# A screen reader runs (docs/accessibility.md): Windows is told so the way NVDA and JAWS tell it, SystemParametersInfo(SPI_SETSCREENREADER).
+# Nothing shows and Tab stays Tab; with "Suggest while a screen reader is on" in desktop.json the grey text shows again, and the suggestion is
+# announced (a UI Automation notification: that it was raised is checked, not that anyone heard it, which a runner cannot).
+if (-not ('ScreenReaderSign' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class ScreenReaderSign {
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SystemParametersInfo(uint action, uint param, ref int value, uint flags);
+    public static bool Set(bool on) { int v = 0; return SystemParametersInfo(0x0047, on ? 1u : 0u, ref v, 3u); }
+    public static bool Get() { int v = 0; SystemParametersInfo(0x0046, 0, ref v, 0u); return v != 0; }
+}
+'@
+}
+function Test-ScreenReader($c) {
+    $name = $c.Name
+    $set = [ScreenReaderSign]::Set($true)
+    Check "${name}: SPI_SETSCREENREADER was accepted" ($set -and [ScreenReaderSign]::Get()) 'Windows did not take the sign (SPI_GETSCREENREADER stays false)'
+    try {
+        # Focus asks for the sign (and within 2 s it is asked anyway).
+        [void](Focus-Program $c.Win $c.Exe 0.5 0.5)
+        Start-Sleep -Milliseconds 2500
+        Clear-Box $c
+        $m = Mark
+        Send-Text 'Please let me know if you have any ques'
+        Start-Sleep -Milliseconds 2500
+        $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+        Check "${name}: a screen reader runs: nothing shows" ($shown.Count -eq 0) 'something showed'
+        $armedNow = @(Events-Since $m { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
+        Check "${name}: and no key is held" ($armedNow.Count -eq 0) 'keys were armed'
+        $reads = @(Events-Since $m { param($e) $e.ev -eq 'read' })
+        Check "${name}: and the box is not read" ($reads.Count -eq 0) ("" + $reads.Count + ' reads')
+        Send-Keys '{TAB}'
+        $t = Read-Box $c { param($x) $x.Contains("`t") }
+        Check "${name}: and Tab stays Tab" ($t -ne $null -and $t.Contains("`t")) ("text: '" + $t + "'")
+        # The person allows it.
+        Set-Content -Path (Join-Path $data 'desktop.json') -Value '{"with_screen_reader": true}' -Encoding ASCII
+        Start-Sleep -Milliseconds 2500
+        Clear-Box $c
+        $m = Mark
+        Send-Text 'Please let me know if you have any ques'
+        $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 15
+        Check "${name}: a screen reader runs and the setting is on: the grey text shows" ($e -ne $null) 'no grey text'
+        $a = Wait-Ev { param($e) $e.ev -eq 'announce' } $m 5
+        Check "${name}: and the suggestion was announced (UiaRaiseNotificationEvent)" ($a -ne $null) 'no announcement'
+        $f = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -match 'announce failed' })
+        Check "${name}: and the notification did not fail" ($f.Count -eq 0) ($f | ForEach-Object { $_.msg })
+        Send-Keys '{ESC}'
+    } finally {
+        Remove-Item -Path (Join-Path $data 'desktop.json') -ErrorAction SilentlyContinue
+        [void][ScreenReaderSign]::Set($false)
+        Start-Sleep -Milliseconds 2500
+    }
+}
+
 # ---- start -------------------------------------------------------------------------------------
 
 $script:Latency = New-Object System.Collections.ArrayList
@@ -415,6 +470,7 @@ try {
             [void](Test-Completion $c $true)
             Test-Typo $c $true
             Test-TabPasses $c
+            Test-ScreenReader $c
             Test-Theme $c 0
             Test-Theme $c 1
         }

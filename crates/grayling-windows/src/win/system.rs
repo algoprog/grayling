@@ -315,6 +315,16 @@ impl System for WinSystem {
 
     fn ask_permission(&mut self) {}
 
+    fn screen_reader(&self) -> bool {
+        crate::win::a11y::screen_reader()
+    }
+
+    fn announce(&mut self, text: &str) {
+        if let Some(o) = &self.overlay {
+            o.announce(text);
+        }
+    }
+
     fn stop(&mut self) {
         if let Some(o) = &self.overlay {
             o.show(Frame::default());

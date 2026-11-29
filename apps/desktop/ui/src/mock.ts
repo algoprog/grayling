@@ -17,6 +17,7 @@ export const SCENARIOS = [
   'bag', // 1,240 sentences in the bag
   'update', // an update waiting
   'problem', // a hotkey another program holds
+  'screen-reader', // a screen reader runs, and the setting is off: quiet
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
@@ -39,6 +40,7 @@ const defaults = (): DesktopSettings => ({
   mid_text: true,
   fix_typos: true,
   learn: true,
+  with_screen_reader: false,
   accept: 'tab',
   left_out: [],
   let_in: [],
@@ -93,6 +95,9 @@ export function scenarioState(name: string, platformParam?: string | null): { st
     update: null,
     autostart: true,
     update_by: 'app',
+    screen_reader: { running: false, quiet: false },
+    // macOS (14 and later) shows grey words of its own unless they were turned off; elsewhere there are none to turn off.
+    system_predictions: platform === 'macos' ? true : null,
   };
   switch (name) {
     case 'first-mac':
@@ -148,6 +153,9 @@ export function scenarioState(name: string, platformParam?: string | null): { st
       break;
     case 'problem':
       state.problems = [{ kind: 'hotkey', name: 'Tab', text: 'Another program is using the Tab key, so Grayling cannot take suggestions with it. Close that program, or choose another key in Settings.' }];
+      break;
+    case 'screen-reader':
+      state.screen_reader = { running: true, quiet: true };
       break;
     default:
       break;
@@ -209,15 +217,18 @@ const PROGRAMS: Record<Platform, Program[]> = {
     { id: 'com.tinyspeck.slackmacgap', name: 'Slack', state: 'on', running: true },
     { id: 'com.apple.Terminal', name: 'Terminal', state: 'off', why: 'terminal', running: true },
     { id: 'com.microsoft.VSCode', name: 'Visual Studio Code', state: 'off', why: 'editor', running: true },
+    { id: 'com.microsoft.edgemac', name: 'Microsoft Edge', state: 'off', why: 'own_suggestions', running: true },
+    { id: 'com.microsoft.Excel', name: 'Microsoft Excel', state: 'off', why: 'spreadsheet', running: false },
     { id: 'com.agilebits.onepassword7', name: '1Password', state: 'never', why: 'passwords', running: true },
     { id: 'com.hydor.app', name: 'Hydor', state: 'never', why: 'claimed', running: false },
     { id: 'com.apple.TextEdit', name: 'TextEdit', state: 'on', running: false },
   ],
   windows: [
     { id: 'notepad', name: 'Notepad', state: 'on', running: true },
-    { id: 'msedge', name: 'Microsoft Edge', state: 'on', running: true },
-    { id: 'WINWORD', name: 'Microsoft Word', state: 'on', running: true },
-    { id: 'OUTLOOK', name: 'Outlook', state: 'on', running: false },
+    { id: 'msedge', name: 'Microsoft Edge', state: 'off', why: 'own_suggestions', running: true },
+    { id: 'WINWORD', name: 'Microsoft Word', state: 'off', why: 'own_suggestions', running: true },
+    { id: 'OUTLOOK', name: 'Outlook', state: 'off', why: 'own_suggestions', running: false },
+    { id: 'EXCEL', name: 'Microsoft Excel', state: 'off', why: 'spreadsheet', running: false },
     { id: 'WindowsTerminal', name: 'Windows Terminal', state: 'off', why: 'terminal', running: true },
     { id: 'Code', name: 'Visual Studio Code', state: 'off', why: 'editor', running: false },
     { id: 'mstsc', name: 'Remote Desktop Connection', state: 'off', why: 'remote', running: false },
@@ -227,6 +238,8 @@ const PROGRAMS: Record<Platform, Program[]> = {
     { id: 'firefox', name: 'Firefox', state: 'on', running: true },
     { id: 'org.gnome.TextEditor', name: 'Text Editor', state: 'on', running: true },
     { id: 'thunderbird', name: 'Thunderbird', state: 'on', running: false },
+    { id: 'microsoft-edge', name: 'Microsoft Edge', state: 'off', why: 'own_suggestions', running: false },
+    { id: 'gnumeric', name: 'Gnumeric', state: 'off', why: 'spreadsheet', running: false },
     { id: 'gnome-terminal', name: 'Terminal', state: 'off', why: 'terminal', running: true },
     { id: 'code', name: 'Visual Studio Code', state: 'off', why: 'editor', running: true },
     { id: 'virt-manager', name: 'Virtual Machine Manager', state: 'off', why: 'vm', running: false },
@@ -421,7 +434,12 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
 
   const handlers: Record<string, (a: Record<string, any>) => unknown> = {
     app_state: () => reply(),
-    set_settings: ({ patch }) => (Object.assign(state.settings, patch), reply()),
+    set_settings: ({ patch }) => {
+      Object.assign(state.settings, patch);
+      // Quiet: a screen reader runs and the person has not asked for suggestions then.
+      state.screen_reader.quiet = state.screen_reader.running && !state.settings.with_screen_reader;
+      return reply();
+    },
     set_host_settings: ({ patch }) => {
       if (!state.host.connected) throw new Error('The engine is not running.');
       Object.assign((state.host.settings ??= hostDefaults()), patch);
@@ -480,6 +498,10 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
     forget_kept: () => ((hs().kept = 0), reply()),
     reset_counts: () => ((hs().usage = { today: {}, total: {} }), reply()),
     set_autostart: ({ on }) => ((state.autostart = !!on), (state.settings.autostart = !!on), reply()),
+    set_system_predictions: ({ on }) => {
+      if (state.system_predictions !== null) state.system_predictions = !!on;
+      return reply();
+    },
     programs: () => structuredClone(programsOf(state, extra)),
     pick_program: () => {
       const p = { id: 'org.example.Writer', name: 'Writer', state: 'on' as const, running: false };

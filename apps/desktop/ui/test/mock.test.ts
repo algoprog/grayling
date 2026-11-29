@@ -31,6 +31,9 @@ describe('the mock of the contract', () => {
     expect(scenarioState('no-llm').state.host.status?.llm?.state).toBe('memory');
     expect(scenarioState('paused').state.settings.paused_until).toBeGreaterThan(Date.now());
     expect(scenarioState('failed').state.host.status?.state).toBe('failed');
+    expect(scenarioState('screen-reader').state.screen_reader).toEqual({ running: true, quiet: true });
+    expect(scenarioState('ready').state.screen_reader).toEqual({ running: false, quiet: false });
+    expect(scenarioState('ready').state.settings.with_screen_reader).toBe(false);
   });
   it('answers every command of docs/desktop-ui.md', async () => {
     const b = mockBackend('ready', '');
@@ -38,6 +41,11 @@ describe('the mock of the contract', () => {
     expect(state.version).toBe('0.1.0');
     expect((await ask(b, 'set_settings', { patch: { precision: 0.4 } })).settings.precision).toBe(0.4);
     expect((await ask(b, 'set_host_settings', { patch: { llm: 'off' } })).host.settings.llm).toBe('off');
+    // A screen reader is quiet exactly while it runs and `with_screen_reader` is off.
+    const sr = mockBackend('screen-reader', '');
+    expect((await ask(sr, 'app_state')).screen_reader).toEqual({ running: true, quiet: true });
+    expect((await ask(sr, 'set_settings', { patch: { with_screen_reader: true } })).screen_reader).toEqual({ running: true, quiet: false });
+    expect((await ask(sr, 'set_settings', { patch: { with_screen_reader: false } })).screen_reader).toEqual({ running: true, quiet: true });
     expect((await ask(b, 'pause', { minutes: -1 })).settings.paused_until).toBe(9_007_199_254_740_991);
     const tomorrow = (await ask(b, 'pause', { minutes: -2 })).settings.paused_until;
     expect(tomorrow).toBeGreaterThan(Date.now());
@@ -49,6 +57,16 @@ describe('the mock of the contract', () => {
       expect(s.settings).toBeDefined();
     }
     expect((await ask(b, 'set_autostart', { on: false })).autostart).toBe(false);
+    // macOS' own grey words: on until turned off; where there are none (null) nothing changes.
+    expect(scenarioState('ready', 'macos').state.system_predictions).toBe(true);
+    expect(scenarioState('first-mac').state.system_predictions).toBe(true);
+    expect(scenarioState('ready', 'windows').state.system_predictions).toBeNull();
+    expect(scenarioState('first-linux').state.system_predictions).toBeNull();
+    const mac = mockBackend('ready', '');
+    expect((await ask(mac, 'set_system_predictions', { on: false })).system_predictions).toBe(false);
+    expect((await ask(mac, 'set_system_predictions', { on: true })).system_predictions).toBe(true);
+    const win = mockBackend('ready', '?platform=windows');
+    expect((await ask(win, 'set_system_predictions', { on: false })).system_predictions).toBeNull();
     expect((await ask(b, 'learn', { action: 'pause' })).host.status.training.state).toBe('paused');
     expect((await ask(b, 'learn', { action: 'stop' })).host.status.training.state).toBe('idle');
     expect((await ask(b, 'learn', { action: 'forget' })).host.status.model.kind).toBe('base');

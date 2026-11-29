@@ -36,6 +36,8 @@ for (const theme of themes) {
   // The scenarios on the page that shows them.
   add(`settings-general-setting-up-${theme}`, { window: 'settings', scenario: 'setting-up', theme });
   add(`settings-general-paused-${theme}`, { window: 'settings', scenario: 'paused', theme });
+  add(`settings-general-screen-reader-${theme}`, { window: 'settings', scenario: 'screen-reader', theme });
+  add(`settings-suggestions-screen-reader-${theme}`, { window: 'settings', scenario: 'screen-reader', page: 'suggestions', theme }, [async (page) => page.locator('[data-target="screen-reader"]').scrollIntoViewIfNeeded()]);
   add(`settings-general-learning-${theme}`, { window: 'settings', scenario: 'learning', theme });
   add(`settings-learning-learning-${theme}`, { window: 'settings', scenario: 'learning', page: 'learning', theme });
   add(`settings-general-failed-${theme}`, { window: 'settings', scenario: 'failed', theme });
@@ -54,7 +56,10 @@ for (const theme of themes) {
   add(`welcome-1-hello-${theme}`, { window: 'welcome', scenario: 'first-mac', theme });
   add(`welcome-2-words-${theme}`, { window: 'welcome', scenario: 'first-mac', theme }, [next]);
   add(`welcome-3-allow-mac-${theme}`, { window: 'welcome', scenario: 'first-mac', theme }, [times(2, next)]);
-  add(`welcome-3-allow-mac-given-${theme}`, { window: 'welcome', scenario: 'first-mac', theme }, [times(2, next), press('Allow…'), (p) => p.waitForSelector('.allow-state .ok')]);
+  add(`welcome-3-allow-mac-given-${theme}`, { window: 'welcome', scenario: 'first-mac', theme }, [times(2, next), press('Allow…'), (p) => p.waitForSelector('.allow-state .ok'), settle]);
+  add(`welcome-3-allow-mac-predictions-off-${theme}`, { window: 'welcome', scenario: 'first-mac', theme }, [times(2, next), press('Allow…'), press('Turn macOS’s off'), settle]);
+  add(`settings-general-mac-predictions-${theme}`, { window: 'settings', scenario: 'ready', platform: 'macos', theme });
+  add(`settings-programs-own-suggestions-${theme}`, { window: 'settings', scenario: 'ready', platform: 'macos', page: 'programs', theme });
   add(`welcome-3-allow-linux-${theme}`, { window: 'welcome', scenario: 'first-linux', theme }, [times(2, next)]);
   add(`welcome-4-ready-windows-${theme}`, { window: 'welcome', scenario: 'first-windows', theme }, [times(2, next)]);
   add(`welcome-4-setting-up-${theme}`, { window: 'welcome', scenario: 'first-windows', status: 'setting-up', theme }, [times(2, next)]);

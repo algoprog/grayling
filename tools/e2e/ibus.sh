@@ -259,6 +259,45 @@ if [ "$inner" = yes ]; then
   wait_for 6 pre_is "row at" || true
   check "a fresh box gets suggestions again" "row at" "$(box_pre)"
 
+  # 9. A screen reader runs (the accessibility bus says so, as Orca does): nothing shows and Tab stays Tab (docs/accessibility.md). The bus is a
+  # fake one, a small program that owns org.a11y.Bus on this session bus and flips ScreenReaderEnabled when told. With "Suggest while a screen
+  # reader is on" set, the grey text shows as before.
+  mkdir -p "$work/a11y"
+  "$py" "$here/a11y_bus.py" "$work/a11y" >"$work/a11y-bus.log" 2>&1 &
+  a11ypid=$!
+  if wait_for 10 test -f "$work/a11y/ready"; then
+    printf 1 >"$work/a11y/set"
+    sleep 1.2
+    start_box
+    type_slowly "Hello ques"
+    sleep 1.2
+    check "a screen reader runs: no grey text" "" "$(box_pre)"
+    check "and what was typed is in the box" "Hello ques" "$(box_text)"
+    start_box --textview
+    type_slowly "Hello ques"
+    sleep 0.8
+    xdotool key Tab
+    wait_for 4 text_is "$(printf 'Hello ques\t')" || true
+    check "a screen reader runs: Tab stays Tab" "$(printf 'Hello ques\t')" "$(box_text)"
+    # The person allows suggestions with a screen reader (the settings file is looked at every second).
+    printf '{"with_screen_reader": true}' >"$work/grayling/desktop.json"
+    sleep 1.8
+    start_box
+    type_slowly "Hello ques"
+    if wait_for 6 pre_is "tions about"; then say "PASS  a screen reader runs and the setting is on: the grey text shows"; else say "FAIL  no grey text with the setting on: [$(box_pre)]"; fails=$((fails + 1)); fi
+    # And the screen reader goes: as before, the setting off again.
+    rm -f "$work/grayling/desktop.json"
+    printf 0 >"$work/a11y/set"
+    sleep 1.8
+    start_box
+    type_slowly "Hello ques"
+    if wait_for 6 pre_is "tions about"; then say "PASS  the screen reader is gone: the grey text shows"; else say "FAIL  no grey text after the screen reader went: [$(box_pre)]"; fails=$((fails + 1)); fi
+  else
+    say "FAIL  the fake accessibility bus did not start: $(tail -3 "$work/a11y-bus.log")"
+    fails=$((fails + 1))
+  fi
+  kill -9 "$a11ypid" 2>/dev/null || true
+
   [ -z "$boxpid" ] || kill -9 "$boxpid" 2>/dev/null || true
   kill -9 "$daemon" 2>/dev/null || true
   cp "$work/ibus-daemon.log" "$out/ibus-daemon.log" 2>/dev/null || true

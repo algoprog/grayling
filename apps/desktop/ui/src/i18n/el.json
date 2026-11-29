@@ -335,5 +335,22 @@
  "Once a day, on github.com.": "Μία φορά την ημέρα, στο github.com.",
  "A line being typed: grey letters show after the cursor, and Tab takes them, one word at a time.": "Μια γραμμή που πληκτρολογείται: γκρι γράμματα εμφανίζονται μετά τον δρομέα και το Tab τα παίρνει, μία λέξη τη φορά.",
  "It is your input method: keys pass straight through, and none is kept.": "Είναι η μέθοδος εισαγωγής σας: τα πλήκτρα περνούν απευθείας και κανένα δεν διατηρείται.",
- "Grayling could not draw this window.": "Το Grayling δεν μπόρεσε να σχεδιάσει αυτό το παράθυρο."
+ "Grayling could not draw this window.": "Το Grayling δεν μπόρεσε να σχεδιάσει αυτό το παράθυρο.",
+ "Screen reader": "Πρόγραμμα ανάγνωσης οθόνης",
+ "Suggest while a screen reader is on": "Προτάσεις όσο είναι ενεργό ένα πρόγραμμα ανάγνωσης οθόνης",
+ "Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.": "Κάθε λέξη εκφωνείται μία φορά, μετά από όσα λέει το πρόγραμμα ανάγνωσης οθόνης. Όταν είναι απενεργοποιημένο, το Grayling μένει σιωπηλό και όλα τα πλήκτρα είναι δικά σας.",
+ "Quiet while a screen reader is on": "Σιωπηλό όσο είναι ενεργό ένα πρόγραμμα ανάγνωσης οθόνης",
+ "Nothing is shown and nothing is read, and every key goes to your program.": "Δεν εμφανίζεται και δεν διαβάζεται τίποτα, και όλα τα πλήκτρα πηγαίνουν στο πρόγραμμά σας.",
+ "Open the switch": "Άνοιγμα του διακόπτη",
+ "Has grey words of its own": "Έχει δικές του γκρίζες λέξεις",
+ "Tab moves to the next cell in spreadsheets": "Στα υπολογιστικά φύλλα, το Tab μεταβαίνει στο επόμενο κελί",
+ "Turn them off there before you let Grayling in.": "Απενεργοποιήστε τις εκεί πριν αφήσετε το Grayling να μπει.",
+ "In Edge: Settings → Languages → Use text prediction.": "Στο Edge: Ρυθμίσεις → Γλώσσες → Χρήση πρόβλεψης κειμένου.",
+ "macOS shows grey words of its own. Two sets get in each other’s way.": "Το macOS εμφανίζει δικές του γκρίζες λέξεις. Δύο σύνολα μαζί εμποδίζουν το ένα το άλλο.",
+ "Turn macOS’s off": "Απενεργοποίηση αυτών του macOS",
+ "Keep both": "Να μείνουν και τα δύο",
+ "Off. Programs that are open follow when you start them again.": "Απενεργοποιήθηκαν. Τα προγράμματα που είναι ανοιχτά θα το ακολουθήσουν όταν τα ξεκινήσετε ξανά.",
+ "macOS’s own grey words": "Γκρίζες λέξεις του ίδιου του macOS",
+ "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "Δύο σύνολα γκρίζων λέξεων εμποδίζουν το ένα το άλλο. Στις Ρυθμίσεις συστήματος → Πληκτρολόγιο → Εισαγωγή κειμένου → Επεξεργασία: «Εμφάνιση εμβόλιμου προβλεπτικού κειμένου».",
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Προγράμματα και ιστοσελίδες με δικές τους γκρίζες λέξεις, όπως το Edge, το Word, το Outlook και τα Έγγραφα Google, και υπολογιστικά φύλλα, όπου το Tab μεταβαίνει στο επόμενο κελί."
 }

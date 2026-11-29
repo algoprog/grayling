@@ -6,7 +6,7 @@ use crate::bag::{Bag, SharedBag};
 use crate::clock::{Clock, Millis};
 use crate::keys::MemoryKeyStore;
 use crate::link::{AskOptions, ClaimedApp, Link, LinkEvent, LinkSink, NoAnswer, Reply, TextsReply};
-use crate::run::{Config, Input, Looper};
+use crate::run::{Config, Input, Looper, plain_speech};
 use crate::settings::SettingsFile;
 use crate::system::{App, BoxState, Event, Key, Rect, Shown, System};
 use grayling_typing::types::{Answer, Counts, Judged, Request, State};
@@ -68,6 +68,8 @@ pub struct FakeInner {
     pub x_shift: f64,
     /// The program does not say where the caret is.
     pub caret_unreadable: bool,
+    /// The system draws a chip at the box when the caret cannot be read (`System::draws_without_caret`).
+    pub anchors_at_box: bool,
     pub secure: bool,
     pub editable: bool,
     pub composing: bool,
@@ -90,6 +92,10 @@ pub struct FakeInner {
     pub asked_permission: u32,
     pub stopped: bool,
     pub replace_fails: bool,
+    /// A screen reader runs (what `System::screen_reader` says), how often it was asked, and what it was told to say.
+    pub screen_reader: bool,
+    pub screen_reader_asks: u64,
+    pub announced: Vec<String>,
 }
 
 /// A system with one text box. Clones are the same system: the loop owns one, the test another.
@@ -117,6 +123,7 @@ impl FakeSystem {
             has_box: true,
             x_shift: 0.0,
             caret_unreadable: false,
+            anchors_at_box: false,
             secure: false,
             editable: true,
             composing: false,
@@ -137,6 +144,9 @@ impl FakeSystem {
             asked_permission: 0,
             stopped: false,
             replace_fails: false,
+            screen_reader: false,
+            screen_reader_asks: 0,
+            announced: Vec::new(),
         })))
     }
 
@@ -242,6 +252,10 @@ impl FakeSystem {
     }
 
     /// The program stops saying where the caret is (or says again).
+    pub fn set_anchors_at_box(&self, v: bool) {
+        self.with(|s| s.anchors_at_box = v);
+    }
+
     pub fn set_caret_unreadable(&self, v: bool) {
         self.with(|s| s.caret_unreadable = v);
     }
@@ -259,6 +273,16 @@ impl FakeSystem {
 
     pub fn sleep(&self) {
         self.send(Event::Sleep);
+    }
+
+    /// A screen reader starts or ends. The loop finds out at the next `Focus` or within 2 s.
+    pub fn set_screen_reader(&self, v: bool) {
+        self.with(|s| s.screen_reader = v);
+    }
+
+    /// The focus event of a window that was already in front: the same box, nothing changed (the loop asks for a screen reader then).
+    pub fn refocus(&self) {
+        self.send(Event::Focus);
     }
 
     pub fn set_permission(&self, p: bool) {
@@ -371,6 +395,16 @@ impl FakeSystem {
     pub fn stopped(&self) -> bool {
         self.with(|s| s.stopped)
     }
+
+    /// What the screen reader was told to say, in order.
+    pub fn announced(&self) -> Vec<String> {
+        self.with(|s| s.announced.clone())
+    }
+
+    /// How often the system was asked whether a screen reader runs.
+    pub fn screen_reader_asks(&self) -> u64 {
+        self.with(|s| s.screen_reader_asks)
+    }
 }
 
 impl System for FakeSystem {
@@ -410,6 +444,10 @@ impl System for FakeSystem {
 
     fn read_limit(&self) -> Duration {
         Duration::from_millis(250)
+    }
+
+    fn draws_without_caret(&self) -> bool {
+        self.with(|s| s.anchors_at_box)
     }
 
     fn insert(&mut self, text: &str) -> bool {
@@ -476,6 +514,17 @@ impl System for FakeSystem {
 
     fn stop(&mut self) {
         self.with(|s| s.stopped = true);
+    }
+
+    fn screen_reader(&self) -> bool {
+        self.with(|s| {
+            s.screen_reader_asks += 1;
+            s.screen_reader
+        })
+    }
+
+    fn announce(&mut self, text: &str) {
+        self.with(|s| s.announced.push(text.to_string()));
     }
 }
 
@@ -716,6 +765,7 @@ impl Rig {
             clock: clock.clone(),
             settings,
             bag: bag.clone(),
+            speech: plain_speech(),
         });
         let (etx, events) = mpsc::channel();
         let (ltx, links) = mpsc::channel();

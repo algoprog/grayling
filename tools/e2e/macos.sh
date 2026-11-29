@@ -29,132 +29,7 @@ FAILED=0
 CHECKS=0
 HPID=""
 
-say() { printf '%s\n' "$*"; }
-ok() { CHECKS=$((CHECKS + 1)); say "ok: $1"; }
-fail() {
-  CHECKS=$((CHECKS + 1))
-  FAILED=$((FAILED + 1))
-  say "failed: $1"
-  [ -n "${2:-}" ] && say "        $2"
-  screencapture -x "$OUT/pics/failed-$FAILED.png" 2>/dev/null
-  explain
-}
-
-# What the harness last said, to make a failure explain itself (technical facts; texts only of these test documents).
-explain() {
-  say "        -- the harness's last words --"
-  for k in focus activate observe observer enable hotkey_refused armed permission worker_replaced replace_select; do
-    jq -c "select(.kind==\"$k\")" "$LOG" 2>/dev/null | tail -n 2 | sed 's/^/        /'
-  done
-  jq -c 'select(.kind=="read" or .kind=="tap_read")' "$LOG" 2>/dev/null | tail -n 2 | sed 's/^/        /'
-  jq -c 'select(.kind=="tap_show")' "$LOG" 2>/dev/null | tail -n 3 | sed 's/^/        /'
-  jq -c 'select(.kind=="insert" or .kind=="replace" or .kind=="pass" or .kind=="hotkey")' "$LOG" 2>/dev/null | tail -n 4 | sed 's/^/        /'
-  [ -s "$ERR" ] && { say "        -- harness stderr --"; tail -n 8 "$ERR" | sed 's/^/        /'; }
-  say "        --"
-}
-
-with_timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-osa() { with_timeout 20 osascript "$@" 2>&1; }
-
-mark() { wc -l <"$LOG" | tr -d ' '; }
-since() { tail -n +$(($1 + 1)) "$LOG"; }
-
-# wait_for MARK JQ-FILTER SECONDS: a line after MARK for which the filter holds.
-wait_for() {
-  local m="$1" f="$2" t="${3:-6}" i=0
-  while [ "$i" -lt $((t * 4)) ]; do
-    if since "$m" | jq -c "select($f)" 2>/dev/null | head -n 1 | grep -q .; then return 0; fi
-    sleep 0.25
-    i=$((i + 1))
-  done
-  return 1
-}
-
-count_since() { since "$1" | jq -c "select($2)" 2>/dev/null | wc -l | tr -d ' '; }
-
-type_text() {
-  osa -e 'on run argv' -e 'tell application "System Events" to keystroke (item 1 of argv)' -e 'end run' -- "$1" >/dev/null
-}
-press() { # key code
-  osa -e "tell application \"System Events\" to key code $1" >/dev/null
-}
-
-# A system dialog of another process (an Automation prompt, "… wants to control TextEdit") takes the focus and keeps it: click "Allow" on any
-# window with the subrole AXSystemDialog. Run once now and every few seconds in the background for the whole test.
-dismiss_dialogs() {
-  with_timeout 25 osascript -e 'tell application "System Events"' \
-    -e 'set out to ""' \
-    -e 'repeat with p in (every process)' \
-    -e 'try' \
-    -e 'if subrole of window 1 of p is "AXSystemDialog" then' \
-    -e 'set b to ""' \
-    -e 'try' \
-    -e 'click button "Allow" of window 1 of p' \
-    -e 'set b to "Allow"' \
-    -e 'on error' \
-    -e 'try' \
-    -e 'click button "OK" of window 1 of p' \
-    -e 'set b to "OK"' \
-    -e 'end try' \
-    -e 'end try' \
-    -e 'set out to out & (name of p) & ":" & b & ";"' \
-    -e 'end if' \
-    -e 'end try' \
-    -e 'end repeat' \
-    -e 'return out' \
-    -e 'end tell' 2>&1
-}
-DISMISSER=""
-start_dismisser() {
-  (
-    while true; do
-      r="$(dismiss_dialogs)"
-      [ -n "$r" ] && echo "$(date +%T) $r" >>"$OUT/dialogs.log"
-      sleep 2
-    done
-  ) >/dev/null 2>&1 &
-  DISMISSER=$!
-}
-
-# zoom NAME: a crop of the last picture round the grey text (4 times larger), from the last grey_frame the harness drew.
-zoom() {
-  local f x y w h sc
-  f="$(jq -c 'select(.kind=="grey_frame" or .kind=="chip_frame")' "$LOG" | tail -n 1)"
-  [ -z "$f" ] && return
-  sc="$(jq -r 'select(.kind=="harness") | .scale // 1' "$LOG" | head -n 1)"
-  read -r x y w h < <(echo "$f" | jq -r --argjson sc "$sc" '.frame | "\(((.[0]-70)*$sc)|floor|if .<0 then 0 else . end) \(((.[1]-14)*$sc)|floor|if .<0 then 0 else . end) \(((.[2]+140)*$sc)|floor) \(((.[3]+28)*$sc)|floor)"')
-  [ -s "$OUT/pics/$1.png" ] || return
-  sips -c "$h" "$w" --cropOffset "$y" "$x" "$OUT/pics/$1.png" --out "$OUT/pics/$1-crop.png" >/dev/null 2>&1 &&
-    sips -z $((h * 4)) $((w * 4)) "$OUT/pics/$1-crop.png" --out "$OUT/pics/$1-zoom.png" >/dev/null 2>&1 && say "zoom: pics/$1-zoom.png ($f)"
-}
-
-# click_named PROCESS BUTTON: a button by name, in the window, in its sheet, or anywhere under the window (the layout differs between macOS versions).
-click_named() {
-  osa -e 'on run argv' -e 'set n to item 2 of argv' -e 'tell application "System Events" to tell process (item 1 of argv)' \
-    -e 'try' -e 'click button n of window 1' -e 'return "window"' -e 'end try' \
-    -e 'try' -e 'click button n of sheet 1 of window 1' -e 'return "sheet"' -e 'end try' \
-    -e 'try' -e 'repeat with e in (entire contents of window 1)' -e 'try' -e 'if (role of e is "AXButton") and (name of e is n) then' -e 'click e' -e 'return "deep"' -e 'end if' -e 'end try' -e 'end repeat' -e 'end try' \
-    -e 'return "not found"' -e 'end tell' -e 'end run' -- "$1" "$2"
-}
-
-# baseline NAME: the grey text stands on the baseline of the text before it (a picture measure: tools/e2e/baseline.py); light appearance only.
-baseline() {
-  local f sc r
-  if [ ! -x "$OUT/venv/bin/python" ]; then
-    python3 -m venv "$OUT/venv" >/dev/null 2>&1 && "$OUT/venv/bin/pip" install --quiet pillow >"$OUT/venv.log" 2>&1
-  fi
-  if ! "$OUT/venv/bin/python" -c 'import PIL' 2>/dev/null; then say "skipped: no PIL for the baseline measure of $1 ($(tail -n 2 "$OUT/venv.log" 2>/dev/null | tr '\n' ' '))"; return; fi
-  f="$(jq -c 'select(.kind=="grey_frame")' "$LOG" | tail -n 1)"
-  sc="$(jq -r 'select(.kind=="harness") | .scale // 1' "$LOG" | head -n 1)"
-  [ -s "$OUT/pics/$1.png" ] && [ -n "$f" ] || { say "skipped: no picture or frame for the baseline of $1"; return; }
-  r="$("$OUT/venv/bin/python" "$ROOT/tools/e2e/baseline.py" "$OUT/pics/$1.png" "$sc" $(echo "$f" | jq -r '.caret | "\(.[0]) \(.[1]) \(.[3])"'))"
-  say "baseline $1: $r"
-  if echo "$r" | jq -e '.black_rows == null and .grey_rows != null' >/dev/null 2>&1 && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] && echo "$1" | grep -q safari; then
-    say "skipped: Safari's page is not in the picture on macOS 26 in this VM (only the overlay is), so its baseline cannot be measured; the same rows on 15 are checked"
-    return
-  fi
-  if echo "$r" | jq -e '.diff_px != null and (.diff_px|fabs) <= 1' >/dev/null 2>&1; then ok "the grey text is on the baseline in $1 (rows: $(echo "$r" | jq -c '[.black_rows[1], .grey_rows[1]]'))"; else fail "the grey text is not on the baseline in $1" "$r"; fi
-}
+source "$ROOT/tools/e2e/macos-lib.sh"
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== system"
@@ -182,78 +57,17 @@ say "harness: $HARNESS"
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== permissions (TCC)"
-TCC_SYS="/Library/Application Support/com.apple.TCC/TCC.db"
-TCC_USER="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-
-dump_tcc() {
-  for db in "$TCC_SYS" "$TCC_USER"; do
-    say "--- $db"
-    sudo sqlite3 "$db" ".tables" ".schema access" "select service, client, client_type, auth_value, auth_reason, indirect_object_identifier from access where service in ('kTCCServiceAccessibility','kTCCServicePostEvent','kTCCServiceScreenCapture','kTCCServiceAppleEvents','kTCCServiceListenEvent') order by service, client" 2>&1 | head -n 400
-  done
-}
-
-# grant SQLFILE SERVICE CLIENT [INDIRECT]: auth_value 2 = allowed, auth_reason 4 = set by the user, client_type 1 = a path. The statements are
-# collected in a file per database and applied in one go.
-grant() {
-  local f="$1" service="$2" client="$3" indirect="${4:-UNUSED}" itype="NULL"
-  [ "$indirect" != "UNUSED" ] && itype=0
-  printf "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('%s', '%s', 1, 2, 4, 1, %s, '%s', 0, CAST(strftime('%%s','now') AS INTEGER));\n" "$service" "$client" "$itype" "$indirect" >>"$f"
-}
-
 if [ "${GRAYLING_E2E_NO_TCC:-}" = "1" ]; then
   say "GRAYLING_E2E_NO_TCC=1: the permissions are not touched; grant Accessibility to $HARNESS and to osascript by hand"
 else
-  say "before:"
-  dump_tcc >"$OUT/tcc-before.txt" 2>&1
-  head -n 12 "$OUT/tcc-before.txt" | cut -c1-160
-  # Whoever sends keystrokes for the test (osascript, the shells, the runner's parents) and the harness; and every client the databases already
-  # know: the process the system calls *responsible* for an Apple event may be the runner's agent and not osascript (the first run was stopped
-  # by a dialog: "hosted-compute-agent wants access to control TextEdit").
-  PARENT_PATHS="$(ps -o comm= -p $PPID 2>/dev/null; ps -o comm= -p "$(ps -o ppid= -p $PPID | tr -d ' ')" 2>/dev/null)"
-  CLIENTS=("$HARNESS" /usr/bin/osascript /bin/bash /bin/zsh /bin/sh /usr/bin/env /usr/bin/perl /usr/sbin/screencapture)
-  while IFS= read -r p; do [ -n "$p" ] && CLIENTS+=("$p"); done <<<"$PARENT_PATHS"
-  while IFS= read -r p; do [ -n "$p" ] && CLIENTS+=("$p"); done < <( (sudo sqlite3 "$TCC_SYS" "select distinct client from access where client_type=1"; sudo sqlite3 "$TCC_USER" "select distinct client from access where client_type=1") 2>/dev/null | sort -u)
-  TARGETS=(com.apple.systemevents com.apple.TextEdit com.apple.Safari com.apple.finder com.google.Chrome com.apple.Notes com.apple.Terminal)
-  for db in "$TCC_SYS" "$TCC_USER"; do
-    f="$OUT/grant-$([ "$db" = "$TCC_SYS" ] && echo system || echo user).sql"
-    : >"$f"
-    for c in "${CLIENTS[@]}"; do
-      grant "$f" kTCCServiceAccessibility "$c"
-      grant "$f" kTCCServicePostEvent "$c"
-      for t in "${TARGETS[@]}"; do grant "$f" kTCCServiceAppleEvents "$c" "$t"; done
-    done
-    # Pictures only: the shell and screencapture may capture the screen. The harness may not.
-    for c in /usr/sbin/screencapture /bin/bash /bin/zsh /bin/sh /usr/bin/osascript; do grant "$f" kTCCServiceScreenCapture "$c"; done
-    say "applying $(wc -l <"$f" | tr -d ' ') grants to $db"
-    sudo sqlite3 "$db" <"$f" 2>&1 | head -n 5 | sed 's/^/        sqlite: /'
-  done
-  sudo killall tccd 2>/dev/null
-  killall tccd 2>/dev/null
-  sleep 1
-  say "after:"
-  dump_tcc >"$OUT/tcc-after.txt" 2>&1
-  head -n 6 "$OUT/tcc-after.txt" | cut -c1-160
+  setup_tcc "$HARNESS"
 fi
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== start the harness"
-defaults write com.apple.TextEdit RichText -int 0
-for k in CorrectSpellingAutomatically CheckSpellingWhileTyping SmartQuotes SmartDashes TextReplacement SmartCopyPaste SmartLinks DataDetectors; do
-  defaults write com.apple.TextEdit "$k" -bool false
-done
-for k in NSAutomaticTextCompletionEnabled NSAutomaticInlinePredictionEnabled NSAutomaticSpellingCorrectionEnabled NSAutomaticQuoteSubstitutionEnabled \
-  NSAutomaticDashSubstitutionEnabled NSAutomaticTextReplacementEnabled NSAutomaticPeriodSubstitutionEnabled NSAutomaticCapitalizationEnabled; do
-  defaults write -g "$k" -bool false
-done
-defaults write -g NSShowAppCentricOpenPanelInsteadOfUntitledFile -bool false
-# Web content has its own switches (Safari showed a "sues" correction bubble over the typed "ques").
-for k in WebAutomaticSpellingCorrectionEnabled WebContinuousSpellCheckingEnabled WebAutomaticTextReplacementEnabled WebAutomaticQuoteSubstitutionEnabled \
-  WebAutomaticDashSubstitutionEnabled WebAutomaticLinkDetectionEnabled WebGrammarCheckingEnabled; do
-  defaults write -g "$k" -bool false
-  defaults write com.apple.Safari "$k" -bool false 2>/dev/null
-done
+prepare_defaults
 
-GRAYLING_E2E=1 "$HARNESS" --seconds "$RUN_SECONDS" --data "$OUT/data" --ready "$OUT/ready" >"$LOG" 2>"$ERR" &
+GRAYLING_E2E=1 "$HARNESS" --seconds "$RUN_SECONDS" --data "$OUT/data" --ready "$OUT/ready" --no-caret-file "$OUT/no-caret" >"$LOG" 2>"$ERR" &
 HPID=$!
 for _ in $(seq 1 80); do [ -e "$OUT/ready" ] && break; sleep 0.25; done
 if [ -e "$OUT/ready" ] && kill -0 "$HPID" 2>/dev/null; then
@@ -278,21 +92,6 @@ cleanup() {
   true
 }
 trap cleanup EXIT
-
-pic() { # name
-  if screencapture -x "$OUT/pics/$1.png" 2>"$OUT/pics/$1.err" && [ -s "$OUT/pics/$1.png" ]; then
-    say "picture: pics/$1.png ($(wc -c <"$OUT/pics/$1.png" | tr -d ' ') bytes)"
-  else
-    say "no picture $1: $(head -c 200 "$OUT/pics/$1.err")"
-  fi
-}
-
-# The windows of the harness on screen (layer, size): the overlay's panels. Needs JXA; where that does not run, the check is skipped.
-overlay_windows() {
-  osa -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.import('Foundation');
-    var l = ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0)));
-    JSON.stringify(l.filter(function(w){return w.kCGWindowOwnerPID == $HPID;}).map(function(w){return {layer:w.kCGWindowLayer, w:w.kCGWindowBounds.Width, h:w.kCGWindowBounds.Height, x:w.kCGWindowBounds.X, y:w.kCGWindowBounds.Y};}))"
-}
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== hotkeys"
@@ -376,7 +175,7 @@ pic textedit-after-tab
 
 # -- a word typed wrong: chip, Tab
 M=$(mark)
-type_text " I definately "
+type_slow " I definately "
 if wait_for "$M" '.kind=="tap_show" and .chip==true' 8; then
   ok "the chip shows for 'definately'"
   sleep 0.7
@@ -396,7 +195,7 @@ jq -c 'select(.kind=="replace" or .kind=="tap_replace")' "$LOG" | tail -n 2 | se
 
 # -- Esc keeps the word
 M=$(mark)
-type_text "teh "
+type_slow "teh "
 if wait_for "$M" '.kind=="tap_show" and .chip==true' 8; then
   press 53
   sleep 1
@@ -411,7 +210,7 @@ fi
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 sleep 1.5
 M=$(mark)
-type_text "I definately think so "
+type_slow "I definately think so "
 if wait_for "$M" '.kind=="tap_show" and .chip==true' 8; then
   ok "the chip shows for a typo two words before the caret"
   sleep 0.5
@@ -447,7 +246,7 @@ else
 fi
 press 48
 sleep 1.5
-type_text " I definately "
+type_slow " I definately "
 if wait_for "$M" '.kind=="tap_show" and .chip==true' 8; then
   sleep 0.7
   pic textedit-chip-dark
@@ -459,6 +258,48 @@ fi
 press 53
 osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to false' >/dev/null
 sleep 2
+
+# -- a box whose caret cannot be found (the harness drops it while $OUT/no-caret exists): the suggestion is a chip at the box, just under its
+# bottom-left corner, and Tab and the fix work as ever
+touch "$OUT/no-caret"
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+osa -e 'tell application "TextEdit" to activate' >/dev/null
+sleep 1.5
+M=$(mark)
+type_text "Please let me know if you have any ques"
+if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true and .caret==null and .bounds!=null' 8; then
+  ok "with no caret the suggestion shows (as a chip at the box)"
+  sleep 0.7
+  pic textedit-box-chip
+  zoom textedit-box-chip
+  CF="$(jq -c 'select(.kind=="chip_frame" and .anchor=="box")' "$LOG" | tail -n 1)"
+  say "chip at the box: $CF"
+  if echo "$CF" | jq -e '.frame[1] > (.target[1] + .target[3] - 2)' >/dev/null 2>&1; then ok "the chip is just under the box's bottom edge (AX y grows downward)"; else fail "the chip is not under the box" "$CF"; fi
+  if echo "$CF" | jq -e '(.frame[0] - .target[0]) | fabs < 2' >/dev/null 2>&1; then ok "the chip is at the box's left edge"; else fail "the chip is not at the box's left edge" "$CF"; fi
+  if wait_for "$M" '.kind=="tap_arm" and (.keys|index("Tab"))!=null' 3; then ok "Tab is held while the chip at the box shows"; else fail "Tab is not held for the chip at the box"; fi
+  press 48
+  sleep 1.5
+  GOT="$(doc)"
+  if [ "$GOT" = "Please let me know if you have any questions" ]; then ok "Tab took the word from the chip at the box"; else fail "after Tab on the chip at the box the document reads: '$GOT'"; fi
+else
+  fail "with no caret nothing shows" "$(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"
+fi
+# (A fix is shown once per word and place in a session: a word of its own for each place that shows it.)
+M=$(mark)
+type_slow " I seperate "
+if wait_for "$M" '.kind=="tap_show" and .chip==true and .caret==null' 8; then
+  ok "with no caret the typo chip shows at the box"
+  sleep 0.7
+  pic textedit-box-typo
+  zoom textedit-box-typo
+  press 48
+  sleep 1.5
+  GOT="$(doc)"
+  if [ "$GOT" = "Please let me know if you have any questions I separate " ]; then ok "Tab put the fix in from the chip at the box"; else fail "after the fix from the chip at the box the document reads: '$GOT'"; fi
+else
+  fail "with no caret no typo chip" "$(since "$M" | jq -c 'select(.kind=="brain" or .kind=="tap_show")' | tail -n 6 | tr '\n' ' ')"
+fi
+rm -f "$OUT/no-caret"
 
 # -- Tab with nothing showing goes to the program
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
@@ -473,37 +314,66 @@ sleep 1
 GOT="$(doc)"
 if [ "$GOT" = "$(printf '\t')" ]; then ok "Tab with nothing showing went to TextEdit (a tab character)"; else fail "Tab with nothing showing: the document reads '$(printf '%s' "$GOT" | od -c | head -n 2 | tr '\n' ' ')'" "wanted one tab character"; fi
 if [ "$(count_since "$M" '.kind=="hotkey"')" = "0" ]; then ok "no hotkey fired for it"; else fail "a hotkey fired for a Tab with nothing showing"; fi
+
+# -- a screen reader runs (docs/accessibility.md): nothing shows and Tab stays Tab; with "Suggest while a screen reader is on" it shows, and is
+# spoken. The sign is the preference that NSWorkspace's isVoiceOverEnabled reads (com.apple.universalaccess voiceOverOnOffKey); VoiceOver itself
+# is not started (a runner has no one to hear it). Where the preference does not take, the script says so and tests what it can (docs/notes-macos.md).
+say "-- a screen reader"
+M=$(mark)
+if wait_for "$M" '.kind=="voice_over"' 3 || jq -e 'select(.kind=="voice_over")' "$LOG" >/dev/null 2>&1; then ok "the app looks at VoiceOver (isVoiceOverEnabled) and says what it found"; else fail "no look at VoiceOver was reported"; fi
+defaults write com.apple.universalaccess voiceOverOnOffKey -bool true 2>"$OUT/voiceover-write.txt"
+if wait_for "$M" '.kind=="voice_over" and .running==true' 8; then
+  ok "VoiceOver's sign (voiceOverOnOffKey) is seen by isVoiceOverEnabled"
+  osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+  osa -e 'tell application "TextEdit" to activate' >/dev/null
+  sleep 3
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  sleep 3
+  if [ "$(count_since "$M" '.kind=="tap_show" and .yes==true')" = "0" ]; then ok "VoiceOver's sign is set: nothing shows"; else fail "something showed while VoiceOver's sign was set"; fi
+  LASTARM="$(jq -c 'select(.kind=="tap_arm")' "$LOG" | tail -n 1)"
+  if echo "$LASTARM" | jq -e '.keys|length==0' >/dev/null 2>&1; then ok "and no key is held"; else fail "a key is held while VoiceOver's sign is set" "$LASTARM"; fi
+  press 48
+  sleep 1
+  GOT="$(doc)"
+  if [ "$GOT" = "Please let me know if you have any ques$(printf '\t')" ]; then ok "and Tab stays Tab (the program got a tab character)"; else fail "with VoiceOver's sign set Tab gave: '$(printf '%s' "$GOT" | od -c | head -n 2 | tr '\n' ' ')'"; fi
+  # The person allows suggestions with a screen reader (the harness looks at desktop.json every second).
+  echo '{"with_screen_reader": true}' >"$OUT/data/desktop.json"
+  sleep 2.5
+  osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+  sleep 1
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then ok "VoiceOver's sign is set and the setting is on: grey text shows"; else fail "no grey text with VoiceOver's sign set and the setting on" "the doc reads: $(doc)"; fi
+  if wait_for "$M" '.kind=="announce"' 4; then ok "and the suggestion is told to VoiceOver (an announcement was posted)"; else fail "no announcement was posted for the suggestion"; fi
+  press 53
+  rm -f "$OUT/data/desktop.json"
+else
+  say "skipped: the preference did not make isVoiceOverEnabled true on this computer ($(cat "$OUT/voiceover-write.txt" 2>/dev/null | head -c 200)); the harness only said: $(jq -c 'select(.kind=="voice_over")' "$LOG" | tail -n 1)"
+  # What can be tested: with the setting on and no screen reader, nothing changes (it shows, and nothing is announced).
+  echo '{"with_screen_reader": true}' >"$OUT/data/desktop.json"
+  sleep 2.5
+  osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+  sleep 1
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then ok "with the setting on and no screen reader, grey text shows as ever"; else fail "no grey text with the setting on"; fi
+  sleep 2
+  if [ "$(count_since "$M" '.kind=="announce"')" = "0" ]; then ok "and nothing is announced (no screen reader runs)"; else fail "an announcement was posted with no screen reader"; fi
+  press 53
+  rm -f "$OUT/data/desktop.json"
+fi
+M=$(mark)
+defaults delete com.apple.universalaccess voiceOverOnOffKey >/dev/null 2>&1
+# The sign is looked at once a second and the loop asks every 2 s: wait until the app saw it go, and a little more.
+wait_for "$M" '.kind=="voice_over" and .running==false' 8 >/dev/null 2>&1
+sleep 4
 osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== Safari"
-cat >"$OUT/pages/common.js" <<'EOF'
-function wire(id) {
-  var el = document.getElementById(id);
-  function show() { document.title = 'v:' + (el.value !== undefined ? el.value : el.innerText); }
-  el.addEventListener('input', show);
-  el.focus();
-}
-EOF
-page() { # name, element html, id
-  cat >"$OUT/pages/$1.html" <<EOF
-<!doctype html><meta charset="utf-8"><title>$1</title>
-<style>body{font:16px -apple-system,Helvetica;margin:30px} textarea,input,div.ce{display:block;width:520px;margin:10px 0;font:16px Helvetica;padding:6px} div.ce{border:1px solid #888;min-height:60px}</style>
-$2
-<script src="common.js"></script>
-<script>wire('$3');</script>
-EOF
-}
-page textarea '<textarea id="ta" rows="4" autofocus></textarea>' ta
-page editable '<div id="ce" class="ce" contenteditable="true" autofocus></div>' ce
-page password '<input id="pw" type="password" autofocus>' pw
-page graybox '<textarea id="gb" class="grayling-box" rows="4" autofocus></textarea>' gb
-
-# Safari asks "Confirm the file to load" for a file:// page outside its sandbox: the pages are served on localhost instead.
-python3 -m http.server 8765 --bind 127.0.0.1 --directory "$OUT/pages" >"$OUT/http.log" 2>&1 &
-SERVER=$!
-sleep 1
-URL="http://127.0.0.1:8765"
+make_pages
+serve_pages
 safari_open() { # page
   osa -e 'on run argv' -e 'tell application "Safari"' -e 'activate' -e 'if (count of windows) = 0 then make new document' -e 'set URL of front document to (item 1 of argv)' -e 'end tell' -e 'end run' -- "$URL/$1.html" >/dev/null
   sleep 3
@@ -654,24 +524,83 @@ if [ -d "$CHROME" ]; then
   N=$(count_since "$M" '.kind=="tap_show" and .yes==true')
   if [ "$N" = "0" ]; then ok "nothing shows in a Chrome grayling-box textarea"; else fail "$N suggestions showed in a Chrome grayling-box textarea"; fi
   osa -e 'tell application "Google Chrome" to quit' >/dev/null 2>&1
+  # ---- Chrome as a person has it: no --force-renderer-accessibility. Its page content answers no rectangles, so the suggestion is a chip
+  # anchored at the box (just under its bottom-left corner): it must show, Tab must insert, nothing may show in a password field.
   kill "$CPID" 2>/dev/null
   sleep 2
-  # Without the flag (what a person's Chrome is): what the system manages by itself; said, not counted.
+  say "== Chrome without --force-renderer-accessibility"
   mkdir -p "$OUT/chrome-profile2"
   M=$(mark)
   "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile2" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen about:blank >"$OUT/chrome2.log" 2>&1 &
   CPID=$!
   sleep 6
+  chrome_state() { # NAME: chrome://accessibility in a window of its own, a picture, and the window closed again
+    osa -e 'tell application "Google Chrome"' -e 'make new window' -e 'set URL of active tab of front window to "chrome://accessibility"' -e 'end tell' >/dev/null
+    sleep 3
+    pic "$1"
+    osa -e 'tell application "Google Chrome" to close front window' >/dev/null
+    sleep 1
+  }
+  chrome_state chrome-accessibility-before
   chrome_ready textarea
   M=$(mark)
   type_text "Please let me know if you have any ques"
   if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
-    say "Chrome WITHOUT --force-renderer-accessibility: grey text shows"
-    pic chrome-plain-grey
+    ok "a suggestion shows in Chrome without the flag (textarea): $(since "$M" | jq -r 'select(.kind=="tap_show" and .yes==true and .grey==true) | if .caret==null then "a chip at the box" else "grey text at the caret" end' | head -n 1)"
+    sleep 0.7
+    pic chrome-plain-chip
+    zoom chrome-plain-chip
+    say "chip: $(jq -c 'select(.kind=="chip_frame")' "$LOG" | tail -n 1)"
+    if wait_for "$M" '.kind=="tap_arm" and (.keys|index("Tab"))!=null' 3; then ok "Tab is armed while it shows"; else fail "Tab was not armed in Chrome without the flag"; fi
+    press 48
+    sleep 2
+    T="$(ctitle)"
+    if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab inserted the word in Chrome without the flag (textarea)"; else fail "Chrome without the flag: the textarea reads '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
   else
-    say "Chrome WITHOUT --force-renderer-accessibility: no grey text; $(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="toggle_accessibility" or .kind=="enable")' | tail -n 3 | tr '\n' ' ')"
+    fail "no chip in Chrome without the flag (textarea)" "$(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="tap_show")' | tail -n 3 | tr '\n' ' ')"
     pic chrome-plain-nothing
   fi
+  chrome_ready editable
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
+    ok "a suggestion shows in Chrome without the flag (contenteditable)"
+    sleep 0.7
+    pic chrome-plain-chip-editable
+    press 48
+    sleep 2
+    T="$(ctitle)"
+    if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab inserted the word in Chrome without the flag (contenteditable)"; else fail "Chrome without the flag: the contenteditable reads '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
+  else
+    fail "no chip in Chrome without the flag (contenteditable)" "$(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="tap_show")' | tail -n 3 | tr '\n' ' ')"
+    pic chrome-plain-nothing-editable
+  fi
+  # A word typed wrong, whose rectangle there is none of: the chip of the fix, at the box.
+  chrome_ready textarea
+  M=$(mark)
+  type_slow "I recieve "
+  if wait_for "$M" '.kind=="tap_show" and .chip==true' 10; then
+    ok "the typo chip shows in Chrome without the flag"
+    sleep 0.7
+    pic chrome-plain-typo
+    zoom chrome-plain-typo
+    press 48
+    sleep 2
+    T="$(ctitle)"
+    # (Chrome's document.title drops the trailing space.)
+    if [ "$T" = "v:I receive" ]; then ok "Tab put the fix in Chrome without the flag"; else fail "Chrome without the flag: after the fix the textarea reads '$T'" "wanted 'v:I receive'"; fi
+  else
+    fail "no typo chip in Chrome without the flag" "$(since "$M" | jq -c 'select(.kind=="brain" or .kind=="tap_show")' | tail -n 6 | tr '\n' ' ')"
+    pic chrome-plain-typo-nothing
+  fi
+  chrome_ready password
+  M=$(mark)
+  type_text "Please let me know if you have any ques"
+  sleep 4
+  N=$(count_since "$M" '.kind=="tap_show" and .yes==true')
+  if [ "$N" = "0" ]; then ok "nothing shows in a Chrome password field without the flag"; else fail "$N things showed in a Chrome password field without the flag"; fi
+  say "chrome (plain) password focus: $(since "$M" | jq -c 'select(.kind=="focus") | [.role,.subrole,.text_box]' | tail -n 2 | tr '\n' ' ')"
+
   kill "$CPID" 2>/dev/null
 else
   say "skipped: no Chrome on this image"
@@ -719,6 +648,37 @@ else
   pic notes-nothing
 fi
 osa -e 'tell application "Notes" to quit' >/dev/null 2>&1
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Looking further, with nothing else asking: what turns the page's rectangles on in a Chrome that has not been told? The harness's loop is
+# stopped (it would ask Chrome too, and start whatever Chrome starts on being asked); a new Chrome, its page chrome://accessibility, then the
+# probe: first it only asks for the rectangle, once a second; then, if that never helps, sets and walks things one after the other.
+if [ -d "$CHROME" ]; then
+  say "== Chrome probe (what turns the rectangles on)"
+  kill "$HPID" 2>/dev/null
+  sleep 1
+  HPID=""
+  osa -e 'tell application "Google Chrome" to quit' >/dev/null 2>&1
+  sleep 2
+  mkdir -p "$OUT/chrome-profile3"
+  "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile3" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen about:blank >"$OUT/chrome3.log" 2>&1 &
+  CPID=$!
+  sleep 6
+  chrome_state chrome-accessibility-first
+  chrome_open textarea
+  sleep 3
+  type_text "Please let me know if you have any ques"
+  sleep 1
+  "$HARNESS" --probe-ax "$CPID" >"$OUT/chrome-probe.json" 2>"$OUT/chrome-probe.err"
+  jq -c 'select(.kind=="probe") | {step, waited_ms, role, rect_ok, markers, error, value_AXEnhancedUserInterface, value_AXManualAccessibility, nodes, rectangle_after_s}' "$OUT/chrome-probe.json" | cut -c1-240
+  chrome_state chrome-accessibility-last
+  if jq -e 'select(.rect_ok==true)' "$OUT/chrome-probe.json" >/dev/null 2>&1; then
+    say "Chrome gave a rectangle: first at '$(jq -r 'select(.rect_ok==true) | .step + " (" + (.waited_ms|tostring) + " ms)"' "$OUT/chrome-probe.json" | head -n 1)'"
+  else
+    say "Chrome gave no rectangle after any of the experiments"
+  fi
+  kill "$CPID" 2>/dev/null
+fi
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== end"

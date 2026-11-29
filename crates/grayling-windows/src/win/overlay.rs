@@ -7,9 +7,14 @@
 //! layered window has no ClearType). `SetWindowDisplayAffinity` is **not** used: nothing here hides from a screen recorder.
 //!
 //! The loop's thread hands over a [`Frame`] (the newest replaces one that was not drawn yet) and a message wakes this thread.
+//!
+//! With a **contrast theme** on (docs/accessibility.md) the grey text is drawn in the system's text colour at no less than 0.85, and chips
+//! in the system's window and text colours with a full border and no shadow. What is said to a screen reader goes out from this thread
+//! too ([`Overlay::announce`]): a UI Automation notification of the grey window.
 
 use crate::diag::{Diag, Problem};
 use crate::layout::{self, NEXT_DIM, grey_span, grey_top, scale_of, underline};
+use crate::win::a11y::{self, Look, Theme};
 use crate::win::com::{hr, wide};
 use grayling_app::system::{Font, Rect};
 use std::ffi::c_void;
@@ -53,6 +58,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{IUnknown, Interface, PCWSTR};
 
 const WM_FRAME: u32 = WM_APP + 10;
+const WM_SPEAK: u32 = WM_APP + 11;
 
 /// The grey text: the rest of the word and the next one, after the caret (before it for text that runs right to left).
 #[derive(Clone, PartialEq)]
@@ -123,6 +129,8 @@ pub struct Overlay {
     slot: Arc<Mutex<Option<Frame>>>,
     thread_id: Arc<AtomicU32>,
     placed: Arc<Mutex<Placed>>,
+    /// What is to be said to a screen reader, in order.
+    speech: Arc<Mutex<Vec<String>>>,
     join: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -132,17 +140,18 @@ impl Overlay {
         let thread_id = Arc::new(AtomicU32::new(0));
         let placed = Arc::new(Mutex::new(Placed::default()));
         let (rtx, rrx) = channel::<Result<(), String>>();
-        let (s2, t2, p2) = (slot.clone(), thread_id.clone(), placed.clone());
+        let speech = Arc::new(Mutex::new(Vec::new()));
+        let (s2, t2, p2, v2) = (slot.clone(), thread_id.clone(), placed.clone(), speech.clone());
         let join = std::thread::Builder::new()
             .name("grayling-overlay".into())
             .spawn(move || {
-                if catch_unwind(AssertUnwindSafe(|| run(diag, s2, t2, p2, rtx.clone()))).is_err() {
+                if catch_unwind(AssertUnwindSafe(|| run(diag, s2, t2, p2, v2, rtx.clone()))).is_err() {
                     let _ = rtx.send(Err("the overlay thread panicked".into()));
                 }
             })
             .map_err(|e| e.to_string())?;
         match rrx.recv_timeout(Duration::from_secs(5)) {
-            Ok(Ok(())) => Ok(Overlay { slot, thread_id, placed, join: Some(join) }),
+            Ok(Ok(())) => Ok(Overlay { slot, thread_id, placed, speech, join: Some(join) }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("the overlay thread did not start in 5 s".into()),
         }
@@ -155,6 +164,16 @@ impl Overlay {
         // SAFETY: PostThreadMessageW with a thread id and plain integers; a thread that is gone makes it fail, which is fine.
         unsafe {
             let _ = PostThreadMessageW(t, WM_FRAME, WPARAM(0), LPARAM(0));
+        }
+    }
+
+    /// Has a screen reader say `text` after what it is saying. Returns at once; the overlay's thread raises the notification.
+    pub fn announce(&self, text: &str) {
+        self.speech.lock().unwrap_or_else(|p| p.into_inner()).push(text.to_string());
+        let t = self.thread_id.load(Ordering::SeqCst);
+        // SAFETY: as in `show`.
+        unsafe {
+            let _ = PostThreadMessageW(t, WM_SPEAK, WPARAM(0), LPARAM(0));
         }
     }
 
@@ -375,9 +394,30 @@ struct Renderer {
     diag: Diag,
     placed: Arc<Mutex<Placed>>,
     dark: (Instant, bool),
+    look: (Instant, Look),
 }
 
 impl Renderer {
+    /// What the accessibility settings ask now (looked at every 2 s; the facts are told when they change).
+    fn look(&mut self) -> Look {
+        if self.look.0.elapsed() > Duration::from_secs(2) {
+            let now = Look::now();
+            if now != self.look.1 {
+                self.diag.fact(&format!("overlay look: contrast theme {}, animations off {}", now.contrast_theme, now.animations_off));
+            }
+            self.look = (Instant::now(), now);
+        }
+        self.look.1
+    }
+
+    /// Raises the notification for a screen reader (from the grey window, which belongs to this thread).
+    fn say(&mut self, text: &str) {
+        match a11y::raise(self.grey.hwnd, text) {
+            Ok(()) => self.diag.fact(&format!("announced {} characters", text.chars().count())),
+            Err(e) => self.diag.fact(&format!("announce failed: {e}")),
+        }
+    }
+
     fn dark(&mut self) -> bool {
         if self.dark.0.elapsed() > Duration::from_secs(2) {
             self.dark = (Instant::now(), apps_dark());
@@ -484,7 +524,7 @@ impl Renderer {
         surf.present(x, y, w, h)
     }
 
-    fn draw_grey(&mut self, g: &GreyDraw, opacity: f64, dark: bool) -> Option<Rect> {
+    fn draw_grey(&mut self, g: &GreyDraw, opacity: f64, dark: bool, theme: Option<&Theme>) -> Option<Rect> {
         let px = layout::font_px(g.font.as_ref(), g.caret.h, g.size);
         let family = g.font.as_ref().and_then(|f| f.family.clone()).unwrap_or_else(|| "Segoe UI".into());
         let all = format!("{}{}", g.word, g.next);
@@ -495,8 +535,10 @@ impl Renderer {
         let (left, vis_w) = grey_span(g.caret.x, t.w, g.rtl, g.bounds.as_ref())?;
         let top = grey_top(&g.caret, t.baseline, t.h, px);
         let (w, h) = (vis_w.ceil() as i32 + 1, t.h.ceil() as i32 + 1);
-        let rgb = layout::text_rgb(g.font.as_ref(), dark);
-        let a = opacity.clamp(0.1, 1.0);
+        // A contrast theme: the system's text colour, never fainter than 0.85 (the next word too).
+        let rgb = theme.map_or_else(|| layout::text_rgb(g.font.as_ref(), dark), |t| t.text);
+        let a = layout::grey_strength(opacity.clamp(0.1, 1.0), theme.is_some());
+        let next_a = layout::grey_strength(a * NEXT_DIM, theme.is_some());
         let (word_u, next_u) = (g.word.encode_utf16().count() as u32, g.next.encode_utf16().count() as u32);
         let origin_x = if g.rtl { vis_w - t.w } else { 0.0 };
         let (rx, ry) = (left.round() as i32, top.round() as i32);
@@ -505,7 +547,7 @@ impl Renderer {
             unsafe {
                 let Ok(main) = rt.CreateSolidColorBrush(&color(rgb, a), None) else { return };
                 if next_u > 0
-                    && let Ok(dim) = rt.CreateSolidColorBrush(&color(rgb, a * NEXT_DIM), None)
+                    && let Ok(dim) = rt.CreateSolidColorBrush(&color(rgb, next_a), None)
                     && let Ok(u) = dim.cast::<IUnknown>()
                 {
                     let _ = t.layout.SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: word_u, length: next_u });
@@ -518,7 +560,7 @@ impl Renderer {
         ok.then(|| Rect::new(f64::from(rx), f64::from(ry), f64::from(w), f64::from(h)))
     }
 
-    fn draw_chip(&mut self, c: &ChipDraw, dark: bool) -> Option<Rect> {
+    fn draw_chip(&mut self, c: &ChipDraw, dark: bool, theme: Option<&Theme>) -> Option<Rect> {
         let probe = match c.at {
             Where::Over(r) | Where::Box(r) => r,
         };
@@ -545,7 +587,10 @@ impl Renderer {
             Where::Box(r) => crate::geom::chip_origin_box(&r, (body_w, height), &work),
         };
         let (w, h) = ((body_w + 2.0 * margin).ceil() as i32 + 1, (height + 2.0 * margin).ceil() as i32 + 1);
-        let (bg, border, fg, cap_bg, cap_border, shadow) = if dark {
+        let hc = |k: f64| layout::grey_strength(k, theme.is_some());
+        let (bg, border, fg, cap_bg, cap_border, shadow) = if let Some(t) = theme {
+            (color(t.window, 1.0), color(t.text, 1.0), color(t.text, 1.0), color(t.window, 1.0), color(t.text, 1.0), color(t.text, 0.0))
+        } else if dark {
             (
                 color([34, 38, 43], 1.0),
                 color([255, 255, 255], 0.14),
@@ -565,7 +610,9 @@ impl Renderer {
             )
         };
         let dim = |c: D2D1_COLOR_F, k: f32| D2D1_COLOR_F { a: c.a * k, ..c };
-        let amber = color([240, 180, 41], 1.0);
+        let amber = theme.map_or_else(|| color([240, 180, 41], 1.0), |t| color(t.accent, 1.0));
+        // The border: a hairline, and under a contrast theme a full 2 px line.
+        let border_w = if theme.is_some() { 2.0 * s } else { 1.0 };
         let d2d = self.d2d.clone();
         let (cx, cy) = (margin, margin);
         let ok = self.paint(1, (ox - margin).round() as i32, (oy - margin).round() as i32, w, h, |rt| {
@@ -628,10 +675,10 @@ impl Renderer {
                     radiusX: (radius - 0.5) as f32,
                     radiusY: (radius - 0.5) as f32,
                 };
-                rt.DrawRoundedRectangle(&edge, &bob, 1.0, None);
+                rt.DrawRoundedRectangle(&edge, &bob, border_w as f32, None);
                 // The word; what is left of a suggestion dim.
                 if rest_len > 0
-                    && let Ok(dimb) = rt.CreateSolidColorBrush(&dim(fg, 0.5), None)
+                    && let Ok(dimb) = rt.CreateSolidColorBrush(&dim(fg, hc(0.5) as f32), None)
                     && let Ok(u) = dimb.cast::<IUnknown>()
                 {
                     let _ =
@@ -651,11 +698,11 @@ impl Renderer {
                         radiusX: (4.0 * s) as f32,
                         radiusY: (4.0 * s) as f32,
                     };
-                    let k_alpha = if c.cap_dim { 0.5 } else { 1.0 };
+                    let k_alpha = if c.cap_dim && theme.is_none() { 0.5 } else { 1.0 };
                     if let (Ok(f1), Ok(f2), Ok(f3)) = (
                         rt.CreateSolidColorBrush(&dim(cap_bg, k_alpha), None),
                         rt.CreateSolidColorBrush(&dim(cap_border, k_alpha), None),
-                        rt.CreateSolidColorBrush(&dim(fg, if c.cap_dim { 0.45 } else { 0.7 }), None),
+                        rt.CreateSolidColorBrush(&dim(fg, hc(if c.cap_dim { 0.45 } else { 0.7 }) as f32), None),
                     ) {
                         rt.FillRoundedRectangle(&kr, &f1);
                         rt.DrawRoundedRectangle(&kr, &f2, 1.0, None);
@@ -674,7 +721,7 @@ impl Renderer {
     }
 
     /// The marks under words typed wrong: an amber dotted line, 2 DIP.
-    fn draw_marks(&mut self, marks: &[Rect]) -> Option<Rect> {
+    fn draw_marks(&mut self, marks: &[Rect], theme: Option<&Theme>) -> Option<Rect> {
         let (_, dpi) = monitor_at(marks[0].x, marks[0].y);
         let s = scale_of(dpi);
         let lines: Vec<Rect> = marks.iter().map(|r| underline(r, s)).collect();
@@ -685,7 +732,7 @@ impl Renderer {
         if w > 4000 || h > 4000 {
             return None;
         }
-        let amber = color([240, 180, 41], 1.0);
+        let amber = theme.map_or_else(|| color([240, 180, 41], 1.0), |t| color(t.accent, 1.0));
         let d2d = self.d2d.clone();
         let ok = self.paint(2, x as i32, y as i32, w, h, |rt| {
             // SAFETY: COM calls on the render target inside BeginDraw/EndDraw.
@@ -719,21 +766,22 @@ impl Renderer {
 
     fn apply(&mut self, f: &Frame) {
         let dark = self.dark();
+        let theme = self.look().contrast_theme.then(Theme::now);
         let mut placed = Placed::default();
         if let Some(g) = &f.grey {
-            placed.grey = self.draw_grey(g, f.opacity, dark)
+            placed.grey = self.draw_grey(g, f.opacity, dark, theme.as_ref())
         }
         if placed.grey.is_none() {
             self.grey.hide();
         }
         if let Some(c) = &f.chip {
-            placed.chip = self.draw_chip(c, dark)
+            placed.chip = self.draw_chip(c, dark, theme.as_ref())
         }
         if placed.chip.is_none() {
             self.chip.hide();
         }
         if !f.marks.is_empty() {
-            placed.marks = self.draw_marks(&f.marks);
+            placed.marks = self.draw_marks(&f.marks, theme.as_ref());
         }
         if placed.marks.is_none() {
             self.marks.hide();
@@ -769,6 +817,7 @@ fn run(
     slot: Arc<Mutex<Option<Frame>>>,
     thread_id: Arc<AtomicU32>,
     placed: Arc<Mutex<Placed>>,
+    speech: Arc<Mutex<Vec<String>>>,
     ready: Sender<Result<(), String>>,
 ) {
     // SAFETY: thread set-up and window class registration, with values that outlive the calls.
@@ -823,6 +872,7 @@ fn run(
             diag: diag.clone(),
             placed,
             dark: (Instant::now() - Duration::from_secs(10), false),
+            look: (Instant::now() - Duration::from_secs(10), Look::default()),
         };
         let _ = ready.send(Ok(()));
         let mut m = MSG::default();
@@ -840,6 +890,15 @@ fn run(
                         diag.fact("overlay drawing panicked (ignored)");
                     }
                     last = Some(f);
+                }
+                continue;
+            }
+            if m.message == WM_SPEAK {
+                let said: Vec<String> = std::mem::take(&mut *speech.lock().unwrap_or_else(|p| p.into_inner()));
+                for t in said {
+                    if catch_unwind(AssertUnwindSafe(|| r.say(&t))).is_err() {
+                        diag.fact("announcing panicked (ignored)");
+                    }
                 }
                 continue;
             }

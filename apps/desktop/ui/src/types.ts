@@ -13,6 +13,8 @@ export interface DesktopSettings {
   mid_text: boolean;
   fix_typos: boolean;
   learn: boolean;
+  /** Suggest while a screen reader is on, and say each suggestion aloud (off: the app stays quiet then). */
+  with_screen_reader: boolean;
   accept: Accept;
   left_out: string[];
   let_in: string[];
@@ -102,11 +104,15 @@ export interface AppState {
   autostart: boolean;
   /** How this copy is brought up to date: the app itself, the Microsoft Store, a package manager, or not at all (a build without the updater's key). */
   update_by?: 'app' | 'store' | 'package' | 'none';
+  /** Whether a screen reader runs, and whether Grayling is quiet for that reason (it runs and `with_screen_reader` is off). */
+  screen_reader: { running: boolean; quiet: boolean };
+  /** macOS shows grey words of its own (true), or not (false); null: this system has none to turn off (not macOS, or before macOS 14). */
+  system_predictions: boolean | null;
 }
 
 export type ProgramState = 'on' | 'off' | 'never';
-/** Why a program is off: terminal, editor, remote, vm, passwords, prompt, lock, claimed, left_out, own (the pages say each in words). */
-export type Why = 'terminal' | 'editor' | 'remote' | 'vm' | 'passwords' | 'prompt' | 'lock' | 'claimed' | 'left_out' | 'own';
+/** Why a program is off: terminal, editor, remote, vm, passwords, prompt, lock, own_suggestions, spreadsheet, claimed, left_out, own (the pages say each in words). */
+export type Why = 'terminal' | 'editor' | 'remote' | 'vm' | 'passwords' | 'prompt' | 'lock' | 'own_suggestions' | 'spreadsheet' | 'claimed' | 'left_out' | 'own';
 export interface Program {
   id: string;
   name: string;

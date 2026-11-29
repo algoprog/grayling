@@ -43,6 +43,16 @@ struct Model {
     no_permission: bool,
     hung: bool,
     empty: bool,
+    /// A screen reader runs, and the person allows suggestions then (`with_screen_reader`).
+    sr: bool,
+    sr_allowed: bool,
+}
+
+impl Model {
+    /// A screen reader runs and the setting is off: the loop is as paused.
+    fn quiet(&self) -> bool {
+        self.sr && !self.sr_allowed
+    }
 }
 
 const APPS: [(&str, bool); 5] = [
@@ -129,7 +139,7 @@ fn mend(rig: &mut Rig, m: &mut Model, rng: &mut Rng, claim: &grayling_protocol::
     Some(format!("mend {name}"))
 }
 
-fn run(seed: u64, steps: usize, accept: &str) -> (usize, usize) {
+fn run(seed: u64, steps: usize, accept: &str) -> (usize, usize, usize) {
     let dir = tempfile::tempdir().unwrap();
     let mut rig = Rig::new(dir.path());
     if accept != "tab" {
@@ -139,7 +149,7 @@ fn run(seed: u64, steps: usize, accept: &str) -> (usize, usize) {
     let mut m = Model { empty: true, has_box: true, ..Model::default() };
     let claim = grayling_protocol::App { bundle: Some("org.mozilla.firefox".into()), exe: None, wm_class: None };
     let mut log: Vec<String> = Vec::new();
-    let (mut held, mut idle) = (0, 0);
+    let (mut held, mut idle, mut quiet_steps) = (0, 0, 0);
     rig.sys.focus(App::bundle(APPS[0].0, "x"), 1, "Hello w");
     rig.advance(20);
     for step in 0..steps {
@@ -149,6 +159,7 @@ fn run(seed: u64, steps: usize, accept: &str) -> (usize, usize) {
             log.push(w);
         }
         let a = rng.below(100);
+        let (quiet_before, reads_before, asks_before) = (m.quiet(), rig.sys.reads(), rig.link.asks().len());
         let what: String = match a {
             0..=29 => {
                 let c = *rng.pick(&['a', 'b', 'e', 'o', ' ', ' ', 'r', 'l', '.', 't', 'h']);
@@ -281,6 +292,19 @@ fn run(seed: u64, steps: usize, accept: &str) -> (usize, usize) {
                 m.asleep = false;
                 "composing".into()
             }
+            94..=95 => {
+                m.sr = !m.sr;
+                rig.sys.set_screen_reader(m.sr);
+                // The loop is told at the next focus event (the box stays as it is).
+                rig.sys.refocus();
+                m.asleep = false;
+                format!("screen reader {}", m.sr)
+            }
+            96 => {
+                m.sr_allowed = !m.sr_allowed;
+                rig.change_settings(json!({ "with_screen_reader": m.sr_allowed }));
+                format!("with_screen_reader {}", m.sr_allowed)
+            }
             _ => "wait".into(),
         };
         log.push(what);
@@ -293,13 +317,27 @@ fn run(seed: u64, steps: usize, accept: &str) -> (usize, usize) {
             m.paused = false;
         }
         check(&rig, &m, accept, seed, step, &log);
+        // While a screen reader runs and the setting is off nothing is read or asked, from the step before to this one.
+        if quiet_before && m.quiet() {
+            assert_eq!(
+                rig.sys.reads(),
+                reads_before,
+                "a read while a screen reader runs: seed {seed} step {step} {:?}",
+                &log[log.len().saturating_sub(8)..]
+            );
+            assert_eq!(rig.link.asks().len(), asks_before, "asked while a screen reader runs: seed {seed} step {step}");
+            quiet_steps += 1;
+        }
+        if m.sr && rig.looper.settings().with_screen_reader {
+            assert!(!rig.looper.screen_reader().quiet, "quiet with the setting on: seed {seed} step {step}");
+        }
         if rig.sys.armed().is_empty() {
             idle += 1;
         } else {
             held += 1;
         }
     }
-    (held, idle)
+    (held, idle, quiet_steps)
 }
 
 fn check(rig: &Rig, m: &Model, accept: &str, seed: u64, step: usize, log: &[String]) {
@@ -329,7 +367,8 @@ fn check(rig: &Rig, m: &Model, accept: &str, seed: u64, step: usize, log: &[Stri
         || m.paused
         || m.off
         || m.asleep
-        || m.no_permission;
+        || m.no_permission
+        || m.quiet();
     if alone || m.host_down {
         assert!(rig.sys.shown().is_empty(), "drawn where nothing may be: {}", ctx());
         assert!(armed.is_empty(), "keys held where nothing may be: {}", ctx());
@@ -343,15 +382,17 @@ fn check(rig: &Rig, m: &Model, accept: &str, seed: u64, step: usize, log: &[Stri
 
 #[test]
 fn hotkeys_are_armed_exactly_while_there_is_something_for_them_to_do() {
-    let (mut held, mut idle) = (0, 0);
+    let (mut held, mut idle, mut quiet) = (0, 0, 0);
     for (i, accept) in ["tab", "right", "ctrl+space"].iter().enumerate() {
         for seed in 0..50u64 {
-            let (h, d) = run(seed + 1000 * i as u64, 70, accept);
+            let (h, d, q) = run(seed + 1000 * i as u64, 70, accept);
             held += h;
             idle += d;
+            quiet += q;
         }
     }
     // The sequences do reach both kinds of state.
-    eprintln!("held {held}, idle {idle}");
+    eprintln!("held {held}, idle {idle}, quiet for a screen reader {quiet}");
     assert!(held > 150 && idle > 150, "held {held}, idle {idle}");
+    assert!(quiet > 100, "the sequences reach the state 'a screen reader runs': {quiet}");
 }

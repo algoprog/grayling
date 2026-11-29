@@ -625,6 +625,79 @@ fn the_keys_follow_what_the_suggester_takes() {
 }
 
 #[test]
+fn a_system_that_anchors_at_the_box_gets_the_suggestion_without_a_caret_and_keys_are_held() {
+    let (mut r, _d) = rig();
+    r.sys.set_anchors_at_box(true);
+    hello(&mut r);
+    r.answer_last("orld", "");
+    r.sys.set_caret_unreadable(true);
+    r.advance(150);
+    let s = r.sys.shown();
+    assert!(s.grey.is_some(), "the grey word is handed over");
+    assert!(s.caret.is_none() && s.bounds.is_some(), "with the box and no caret");
+    assert!(!r.sys.armed().is_empty(), "keys are held while it shows");
+    // Tab still takes it.
+    r.press(Key::Tab);
+    assert!(r.sys.text().ends_with("world"));
+}
+
+#[test]
+fn a_typo_chip_is_handed_over_without_a_caret_to_a_system_that_anchors_at_the_box() {
+    let (mut r, _d) = rig();
+    r.sys.set_anchors_at_box(true);
+    r.sys.set_caret_unreadable(true);
+    r.sys.focus(editor(), 1, "");
+    r.advance(20);
+    r.type_then_ask("I saw teh ", 120);
+    r.advance(100);
+    let (id, ..) = r.link.last_ask().unwrap();
+    r.link.answer(id, fix_answer("teh", "the", 4));
+    r.pump();
+    let s = r.sys.shown();
+    assert!(s.caret.is_none() && s.bounds.is_some());
+    let chip = s.chip.clone().expect("a chip shows");
+    assert_eq!((chip.typed.as_str(), chip.word.as_str()), ("teh", "the"));
+    assert!(r.sys.armed().contains(&Key::Tab));
+    r.press(Key::Tab);
+    assert_eq!(r.sys.text(), "I saw the ");
+}
+
+#[test]
+fn a_typo_typed_letter_by_letter_gets_its_chip_without_a_caret_after_a_chip_at_the_box_was_taken() {
+    use grayling_app::link::{NoAnswer, Reply};
+    let (mut r, _d) = rig();
+    r.sys.set_anchors_at_box(true);
+    r.sys.set_caret_unreadable(true);
+    r.link.set_brain(|req| {
+        let t = req.text.as_str();
+        if t.ends_with(' ') {
+            return match t.trim_end().rsplit(' ').next() {
+                Some("teh") => Reply::Answer(Box::new(fix_answer("teh", "the", 4))),
+                _ => Reply::None(NoAnswer::Dropped),
+            };
+        }
+        match t.rsplit(' ').next() {
+            Some("ques") => Reply::Answer(Box::new(grayling_app::fake::answer("tion", ""))),
+            _ => Reply::None(NoAnswer::Dropped),
+        }
+    });
+    r.sys.focus(editor(), 1, "");
+    r.advance(20);
+    for c in "Any ques".chars() {
+        r.sys.type_char(c);
+        r.advance(120);
+    }
+    assert!(r.sys.shown().grey.is_some(), "the chip at the box shows");
+    r.press(Key::Tab);
+    for c in " I saw teh ".chars() {
+        r.sys.type_char(c);
+        r.advance(120);
+    }
+    r.advance(300);
+    assert!(r.sys.shown().chip.is_some(), "the typo chip shows: {:?}", r.sys.shown());
+}
+
+#[test]
 fn when_the_caret_cannot_be_read_nothing_shows_and_no_key_is_held() {
     let (mut r, _d) = rig();
     hello(&mut r);
@@ -640,4 +713,159 @@ fn when_the_caret_cannot_be_read_nothing_shows_and_no_key_is_held() {
     r.advance(150);
     assert!(r.sys.shown().grey.is_some());
     assert!(!r.sys.armed().is_empty());
+}
+
+// ---- a screen reader (docs/accessibility.md)
+
+#[test]
+fn while_a_screen_reader_runs_and_the_setting_is_off_the_loop_is_as_paused() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    r.answer_last("orld", "");
+    assert!(!r.sys.armed().is_empty());
+    assert!(!r.sys.shown().is_empty());
+    // The screen reader starts; the loop finds out at the next focus event, and hides and releases every key in that same call.
+    r.sys.set_screen_reader(true);
+    r.sys.refocus();
+    r.pump();
+    assert!(r.sys.shown().is_empty() && r.sys.armed().is_empty());
+    assert_eq!(r.looper.screen_reader(), grayling_app::ScreenReader { running: true, quiet: true });
+    // Nothing is read or asked, and Tab is Tab.
+    let (reads, asks) = (r.sys.reads(), r.link.asks().len());
+    r.sys.type_str("or");
+    r.advance(1_500);
+    assert_eq!(r.sys.reads(), reads, "no reads while a screen reader runs");
+    assert_eq!(r.link.asks().len(), asks, "nothing asked");
+    assert!(r.sys.shown().is_empty() && r.sys.armed().is_empty());
+    r.press(Key::Tab);
+    assert_eq!(r.sys.text(), "Hello wor\t");
+    assert!(r.sys.announced().is_empty());
+    // It ends: found within 2 s without any event; suggestions come back.
+    r.sys.set_screen_reader(false);
+    r.advance(2_100);
+    assert_eq!(r.looper.screen_reader(), grayling_app::ScreenReader::default());
+    r.sys.type_char('x');
+    r.advance(300);
+    assert!(r.link.asks().len() > asks, "asks again when the screen reader is gone");
+}
+
+#[test]
+fn a_screen_reader_is_asked_at_the_start_at_every_focus_and_every_two_seconds() {
+    let (mut r, _d) = rig();
+    assert_eq!(r.sys.screen_reader_asks(), 1, "at the start");
+    r.sys.focus(editor(), 1, "");
+    r.advance(10);
+    assert_eq!(r.sys.screen_reader_asks(), 2, "at a focus event");
+    let n = r.sys.screen_reader_asks();
+    r.advance(10_000);
+    let made = r.sys.screen_reader_asks() - n;
+    assert!((4..=6).contains(&made), "{made} asks in ten seconds");
+    // Not while nothing could show.
+    r.change_settings(json!({ "enabled": false }));
+    let n = r.sys.screen_reader_asks();
+    r.advance(10_000);
+    assert!(r.sys.screen_reader_asks() - n <= 1, "not asked while turned off");
+}
+
+#[test]
+fn with_the_setting_on_a_suggestion_is_spoken_once_after_0_7_seconds() {
+    let (mut r, _d) = rig();
+    r.change_settings(json!({ "with_screen_reader": true }));
+    r.sys.set_screen_reader(true);
+    hello(&mut r);
+    r.answer_last("orld", "");
+    assert!(!r.sys.shown().is_empty() && r.sys.armed().contains(&Key::Tab), "it shows with the setting on");
+    assert_eq!(r.looper.screen_reader(), grayling_app::ScreenReader { running: true, quiet: false });
+    r.advance(600);
+    assert!(r.sys.announced().is_empty(), "not before 0.7 s");
+    r.advance(200);
+    assert_eq!(r.sys.announced(), ["world, Tab"], "the whole word and the key");
+    r.advance(5_000);
+    assert_eq!(r.sys.announced().len(), 1, "nothing twice");
+    // Typing through the word is the same suggestion.
+    r.sys.type_char('o');
+    r.advance(2_000);
+    assert_eq!(r.sys.announced().len(), 1);
+}
+
+#[test]
+fn nothing_is_spoken_while_the_typing_goes_on() {
+    let (mut r, _d) = rig();
+    r.change_settings(json!({ "with_screen_reader": true }));
+    r.sys.set_screen_reader(true);
+    r.sys.focus(editor(), 1, "");
+    r.advance(20);
+    // Each letter brings another word, a moment after the one before.
+    let mut typed = String::new();
+    for (c, word) in [('H', "Hello"), ('a', "Happy"), ('t', "Hates"), ('r', "Hatred")] {
+        r.sys.type_char(c);
+        typed.push(c);
+        r.advance(30);
+        r.answer_last(&word[typed.len()..], "");
+        r.advance(300);
+    }
+    assert!(r.sys.announced().is_empty(), "{:?}", r.sys.announced());
+    r.advance(1_000);
+    assert_eq!(r.sys.announced(), ["Hatred, Tab"], "the last word, once it stood still");
+}
+
+#[test]
+fn a_fix_is_spoken_and_hiding_forgets_it() {
+    let (mut r, _d) = rig();
+    r.change_settings(json!({ "with_screen_reader": true }));
+    r.sys.set_screen_reader(true);
+    r.sys.focus(editor(), 1, "");
+    r.advance(20);
+    r.type_then_ask("I saw teh ", 120);
+    r.advance(100);
+    let (id, ..) = r.link.last_ask().unwrap();
+    r.link.answer(id, fix_answer("teh", "the", 4));
+    r.pump();
+    r.advance(800);
+    assert_eq!(r.sys.announced(), ["the, for teh, Tab"]);
+    r.press(Key::Escape);
+    r.advance(1_000);
+    assert_eq!(r.sys.announced().len(), 1);
+}
+
+#[test]
+fn the_key_spoken_is_the_one_the_setting_names() {
+    let (mut r, _d) = rig();
+    r.change_settings(json!({ "with_screen_reader": true, "accept": "ctrl+space" }));
+    r.sys.set_screen_reader(true);
+    hello(&mut r);
+    r.answer_last("orld", "");
+    r.advance(800);
+    assert_eq!(r.sys.announced(), ["world, Control Space"]);
+}
+
+#[test]
+fn turning_the_setting_off_or_on_while_a_screen_reader_runs_acts_at_once() {
+    let (mut r, _d) = rig();
+    r.sys.set_screen_reader(true);
+    hello(&mut r);
+    r.sys.refocus();
+    r.pump();
+    r.advance(300);
+    assert!(r.sys.shown().is_empty());
+    // The person turns it on: suggestions come.
+    r.change_settings(json!({ "with_screen_reader": true }));
+    r.sys.type_char('o');
+    r.advance(300);
+    r.answer_last("rld", "");
+    assert!(!r.sys.shown().is_empty());
+    // And off again: hidden and released in the same call.
+    r.change_settings(json!({ "with_screen_reader": false }));
+    assert!(r.sys.shown().is_empty() && r.sys.armed().is_empty());
+    assert_eq!(r.looper.screen_reader(), grayling_app::ScreenReader { running: true, quiet: true });
+}
+
+#[test]
+fn nothing_is_spoken_when_no_screen_reader_runs() {
+    let (mut r, _d) = rig();
+    r.change_settings(json!({ "with_screen_reader": true }));
+    hello(&mut r);
+    r.answer_last("orld", "");
+    r.advance(3_000);
+    assert!(r.sys.announced().is_empty());
 }

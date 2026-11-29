@@ -106,6 +106,8 @@ mod harness {
         /// How long each read took (microseconds), and when the text last changed (the loop's `Changed`), for the latency of the grey text.
         reads: Arc<Mutex<Vec<u64>>>,
         last_changed: Arc<Mutex<Option<Instant>>>,
+        /// What `screen_reader` said last.
+        sign: std::sync::atomic::AtomicBool,
     }
 
     impl System for Tap {
@@ -237,6 +239,20 @@ mod harness {
         fn stop(&mut self) {
             self.inner.stop();
         }
+
+        fn screen_reader(&self) -> bool {
+            // Told when it changes (the loop asks at every focus and every 2 s).
+            let now = self.inner.screen_reader();
+            if self.sign.swap(now, std::sync::atomic::Ordering::SeqCst) != now {
+                line("screen_reader", json!({ "running": now }));
+            }
+            now
+        }
+
+        fn announce(&mut self, text: &str) {
+            line("announce", json!({ "chars": text.chars().count() }));
+            self.inner.announce(text);
+        }
     }
 
     /// Prints where the overlay's windows are, when that changes.
@@ -331,8 +347,13 @@ mod harness {
             log: Some(Box::new(|m| line("fact", json!({ "msg": m })))),
             problems: Some(Box::new(|p| line("problem", json!({ "msg": p.to_string() })))),
         });
-        let mut tap =
-            Tap { inner: system, last_read: None, reads: Arc::new(Mutex::new(Vec::new())), last_changed: Arc::new(Mutex::new(None)) };
+        let mut tap = Tap {
+            inner: system,
+            last_read: None,
+            reads: Arc::new(Mutex::new(Vec::new())),
+            last_changed: Arc::new(Mutex::new(None)),
+            sign: Default::default(),
+        };
         let (tx, rx) = channel::<Event>();
         if let Err(e) = tap.start(tx) {
             line("problem", json!({ "msg": format!("start: {e}") }));
@@ -496,11 +517,18 @@ mod harness {
         let clock = Arc::new(SystemClock::new());
         let bag = Bag::new(grayling_app::bag_dir(&data), Box::new(MemoryKeyStore::new()), clock.clone()).shared();
         let config = Config {
-            system: Box::new(Tap { inner: system, last_read: None, reads: reads.clone(), last_changed: Arc::new(Mutex::new(None)) }),
+            system: Box::new(Tap {
+                inner: system,
+                last_read: None,
+                reads: reads.clone(),
+                last_changed: Arc::new(Mutex::new(None)),
+                sign: Default::default(),
+            }),
             link: Box::new(link),
             clock,
             settings: SettingsFile::open(grayling_app::settings_path(&data)),
             bag,
+            speech: grayling_app::plain_speech(),
         };
         let handle = match spawn(config) {
             Ok(h) => h,

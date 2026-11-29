@@ -36,6 +36,7 @@ fn the_loop_on_a_thread_of_its_own() {
         clock,
         settings: SettingsFile::open(dir.path().join("desktop.json")),
         bag,
+        speech: grayling_app::run::plain_speech(),
     })
     .unwrap();
     until("the host is known", || link.0.lock().unwrap().sink.is_some());

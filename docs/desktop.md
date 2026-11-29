@@ -40,6 +40,7 @@ pub struct BoxState {
     pub font: Option<Font>,        // family, size, colour, when the program says
     pub rtl: bool,
     pub editable: bool,            // added: a box that cannot be typed in is left alone
+    pub own_suggestions: bool,     // added: the box says it completes inline by itself (ARIA autocomplete inline or both): left alone
 }
 pub enum Key { Tab, Right, Escape, CtrlSpace }   // CtrlSpace added: the setting `accept` may name it
 pub enum Event { Focus, Changed, Blur, Moved, Key(Key), Permission(bool), Sleep, Quit }
@@ -47,6 +48,7 @@ pub trait System: Send {
     fn start(&mut self, events: Sender<Event>) -> Result<(), String>;   // Changed and Moved may come often: the loop merges them
     fn read(&mut self) -> Option<BoxState>;                             // the box with the focus, now; None when there is none to read
     fn read_limit(&self) -> Duration { 250 ms }                         // added: a read takes at most this; longer is a hung program
+    fn draws_without_caret(&self) -> bool { false }                     // added: may Shown carry `caret: None` with `bounds`? (macOS: a chip at the box)
     fn insert(&mut self, text: &str) -> bool;                           // at the caret, as typing would (so that Undo takes it out)
     fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool;   // byte offsets in before+picked+after
     fn show(&mut self, v: &Shown);                                      // grey text, chip, marks; Shown::default() hides it all
@@ -55,11 +57,17 @@ pub trait System: Send {
     fn permission(&self) -> bool;
     fn ask_permission(&mut self);
     fn stop(&mut self) {}                                               // added: release everything (hidden and disarmed already)
+    fn screens(&self) -> Vec<Rect> { vec![] }                           // added: the screens' rectangles; a box outside every one is hidden (left alone)
+    fn screen_reader(&self) -> bool { false }                           // added: a screen reader runs; cheap, asked every second at most
+    fn announce(&mut self, text: &str) {}                               // added: the screen reader says it, after what it is saying
 }
 ```
 
 `Shown` (`system.rs`) carries what to draw: the grey word and the next one (`mid`: a chip over the caret), the underlined marks and the
-chip of a word typed wrong (as byte spans of `before + picked + after`), the caret, the box, the font, `size` and `opacity`. A system
+chip of a word typed wrong (as byte spans of `before + picked + after`), the caret, the box, the font, `size` and `opacity`. A system that
+`draws_without_caret` (macOS) is handed a suggestion for a box whose caret cannot be read as `Shown { caret: None, bounds: Some(..) }` and draws a
+chip just under the box's bottom-left corner (above its top-left when there is no room below); the keys are held while that shows. For any other
+system such a box shows nothing and holds no key. A system
 whose program does not answer a read within `read_limit` returns `None`; the loop also times each read, hides everything after a slow one
 and waits (0.25 s, doubling to 4 s) before it reads again. A hotkey press is swallowed by the system; when the loop finds that the
 suggestion is gone it calls `pass`, and the system types the key into the program (releasing its own hotkey meanwhile, so it does not
@@ -71,9 +79,24 @@ out the effects: `Show` becomes `show` and `arm` (Tab when there is something to
 the host with `tab` = the box's id, and so on. While something shows, the caret's place is read again every 100 ms (scrolling, a window
 that moves): what shows follows it, or is hidden when the place cannot be read.
 
+**A screen reader** (accessibility.md). The loop asks `screen_reader` at its start, at every `Focus` and every 2 s while anything could show (`SCREEN_READER_EVERY_MS`). While one runs and
+`with_screen_reader` is off, the loop is as paused: it hides and releases every key in the same call, reads nothing, and tells the bag's follower nothing; `Handle::screen_reader()`
+(`{ running, quiet }`, an atomic) tells the shell, which shows "Quiet while a screen reader is on". With the setting on, a suggestion that has stood unchanged for 0.7 s (`SPEAK_AFTER_MS`) is
+said once through `announce`: the whole word (the letters typed and the grey rest of it) and the key that takes it ("questions, Tab"), or for a word typed wrong the right word, the typed one
+and the key ("definitely, for definately, Tab"). Nothing is said while the typing goes on or twice for the same suggestion; hiding forgets it. The words are made by `Config::speech`
+(`Box<dyn Fn(Spoken) -> String + Send>`, `Spoken::Word { word, key }` and `Spoken::Fix { word, typed, key }`; `key` is the `accept` setting, `None` for a chip that no key takes): the shell
+gives them in the person's language (`plain_speech()` is English).
+
 A box is left alone (policy.rs) when it is secure; when its program is left out (the person's list, and what comes with the app:
-terminals, password managers, remote desktops and virtual machines, editors that complete code by themselves, the lock screen); when its
-program is claimed, or it has the class `grayling-box`; when it holds less than one character or is not editable; while paused.
+terminals, password managers, remote desktops and virtual machines, editors that complete code by themselves, programs with predictions of
+their own (Edge, Word, Outlook: `Kind::OwnSuggestions`), spreadsheets (Excel, Numbers, Gnumeric, LibreOffice Calc: `Kind::Spreadsheet`, where
+Tab moves to the next cell), the lock screen; the person may let terminals, remote desktops, code editors, programs with predictions of their own and spreadsheets in
+again, never a password manager, a prompt or a lock screen); when its program is claimed, or it has the class `grayling-box`, or says it completes inline by itself
+(`own_suggestions`: `Why::OwnSuggestions`); when its window's title says it is Google Docs, Sheets or Slides, Excel on the web or LibreOffice
+Calc (`title_kind`: the app's name, in the eight languages, is a part of the title between separators and the last one before the browser's
+own, so a page that only mentions it is not left alone; the title is compared and never kept); when it cannot be seen (`is_hidden`: its bounds
+are under 40 × 10, or, where the system gives `screens()`, outside every screen: web editors such as Google Docs type into a hidden box
+somewhere else, `Why::Hidden`); when it holds less than one character or is not editable; while paused.
 Suggestions still work in private browser windows, but nothing typed there is kept.
 
 ## Learning: the bag
@@ -91,7 +114,7 @@ The app is a provider (protocol.md): asked for texts it decrypts the bags and wr
 
 ## Settings (`<data>/desktop.json`, only what differs)
 
-`enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `learn` true ·
+`enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `learn` true · `with_screen_reader` false (suggest while a screen reader runs, and say each suggestion aloud; off: the app is quiet then) ·
 `accept` "tab" ("tab", "right", "ctrl+space": which key takes the word) · `left_out` [] and `let_in` [] (programs by bundle or exe, over
 the list that comes with the app) · `size` 1.0 and `opacity` 0.55 (the grey text) · `autostart` true · `check_updates` true (the updater looks once a day, only where the app updates itself) · `language` "" (the settings
 window's) · `welcomed` false. The host's own settings (model, learning schedule…) go through the host.
@@ -105,7 +128,14 @@ versions for web content), `AXAttributedStringForRange` for the font; `AXSubrole
 messaging timeout of 0.25 s, so a hung program costs nothing. Electron programs get `AXManualAccessibility`, Chromium browsers
 `AXEnhancedUserInterface`, once. Keys: `RegisterEventHotKey` without modifiers. Typing: `CGEventKeyboardSetUnicodeString` posted to the
 program; replacing: `AXSelectedTextRange`, then typing, else Backspace. Overlay: a borderless non-activating `NSPanel` per thing shown,
-over all spaces and full-screen programs, mouse ignored.
+over all spaces and full-screen programs, mouse ignored. Chromium browsers and Electron programs only give their page content a tree (and rectangles) after
+`AXEnhancedUserInterface` is set on the application: it answers `NotImplemented` and works, so the app asks until the attribute reads back true; meanwhile a
+box whose caret has no rectangle gets the chip at the box. The chips (Hydor's look: opaque, 8 pt corners, hairline, soft shadow, an amber bar for a word
+typed wrong, the Tab key cap) are drawn by the overlay; see docs/notes-macos.md.
+Screen reader: `NSWorkspace.isVoiceOverEnabled`, looked at on the main thread once a second and kept in an atomic (the loop's
+`screen_reader` never waits for it); an announcement is `NSAccessibilityAnnouncementRequestedNotification` posted on the application with priority medium, on the main thread. Increase contrast
+(`accessibilityDisplayShouldIncreaseContrast`, read at each draw): the grey text at no less than 0.85, chips in the system's own colours with a 1 pt border; Reduce motion
+(`accessibilityDisplayShouldReduceMotion`): the panels' animation is off.
 
 ## Windows
 
@@ -114,7 +144,10 @@ else TextPattern selection; bounding rectangles (a range of one character when t
 else `GetGUIThreadInfo`); `IsPassword`; `ClassName` (a web box's class list), `AutomationId`. All on a thread of its own (MTA), reads with a
 timeout so that a hung program costs nothing. Keys: `RegisterHotKey` without modifiers on a message-only window. Typing: `SendInput` with
 `KEYEVENTF_UNICODE`. Replacing: select the range, then type, else Backspace. Overlay: layered windows (`WS_EX_LAYERED | TRANSPARENT |
-TOPMOST | NOACTIVATE | TOOLWINDOW`) drawn with DirectWrite, per-monitor DPI aware. No hook of any kind.
+TOPMOST | NOACTIVATE | TOOLWINDOW`) drawn with DirectWrite, per-monitor DPI aware. No hook of any kind. Screen reader: `SPI_GETSCREENREADER` (what NVDA and JAWS set with `SPI_SETSCREENREADER`) or Narrator's `RunningState` (`HKCU\Software\Microsoft\Narrator\NoRoam`),
+both cheap reads on the loop's thread; an announcement is `UiaRaiseNotificationEvent` (`ActionCompleted`, `ImportantMostRecent`) on the host provider of the overlay's grey window, raised on the
+overlay's thread. A contrast theme (`SPI_GETHIGHCONTRAST`): the grey text in `COLOR_WINDOWTEXT` at no less than 0.85, chips in `COLOR_WINDOW` and `COLOR_WINDOWTEXT` with a 2 px border and no shadow,
+marks in `COLOR_HOTLIGHT`. Animations off (`SPI_GETCLIENTAREAANIMATION`): the overlay never animates, so nothing changes.
 
 ## Linux: an IBus input method
 
@@ -124,7 +157,10 @@ password, PIN, terminal or private (left alone). The grey text is the pre-edit t
 prediction hint where IBus knows it), the typo chip is the auxiliary text (`Tab: definitely`) and the fix replaces with
 `DeleteSurroundingText` and `CommitText`. The engine is listed as an input source; `grayling-ibus setup` puts the component file where IBus looks (the system folder; the person's own
 folder and `IBUS_COMPONENT_PATH` without root), adds the source on GNOME (gsettings), explains KDE, and keeps the person's layout. X11 and
-Wayland alike. The panel's menu has Suggestions, Pause, Learning and Settings: it is what always shows. `docs/notes-linux.md` has what was
+Wayland alike. Screen reader: `org.a11y.Status` `ScreenReaderEnabled` on `org.a11y.Bus` (`/org/a11y/bus`, the *session* bus), asked once when the engine starts and then heard by `PropertiesChanged` and
+`NameOwnerChanged`, in a thread of its own (`apps/ibus/src/a11y.rs`; `Hub::screen_reader` is an atomic). No session bus, nobody owning the name, no property: false, with no wait (the name is never started to be asked).
+While it is true and `with_screen_reader` is off the hub passes every key (but dead keys and Compose, which are the input method's job whatever happens) and shows nothing. With the setting on a
+suggestion is said through Orca's remote controller (`org.gnome.Orca.Service.PresentMessage`, Orca 49 and later). `grayling-ibus status --json` has `screen_reader`, which the app's state uses. The panel's menu has Suggestions, Pause, Learning and Settings: it is what always shows. `docs/notes-linux.md` has what was
 found in IBus and what is open.
 
 ## Windows of the app

@@ -5,7 +5,7 @@ import { fmtMB, fmtNum, fmtPercent, fmtSpan, fmtUntil } from '../format';
 import { LANGUAGES, LANGUAGE_NAMES, t } from '../i18n';
 import { appState, ipc } from '../ipc';
 import { PAUSE, activityOf, pausedForEver, todayNumbers, toneOf, isPaused, type Activity } from '../logic';
-import { quietly, setSetting, setupEta } from '../store';
+import { quietly, setSetting, setupEta, showPage } from '../store';
 import type { AppState } from '../types';
 
 export function activityText(a: Activity): { line: string; sub?: string } {
@@ -22,6 +22,8 @@ export function activityText(a: Activity): { line: string; sub?: string } {
       return { line: t('Suggestions are off'), sub: t('Nothing is shown and nothing is read.') };
     case 'paused':
       return { line: pausedForEver(a.until ?? 0) ? t('Paused until you turn it on again') : t('Paused until {time}', { time: fmtUntil(a.until ?? 0) }), sub: t('Nothing is shown and nothing is read.') };
+    case 'quiet':
+      return { line: t('Quiet while a screen reader is on'), sub: t('Nothing is shown and nothing is read, and every key goes to your program.') };
     case 'waiting':
       return { line: t('Not set up yet'), sub: t('It downloads what it needs the first time you type somewhere, or now.') };
     case 'setting-up':
@@ -54,6 +56,11 @@ export function StatusCard({ s }: { s: AppState }) {
         {a.kind === 'waiting' && (
           <Button small onClick={() => void quietly(ipc.setUpModels(false))}>
             {t('Get ready now')}
+          </Button>
+        )}
+        {a.kind === 'quiet' && (
+          <Button small onClick={() => showPage('suggestions', 'screen-reader')}>
+            {t('Open the switch')}
           </Button>
         )}
       </div>
@@ -212,6 +219,14 @@ export function General() {
         <Row label={t('Start when I sign in')}>
           <Switch on={s.autostart} onChange={(on) => void quietly(ipc.setAutostart(on))} />
         </Row>
+        {s.system_predictions !== null && s.system_predictions !== undefined && (
+          <Row
+            label={t('macOS’s own grey words')}
+            hint={t('Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.')}
+          >
+            <Switch on={s.system_predictions} onChange={(on) => void quietly(ipc.setSystemPredictions(on))} />
+          </Row>
+        )}
       </Group>
       <Today s={s} />
       <Group title={t('Updates')}>

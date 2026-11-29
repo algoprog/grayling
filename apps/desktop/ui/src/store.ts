@@ -7,10 +7,13 @@ import { PAGES } from './types';
 
 export const page = signal<PageId>('general');
 export const pageFocus = signal(0);
+/** A control on the page that was asked for (its `data-target`), to be focused instead of the heading. */
+export const pageTarget = signal('');
 
-export function showPage(p: string) {
+export function showPage(p: string, target = '') {
   if ((PAGES as string[]).includes(p)) {
     page.value = p as PageId;
+    pageTarget.value = target;
     pageFocus.value++;
   }
 }
