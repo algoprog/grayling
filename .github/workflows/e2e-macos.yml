@@ -1,0 +1,93 @@
+# The end-to-end test of the macOS system (docs/desktop.md, "How it is tested"; tools/e2e/macos.sh): the real loop and the real MacSystem in a
+# small harness, TextEdit and Safari driven with System Events, pictures taken with the grey text showing, the document read back.
+#
+# GitHub's macOS images have SIP off and passwordless sudo, which is how the script grants the harness Accessibility in the TCC database.
+# `macos-26` is run when the repository variable MACOS_26 is "true" (set it once the label exists for the account) or when asked for in
+# a manual run; `macos-15` always. Both are arm64.
+name: e2e-macos
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos_26:
+        description: "Also run on macos-26 (the label must exist)"
+        type: boolean
+        default: false
+  push:
+    paths:
+      - "crates/grayling-macos/**"
+      - "crates/grayling-app/**"
+      - "crates/grayling-typing/**"
+      - "tools/e2e/macos.sh"
+      - ".github/workflows/e2e-macos.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      os: ${{ steps.m.outputs.os }}
+    steps:
+      - id: m
+        run: |
+          if [ "${{ inputs.macos_26 }}" = "true" ] || [ "${{ vars.MACOS_26 }}" = "true" ]; then
+            echo 'os=["macos-15","macos-26"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["macos-15"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  checks:
+    # The crate must build and be clean for both Mac targets and on Linux (where it is empty), and its tests must pass.
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo fmt -p grayling-macos --check
+      - run: cargo clippy -p grayling-macos --all-targets --target aarch64-apple-darwin -- -D warnings
+      - run: cargo clippy -p grayling-macos --all-targets --target x86_64-apple-darwin -- -D warnings
+      - run: cargo test -p grayling-macos -- --nocapture
+
+  e2e:
+    needs: matrix
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.matrix.outputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e-${{ matrix.os }}
+      - name: Machine
+        run: |
+          sw_vers
+          uname -m
+          csrutil status || true
+          sudo -n true && echo "passwordless sudo"
+          who
+      - name: End-to-end
+        env:
+          E2E_OUT: ${{ github.workspace }}/e2e-out
+        run: tools/e2e/macos.sh
+      - name: Keep the pictures and the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-macos-${{ matrix.os }}
+          path: |
+            e2e-out/pics
+            e2e-out/*.log
+            e2e-out/*.err
+            e2e-out/*.txt
+            e2e-out/pages
+          if-no-files-found: warn

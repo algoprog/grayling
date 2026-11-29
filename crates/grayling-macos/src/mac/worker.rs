@@ -1,0 +1,916 @@
+//! The Accessibility thread. One thread with a run loop of its own holds the `AXObserver` of the active program and answers requests of
+//! the loop's thread (read, insert, replace, rectangles) from a queue; notifications and requests are handled one at a time on this
+//! thread, so nothing here needs a lock but the queue.
+//!
+//! **A hung program.** Every Accessibility call times out after 0.25 s, but a program that hangs makes each one cost that. The thread says
+//! when it began its current job (`busy_since`); a request that finds it busy for longer than the read limit gives `None` at once, and a
+//! thread that has been busy for 5 s is given up (it ends when its call returns) and replaced by a new one for the same program.
+//!
+//! **Trust.** What is read is the box with the focus; nothing of it is logged (reports hold counts and codes); keys are not listened to.
+
+use super::ax::{self, AxError, Element, Observer, Value, names};
+use super::hotkeys;
+use super::post::Typist;
+use super::reader::{self, Path};
+use super::report::{self, Report};
+use crate::logic::{self, BoxKind, Dedup, Note, Probe, ReplacePlan, TextMap};
+use grayling_app::system::{App, BoxState, Event, Font, Key, Rect};
+use objc2_application_services::{AXObserver, AXUIElement};
+use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext, CFString, kCFRunLoopDefaultMode};
+use std::collections::{HashSet, VecDeque};
+use std::ffi::c_void;
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+/// How long the thread may be stuck in one job before it is replaced.
+pub const STUCK_REPLACE: Duration = Duration::from_secs(5);
+/// How often the safety poll looks at the box with the focus (programs that send few notifications).
+pub const POLL_EVERY: Duration = Duration::from_millis(350);
+/// The longest a typed word is waited for.
+pub const LAND_LIMIT: Duration = Duration::from_millis(150);
+
+/// Milliseconds since this program began (monotonic).
+pub fn now_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+/// The program with the focus, as the main thread learned it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppInfo {
+    pub pid: i32,
+    pub bundle: Option<String>,
+    pub name: String,
+    pub bundle_path: Option<String>,
+}
+
+impl AppInfo {
+    fn app(&self) -> App {
+        App { pid: self.pid.max(0) as u32, bundle: self.bundle.clone(), exe: None, name: self.name.clone(), wm_class: None }
+    }
+}
+
+/// What the thread is asked.
+pub enum Cmd {
+    /// The active program changed (or the permission came): attach to it.
+    Activate(AppInfo),
+    /// Nobody (the program ended, the session went away): let go.
+    Detach,
+    /// A notification: what it means, and a hash of its element.
+    Note(Note, u64),
+    Read(Sender<Option<BoxState>>),
+    Insert(String, Sender<bool>),
+    Replace {
+        id: u64,
+        start: usize,
+        end: usize,
+        word: String,
+        tx: Sender<bool>,
+    },
+    /// Rectangles of spans (bytes of the loop's text) of the box `id`.
+    Rects {
+        id: u64,
+        spans: Vec<(usize, usize)>,
+        line_h: f64,
+        tx: Sender<Vec<Option<Rect>>>,
+    },
+    Stop,
+}
+
+struct Waker {
+    rl: CFRetained<CFRunLoop>,
+    source: CFRetained<CFRunLoopSource>,
+}
+
+// SAFETY: `CFRunLoopSourceSignal` and `CFRunLoopWakeUp` may be called from any thread (Apple's documentation of both says so); the
+// objects are only used for those two calls from other threads.
+unsafe impl Send for Waker {}
+
+/// The commands waiting for the thread, and how to wake it.
+#[derive(Default)]
+pub struct Queue {
+    q: Mutex<VecDeque<Cmd>>,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl Queue {
+    pub fn push(&self, c: Cmd) {
+        if let Ok(mut q) = self.q.lock() {
+            q.push_back(c);
+        }
+        if let Ok(w) = self.waker.lock()
+            && let Some(w) = w.as_ref()
+        {
+            w.source.signal();
+            w.rl.wake_up();
+        }
+    }
+
+    fn pop(&self) -> Option<Cmd> {
+        self.q.lock().ok().and_then(|mut q| q.pop_front())
+    }
+}
+
+/// What the loop's thread holds of a worker thread.
+pub struct Worker {
+    pub queue: Arc<Queue>,
+    busy_since: Arc<AtomicU64>,
+    abandoned: Arc<AtomicBool>,
+}
+
+impl Worker {
+    /// Starts a thread. `events` is where events go; `info` the program to attach to first (if any).
+    pub fn spawn(events: Sender<Event>, info: Option<AppInfo>) -> Result<Worker, String> {
+        let queue = Arc::new(Queue::default());
+        let busy_since = Arc::new(AtomicU64::new(0));
+        let abandoned = Arc::new(AtomicBool::new(false));
+        let (ready_tx, ready_rx) = mpsc::channel::<()>();
+        let (q2, b2, a2) = (queue.clone(), busy_since.clone(), abandoned.clone());
+        std::thread::Builder::new()
+            .name("grayling-ax".into())
+            .spawn(move || run(q2, b2, a2, events, ready_tx))
+            .map_err(|e| e.to_string())?;
+        ready_rx.recv_timeout(Duration::from_secs(2)).map_err(|_| "the Accessibility thread did not start".to_string())?;
+        if let Some(i) = info {
+            queue.push(Cmd::Activate(i));
+        }
+        Ok(Worker { queue, busy_since, abandoned })
+    }
+
+    /// How long the thread has been in its current job, in ms (0: idle).
+    pub fn busy_for(&self) -> u64 {
+        match self.busy_since.load(Ordering::SeqCst) {
+            0 => 0,
+            t => now_ms().saturating_sub(t).max(1),
+        }
+    }
+
+    /// Gives the thread up: it ends when it can.
+    pub fn abandon(&self) {
+        self.abandoned.store(true, Ordering::SeqCst);
+        self.queue.push(Cmd::Stop);
+    }
+
+    pub fn stop(&self) {
+        self.queue.push(Cmd::Stop);
+    }
+}
+
+// ---- the thread
+
+struct Cell {
+    core: std::cell::RefCell<Core>,
+    queue: Arc<Queue>,
+}
+
+/// What the observer's callback gets (it lives as long as the core).
+struct CbCtx {
+    queue: Arc<Queue>,
+}
+
+unsafe extern "C-unwind" fn observer_callback(
+    _obs: NonNull<AXObserver>,
+    element: NonNull<AXUIElement>,
+    notification: NonNull<CFString>,
+    refcon: *mut c_void,
+) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `refcon` is the `CbCtx` of the core, which outlives its observer (see `Core`'s field order); it is only read.
+        let ctx = unsafe { &*(refcon as *const CbCtx) };
+        // SAFETY: the notification name is a live CFString for the call.
+        let name = unsafe { notification.as_ref() }.to_string();
+        if let Some(n) = logic::note_of(&name) {
+            // SAFETY: the element is live for the call; `retained` takes its own reference.
+            let token = unsafe { Element::retained(element) }.token();
+            ctx.queue.push(Cmd::Note(n, token));
+        }
+    }));
+}
+
+unsafe extern "C-unwind" fn perform(info: *mut c_void) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `info` is the `Cell` of this thread (see `run`), alive until the thread ends.
+        let cell = unsafe { &*(info as *const Cell) };
+        drain(cell);
+    }));
+}
+
+fn drain(cell: &Cell) {
+    // A job that makes the run loop run again (it does not) would find the core borrowed: it is then left for the next signal.
+    let Ok(mut core) = cell.core.try_borrow_mut() else {
+        return;
+    };
+    while let Some(c) = cell.queue.pop() {
+        core.busy.store(now_ms(), Ordering::SeqCst);
+        let stop = core.handle(c);
+        core.busy.store(0, Ordering::SeqCst);
+        if stop {
+            return;
+        }
+    }
+}
+
+fn run(queue: Arc<Queue>, busy: Arc<AtomicU64>, abandoned: Arc<AtomicBool>, events: Sender<Event>, ready: Sender<()>) {
+    let Some(rl) = CFRunLoop::current() else {
+        return;
+    };
+    let cb = Arc::new(CbCtx { queue: queue.clone() });
+    let cell = Box::new(Cell { core: std::cell::RefCell::new(Core::new(events, busy, abandoned.clone(), cb)), queue: queue.clone() });
+    let info = &*cell as *const Cell as *mut c_void;
+    let mut ctx = CFRunLoopSourceContext {
+        version: 0,
+        info,
+        retain: None,
+        release: None,
+        copyDescription: None,
+        equal: None,
+        hash: None,
+        schedule: None,
+        cancel: None,
+        perform: Some(perform),
+    };
+    // SAFETY: `ctx` is a valid context for the call (CF copies it); `info` stays valid until the thread ends, after the source is removed.
+    let Some(source) = (unsafe { CFRunLoopSource::new(None, 0, &mut ctx) }) else {
+        return;
+    };
+    rl.add_source(Some(&source), unsafe { kCFRunLoopDefaultMode });
+    if let Ok(mut w) = queue.waker.lock() {
+        *w = Some(Waker { rl: rl.clone(), source: source.clone() });
+    }
+    let _ = ready.send(());
+    // The first poll is a poll's wait away; whatever was queued before the source existed is taken now.
+    drain(&cell);
+    loop {
+        // Runs until the poll interval is over (sources are handled meanwhile); a timeout is what drives the safety poll.
+        let began = Instant::now();
+        CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, POLL_EVERY.as_secs_f64(), false);
+        // A run loop with nothing to wait for returns at once: never spin.
+        if began.elapsed() < Duration::from_millis(20) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if abandoned.load(Ordering::SeqCst) {
+            break;
+        }
+        // A stop that came through the queue.
+        drain(&cell);
+        if cell.core.try_borrow().map(|c| c.stopped).unwrap_or(false) {
+            break;
+        }
+        if let Ok(mut core) = cell.core.try_borrow_mut() {
+            core.busy.store(now_ms(), Ordering::SeqCst);
+            core.poll();
+            core.busy.store(0, Ordering::SeqCst);
+        }
+    }
+    rl.remove_source(Some(&source), unsafe { kCFRunLoopDefaultMode });
+    source.invalidate();
+    if let Ok(mut w) = queue.waker.lock() {
+        *w = None;
+    }
+    // The core (and its observer) go before the callback context.
+    drop(cell);
+}
+
+// ---- the core
+
+/// What is known of the element with the focus.
+struct Focus {
+    el: Element,
+    probe: Probe,
+    kind: BoxKind,
+    id: u64,
+    classes: Vec<String>,
+    classes_at: Instant,
+    title: String,
+    title_at: Option<Instant>,
+    observed: bool,
+    /// Selection and length as the last read or poll saw them.
+    sig: Option<(isize, isize, i64)>,
+}
+
+/// What a read left for a replacement to use.
+struct Last {
+    id: u64,
+    map: TextMap,
+    caret: usize,
+    total: Option<usize>,
+    path: Path,
+    sel_len: usize,
+}
+
+struct Core {
+    // The observer goes first: it must be dropped before `ctx`, which its callbacks read.
+    observer: Option<Observer>,
+    ctx: Arc<CbCtx>,
+    events: Sender<Event>,
+    busy: Arc<AtomicU64>,
+    abandoned: Arc<AtomicBool>,
+    stopped: bool,
+    info: AppInfo,
+    app: Option<Element>,
+    window: Option<Element>,
+    focus: Option<Focus>,
+    next_id: u64,
+    last: Option<Last>,
+    dedup: Dedup,
+    typist: Option<Typist>,
+    enabled: HashSet<i32>,
+}
+
+fn refcon(ctx: &Arc<CbCtx>) -> *mut c_void {
+    Arc::as_ptr(ctx) as *mut c_void
+}
+
+impl Core {
+    fn new(events: Sender<Event>, busy: Arc<AtomicU64>, abandoned: Arc<AtomicBool>, ctx: Arc<CbCtx>) -> Core {
+        Core {
+            observer: None,
+            ctx,
+            events,
+            busy,
+            abandoned,
+            stopped: false,
+            info: AppInfo::default(),
+            app: None,
+            window: None,
+            focus: None,
+            next_id: 0,
+            last: None,
+            dedup: Dedup::default(),
+            typist: Typist::new(),
+            enabled: HashSet::new(),
+        }
+    }
+
+    fn send(&mut self, e: Event, token: u64) {
+        if self.abandoned.load(Ordering::SeqCst) {
+            return;
+        }
+        let note = match e {
+            Event::Focus => Note::Focus,
+            Event::Changed => Note::Changed,
+            Event::Moved => Note::Moved,
+            Event::Blur => Note::Destroyed,
+            _ => Note::Changed,
+        };
+        // A focus event of our own making is told whatever was said before it; the others are merged when they say the same.
+        let fresh = if matches!(e, Event::Focus | Event::Blur) { true } else { self.dedup.accept(note, token, now_ms()) };
+        if fresh {
+            report::emit_with(|| Report::new("event").name("event", &format!("{e:?}")).int("pid", self.info.pid as i64));
+            let _ = self.events.send(e);
+        }
+    }
+
+    fn handle(&mut self, c: Cmd) -> bool {
+        match c {
+            Cmd::Activate(info) => self.activate(info),
+            Cmd::Detach => {
+                self.detach();
+                self.send(Event::Blur, 0);
+            }
+            Cmd::Note(n, token) => self.on_note(n, token),
+            Cmd::Read(tx) => {
+                let r = self.read();
+                let _ = tx.send(r);
+            }
+            Cmd::Insert(text, tx) => {
+                let r = self.insert(&text);
+                let _ = tx.send(r);
+            }
+            Cmd::Replace { id, start, end, word, tx } => {
+                let r = self.replace(id, start, end, &word);
+                let _ = tx.send(r);
+            }
+            Cmd::Rects { id, spans, line_h, tx } => {
+                let r = self.rects(id, &spans, line_h);
+                let _ = tx.send(r);
+            }
+            Cmd::Stop => {
+                self.detach();
+                self.stopped = true;
+                return true;
+            }
+        }
+        false
+    }
+
+    // ---- attaching
+
+    fn detach(&mut self) {
+        self.unobserve_focus();
+        self.observer = None;
+        self.app = None;
+        self.window = None;
+        self.focus = None;
+        self.last = None;
+        self.dedup.reset();
+    }
+
+    fn activate(&mut self, info: AppInfo) {
+        self.detach();
+        self.info = info.clone();
+        // Never ourselves: our own windows are not boxes to suggest in.
+        if info.pid <= 0 || info.pid as u32 == std::process::id() || !ax::trusted() {
+            report::emit_with(|| {
+                Report::new("activate").int("pid", info.pid as i64).flag("attached", false).flag("trusted", ax::trusted())
+            });
+            self.send(Event::Blur, 0);
+            return;
+        }
+        let app = Element::application(info.pid);
+        self.enable_web(&app, &info);
+        match Observer::new(info.pid, Some(observer_callback)) {
+            Ok(obs) => {
+                for n in [names::N_FOCUSED_ELEMENT, names::N_FOCUSED_WINDOW, names::N_MAIN_WINDOW] {
+                    // SAFETY: the context outlives the observer (see `Core`).
+                    let r = unsafe { obs.add(&app, n, refcon(&self.ctx)) };
+                    if let Err(e) = r {
+                        report::emit_with(|| {
+                            Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
+                        });
+                    }
+                }
+                self.observer = Some(obs);
+            }
+            Err(e) => {
+                report::emit_with(|| {
+                    Report::new("observer").int("pid", info.pid as i64).int("error", e.0 as i64).name("error_name", e.name())
+                });
+            }
+        }
+        self.app = Some(app);
+        self.refocus(true);
+        report::emit_with(|| {
+            Report::new("activate")
+                .int("pid", info.pid as i64)
+                .flag("attached", self.observer.is_some())
+                .flag("text_box", self.is_text_box())
+        });
+    }
+
+    /// Chromium browsers and Electron programs only build their accessibility tree when told a client wants it.
+    fn enable_web(&mut self, app: &Element, info: &AppInfo) {
+        if !self.enabled.insert(info.pid) {
+            return;
+        }
+        if info.bundle.as_deref().is_some_and(logic::is_chromium_browser) {
+            let r = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+            report::emit_with(|| {
+                Report::new("enable").name("what", "AXEnhancedUserInterface").int("error", r.err().map_or(0, |e| e.0 as i64))
+            });
+        }
+        let electron = info.bundle_path.as_deref().is_some_and(|p| std::path::Path::new(p).join(logic::ELECTRON_FRAMEWORK).exists());
+        if electron {
+            let r = app.set_bool(names::MANUAL_ACCESSIBILITY, true);
+            report::emit_with(|| {
+                Report::new("enable").name("what", "AXManualAccessibility").int("error", r.err().map_or(0, |e| e.0 as i64))
+            });
+        }
+    }
+
+    fn is_text_box(&self) -> bool {
+        self.focus.as_ref().is_some_and(|f| matches!(f.kind, BoxKind::Text { .. } | BoxKind::Secure))
+    }
+
+    fn unobserve_focus(&mut self) {
+        if let (Some(obs), Some(f)) = (&self.observer, &self.focus)
+            && f.observed
+        {
+            for n in [names::N_VALUE, names::N_SELECTED_TEXT, names::N_DESTROYED] {
+                obs.remove(&f.el, n);
+            }
+        }
+        if let (Some(obs), Some(w)) = (&self.observer, &self.window) {
+            for n in [names::N_WINDOW_MOVED, names::N_WINDOW_RESIZED] {
+                obs.remove(w, n);
+            }
+        }
+        self.window = None;
+    }
+
+    /// Looks at what has the focus now and observes it. Returns whether it is another element than before.
+    fn refocus(&mut self, announce: bool) -> bool {
+        let Some(app) = self.app.clone() else { return false };
+        let new = match app.element(names::FOCUSED_UI_ELEMENT) {
+            Ok(e) => Some(e),
+            Err(e) => {
+                report::emit_with(|| Report::new("focused").int("error", e.0 as i64).name("error_name", e.name()));
+                None
+            }
+        };
+        let same = match (&new, &self.focus) {
+            (Some(n), Some(f)) => *n == f.el,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return false;
+        }
+        let was_text = self.is_text_box();
+        self.unobserve_focus();
+        self.focus = None;
+        self.last = None;
+        if let Some(el) = new {
+            self.next_id += 1;
+            let probe = reader::probe(&el).unwrap_or_default();
+            let kind = logic::classify(&probe);
+            let mut f = Focus {
+                el: el.clone(),
+                probe: probe.clone(),
+                kind,
+                id: self.next_id,
+                classes: Vec::new(),
+                classes_at: Instant::now() - Duration::from_secs(60),
+                title: String::new(),
+                title_at: None,
+                observed: false,
+                sig: None,
+            };
+            if !matches!(kind, BoxKind::Other)
+                && let Some(obs) = &self.observer
+            {
+                for n in [names::N_VALUE, names::N_SELECTED_TEXT, names::N_DESTROYED] {
+                    // SAFETY: the context outlives the observer.
+                    match unsafe { obs.add(&el, n, refcon(&self.ctx)) } {
+                        Ok(()) => f.observed = true,
+                        Err(e) => report::emit_with(|| {
+                            Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
+                        }),
+                    }
+                }
+                if let Ok(w) = app.element(names::FOCUSED_WINDOW) {
+                    for n in [names::N_WINDOW_MOVED, names::N_WINDOW_RESIZED] {
+                        // SAFETY: as above.
+                        let _ = unsafe { obs.add(&w, n, refcon(&self.ctx)) };
+                    }
+                    self.window = Some(w);
+                }
+            }
+            report::emit_with(|| {
+                let k = match kind {
+                    BoxKind::Text { .. } => "text",
+                    BoxKind::Secure => "secure",
+                    BoxKind::Other => "other",
+                };
+                Report::new("focus")
+                    .int("pid", self.info.pid as i64)
+                    .name("role", &probe.role)
+                    .name("subrole", &probe.subrole)
+                    .name("text_box", k)
+                    .flag("value_settable", probe.value_settable)
+                    .flag("range_settable", probe.range_settable)
+                    .flag("marker_range_settable", probe.marker_range_settable)
+                    .flag("editable_ancestor", probe.editable_ancestor)
+                    .flag("observed", f.observed)
+            });
+            self.focus = Some(f);
+        }
+        if announce {
+            if self.is_text_box() {
+                self.send(Event::Focus, 0);
+            } else if was_text {
+                self.send(Event::Blur, 0);
+            }
+        }
+        true
+    }
+
+    // ---- notifications and the safety poll
+
+    fn on_note(&mut self, n: Note, token: u64) {
+        match n {
+            Note::Focus => {
+                if !self.dedup.accept(Note::Focus, token, now_ms()) {
+                    return;
+                }
+                self.refocus(true);
+            }
+            Note::Destroyed => {
+                if self.dedup.accept(Note::Destroyed, token, now_ms()) {
+                    let was = self.is_text_box();
+                    self.unobserve_focus();
+                    self.focus = None;
+                    self.last = None;
+                    if was {
+                        self.send(Event::Blur, 0);
+                    }
+                    // Something else may have the focus already.
+                    self.refocus(true);
+                }
+            }
+            Note::Changed => {
+                if self.is_text_box() {
+                    self.send(Event::Changed, token);
+                }
+            }
+            Note::Moved => {
+                if self.is_text_box() {
+                    self.send(Event::Moved, token);
+                }
+            }
+        }
+    }
+
+    /// Programs that send few notifications (web content before it is switched on): the focused element, and the selection and length of the
+    /// box, are looked at; a difference is a change.
+    fn poll(&mut self) {
+        if self.app.is_none() || !ax::trusted() {
+            return;
+        }
+        if self.refocus(true) {
+            return;
+        }
+        let Some(f) = &self.focus else { return };
+        if !matches!(f.kind, BoxKind::Text { .. }) {
+            return;
+        }
+        let sig = signature(&f.el);
+        if sig.is_some() && sig != f.sig {
+            let first = f.sig.is_none();
+            if let Some(f) = &mut self.focus {
+                f.sig = sig;
+            }
+            if !first {
+                report::emit_with(|| Report::new("poll_change"));
+                self.send(Event::Changed, 0);
+            }
+        }
+    }
+
+    // ---- reading
+
+    fn read(&mut self) -> Option<BoxState> {
+        self.app.as_ref()?;
+        // The box with the focus *now*: a notification may be on its way.
+        self.refocus(false);
+        let info = self.info.clone();
+        let f = self.focus.as_mut()?;
+        let id = f.id;
+        let kind = f.kind;
+        let mut b = BoxState {
+            app: info.app(),
+            id,
+            before: String::new(),
+            picked: String::new(),
+            after: String::new(),
+            composing: false,
+            secure: false,
+            classes: Vec::new(),
+            title: String::new(),
+            caret: None,
+            bounds: None,
+            font: None,
+            rtl: false,
+            editable: false,
+        };
+        let editable = match kind {
+            BoxKind::Other => return None,
+            BoxKind::Secure => {
+                // A password box: nothing of it is read.
+                b.secure = true;
+                report::emit_with(|| Report::new("read").int("box", id as i64).name("path", "secure"));
+                return Some(b);
+            }
+            BoxKind::Text { editable } => editable,
+        };
+        if hotkeys::secure_input() {
+            // The system says input is secure (some program holds a password box): nothing is read.
+            b.secure = true;
+            b.editable = editable;
+            report::emit_with(|| Report::new("read").int("box", id as i64).name("path", "secure-input"));
+            return Some(b);
+        }
+        let el = f.el.clone();
+        let started = Instant::now();
+        let multi = match el.multi(&[names::SELECTED_TEXT_RANGE, names::NUMBER_OF_CHARACTERS, names::MARKED_TEXT_RANGE, names::FRAME]) {
+            Ok(m) => m,
+            Err(e) => {
+                report::emit_with(|| {
+                    Report::new("read").int("box", id as i64).name("path", "failed").int("error", e.0 as i64).name("error_name", e.name())
+                });
+                return None;
+            }
+        };
+        let text = match reader::read_text(&el, &multi) {
+            Ok(t) => t,
+            Err(err) => {
+                let e = match err {
+                    reader::Fail::Hung(e) | reader::Fail::Unreadable(e) => e,
+                };
+                report::emit_with(|| {
+                    Report::new("read").int("box", id as i64).name("path", "failed").int("error", e.0 as i64).name("error_name", e.name())
+                });
+                return None;
+            }
+        };
+        b.editable = editable;
+        b.bounds = multi.get(3).and_then(|v| v.as_deref().and_then(ax::as_rect)).map(ax::rect_of).filter(|r| r.w > 0.0 && r.h > 0.0);
+        b.composing = multi.get(2).and_then(|v| v.as_deref().and_then(ax::as_range)).is_some_and(|r| r.length > 0);
+        let (caret, caret_path) = reader::caret_rect(&el, &text, b.bounds.as_ref());
+        b.caret = caret;
+        b.font = reader::font_at(&el, &text);
+        if f.classes_at.elapsed() > Duration::from_secs(1) {
+            f.classes = reader::classes(&el);
+            f.classes_at = Instant::now();
+        }
+        b.classes = f.classes.clone();
+        if f.title_at.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
+            f.title = reader::window_title(&el);
+            f.title_at = Some(Instant::now());
+        }
+        b.title = f.title.clone();
+        b.rtl = logic::is_rtl(&b.after) || logic::is_rtl(&text.texts.before);
+        f.sig = Some((text.caret as isize, text.sel_len as isize, text.total.map_or(-1, |t| t as i64)));
+        b.before = text.texts.before.clone();
+        b.picked = text.texts.picked.clone();
+        b.after = text.texts.after.clone();
+        report::emit_with(|| {
+            Report::new("read")
+                .int("box", id as i64)
+                .name("path", text.path.name())
+                .name("caret_path", caret_path)
+                .int("before", b.before.chars().count() as i64)
+                .int("picked", b.picked.chars().count() as i64)
+                .int("after", b.after.chars().count() as i64)
+                .flag("altered", text.map.altered)
+                .flag("composing", b.composing)
+                .flag("editable", b.editable)
+                .int("classes", b.classes.len() as i64)
+                .flag("font", b.font.is_some())
+                .rect("caret", b.caret)
+                .rect("bounds", b.bounds)
+                .num("ms", started.elapsed().as_secs_f64() * 1000.0)
+        });
+        self.last = Some(Last { id, map: text.map, caret: text.caret, total: text.total, path: text.path, sel_len: text.sel_len });
+        Some(b)
+    }
+
+    fn rects(&mut self, id: u64, spans: &[(usize, usize)], line_h: f64) -> Vec<Option<Rect>> {
+        let none = vec![None; spans.len()];
+        let (Some(f), Some(last)) = (&self.focus, &self.last) else { return none };
+        if f.id != id || last.id != id {
+            return none;
+        }
+        // The text as it was read, so the spans mean what the loop meant: the map is rebuilt from the same read. A marker text needs its
+        // markers, which are not kept; its spans are found only by the caller's next read.
+        let text = reader::Text {
+            texts: Default::default(),
+            map: last.map.clone(),
+            caret: last.caret,
+            sel_len: last.sel_len,
+            total: last.total,
+            path: last.path,
+            markers: None,
+        };
+        if last.path == Path::Markers {
+            return none;
+        }
+        let bounds = reader::frame(&f.el);
+        reader::span_rects(&f.el, &text, spans, bounds.as_ref(), line_h)
+    }
+
+    // ---- typing
+
+    /// Waits (a moment) for the selection to be at `loc` with nothing selected: what has been typed has landed.
+    fn wait_landed(&self, el: &Element, loc: usize) -> (bool, u64) {
+        let t = Instant::now();
+        loop {
+            match el.range(names::SELECTED_TEXT_RANGE) {
+                Ok(r) if r.location == loc as isize && r.length == 0 => return (true, t.elapsed().as_millis() as u64),
+                Ok(_) => {}
+                Err(_) => {
+                    // No range to look at (web content with markers): a moment is all there is.
+                    std::thread::sleep(Duration::from_millis(30));
+                    return (false, t.elapsed().as_millis() as u64);
+                }
+            }
+            if t.elapsed() > LAND_LIMIT {
+                return (false, t.elapsed().as_millis() as u64);
+            }
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
+
+    /// Types `text` at the caret.
+    ///
+    /// **Which way.** Key events with a Unicode string, posted to the program's pid: to the program they are typing, so its Undo takes
+    /// them out as one piece of typing, web pages get `beforeinput`/`input` events, and input methods and autocorrect see what they would
+    /// see. Setting `AXSelectedText` would also put text in native boxes, but several programs record it as a programmatic change
+    /// (no Undo step, no events for a page's script), so it is only the way out when key events cannot be made at all.
+    fn insert(&mut self, text: &str) -> bool {
+        let pid = self.info.pid;
+        let Some(f) = &self.focus else { return false };
+        if !matches!(f.kind, BoxKind::Text { editable: true }) || pid <= 0 {
+            return false;
+        }
+        let el = f.el.clone();
+        let before = el.range(names::SELECTED_TEXT_RANGE).ok();
+        let units = logic::utf16_len(text);
+        let (posted, path, chunks) = match self.typist.as_ref().and_then(|t| t.type_str(pid, text)) {
+            Some(n) => (true, "keys", n),
+            None => (el.set_string(names::SELECTED_TEXT, text).is_ok(), "ax", 0),
+        };
+        let (landed, waited) = match before {
+            Some(r) if posted => self.wait_landed(&el, r.location.max(0) as usize + units),
+            _ => (false, 0),
+        };
+        report::emit_with(|| {
+            Report::new("insert")
+                .flag("ok", posted)
+                .name("path", path)
+                .int("units", units as i64)
+                .int("chunks", chunks as i64)
+                .flag("landed", landed)
+                .int("waited_ms", waited as i64)
+        });
+        posted
+    }
+
+    /// Puts `word` over `start..end` (bytes of the loop's text of box `id`).
+    ///
+    /// **Which way.** The selection is set to the stretch, checked, and the word typed over it (one change for Undo, as when a person selects
+    /// and types); then the caret is put back where it was in relation to the text after. Where the selection cannot be set and the stretch
+    /// ends at the caret (or a few characters before it): Backspaces, the word, and the characters that stood between the stretch and the
+    /// caret, typed again. Else `false`.
+    fn replace(&mut self, id: u64, start: usize, end: usize, word: &str) -> bool {
+        let pid = self.info.pid;
+        let (Some(f), Some(last)) = (&self.focus, &self.last) else { return false };
+        if f.id != id || last.id != id || !matches!(f.kind, BoxKind::Text { editable: true }) || pid <= 0 {
+            return false;
+        }
+        let el = f.el.clone();
+        let can_select = f.probe.range_settable && last.path != Path::Markers;
+        // The box must still be as it was read: the same caret and length.
+        if last.path != Path::Markers {
+            let now = signature(&el);
+            if now != Some((last.caret as isize, last.sel_len as isize, last.total.map_or(-1, |t| t as i64))) {
+                report::emit_with(|| Report::new("replace").flag("ok", false).name("why", "box changed since it was read"));
+                return false;
+            }
+        }
+        let caret = last.caret;
+        let word_units = logic::utf16_len(word);
+        let Some(plan) = logic::plan_replace(&last.map, start, end, can_select) else {
+            report::emit_with(|| Report::new("replace").flag("ok", false).name("why", "no way to do it"));
+            return false;
+        };
+        let Some(typist) = self.typist.as_ref() else { return false };
+        let mut ok = false;
+        let mut way = "";
+        let mut plan = plan;
+        if let ReplacePlan::Select { start: s, end: e } = plan {
+            way = "select";
+            match reader::select(&el, s, e) {
+                Ok(()) => {
+                    if typist.type_str(pid, word).is_some() {
+                        let landed_at = s + word_units;
+                        let (landed, _) = self.wait_landed(&el, landed_at);
+                        let want = logic::caret_after_replace(caret, s, e, word_units);
+                        if landed && want != landed_at {
+                            let _ = reader::select(&el, want, want);
+                        }
+                        ok = landed;
+                    }
+                }
+                Err(err) => {
+                    report::emit_with(|| Report::new("replace_select").int("error", err.0 as i64).name("error_name", err.name()));
+                    // The selection did not take: the Backspace way, if the stretch allows it.
+                    match logic::plan_replace(&last.map, start, end, false) {
+                        Some(p) => plan = p,
+                        None => {
+                            report::emit_with(|| Report::new("replace").flag("ok", false).name("why", "selection refused"));
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        if let ReplacePlan::Backspace { count, tail } = &plan {
+            way = "backspace";
+            let typed = format!("{word}{tail}");
+            let (s, e) = last.map.units(start, end).unwrap_or((caret, caret));
+            let landed_at = s + word_units + logic::utf16_len(tail);
+            let _ = e;
+            if typist.backspace(pid, *count) && typist.type_str(pid, &typed).is_some() {
+                let (landed, _) = self.wait_landed(&el, landed_at);
+                ok = landed || last.path == Path::Markers;
+            }
+        }
+        report::emit_with(|| Report::new("replace").flag("ok", ok).name("way", way).int("word_units", word_units as i64));
+        ok
+    }
+}
+
+/// The selection and the length of the text of an element, as a comparable value.
+fn signature(el: &Element) -> Option<(isize, isize, i64)> {
+    let v: Vec<Option<Value>> = el.multi(&[names::SELECTED_TEXT_RANGE, names::NUMBER_OF_CHARACTERS]).ok()?;
+    let r = v.first()?.as_deref().and_then(ax::as_range)?;
+    let n = v.get(1).and_then(|x| x.as_deref().and_then(ax::as_i64)).unwrap_or(-1);
+    Some((r.location, r.length, n))
+}
+
+#[allow(dead_code)]
+fn unused(_: Option<AxError>, _: Option<Key>, _: Option<Font>) {}

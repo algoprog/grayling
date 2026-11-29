@@ -6,6 +6,7 @@ members = [
     "crates/grayling-app",
     "crates/grayling-host",
     "crates/grayling-learn",
+    "crates/grayling-macos",
     "crates/grayling-protocol",
     "crates/grayling-store",
     "crates/grayling-typing",

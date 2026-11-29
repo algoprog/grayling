@@ -1,0 +1,264 @@
+//! The test harness of the macOS system (docs/desktop.md, "How it is tested"; tools/e2e/macos.sh runs it on GitHub's Macs).
+//!
+//! A tiny `NSApplication` (an accessory: no Dock icon) runs the real loop of `grayling_app` with the real `MacSystem` and a fake link that
+//! answers as the fake brain does: "ques" → "tions", "tomor" → "row", "recie" → "ve", a next word after the completion; and a word typed
+//! wrong, followed by a space, as a fix ("definately " → "definitely", "recieve " → "receive", "teh " → "the"). Settings are in a
+//! temporary folder (`--data`), so that nothing of the person's is read or written.
+//!
+//! It prints one JSON line per fact on stdout: the system's own reports (`focus`, `read`, `event`, `shown`, `hotkey`, `armed`,
+//! `hotkey_refused`, `insert`, `replace`, `pass`, `permission`…) and what the loop asked of it (`tap`: show yes/no with rectangles, arm,
+//! insert, replace, pass). No text is printed, except with `GRAYLING_E2E=1`, which adds the box's text and the grey text: the test
+//! documents of the harness only.
+//!
+//! ```text
+//! harness [--seconds N] [--data DIR] [--ready FILE]
+//! ```
+//! It ends after N seconds (60), after writing `--ready` when it is running.
+
+#[cfg(not(target_os = "macos"))]
+fn main() {
+    eprintln!("the macOS harness runs on macOS only");
+}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    real::main();
+}
+
+#[cfg(target_os = "macos")]
+mod real {
+    use grayling_app::bag::Bag;
+    use grayling_app::fake::{FakeLink, answer};
+    use grayling_app::keys::MemoryKeyStore;
+    use grayling_app::link::{NoAnswer, Reply};
+    use grayling_app::run::{Config, spawn};
+    use grayling_app::system::{BoxState, Event, Key, Shown, System};
+    use grayling_app::{SettingsFile, SystemClock};
+    use grayling_macos::{MacSystem, Report, set_reporter};
+    use grayling_typing::types::{Answer, Fix, Request};
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+    use serde_json::{Value, json};
+    use std::io::Write;
+    use std::sync::mpsc::Sender;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    /// Words the fake brain completes, and typos it fixes.
+    const WORDS: &[&str] = &["questions", "tomorrow", "receive", "definitely", "separate", "please", "answer"];
+    const TYPOS: &[(&str, &str)] =
+        &[("definately", "definitely"), ("recieve", "receive"), ("teh", "the"), ("seperate", "separate"), ("occured", "occurred")];
+
+    fn trailing_word(s: &str) -> &str {
+        let end = s.len();
+        let start = s.char_indices().rev().take_while(|(_, c)| c.is_alphabetic() || *c == '\'').last().map_or(end, |(i, _)| i);
+        &s[start..]
+    }
+
+    /// The fake brain.
+    fn brain(req: &Request) -> Reply {
+        let t = req.text.as_str();
+        if t.ends_with(' ') {
+            let w = trailing_word(t.trim_end());
+            if let Some((_, right)) = TYPOS.iter().find(|(wrong, _)| wrong.eq_ignore_ascii_case(w)) {
+                let back = (w.encode_utf16().count() + 1) as i64;
+                return Reply::Answer(Box::new(Answer {
+                    show: false,
+                    fix: Some(Fix { back, typed: w.to_string(), word: (*right).to_string(), conf: 0.99, open: false }),
+                    ..answer("", "")
+                }));
+            }
+            return Reply::None(NoAnswer::Dropped);
+        }
+        let w = trailing_word(t);
+        if w.chars().count() >= 3 {
+            let lower = w.to_lowercase();
+            if let Some(full) = WORDS.iter().find(|full| full.starts_with(lower.as_str()) && full.len() > lower.len()) {
+                return Reply::Answer(Box::new(answer(&full[lower.len()..], " and")));
+            }
+        }
+        Reply::None(NoAnswer::Dropped)
+    }
+
+    fn out(v: Value) {
+        let mut so = std::io::stdout().lock();
+        let _ = writeln!(so, "{v}");
+        let _ = so.flush();
+    }
+
+    fn rect(r: Option<grayling_app::system::Rect>) -> Value {
+        r.map_or(Value::Null, |r| json!([r.x, r.y, r.w, r.h]))
+    }
+
+    /// The system the loop gets: `MacSystem`, with what the loop asks of it printed.
+    struct Tap {
+        inner: MacSystem,
+        e2e: bool,
+        t0: Instant,
+    }
+
+    impl Tap {
+        fn line(&self, kind: &str, mut v: Value) {
+            if let Value::Object(m) = &mut v {
+                m.insert("kind".into(), json!(kind));
+                m.insert("t".into(), json!(self.t0.elapsed().as_millis() as u64));
+            }
+            out(v);
+        }
+    }
+
+    impl System for Tap {
+        fn start(&mut self, events: Sender<Event>) -> Result<(), String> {
+            let r = self.inner.start(events);
+            self.line("tap_start", json!({ "ok": r.is_ok(), "error": r.as_ref().err() }));
+            r
+        }
+
+        fn read(&mut self) -> Option<BoxState> {
+            let t = Instant::now();
+            let r = self.inner.read();
+            let mut v = json!({
+                "box": r.is_some(),
+                "ms": t.elapsed().as_secs_f64() * 1000.0,
+            });
+            if let (Some(b), Value::Object(m)) = (&r, &mut v) {
+                m.insert("id".into(), json!(b.id));
+                m.insert("secure".into(), json!(b.secure));
+                m.insert("editable".into(), json!(b.editable));
+                m.insert("before".into(), json!(b.before.chars().count()));
+                m.insert("after".into(), json!(b.after.chars().count()));
+                m.insert("classes".into(), json!(b.classes.len()));
+                m.insert("grayling_box".into(), json!(b.classes.iter().any(|c| c == "grayling-box")));
+                m.insert("caret".into(), rect(b.caret));
+                if self.e2e {
+                    m.insert("text_before".into(), json!(b.before));
+                    m.insert("text_after".into(), json!(b.after));
+                }
+            }
+            self.line("tap_read", v);
+            r
+        }
+
+        fn read_limit(&self) -> Duration {
+            self.inner.read_limit()
+        }
+
+        fn insert(&mut self, text: &str) -> bool {
+            let ok = self.inner.insert(text);
+            self.line("tap_insert", json!({ "ok": ok, "chars": text.chars().count() }));
+            ok
+        }
+
+        fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool {
+            let ok = self.inner.replace(b, start, end, word);
+            self.line("tap_replace", json!({ "ok": ok, "start": start, "end": end, "chars": word.chars().count() }));
+            ok
+        }
+
+        fn show(&mut self, v: &Shown) {
+            let mut j = json!({
+                "yes": !v.is_empty(),
+                "grey": v.grey.is_some(),
+                "chip": v.chip.is_some(),
+                "marks": v.marks.len(),
+                "caret": rect(v.caret),
+                "bounds": rect(v.bounds),
+            });
+            if let (true, Value::Object(m)) = (self.e2e, &mut j) {
+                if let Some(g) = &v.grey {
+                    m.insert("text_grey".into(), json!([g.word, g.next]));
+                }
+                if let Some(c) = &v.chip {
+                    m.insert("text_chip".into(), json!([c.typed, c.word]));
+                }
+            }
+            self.line("tap_show", j);
+            self.inner.show(v);
+        }
+
+        fn arm(&mut self, keys: &[Key]) {
+            self.line("tap_arm", json!({ "keys": keys.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>() }));
+            self.inner.arm(keys);
+        }
+
+        fn pass(&mut self, key: Key) {
+            self.line("tap_pass", json!({ "key": format!("{key:?}") }));
+            self.inner.pass(key);
+        }
+
+        fn permission(&self) -> bool {
+            self.inner.permission()
+        }
+
+        fn ask_permission(&mut self) {
+            self.inner.ask_permission();
+        }
+
+        fn stop(&mut self) {
+            self.inner.stop();
+        }
+    }
+
+    fn arg(name: &str) -> Option<String> {
+        let a: Vec<String> = std::env::args().collect();
+        a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
+    }
+
+    pub fn main() {
+        let seconds: u64 = arg("--seconds").and_then(|s| s.parse().ok()).unwrap_or(60);
+        let data = arg("--data")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join(format!("grayling-harness-{}", std::process::id())));
+        let _ = std::fs::create_dir_all(&data);
+        let e2e = std::env::var("GRAYLING_E2E").is_ok_and(|v| v == "1");
+        let t0 = Instant::now();
+
+        // What the system says about itself goes out as lines too.
+        let printer: Arc<Mutex<Instant>> = Arc::new(Mutex::new(t0));
+        set_reporter(Some(Arc::new(move |r: Report| {
+            let mut j = r.json();
+            if let Value::Object(m) = &mut j {
+                let t = printer.lock().map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
+                m.insert("t".into(), json!(t));
+            }
+            out(j);
+        })));
+
+        let mtm = MainThreadMarker::new().expect("the harness runs on the main thread");
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+
+        let trusted = grayling_macos::ax::trusted();
+        out(
+            json!({ "kind": "harness", "pid": std::process::id(), "trusted": trusted, "e2e": e2e, "seconds": seconds, "os": std::env::consts::ARCH }),
+        );
+
+        let clock: Arc<dyn grayling_app::Clock> = Arc::new(SystemClock::new());
+        let link = FakeLink::new();
+        link.set_brain(brain);
+        let bag = Bag::new(data.join("bag"), Box::new(MemoryKeyStore::new()), clock.clone()).shared();
+        let settings = SettingsFile::open(data.join("desktop.json"));
+        let system = Tap { inner: MacSystem::new(), e2e, t0 };
+        let handle = spawn(Config { system: Box::new(system), link: Box::new(link), clock, settings, bag });
+        let handle = match handle {
+            Ok(h) => h,
+            Err(e) => {
+                out(json!({ "kind": "fatal", "error": e }));
+                std::process::exit(2);
+            }
+        };
+        if let Some(path) = arg("--ready") {
+            let _ = std::fs::write(path, "ready\n");
+        }
+        out(json!({ "kind": "ready" }));
+
+        // The end: after N seconds the loop is quit (on another thread: the main thread must keep running for the system's last work).
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(seconds));
+            handle.quit();
+            out(json!({ "kind": "end" }));
+            std::process::exit(0);
+        });
+        app.run();
+    }
+}
