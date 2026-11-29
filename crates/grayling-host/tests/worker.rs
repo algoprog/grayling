@@ -128,6 +128,11 @@ fn idle_unload_is_told_and_a_panic_is_told_too() {
     *script.panic_on.lock().unwrap() = Some("bad".into());
     let (_, j) = w.submit(req("bad"), None);
     assert!(matches!(rt.block_on(j).unwrap(), JobResult::Failed(_)));
+    // (The answer may come a moment before the event.)
+    let t0 = Instant::now();
+    while !matches!(events.lock().unwrap().last(), Some(WorkerEvent::Crashed(_))) && t0.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(matches!(events.lock().unwrap().last(), Some(WorkerEvent::Crashed(_))));
     rt.block_on(w.load(spec())).unwrap().unwrap();
     let (_, j) = w.submit(req("fine"), None);
