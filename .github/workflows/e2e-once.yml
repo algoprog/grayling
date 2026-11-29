@@ -11,6 +11,11 @@ name: e2e-once
 
 on:
   workflow_dispatch:
+    inputs:
+      only_box:
+        description: "Run only the Linux job that puts one suggestion in a box (Firefox, IBus)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -41,6 +46,7 @@ env:
 jobs:
   once:
     name: once (${{ matrix.os }})
+    if: ${{ !inputs.only_box }}
     strategy:
       fail-fast: false
       matrix:

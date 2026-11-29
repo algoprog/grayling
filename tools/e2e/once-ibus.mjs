@@ -400,7 +400,16 @@ const state = (box) => {
 await scenario('blind-edit', async () => {
   await openBrowser();
   await focusBox('plain');
-  const clipboard = (t) => spawnSync('sh', ['-c', `printf %s '${t}' | xclip -selection clipboard`], { env, stdio: 'ignore' });
+  // xclip forks and its child takes the selection a moment later: wait until the clipboard says what was put there (its own report), never a fixed time.
+  const clipboard = async (t) => {
+    spawnSync('sh', ['-c', `printf %s '${t}' | xclip -selection clipboard`], { env, stdio: 'ignore' });
+    const t0 = Date.now();
+    while (Date.now() - t0 < 5000) {
+      const r = spawnSync('xclip', ['-selection', 'clipboard', '-o'], { env, encoding: 'utf8' });
+      if (r.stdout === t) return;
+      await sleep(100);
+    }
+  };
   const none = () => sleep(1500);
   await typeText('Hello there, please send me your ques', 70);
   await sleep(1500);
@@ -433,10 +442,11 @@ await scenario('blind-edit', async () => {
   st = state('plain');
   record(`${browserName}: and Tab takes it once, after Return`, st.value.endsWith('\nques question') && st.value.length === before + 1 + 'ques question'.length, `[${st.value}]`);
   // A paste.
-  clipboard('zz qq ');
-  await sleep(200);
+  await clipboard('zz qq ');
+  const beforePaste = state('plain').value;
   await key('ctrl+v');
-  await sleep(300);
+  // The paste is in when the page's own value has it.
+  for (let i = 0; i < 50 && state('plain').value === beforePaste; i++) await sleep(100);
   await typeText('ques', 70);
   await none();
   st = state('plain');
@@ -452,7 +462,9 @@ await scenario('blind-edit', async () => {
   const b = r.boxes.plain;
   const win = xdo('getwindowgeometry', '--shell', geometry()).stdout;
   const wx = +(win.match(/X=(-?\d+)/)?.[1] ?? 0), wy = +(win.match(/Y=(-?\d+)/)?.[1] ?? 0);
-  await click(Math.round(wx + b.x + 12), Math.round(wy + r.top + b.y + 14));
+  // (At the end of the first line: the caret is then followed by a line break. A word typed right before more letters of the text is not a word whose rest can be known: where the program tells its text the
+  // engine rightly suggests nothing for it, and where it does not, the click is just as much a click.)
+  await click(Math.round(wx + b.x + b.w - 8), Math.round(wy + r.top + b.y + 14));
   await sleep(400);
   const len = state('plain').value.length;
   await typeText('ques', 70);
