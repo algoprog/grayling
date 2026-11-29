@@ -5,7 +5,7 @@
 //
 // It connects to the engine host (starting the `grayling` program, and downloading it when it is not installed), answers the
 // textarea's POSTs with `handler()`, and serves the page and the browser code of `grayling/web`. The first time you type, the
-// engine sets itself up (about 1.2 GB of downloads), and the page says how far it is.
+// engine sets itself up (about 1.1 GB of downloads), and the page says how far it is.
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';

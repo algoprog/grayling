@@ -457,7 +457,7 @@ impl Client {
         answer(py, v)
     }
 
-    /// Makes ready what a suggestion needs (the first call ever starts the set-up: about 1.2 GB of downloads); the state.
+    /// Makes ready what a suggestion needs (the first call ever starts the set-up: about 1.1 GB of downloads); the state.
     fn warm(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let v = self.call(py, "warm", Value::Null)?;
         answer(py, v)

@@ -6,9 +6,6 @@
 #
 # The desktop app is built as release.yml builds it (unsigned, no bundle). Where that fails, the step says so in the log and the run goes on
 # without it: the desktop's lines then read "SKIP client desktop".
-#
-# The workflow file itself is not on the default branch until it is merged: a push to the branch `once` starts it (the paths below), and so
-# does a run by hand. (Take `once` out of `branches` when this has been merged.)
 
 name: e2e-once
 
