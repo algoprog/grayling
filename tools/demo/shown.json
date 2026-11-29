@@ -1,0 +1,237 @@
+{
+ "film": [
+  {
+   "scene": "mail",
+   "kind": "word",
+   "at": 1479,
+   "typed": "Thank ",
+   "took": "you",
+   "grey": "you",
+   "next": "",
+   "conf": 0.8285245312298882,
+   "plan": "mix"
+  },
+  {
+   "scene": "mail",
+   "kind": "word",
+   "at": 2485,
+   "typed": "Thank you so ",
+   "took": "much",
+   "grey": "much",
+   "next": "",
+   "conf": 0.8048219612110081,
+   "plan": "mix"
+  },
+  {
+   "scene": "mail",
+   "kind": "word",
+   "at": 4258,
+   "typed": "Thank you so much, I really app",
+   "took": "reciate",
+   "grey": "reciate",
+   "next": "",
+   "conf": 0.5698431110316853,
+   "plan": "mix"
+  },
+  {
+   "scene": "chat",
+   "kind": "fix",
+   "at": 6943,
+   "typed": "I definately ",
+   "took": "definitelyTab",
+   "grey": "",
+   "next": "",
+   "conf": 0.9899,
+   "plan": "llm"
+  },
+  {
+   "scene": "chat",
+   "kind": "word",
+   "at": 8476,
+   "typed": "I definitely think we sh",
+   "took": "ould",
+   "grey": "ould",
+   "next": "",
+   "conf": 0.6760738409604786,
+   "plan": "llm"
+  },
+  {
+   "scene": "note",
+   "kind": "word",
+   "at": 10193,
+   "typed": "おは",
+   "took": "ようございます。",
+   "grey": "ようございます。",
+   "next": "",
+   "conf": 0.3320205707485278,
+   "plan": "mix"
+  },
+  {
+   "scene": "note",
+   "kind": "fix",
+   "at": 13289,
+   "typed": "おはようございます。\nΘα σε δω αύριο στο σπητι ",
+   "took": "σπίτιTab",
+   "grey": "",
+   "next": "",
+   "conf": 0.8235,
+   "plan": "llm"
+  },
+  {
+   "scene": "mid",
+   "kind": "mid",
+   "at": 15008,
+   "typed": "ou send me the updschedule when you can?",
+   "took": "ated",
+   "grey": "",
+   "next": "",
+   "conf": 0.4741250806827742,
+   "plan": "mix"
+  }
+ ],
+ "stills": [
+  {
+   "still": "grey-dark",
+   "text": "Hi Maria, thanks for sending the files. I will take a look this afternoon and let you know if I have any ques",
+   "grey": "tions.",
+   "next": "",
+   "chip": "",
+   "marks": [],
+   "word": "tions.",
+   "conf": 0.5783269294556552,
+   "plan": "llm"
+  },
+  {
+   "still": "middle-dark",
+   "text": "Hi Maria, could you send me the updschedule when you can? Thanks a lot!",
+   "grey": "",
+   "next": "",
+   "chip": "updatedTab",
+   "marks": [],
+   "word": "ated",
+   "conf": 0.6849428893901928,
+   "plan": "llm"
+  },
+  {
+   "still": "typo-dark",
+   "text": "Hi Maria, I will definately ",
+   "grey": "",
+   "next": "",
+   "chip": "definitelyTab",
+   "marks": [
+    "definately"
+   ],
+   "word": "be",
+   "conf": 0.9688,
+   "plan": "mix"
+  },
+  {
+   "still": "greek-dark",
+   "text": "Σήμερα ο καιρός είναι πολύ ωραίος, οπ",
+   "grey": "ότε",
+   "next": "",
+   "chip": "",
+   "marks": [],
+   "word": "ότε",
+   "conf": 0.7929175244819049,
+   "plan": "llm"
+  },
+  {
+   "still": "japanese-dark",
+   "text": "おはよ",
+   "grey": "うございます。",
+   "next": "",
+   "chip": "",
+   "marks": [],
+   "word": "うございます。",
+   "conf": 0.36312271573282295,
+   "plan": "mix"
+  },
+  {
+   "still": "spanish-dark",
+   "text": "Hola Ana, muchas gracias por tu ayuda con el proyecto. Te envío los ar",
+   "grey": "chivos",
+   "next": "",
+   "chip": "",
+   "marks": [],
+   "word": "chivos",
+   "conf": 0.8746066065484719,
+   "plan": "llm"
+  },
+  {
+   "still": "grey-light",
+   "text": "Hi Maria, thanks for sending the files. I will take a look this afternoon and let you know if I have any ques",
+   "grey": "tions.",
+   "next": "",
+   "chip": "",
+   "marks": [],
+   "word": "tions.",
+   "conf": 0.5783269294556552,
+   "plan": "llm"
+  },
+  {
+   "still": "middle-light",
+   "text": "Hi Maria, could you send me the updschedule when you can? Thanks a lot!",
+   "grey": "",
+   "next": "",
+   "chip": "updatedTab",
+   "marks": [],
+   "word": "ated",
+   "conf": 0.6849428893901928,
+   "plan": "llm"
+  },
+  {
+   "still": "typo-light",
+   "text": "Hi Maria, I will definately ",
+   "grey": "",
+   "next": "",
+   "chip": "definitelyTab",
+   "marks": [
+    "definately"
+   ],
+   "word": "be",
+   "conf": 0.9688,
+   "plan": "mix"
+  },
+  {
+   "still": "greek-light",
+   "text": "Σήμερα ο καιρός είναι πολύ ωραίος, οπ",
+   "grey": "ότε",
+   "next": "",
+   "chip": "",
+   "marks": [],
+   "word": "ότε",
+   "conf": 0.7929175244819049,
+   "plan": "llm"
+  },
+  {
+   "still": "japanese-light",
+   "text": "おはよ",
+   "grey": "うございます。",
+   "next": "",
+   "chip": "",
+   "marks": [],
+   "word": "うございます。",
+   "conf": 0.36312271573282295,
+   "plan": "mix"
+  },
+  {
+   "still": "spanish-light",
+   "text": "Hola Ana, muchas gracias por tu ayuda con el proyecto. Te envío los ar",
+   "grey": "chivos",
+   "next": "",
+   "chip": "",
+   "marks": [],
+   "word": "chivos",
+   "conf": 0.8746066065484719,
+   "plan": "llm"
+  },
+  {
+   "still": "social",
+   "text": "Thank you so much, I really app",
+   "grey": "reciate",
+   "conf": 0.9362623991241884,
+   "plan": "mix"
+  }
+ ]
+}
