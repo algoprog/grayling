@@ -1,0 +1,126 @@
+# The desktop app
+
+Suggestions in the text boxes of any program, on macOS, Windows and Linux. design.md says what it must never do ("Trust").
+
+## The parts
+
+| Where | What |
+|---|---|
+| `crates/grayling-app` | everything that is the same on each system: the loop, settings, which boxes, the bag of sentences, the provider of texts, counts. Pure Rust, tested with a fake system |
+| `apps/desktop` | the Tauri app (tray, welcome and settings windows, updates) and its systems: `macos/`, `windows/` |
+| `apps/ibus` | the Linux input method (`grayling-ibus`), on the same loop |
+| `grayling` beside it | the engine host, started when wanted (design.md, "One engine") |
+
+```
+ the program you type in
+      │  accessibility events, the box's text and caret        ▲ text typed in, as the system types it
+      ▼                                                        │
+   System (macos, windows, ibus) ──events──▶ the loop (grayling-app) ──effects──▶ System
+                                               │  Suggester (grayling-typing)      overlay, hotkeys, insert
+                                               ▼
+                                     the engine host (socket)
+```
+
+## The seam between the loop and a system
+
+```rust
+/// What the box with the focus is and holds, as far as it can be read.
+pub struct BoxState {
+    pub app: App,                  // { pid, bundle (macOS), exe (file name without .exe), name, wm_class }
+    pub id: u64,                   // the same for the same box while it has the focus
+    pub before: String,            // at most the 2,000 characters before the caret (or the selection)
+    pub picked: String,            // the selected text ("" for none; only its first 200 characters matter)
+    pub after: String,             // at most the 300 characters after it
+    pub composing: bool,           // an input method is composing
+    pub secure: bool,              // a password box, or the system says input is secure
+    pub classes: Vec<String>,      // a web box's class list (grayling-box: it has suggestions of its own)
+    pub title: String,             // the window's title: looked at for private windows, never kept
+    pub caret: Option<Rect>,       // on the screen, in points or physical pixels as the system's overlay takes them
+    pub bounds: Option<Rect>,      // the box: the grey text is cut at its right edge
+    pub font: Option<Font>,        // family, size, colour, when the program says
+    pub rtl: bool,
+}
+pub enum Event { Focus, Changed, Blur, Moved, Key(Key), Permission(bool), Sleep, Quit }
+pub trait System: Send {
+    fn start(&mut self, events: Sender<Event>) -> Result<(), String>;   // Changed and Moved may come often: the loop merges them
+    fn read(&mut self) -> Option<BoxState>;                             // the box with the focus, now; None when there is none to read
+    fn insert(&mut self, text: &str) -> bool;                           // at the caret, as typing would (so that Undo takes it out)
+    fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool;   // byte offsets in before+picked+after
+    fn show(&mut self, v: &Shown);                                      // grey text, chip, marks; nothing to show hides it all
+    fn arm(&mut self, keys: &[Key]);                                    // the hotkeys held now: [] releases them
+    fn permission(&self) -> bool;
+    fn ask_permission(&mut self);
+}
+```
+
+The loop runs on a thread of its own. Events are merged (at most one read every 8 ms); after a read it calls `Suggester::sync` and carries
+out the effects: `Show` becomes `show` and `arm` (Tab when there is something to take, Esc and → as `Suggester` says), `Ask` a request to
+the host with `tab` = the box's id, and so on. While something shows, the caret's place is read again every 100 ms (scrolling, a window
+that moves): what shows follows it, or is hidden when the place cannot be read.
+
+A box is left alone (policy.rs) when it is secure; when its program is left out (the person's list, and what comes with the app:
+terminals, password managers, remote desktops and virtual machines, editors that complete code by themselves, the lock screen); when its
+program is claimed, or it has the class `grayling-box`; when it holds less than one character or is not editable; while paused.
+Suggestions still work in private browser windows, but nothing typed there is kept.
+
+## Learning: the bag
+
+`bag.rs`. What the person typed in a box (the growth `Suggester` counts as typing, and the words it put in; never what was there,
+pasted or dictated) is followed as a stretch of the box's text. When the stretch ends (the focus moves, the box empties, the caret
+jumps, ten idle seconds), its sentences that have three words or more and are still in the box go through `clean`: dropped when they
+hold a run of four digits, an `@`, `://`, `www.`, a word over 24 characters, a word that mixes letters and digits, or more than a third of
+characters that are neither letters nor spaces. The rest wait in memory; from 40 on they are shuffled and written as one bag:
+`<data>/bag/<number>.bag`, XChaCha20-Poly1305 with a key that the system's keychain keeps (`keyring`; a file only the person can read
+where there is none, and the settings say so). No times, programs, windows or order within a bag; the file's time is set to the first
+of its month. At most 200 bags of 64 KB; the oldest go. The settings show the sentences and delete one, all, or a month's.
+
+The app is a provider (protocol.md): asked for texts it decrypts the bags and writes `{"kind": "doc", "text"}` lines.
+
+## Settings (`<data>/desktop.json`, only what differs)
+
+`enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `learn` true ·
+`accept` "tab" ("tab", "right", "ctrl+space": which key takes the word) · `left_out` [] and `let_in` [] (programs by bundle or exe, over
+the list that comes with the app) · `size` 1.0 and `opacity` 0.55 (the grey text) · `autostart` true · `language` "" (the settings
+window's) · `welcomed` false. The host's own settings (model, learning schedule…) go through the host.
+
+## macOS
+
+Accessibility permission (`AXIsProcessTrustedWithOptions`), nothing else: no Input Monitoring, no Screen Recording. A thread with a run
+loop of its own holds an `AXObserver` on the active program (`NSWorkspace` says which): focused element, value, selected text, window moved,
+element destroyed. Reading: `AXSelectedTextRange`, `AXStringForRange` around it (else `AXValue`), `AXBoundsForRange` (else the text-marker
+versions for web content), `AXAttributedStringForRange` for the font; `AXSubrole` secure, `IsSecureEventInputEnabled`; `AXDOMClassList`. A
+messaging timeout of 0.25 s, so a hung program costs nothing. Electron programs get `AXManualAccessibility`, Chromium browsers
+`AXEnhancedUserInterface`, once. Keys: `RegisterEventHotKey` without modifiers. Typing: `CGEventKeyboardSetUnicodeString` posted to the
+program; replacing: `AXSelectedTextRange`, then typing, else Backspace. Overlay: a borderless non-activating `NSPanel` per thing shown,
+over all spaces and full-screen programs, mouse ignored.
+
+## Windows
+
+UI Automation (`IUIAutomation`): focus-changed handler; text-changed and selection-changed handlers on the box; TextPattern2 caret range,
+else TextPattern selection; bounding rectangles (a range of one character when the caret's is empty; else the accessible caret `OBJID_CARET`,
+else `GetGUIThreadInfo`); `IsPassword`; `ClassName` (a web box's class list), `AutomationId`. All on a thread of its own (MTA), reads with a
+timeout so that a hung program costs nothing. Keys: `RegisterHotKey` without modifiers on a message-only window. Typing: `SendInput` with
+`KEYEVENTF_UNICODE`. Replacing: select the range, then type, else Backspace. Overlay: layered windows (`WS_EX_LAYERED | TRANSPARENT |
+TOPMOST | NOACTIVATE | TOOLWINDOW`) drawn with DirectWrite, per-monitor DPI aware. No hook of any kind.
+
+## Linux: an IBus input method
+
+`grayling-ibus` (zbus): factory and engine on IBus's own bus. Keys pass through (`ProcessKeyEvent` answers false) but Tab, Esc and → while
+something shows. The text comes from `SetSurroundingText` (a box whose program does not send it is left alone), the content type says
+password, PIN, terminal or private (left alone). The grey text is the pre-edit text with the caret before it (grey foreground, and the
+prediction hint where IBus knows it), the typo chip is the auxiliary text (`Tab: definitely`) and the fix replaces with
+`DeleteSurroundingText` and `CommitText`. The engine is listed as an input source; `grayling-ibus setup` adds it on GNOME (gsettings),
+explains KDE, and keeps the person's layout. X11 and Wayland alike. The panel's menu has Pause and Settings: it is what always shows.
+
+## Windows of the app
+
+Welcome (first start): what it does and what it never does, with the learning switch on and said plainly; the permission (macOS) or the
+input source (Linux), noticed as it is given; the set-up with its progress, and a box to try it in. Settings: General, Suggestions, Programs,
+Learning, Model, About. Dark and light; keyboard and screen reader first (labels, focus order, live regions for progress); in English,
+German, Spanish, French, Portuguese, Greek, Japanese and Chinese.
+
+## How it is tested
+
+`grayling-app` with a fake system. On GitHub's computers, the packed app itself: TextEdit and Safari on macOS, Notepad and Edge on
+Windows, a GTK text box under Xvfb with a real `ibus-daemon` on Linux: text is typed, a picture is taken with the grey text showing, Tab
+is pressed, and what the program holds is read back. The engine host runs with `GRAYLING_FAKE=1` there (a brain that knows a few words).
