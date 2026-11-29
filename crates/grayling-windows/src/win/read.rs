@@ -225,8 +225,8 @@ struct Cls {
 /// (Chromium gives its own short list without `autocomplete`; Firefox gives none): the element's IAccessible, from the LegacyIAccessible pattern, asked for
 /// IAccessible2 through `IServiceProvider::QueryService`, and `get_attributes` called by its place in the interface (IAccessible2 is not in the headers the
 /// bindings are made from: IUnknown's 3 methods, IDispatch's 4, IAccessible's 21, then IAccessible2's 17 before it: `get_attributes` is the 46th, index 45).
-fn ia2_attributes(el: &IUIAutomationElement) -> Result<String, String> {
-    use windows::Win32::System::Com::IServiceProvider;
+fn ia2_attributes(el: &IUIAutomationElement, focus_hwnd: Option<HWND>) -> Result<String, String> {
+    use windows::Win32::System::Com::{IDispatch, IServiceProvider};
     use windows::Win32::UI::Accessibility::{IUIAutomationLegacyIAccessiblePattern, UIA_LegacyIAccessiblePatternId};
     use windows::core::{BSTR, GUID, Interface};
     /// IAccessible2's interface id.
@@ -234,10 +234,30 @@ fn ia2_attributes(el: &IUIAutomationElement) -> Result<String, String> {
     // SAFETY: COM calls on interfaces we hold; the IAccessible2 pointer is an owned reference that is released below, and `get_attributes` is called through the
     // interface's own table with the signature `HRESULT (IAccessible2*, BSTR*)`, its BSTR taken over (and freed) by `BSTR`.
     unsafe {
-        let pat = el
+        // The element's IAccessible: from the LegacyIAccessible pattern (Firefox's bridge gives it), else, as MSAA clients do, the window's client object and its focused
+        // child (Chromium's own UI Automation provider gives a pattern with no IAccessible).
+        let from_pattern = el
             .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)
-            .map_err(|e| format!("no LegacyIAccessible pattern {}", hr(&e)))?;
-        let acc = pat.GetIAccessible().map_err(|e| format!("no IAccessible {}", hr(&e)))?;
+            .ok()
+            .and_then(|p| p.GetIAccessible().ok());
+        let acc = match from_pattern {
+            Some(a) => a,
+            None => {
+                let h = focus_hwnd.ok_or("no IAccessible from the pattern, and no window")?;
+                let mut p: *mut std::ffi::c_void = std::ptr::null_mut();
+                AccessibleObjectFromWindow(h, 0xFFFF_FFFC /* OBJID_CLIENT */, &IAccessible::IID, &mut p)
+                    .map_err(|e| format!("no client object {}", hr(&e)))?;
+                if p.is_null() {
+                    return Err("no client object (null)".into());
+                }
+                let root = IAccessible::from_raw(p);
+                let child = root.accFocus().map_err(|e| format!("no focus child {}", hr(&e)))?;
+                match IDispatch::try_from(&child).ok().and_then(|d| d.cast::<IAccessible>().ok()) {
+                    Some(a) => a,
+                    None => root,
+                }
+            }
+        };
         let sp: IServiceProvider = acc.cast().map_err(|e| format!("no IServiceProvider {}", hr(&e)))?;
         let mut p: *mut std::ffi::c_void = std::ptr::null_mut();
         // (The service is IAccessible's own id, as IAccessible2's documents say.)
@@ -293,7 +313,11 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let aria = el.GetCurrentPropertyValue(UIA_AriaPropertiesPropertyId).ok().and_then(|v| variant_str(&v)).unwrap_or_default();
         // Chromium and Firefox carry the box's ARIA in IAccessible2's attributes (asked only of a web box).
         let web = framework == "Chrome" || framework == "Gecko";
-        let ia2 = if text_box && web { Some(ia2_attributes(el)) } else { None };
+        let ia2 = if text_box && web {
+            Some(ia2_attributes(el, native.or_else(|| gui_thread_info().map(|g| g.hwndFocus).filter(|h| !h.is_invalid()))))
+        } else {
+            None
+        };
         let own_suggestions =
             text_box && (text::aria_own_suggestions(&aria) || matches!(&ia2, Some(Ok(a)) if text::ia2_own_suggestions(a)));
         let ia2_names = match &ia2 {
