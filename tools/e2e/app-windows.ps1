@@ -94,6 +94,37 @@ function Cpu-By-Process($ids) {
     return $h
 }
 
+
+# Where the processor time of the app goes, by thread: the thread's name (Rust names its threads; a name is empty for the system's), the module its code started in.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ThreadName {
+    [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr h, out IntPtr name);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+    public static string Of(uint tid) {
+        IntPtr h = OpenThread(0x0800, false, tid);   // THREAD_QUERY_LIMITED_INFORMATION
+        if (h == IntPtr.Zero) return "";
+        try { IntPtr n; if (GetThreadDescription(h, out n) != 0 || n == IntPtr.Zero) return ""; string s = Marshal.PtrToStringUni(n); LocalFree(n); return s; }
+        finally { CloseHandle(h); }
+    }
+}
+'@
+function Thread-Cpu([int]$procId) {
+    $h = @{}
+    $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
+    if (-not $p) { return $h }
+    $mods = @(); try { $mods = @($p.Modules) } catch { }
+    foreach ($t in $p.Threads) {
+        $mod = ''
+        try { $a = $t.StartAddress.ToInt64(); foreach ($m in $mods) { $b = $m.BaseAddress.ToInt64(); if ($a -ge $b -and $a -lt $b + $m.ModuleMemorySize) { $mod = $m.ModuleName; break } } } catch { }
+        $h[[string]$t.Id] = @([ThreadName]::Of([uint32]$t.Id), $mod, $t.TotalProcessorTime.TotalSeconds)
+    }
+    return $h
+}
+
 function Cpu-Seconds($ids) {
     $t = 0.0
     foreach ($id in $ids) { $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p) { $t += $p.TotalProcessorTime.TotalSeconds } }
@@ -411,11 +442,20 @@ try {
         Clear-Box
         $ids = @(App-Procs | ForEach-Object { $_.Id })
         $c0 = Cpu-Seconds $ids; $by0 = Cpu-By-Process $ids; $t0 = Get-Date
+        $appPid = @(Get-Process -Name grayling-desktop -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.Id })
+        $th0 = if ($appPid.Count -gt 0) { Thread-Cpu $appPid[0] } else { @{} }
         while (((Get-Date) - $t0).TotalSeconds -lt 20) { Send-Text 'thank you for the meeting ' 60; if ($script:Shots -lt 0) { break } }
         $typing = ((Cpu-Seconds $ids) - $c0) / ((Get-Date) - $t0).TotalSeconds * 100
         $by1 = Cpu-By-Process $ids; $el = ((Get-Date) - $t0).TotalSeconds
         $parts = @(); foreach ($k in $by1.Keys) { if ($by0.ContainsKey($k)) { $parts += ("{0} {1}%" -f $by1[$k][0], [math]::Round(($by1[$k][1] - $by0[$k][1]) / $el * 100, 2)) } }
         Number ("CPU while typing by process: " + ($parts -join ', '))
+        if ($appPid.Count -gt 0) {
+            $th1 = Thread-Cpu $appPid[0]
+            $rows = @()
+            foreach ($k in $th1.Keys) { if ($th0.ContainsKey($k)) { $rows += [pscustomobject]@{ Name = $th1[$k][0]; Mod = $th1[$k][1]; Pct = ($th1[$k][2] - $th0[$k][2]) / $el * 100 } }
+                                       else { $rows += [pscustomobject]@{ Name = $th1[$k][0]; Mod = $th1[$k][1]; Pct = $th1[$k][2] / $el * 100 } } }
+            foreach ($r in ($rows | Sort-Object Pct -Descending | Select-Object -First 8)) { if ($r.Pct -ge 0.05) { Number ("  thread {0} (code in {1}): {2:N2} % of a core" -f $(if ($r.Name) { "'" + $r.Name + "'" } else { '(unnamed)' }), $(if ($r.Mod) { $r.Mod } else { '?' }), $r.Pct) } }
+        }
         Number ("CPU while typing (20 s, one key every 60 ms): " + [math]::Round($typing, 2) + " % of one core (the app's processes together)")
         # Where it goes, from the app's own counters (the lines made while typing: the system says one every five seconds).
         $facts = @(Get-Content $script:FactsPath -ErrorAction SilentlyContinue | ForEach-Object { try { ($_ | ConvertFrom-Json).fact } catch { } } | Where-Object { $_ -like 'perf over*' } | Select-Object -Last 4)
