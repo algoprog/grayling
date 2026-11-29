@@ -155,9 +155,8 @@ pub fn test_hook(app: &AppHandle, core: &Arc<Core>) {
             return;
         }
         crate::crashlog::line("update-test", "looking");
-        match check(&core) {
-            Err(e) => return crate::crashlog::line("update-test", &format!("check failed: {e}")),
-            Ok(()) => {}
+        if let Err(e) = check(&core) {
+            return crate::crashlog::line("update-test", &format!("check failed: {e}"));
         }
         let Some(found) = core.update.out() else { return crate::crashlog::line("update-test", "newest") };
         crate::crashlog::line("update-test", &format!("found {}", found.version));
