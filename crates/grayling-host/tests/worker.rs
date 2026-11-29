@@ -9,7 +9,7 @@ use grayling_host::worker::{JobResult, LoadSpec, Worker, WorkerConfig, WorkerEve
 use grayling_protocol::messages::SuggestRequest;
 
 fn spec() -> LoadSpec {
-    LoadSpec { model_dir: std::env::temp_dir(), personal_dir: None, llm_url: None, threads: 1, calibration: None }
+    LoadSpec { model_dir: std::env::temp_dir(), personal_dir: None, llm_url: None, threads: 1, calibration: None, calibration_marg: None }
 }
 
 fn req(t: &str) -> SuggestRequest {

@@ -187,7 +187,7 @@ impl FakeSetup {
 impl Setup for FakeSetup {
     fn ready(&self) -> Result<SetupPaths, Why> {
         if self.ready.load(Ordering::SeqCst) {
-            Ok(SetupPaths { model_dir: self.dir.clone(), calibration: None, personal: self.personal.lock().unwrap().clone() })
+            Ok(SetupPaths { personal: self.personal.lock().unwrap().clone(), ..SetupPaths::new(self.dir.clone()) })
         } else {
             Err(Why("the small model is not set up".into()))
         }

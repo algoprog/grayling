@@ -19,18 +19,22 @@ name = "grayling_host"
 path = "src/lib.rs"
 
 [features]
-default = []
-# The real brain: the engine of crates/grayling behind the `Brain` trait. Off until that crate's `Engine` is written (it is a
-# stub now, so the wrapper in src/real.rs cannot compile against it yet).
+default = ["engine"]
+# The real brain: the engine of crates/grayling behind the `Brain` trait (src/real.rs). Without it the program has no brain but the fake one.
 engine = ["dep:grayling"]
 
 [dependencies]
 grayling-protocol = { path = "../grayling-protocol" }
 grayling-learn = { path = "../grayling-learn" }
+grayling-fetch = { path = "../grayling-fetch" }
+grayling-store = { path = "../grayling-store" }
+grayling-typing = { path = "../grayling-typing" }
 grayling = { path = "../grayling", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 fs4 = "1"
+getrandom = "0.3"
+crossterm = "0.29"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "sync", "time", "io-util", "process", "macros", "signal"] }
 
 [target.'cfg(unix)'.dependencies]

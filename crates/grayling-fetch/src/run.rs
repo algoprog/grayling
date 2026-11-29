@@ -103,7 +103,8 @@ pub fn run_child(cmd: &FetchCommand, plan: &Plan, cancel: &Cancel, on: &mut dyn 
     c.args(&cmd.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     quiet(&mut c);
     let mut guard = Guard(
-        c.spawn().map_err(|e| SetupError::failed(format!("The download program ({}) could not be started: {e}", cmd.program.display())))?,
+        spawn(&mut c)
+            .map_err(|e| SetupError::failed(format!("The download program ({}) could not be started: {e}", cmd.program.display())))?,
     );
     let mut stdin = guard.0.stdin.take().expect("piped");
     let stdout = guard.0.stdout.take().expect("piped");
@@ -173,6 +174,21 @@ pub fn run_child(cmd: &FetchCommand, plan: &Plan, cancel: &Cancel, on: &mut dyn 
     )))
 }
 
+/// Starts a command. A program that was written a moment ago may be "busy" (Linux: ETXTBSY) while another thread's fork still holds the
+/// descriptor it was written through; that passes in a few milliseconds, so it is tried again (a few times) rather than failed.
+fn spawn(c: &mut Command) -> std::io::Result<std::process::Child> {
+    let mut tries = 0;
+    loop {
+        match c.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 25 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(20));
+            }
+            r => return r,
+        }
+    }
+}
+
 /// Runs a command to its end (uv): `label` is what it is doing, for the error that says it failed. Stops it when `cancel` is set.
 pub fn run_command(
     program: &Path,
@@ -193,7 +209,7 @@ pub fn run_command(
     c.envs(env.iter().map(|(k, v)| (k, v)));
     quiet(&mut c);
     let mut guard =
-        Guard(c.spawn().map_err(|e| SetupError::failed(format!("{label} failed: {} could not be started ({e})", program.display())))?);
+        Guard(spawn(&mut c).map_err(|e| SetupError::failed(format!("{label} failed: {} could not be started ({e})", program.display())))?);
     let tail = Tail::default();
     drain(guard.0.stdout.take().expect("piped"), tail.clone());
     drain(guard.0.stderr.take().expect("piped"), tail.clone());

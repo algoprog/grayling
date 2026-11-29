@@ -154,7 +154,8 @@ impl Platform {
     pub fn key(&self) -> String {
         system_key(&self.os, &self.arch)
     }
-    pub(crate) fn exe(&self, name: &str) -> String {
+    /// The name of a program on this system (`llama-server.exe` on Windows).
+    pub fn exe(&self, name: &str) -> String {
         if self.windows() { format!("{name}.exe") } else { name.to_string() }
     }
 }
@@ -487,6 +488,69 @@ impl Setup {
                 let _ = fs::remove_dir_all(&o);
             }
         }
+    }
+
+    /// About how many bytes setting up still downloads: the small model's files that are not there, and, with `llm`, the language model's
+    /// file of that size and llama.cpp when they are not there either (what an earlier Hydor left that could be linked is not counted:
+    /// it is not known without reading it).
+    pub fn download_bytes(&self, llm: Option<Quant>) -> u64 {
+        let mut n = 0;
+        if self.env.model_dir.is_none() {
+            let dir = self.release_dir();
+            n += self.pins.small_files.iter().filter(|f| !dir.join(&f.name).exists()).map(|f| f.bytes).sum::<u64>();
+        }
+        if let Some(q) = llm {
+            if self.gguf_path(q).is_none() {
+                n += self.gguf_pin(q).bytes;
+            }
+            if self.llama_binary().is_none()
+                && let Some(a) = self.pins.llama_assets.get(&self.platform.key())
+            {
+                n += a.bytes;
+            }
+        }
+        n
+    }
+
+    /// Takes over the models an earlier Hydor downloaded (its cache folder, `~/.cache/hydor/suggest`): what is there with the same size
+    /// and SHA-256 as the pinned files is linked (else copied) into this cache, and nothing is downloaded. The small model is whole only
+    /// when every file was found; the language model's two sizes each on their own. Names what was taken.
+    pub fn adopt_models(&self, from: &Path) -> Vec<String> {
+        let cancel = Cancel::new();
+        let mut done = Vec::new();
+        if self.env.model_dir.is_none() && !self.ready() {
+            let dir = self.release_dir();
+            let mut sources = siblings(from, HYDOR_RELEASE_PREFIX, None);
+            sources.extend(siblings(from, RELEASE_PREFIX, None));
+            let mut all = true;
+            for f in &self.pins.small_files {
+                if dir.join(&f.name).exists() {
+                    continue;
+                }
+                match same_file_in(&sources, f, &cancel) {
+                    Some(src) if bring_in(&src, &dir.join(&f.name)) => {}
+                    _ => all = false,
+                }
+            }
+            if all && fs::write(dir.join(".complete"), &self.pins.small_revision).is_ok() {
+                done.push("small model".to_string());
+            }
+        }
+        if self.env.gguf.is_none() {
+            let sources = siblings(from, GGUF_PREFIX, None);
+            for q in [Quant::Q8, Quant::Q4] {
+                if self.gguf_path(q).is_some() {
+                    continue;
+                }
+                let f = self.gguf_pin(q);
+                if let Some(src) = same_file_in(&sources, f, &cancel)
+                    && bring_in(&src, &self.gguf_dir().join(&f.name))
+                {
+                    done.push(format!("language model {}", q.as_str()));
+                }
+            }
+        }
+        done
     }
 
     // ---- setting up ---------------------------------------------------------------------------------------------

@@ -105,31 +105,61 @@ pub fn total() -> Option<u64> {
 
 /// This program's resident memory, in MB (`info`'s `worker_mb`: the small model runs inside it).
 pub fn own_rss_mb() -> Option<u64> {
+    rss_mb(std::process::id())
+}
+
+/// The resident memory of a process, in MB (the program's own, or llama-server's). None when it cannot be told (the process is gone).
+pub fn rss_mb(pid: u32) -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
-        let s = std::fs::read_to_string("/proc/self/status").ok()?;
+        let s = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
         let kb: u64 = s.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.trim().trim_end_matches("kB").trim().parse().ok()?;
         Some(kb / 1024)
     }
     #[cfg(target_os = "macos")]
     {
-        let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().ok()?;
+        let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &pid.to_string()]).output().ok()?;
         Some(String::from_utf8_lossy(&out.stdout).trim().parse::<u64>().ok()? / 1024)
     }
     #[cfg(windows)]
     {
+        use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ};
         #[allow(unsafe_code)]
-        // SAFETY: a zeroed counters struct with its size set; the pseudo-handle of this process needs no closing.
+        // SAFETY: a handle opened for reading the counters and closed again; a zeroed counters struct with its size set.
         unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid);
+            if h.is_null() {
+                return None;
+            }
             let mut c: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
             c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-            (GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) != 0).then(|| c.WorkingSetSize as u64 / (1024 * 1024))
+            let ok = GetProcessMemoryInfo(h, &mut c, c.cb) != 0;
+            CloseHandle(h);
+            ok.then_some(c.WorkingSetSize as u64 / (1024 * 1024))
         }
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
+        let _ = pid;
+        None
+    }
+}
+
+/// Linux: a process's resident memory in MB, as (anonymous, file-backed): the models mapped from files cost the second kind, which the
+/// system gives back when it needs the room.
+pub fn rss_parts_mb(pid: u32) -> Option<(u64, u64)> {
+    #[cfg(target_os = "linux")]
+    {
+        let s = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+        let kb =
+            |key: &str| -> Option<u64> { s.lines().find_map(|l| l.strip_prefix(key))?.trim().trim_end_matches("kB").trim().parse().ok() };
+        Some((kb("RssAnon:")? / 1024, kb("RssFile:")? / 1024))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
         None
     }
 }

@@ -19,6 +19,10 @@ const ans = (p: Partial<SuggestResponse>): SuggestResponse => ({ word: '', next:
 const send = (log: SuggestRequest[] = []) => async (req: SuggestRequest): Promise<SuggestResponse | null> => {
   log.push(req);
   if (/wor$/.test(req.text)) return ans({ word: 'ld', next: ' is' });
+  // After Tab the box asks again, 30 ms later (DEBOUNCE_MS), about 'Hello world': an engine that has an answer says the next word. A stub that
+  // had none (null) would clear the grey ' is' as soon as that request came back, so a test that looked at the box a little late (a slow
+  // machine's `sleep(10)` taking over 30 ms) saw nothing there: the test, not the hook, raced.
+  if (/Hello world$/.test(req.text)) return ans({ word: ' is', next: '', showNext: false });
   if (/\bteh $/.test(req.text)) return ans({ show: false, conf: 0, fix: { back: 4, typed: 'teh', word: 'the', conf: 0.9 } });
   if (/Hellox$/.test(req.text)) return ans({ word: 'es', showNext: false });
   return null;

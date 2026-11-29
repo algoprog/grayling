@@ -170,6 +170,53 @@ fn what_an_earlier_hydor_left_is_linked_not_downloaded_and_never_touched() {
     assert!(old.exists() && g.exists());
 }
 
+#[test]
+fn what_an_earlier_hydor_left_is_adopted_without_a_request_and_what_is_to_download_is_counted() {
+    let f = fixture("r1111111111111111");
+    let hydor = f.dir.path().join("hydor-cache");
+    let old = hydor.join("hydor-suggest-49m-aaaaaaaaaaaa");
+    for (n, b) in small_model("r1111111111111111") {
+        fs::create_dir_all(old.dir_of(&n)).unwrap();
+        fs::write(old.join(&n), b).unwrap();
+    }
+    let g = hydor.join("qwen3.5-0.8b-base-bbbbbbbbbbbb");
+    fs::create_dir_all(&g).unwrap();
+    fs::write(g.join("m-q8.gguf"), gguf_body(8)).unwrap();
+    let s = &f.setup;
+    let small: u64 = s.pins().small_files.iter().map(|f| f.bytes).sum();
+    let (q8, q4) = (s.pins().gguf_q8.bytes, s.pins().gguf_q4.bytes);
+    let llama = s.pins().llama_assets[&s.platform().key()].bytes;
+    assert_eq!(s.download_bytes(None), small);
+    assert_eq!(s.download_bytes(Some(Quant::Q8)), small + q8 + llama);
+    assert_eq!(s.download_bytes(Some(Quant::Q4)), small + q4 + llama);
+    // Nothing there: nothing taken.
+    assert!(s.adopt_models(&f.dir.path().join("nowhere")).is_empty());
+    let mut took = s.adopt_models(&hydor);
+    took.sort();
+    assert_eq!(took, ["language model q8", "small model"]);
+    assert!(f.server.hits().is_empty(), "nothing was asked of the server");
+    assert!(s.ready());
+    assert_eq!(fs::read_to_string(s.release_dir().join(".complete")).unwrap(), "r1111111111111111");
+    assert_eq!(fs::read(s.gguf_path(Quant::Q8).unwrap()).unwrap(), gguf_body(8));
+    assert!(s.gguf_path(Quant::Q4).is_none());
+    #[cfg(unix)]
+    assert_eq!(ino(&s.release_dir().join("a.bin")), ino(&old.join("a.bin")), "linked, not copied");
+    assert_eq!(s.download_bytes(None), 0);
+    assert_eq!(s.download_bytes(Some(Quant::Q8)), llama);
+    // Again: nothing new. A release with a file that is not the pinned one is not made whole.
+    assert!(s.adopt_models(&hydor).is_empty());
+    let f2 = fixture("r1111111111111111");
+    let bad = f2.dir.path().join("hydor-cache");
+    let o2 = bad.join("hydor-suggest-49m-aaaaaaaaaaaa");
+    for (n, b) in small_model("r1111111111111111") {
+        fs::create_dir_all(o2.dir_of(&n)).unwrap();
+        fs::write(o2.join(&n), b).unwrap();
+    }
+    fs::write(o2.join("d.txt"), "xxx").unwrap();
+    assert!(f2.setup.adopt_models(&bad).is_empty());
+    assert!(!f2.setup.ready(), "a file that differs is not taken, and the folder is not marked whole");
+}
+
 /// `dir_of("replay/c.bin")` is the folder to make.
 trait DirOf {
     fn dir_of(&self, name: &str) -> PathBuf;

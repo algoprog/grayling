@@ -1,8 +1,4 @@
-//! The real brain: `grayling::Engine` behind the `Brain` trait. Built only with the cargo feature `engine`.
-//!
-//! NOT COMPILED YET: `grayling::Engine` is a stub while the engine is being written, so this file follows the signatures of
-//! docs/engine.md ("engine.rs") and has never been through a compiler. When `Engine` lands, build with
-//! `cargo build -p grayling-host --features engine` and fix what the compiler says; nothing else in the host changes.
+//! The real brain: `grayling::Engine` behind the `Brain` trait (the cargo feature `engine`, on by default).
 //!
 //! The requests and answers are converted through JSON: the protocol's `SuggestRequest` and `Answer` have the same field names as
 //! the engine's `Request` and `Answer` (crates/grayling/src/api.rs), by design, and fields one side does not know are ignored (the
@@ -11,15 +7,17 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use grayling::api::WordConf;
 use grayling::llm::{LargeModel, LlamaClient};
 use grayling::{Engine, Error, LoadOptions};
 use grayling_protocol::messages::{Answer, SuggestRequest};
 
 use crate::worker::{Brain, BrainError, BrainLoaded, LoadSpec};
 
-/// How many of the language model's likeliest tokens are asked for, and how long it may take to answer a prompt.
+/// How many of the language model's likeliest tokens are asked for, and how long llama-server may take to answer a prompt (the
+/// engine's `LlamaClient` default: a hung server must not hold a keystroke, and the engine leaves it alone for a while after).
 const LLM_TOP_K: usize = 1000;
-const LLM_TIMEOUT: Duration = Duration::from_secs(5);
+const LLM_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct RealBrain {
     engine: Engine,
@@ -45,10 +43,21 @@ fn llm(url: Option<&str>) -> Option<Box<dyn LargeModel>> {
 
 impl Brain for RealBrain {
     fn load(&mut self, spec: &LoadSpec) -> Result<BrainLoaded, String> {
-        let options = LoadOptions { fix: true, threads: spec.threads, ..LoadOptions::default() };
+        // The thresholds the release's table was measured for the confidence along the decoded tokens; the app's own table is for the
+        // word's whole chance. A folder of one's own has no table of the second kind, so it is measured the first way.
+        let word_conf = if spec.calibration_marg.is_some() { WordConf::Marg } else { WordConf::Greedy };
+        let options = LoadOptions { fix: true, threads: spec.threads, word_conf, ..LoadOptions::default() };
+        // (`Engine::load` replaces the language model with the one given, so it is given the one that runs now.)
         let loaded = self
             .engine
-            .load(&spec.model_dir, spec.personal_dir.as_deref(), llm(spec.llm_url.as_deref()), &options, spec.calibration.as_ref(), None)
+            .load(
+                &spec.model_dir,
+                spec.personal_dir.as_deref(),
+                llm(spec.llm_url.as_deref()),
+                &options,
+                spec.calibration.as_ref(),
+                spec.calibration_marg.as_ref(),
+            )
             .map_err(|e| e.to_string())?;
         Ok(BrainLoaded { model: loaded.model, languages: loaded.languages, personal_error: loaded.personal_error })
     }
@@ -58,12 +67,11 @@ impl Brain for RealBrain {
     }
 
     fn suggest(&mut self, req: &SuggestRequest, cancel: &AtomicBool) -> Result<Answer, BrainError> {
-        let request: grayling::Request = serde_json::from_value(serde_json::to_value(req).map_err(|e| BrainError::Failed(e.to_string()))?)
-            .map_err(|e| BrainError::Failed(e.to_string()))?;
+        let failed = |e: serde_json::Error| BrainError::Failed(e.to_string());
+        let request: grayling::Request = serde_json::from_value(serde_json::to_value(req).map_err(failed)?).map_err(failed)?;
         let stop = || cancel.load(Ordering::Relaxed);
         match self.engine.suggest(&request, Some(&stop)) {
-            Ok(a) => serde_json::from_value(serde_json::to_value(a).map_err(|e| BrainError::Failed(e.to_string()))?)
-                .map_err(|e| BrainError::Failed(e.to_string())),
+            Ok(a) => serde_json::from_value(serde_json::to_value(a).map_err(failed)?).map_err(failed),
             Err(Error::Cancelled) => Err(BrainError::Cancelled),
             Err(e) => Err(BrainError::Failed(e.to_string())),
         }
@@ -75,5 +83,17 @@ impl Brain for RealBrain {
 
     fn unload(&mut self) {
         self.engine = Engine::new();
+        give_back_memory();
+    }
+}
+
+/// The memory the models were in goes back to the system (glibc keeps freed memory of a thread's arena otherwise, and an idle host
+/// would hold on to what the models had).
+#[allow(unsafe_code)]
+fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim only asks the allocator to return free pages; it touches no memory of the program's.
+    unsafe {
+        libc::malloc_trim(0);
     }
 }

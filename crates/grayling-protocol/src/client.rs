@@ -253,7 +253,19 @@ fn spawn_host(opts: &Options) -> Result<Spawned, ClientError> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
+        // A session of its own, so that the host does not end with the terminal of whoever started it (SIGHUP goes to the session's
+        // processes), and is no member of the client's process group (a Ctrl-C of the client's does not reach it).
+        // SAFETY: `setsid` is async-signal-safe and touches no memory of the program, so it may run between fork and exec.
+        #[allow(unsafe_code)]
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() < 0 {
+                    // Already the leader of a group (it cannot be, in a new child, but if it is): its own group is as good.
+                    libc::setpgid(0, 0);
+                }
+                Ok(())
+            });
+        }
     }
     #[cfg(windows)]
     {

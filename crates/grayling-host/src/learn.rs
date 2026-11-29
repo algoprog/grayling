@@ -70,9 +70,7 @@ impl Hooks for AdapterHooks {
     }
     fn release(&self) -> Result<Release, String> {
         let p = self.setup.ready().map_err(|e| e.0)?;
-        // What tells one publication from another is in its folder's name (it holds the revision).
-        let base = p.model_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.model_dir.display().to_string());
-        Ok(Release { dir: p.model_dir, base })
+        Ok(Release { dir: p.model_dir, base: p.base })
     }
     fn memory_available(&self) -> Option<u64> {
         self.memory.available()
@@ -181,6 +179,16 @@ impl Learn for LearnAdapter {
     fn stop(&self) {
         self.learner.stop();
     }
+    fn requested(&self) {
+        self.learner.request_clock().store(now_ms(), std::sync::atomic::Ordering::SeqCst);
+    }
+    fn attach_procs(&self, procs: Arc<Procs>) {
+        LearnAdapter::attach_procs(self, procs);
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 /// Python for learning from the environment until set-up lands: `GRAYLING_PYTHON` (a Python with PyTorch, tokenizers, NumPy and
@@ -247,7 +255,7 @@ mod tests {
         assert_eq!(h.memory_available(), Some(5000 * 1024 * 1024));
         let r = h.release().unwrap();
         assert_eq!(r.dir, std::env::temp_dir());
-        assert_eq!(r.base, std::env::temp_dir().file_name().unwrap().to_string_lossy());
+        assert_eq!(r.base, format!("dir:{}", std::env::temp_dir().display()));
         // Not set up: the reason comes through.
         let fs = FakeSetup::new(false);
         let h2 = AdapterHooks { setup: fs, ..hooks(None) };
