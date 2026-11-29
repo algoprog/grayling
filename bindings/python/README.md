@@ -33,7 +33,7 @@ a = engine.suggest(text="I will definately ", fix=True, after=None, precision=0.
 a["fix"]                                  # {'back': 11, 'typed': 'definately', 'word': 'definitely', 'conf': 0.95}
 ```
 
-A request and its answer are dicts of the engine's own JSON ([`api.rs`](../../crates/grayling/src/api.rs), typed in
+A request and its answer are dicts of the engine's own JSON ([`api.rs`](https://github.com/algoprog/grayling/blob/main/crates/grayling/src/api.rs), typed in
 `grayling.types`). `word` is what to add after the cursor (the rest of the word being typed; when the text ends in a space, the next
 word); `next` is the word after it; `conf` is the chance that `word` is right and `theta` the chance it needs; `show` says whether it
 is sure enough. `precision` is the share of shown suggestions meant to be right (0.2 shows more, 0.5 fewer and surer ones). A
@@ -52,7 +52,7 @@ turn. The engine answers one request at a time.
 
 **The thresholds.** On the pinned release (the one `download()` fetches, found by its `calibration.json`) the thresholds are the ones
 measured for it, for `word_conf="marg"` (how sure the whole word is, over all its spellings: what the apps use) and for `"greedy"` (along
-the decoded tokens: what the model card prints). They live in one place, [`crates/grayling-pins`](../../crates/grayling-pins), and
+the decoded tokens: what the model card prints). They live in one place, [`crates/grayling-pins`](https://github.com/algoprog/grayling/tree/main/crates/grayling-pins), and
 `grayling.pins()` shows them. For another folder, `"marg"` has no thresholds of its own: give `calibration_marg={plan: {precision:
 threshold}}`, or use `word_conf="greedy"` (the folder's own `calibration.json`).
 
@@ -60,7 +60,7 @@ threshold}}`, or use `word_conf="greedy"` (the folder's own `calibration.json`).
 
 On a computer with the Grayling app (or anything else that uses Grayling) there is one engine host that all of them share, so the model
 is in memory once, learns from everything the person writes, and has the person's settings. `Client` talks to it
-([`docs/protocol.md`](../../docs/protocol.md)); it needs the `grayling` program (the apps carry it; `npm i grayling`, a release archive,
+([`docs/protocol.md`](https://github.com/algoprog/grayling/blob/main/docs/protocol.md)); it needs the `grayling` program (the apps carry it; `npm i grayling`, a release archive,
 or `cargo install`; found as `GRAYLING_BIN`, then `<data>/bin/<version>/`, then the PATH, see `grayling.find_program()`).
 
 ```python

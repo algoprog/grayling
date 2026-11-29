@@ -271,12 +271,13 @@ jobs:
           deb="dist/Grayling-$VERSION-linux-$ARCH.deb"
           dpkg-deb --info "$deb"
           dpkg-deb --contents "$deb" | tee contents.txt
-          for f in ./usr/bin/grayling-desktop ./usr/lib/grayling/grayling ./usr/lib/grayling/grayling-ibus ./usr/share/ibus/component/grayling.xml ./etc/xdg/autostart/grayling-desktop.desktop; do
-            grep -q " $f\$" contents.txt || { echo "::error::$f is not in the deb"; exit 1; }
+          # Tauri's bundler writes the paths without the "./" in front.
+          for f in usr/bin/grayling-desktop usr/bin/grayling usr/lib/grayling/grayling usr/lib/grayling/grayling-ibus usr/share/ibus/component/grayling.xml etc/xdg/autostart/grayling-desktop.desktop; do
+            grep -qE " (\./)?$f\$" contents.txt || { echo "::error::$f is not in the deb"; exit 1; }
           done
           grep -q "usr/share/applications/.*\.desktop" contents.txt || { echo "::error::no desktop file in the deb"; exit 1; }
           rpm -qlp "dist/Grayling-$VERSION-linux-$ARCH.rpm" | tee rpm-contents.txt
-          for f in /usr/lib/grayling/grayling /usr/lib/grayling/grayling-ibus /usr/share/ibus/component/grayling.xml /etc/xdg/autostart/grayling-desktop.desktop; do
+          for f in /usr/bin/grayling /usr/lib/grayling/grayling /usr/lib/grayling/grayling-ibus /usr/share/ibus/component/grayling.xml /etc/xdg/autostart/grayling-desktop.desktop; do
             grep -qx "$f" rpm-contents.txt || { echo "::error::$f is not in the rpm"; exit 1; }
           done
       - name: Smoke test, the deb as installed
@@ -285,6 +286,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends "./dist/Grayling-$VERSION-linux-$ARCH.deb"
           test -x /usr/lib/grayling/grayling-ibus
           /usr/lib/grayling/grayling-ibus --version
+          /usr/bin/grayling --version
           desktop-file-validate /etc/xdg/autostart/grayling-desktop.desktop || true
           xvfb-run -a dbus-run-session -- tools/smoke/desktop-smoke.sh /usr/bin/grayling-desktop /usr/lib/grayling/grayling
       - name: Smoke test, the AppImage
