@@ -294,6 +294,14 @@ M=$(mark)
 osa -e 'tell application "Terminal"' -e 'activate' -e 'do script ""' -e 'end tell' >/dev/null
 sleep 3
 dismiss_dialogs
+# Terminal must be the program in front (on macOS 26 something took the front once): asked again until it is.
+for _ in 1 2 3 4 5; do
+  [ "$(osa -e 'tell application "System Events" to get name of first process whose frontmost is true')" = "Terminal" ] && break
+  osa -e 'tell application "Terminal" to activate' >/dev/null
+  sleep 2
+done
+say "in front: $(osa -e 'tell application "System Events" to get name of first process whose frontmost is true')"
+M=$(mark)
 type_text "Please let me know if you have any ques"
 sleep 4
 N=$(count_since "$M" '.kind=="shown"')
@@ -363,9 +371,9 @@ if [ -d "$CHROME" ]; then
   sleep 1
   [ "$(eui)" != "true" ] && ok "the attribute reads $(eui) after the pause" || fail "the attribute still reads true after the pause"
   # Not paused any more, and a key again: on again; then the app ends: off.
+  M=$(mark)
   echo '{"welcomed": true}' >"$HOMEB/desktop.json"
   sleep 3
-  M=$(mark)
   press 53
   if wait_for "$M" '.kind=="switch" and .on==true' 10; then ok "after the pause and a key the switch is on again"; else fail "the switch did not come back after the pause"; fi
   # (Chrome stays open: the app's end is checked below.)
