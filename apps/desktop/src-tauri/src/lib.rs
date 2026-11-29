@@ -3,9 +3,9 @@
 //! `grayling-app` with the system's own text-box reader (`grayling-macos`, `grayling-windows`). On Linux the input method
 //! (`grayling-ibus`) does the loop's work; the app shows its settings, the welcome and the tray.
 //!
-//! **Trust** (docs/design.md): the app never sees keys; it opens no connection but the engine host's socket on this computer, and the
-//! update check (one HTTPS request for a small file on GitHub); nothing it writes holds what was typed but the encrypted bag. A crash
-//! leaves one technical line in `<data>/app.log`, with no text in it ([`crashlog`]).
+//! **Trust** (docs/design.md): the app never sees keys; it opens no connection but the engine host's socket on this computer (the look for
+//! a newer version is a process of its own, which is given no text: [`updates`]); nothing it writes holds what was typed but the encrypted
+//! bag. A crash leaves one technical line in `<data>/app.log`, with no text in it ([`crashlog`]).
 
 pub mod args;
 pub mod autostart;
@@ -121,6 +121,11 @@ fn read_program_version(core: Arc<Core>) {
     });
 }
 
+/// What the build put in: the pages, the icons, the configuration. (Here once: the macro may be used once in a program.)
+fn context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 fn updater_key_in(config: &tauri::Config) -> bool {
     config.plugins.0.get("updater").and_then(|u| u.get("pubkey")).and_then(|k| k.as_str()).is_some_and(|k| !k.trim().is_empty())
 }
@@ -136,6 +141,10 @@ pub fn run() {
         }
         return;
     }
+    if let Some(job) = args.updates {
+        updates::run_process(job, context());
+        return;
+    }
     let data = match grayling_protocol::paths::Paths::resolve() {
         Ok(p) => p.data,
         Err(e) => {
@@ -148,7 +157,7 @@ pub fn run() {
 
     let channel = updates::detect();
     let core = Core::new(data, engine::find_program(), channel);
-    let context = tauri::generate_context!();
+    let context = context();
     let updater_on = channel == updates::Channel::App && updater_key_in(context.config());
     core.updater_on.store(updater_on, Ordering::SeqCst);
 
@@ -166,9 +175,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init());
     if channel != updates::Channel::Store {
         builder = builder.plugin(autostart::plugin());
-    }
-    if updater_on {
-        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
 
     let c_setup = core.clone();
@@ -227,7 +233,7 @@ pub fn run() {
             read_program_version(core.clone());
             programs::track_front(core.clone());
             if core.updater_on.load(Ordering::SeqCst) {
-                updates::start_checking(handle.clone(), core.clone());
+                updates::start_checking(core.clone());
             }
             // At sign-in (`--hidden`, or the Store's startup task) the tray is enough. A start by hand opens a window: the welcome the first
             // time, Settings after.

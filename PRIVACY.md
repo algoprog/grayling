@@ -36,8 +36,9 @@ you press Learn now, a copy of the small model is trained on them, on your compu
 
 ## What leaves your computer
 
-Nothing you type, no counts, no identifier, no telemetry. The program opens these connections, all from a process of its own that never
-sees text (`grayling fetch`, crates/grayling-fetch):
+Nothing you type, no counts, no identifier, no telemetry. The program opens these connections, all from processes of their own that never
+see text (`grayling fetch`, crates/grayling-fetch; for a newer version of the app, `grayling-desktop --updates`,
+apps/desktop/src-tauri/src/updates.rs):
 
 - huggingface.co: the models, once (about 0.3 GB, or 1.1 GB with the language model).
 - github.com: llama.cpp, once; uv, the first time it learns; and, once a day, a look for a newer version of the app, which you can turn off (Settings → General → Updates, `check_updates` in `desktop.json`). The Microsoft Store and the Linux packages bring new versions themselves, and the app looks for none there.

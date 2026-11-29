@@ -89,7 +89,8 @@ Reading what people type, everywhere, is what a keylogger does, so the app is bu
 - **Never** in password fields or while the system says input is secure, in terminals, password managers, private browser
   windows, or programs the person leaves out.
 - **No network where the text is.** The engine host and the app open no connection but to the language model on this
-  computer (a loopback address). Downloads run in a process of their own (`grayling fetch`), which never sees text.
+  computer (a loopback address). Downloads run in a process of their own (`grayling fetch`), which never sees text; so does the app's look
+  for a newer version (`grayling-desktop --updates`).
 - **Visible.** The tray icon always shows, with a pause switch; the settings show what is kept, word for word, and delete it.
 - **Signed and checked.** No packers, no obfuscation. macOS: Developer ID, hardened runtime, notarized. Every release is
   built in public CI with a build attestation and checksums, and scanned; false alarms are reported to the vendors.

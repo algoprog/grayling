@@ -218,17 +218,15 @@ pub async fn pick_program() -> Result<Option<programs::Program>, String> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn check_update(app: AppHandle, core: Core_<'_>) -> Result<AppState, String> {
+pub async fn check_update(core: Core_<'_>) -> Result<AppState, String> {
     let core = core.inner().clone();
-    updates::check(&app, &core).await?;
-    blocking(move || core.state()).await
+    blocking(move || updates::check(&core).map(|()| core.state())).await?
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn install_update(app: AppHandle, core: Core_<'_>) -> Result<AppState, String> {
     let core = core.inner().clone();
-    updates::install(&app, &core).await?;
-    blocking(move || core.state()).await
+    blocking(move || updates::install(&app, &core).map(|()| core.state())).await?
 }
 
 /// Opens a link in the person's browser: https, and only a short list of places.
