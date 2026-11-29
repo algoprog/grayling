@@ -162,16 +162,32 @@ pub fn check_open(small: &mut dyn Rows, large: Option<&mut dyn Rows>, w: &mut Wo
 pub struct Engine;                                                    // Send; one request at a time
 impl Engine {
     pub fn new() -> Engine;
-    /// Everything is built before anything is swapped in: a load that fails leaves the engine as it was.
+    /// ("native") Everything is built before anything is swapped in: a load that fails leaves the engine as it was. A model already
+    /// loaded is kept when its file is the same (path, size, time, threads, configuration); a broken personal model never stops the
+    /// published one (`Loaded::personal_error`). `calibration`: the app's points added to the release's own table (`with_points`);
+    /// `calibration_marg`: with `WordConf::Marg` (the default) the app's table REPLACES the release's.
     pub fn load(&mut self, model_dir: &Path, personal_dir: Option<&Path>, llm: Option<Box<dyn LargeModel>>, options: &LoadOptions,
                 calibration: Option<&Calibration>, calibration_marg: Option<&Calibration>) -> Result<Loaded>;
-    pub fn set_llm(&mut self, llm: Option<Box<dyn LargeModel>>);      // the language model came up, or went
+    /// The same from the release's files handed in by name (`config.json`, `tokenizer.json`, `gate.json`, `switch.json`,
+    /// `calibration.json`, `cache.json`, `lid.json`, `lid.bin`, `model.safetensors`; the personal model's `config.json`, `meta.json`,
+    /// `gate.json`, `model.safetensors`): a web page loads it so (`--features wasm`).
+    pub fn load_bytes(&mut self, files: Files, personal: Option<Files>, llm: Option<Box<dyn LargeModel>>, options: &LoadOptions,
+                      calibration: Option<&Calibration>, calibration_marg: Option<&Calibration>) -> Result<Loaded>;
+    pub fn set_llm(&mut self, llm: Option<Box<dyn LargeModel>>);      // the language model came up, or went; no load
     pub fn suggest(&mut self, req: &Request, cancel: Option<Cancel>) -> Result<Answer>;
     pub fn session(&mut self, session: &str, texts: &[String], own: Option<&[bool]>);
     pub fn is_loaded(&self) -> bool;
     pub fn requests(&self) -> u64;
     pub fn percentile(&self, q: f64) -> Option<f64>;                  // ms, over the last 500 requests
+    pub fn encode(&mut self, text: &str) -> Result<Vec<u32>>;         // Qwen ids, remembered (4096 texts, 2,000,000 characters)
+    pub fn llm_error(&self) -> Option<&str>;                          // why the language model is left alone / failed last
+    pub fn last_fix_error(&self) -> Option<&str>;                     // why the last check of a word typed wrong failed
+    pub fn set_clock(&mut self, clock: impl Fn() -> f64 + Send + Sync + 'static);   // seconds: the 30 s back-off of the language model
+    pub fn set_timer(&mut self, timer: impl Fn() -> f64 + Send + Sync + 'static);   // seconds: the answer's `ms` (a web page sets its own)
+    pub fn calibration(&self) -> &Calibration;                        // the thresholds in use
 }
+pub fn theta_for(calibration: &Calibration, plan: &str, precision: f64) -> f64;
+pub fn with_points(calibration: &Calibration, extra: Option<&Calibration>) -> Calibration;
 ```
 
 ## Rules

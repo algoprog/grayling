@@ -60,7 +60,9 @@ fn mix_features_lambda_and_linear_mix_match_python() {
         let feats = gate_features(&p, &q, unk, position, 1.0);
         let want = f64s(&case["features"]);
         for (i, (a, b)) in feats.iter().zip(&want).enumerate() {
-            assert!(close(*a, *b, 1e-9, 1e-12), "feature {i}: {a} vs {b}");
+            // the entropies (features 0 and 2) are sums of single-precision logarithms: 1e-6 of themselves, not 1e-9
+            let tol = if i == 0 || i == 2 { 1e-6 } else { 1e-9 };
+            assert!(close(*a, *b, tol, 1e-12), "feature {i}: {a} vs {b}");
         }
         let golden_lam = case["lam"].as_f64().unwrap();
         let mut f = [0.0; 7];
