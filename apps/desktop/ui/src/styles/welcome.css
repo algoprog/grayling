@@ -39,11 +39,12 @@
   width: 100%;
   max-width: 35rem;
   margin: auto;
-  animation: step-in 220ms ease-out both;
+  /* Only the place moves, never from an opacity of 0: a web view that is not the active window may never start the animation (seen on macOS 15),
+     and the step must be there to read all the same. */
+  animation: step-in 220ms ease-out;
 }
 @keyframes step-in {
   from {
-    opacity: 0;
     transform: translateY(6px);
   }
 }
