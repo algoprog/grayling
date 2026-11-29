@@ -580,7 +580,7 @@ mod tests {
             want: Some(typing::Want::Fix),
             ..typing::Request::default()
         };
-        let w = request_of(&r, 7, &AskOptions { precision: 0.3, next_word: false, fix_typos: true });
+        let w = request_of(&r, 7, &AskOptions { precision: 0.3, next_word: false, fix_typos: true, partial: false });
         assert_eq!(w.text, "Hello w");
         assert_eq!(w.tab.as_deref(), Some("7"));
         assert_eq!(w.precision, Some(0.3));

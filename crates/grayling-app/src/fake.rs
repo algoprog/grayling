@@ -98,6 +98,9 @@ pub struct FakeInner {
     pub announced: Vec<String>,
     /// The counter of [`System::key_serial`]: a test moves it to say that a key was passed on.
     pub key_serial: u64,
+    /// What `System::partial` and `System::fixes` say.
+    pub partial: bool,
+    pub fixes: bool,
 }
 
 /// A system with one text box. Clones are the same system: the loop owns one, the test another.
@@ -150,6 +153,8 @@ impl FakeSystem {
             screen_reader_asks: 0,
             announced: Vec::new(),
             key_serial: 0,
+            partial: false,
+            fixes: true,
         })))
     }
 
@@ -400,6 +405,14 @@ impl FakeSystem {
         self.with(|s| s.key_serial += 1);
     }
 
+    /// The text the system reads is partial (put together from keys), or fixes cannot be done in the box.
+    pub fn set_partial(&self, partial: bool, fixes: bool) {
+        self.with(|s| {
+            s.partial = partial;
+            s.fixes = fixes;
+        });
+    }
+
     pub fn stopped(&self) -> bool {
         self.with(|s| s.stopped)
     }
@@ -460,6 +473,14 @@ impl System for FakeSystem {
 
     fn key_serial(&self) -> u64 {
         self.with(|s| s.key_serial)
+    }
+
+    fn partial(&self) -> bool {
+        self.with(|s| s.partial)
+    }
+
+    fn fixes(&self) -> bool {
+        self.with(|s| s.fixes)
     }
 
     fn insert(&mut self, text: &str) -> bool {

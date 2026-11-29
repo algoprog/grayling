@@ -55,6 +55,24 @@ fn an_answer_asked_before_a_key_that_was_passed_on_is_dropped() {
 }
 
 #[test]
+fn a_partial_text_is_asked_about_as_partial_and_without_fixes_and_a_box_where_fixes_fail_gets_none() {
+    let (mut r, _d) = rig();
+    r.sys.set_partial(true, true);
+    hello(&mut r);
+    let (_, _, _, o) = r.link.last_ask().expect("asked");
+    assert!(o.partial && !o.fix_typos, "{o:?}");
+    let (mut r, _d) = rig();
+    r.sys.set_partial(false, false);
+    hello(&mut r);
+    let (_, _, _, o) = r.link.last_ask().expect("asked");
+    assert!(!o.partial && !o.fix_typos, "{o:?}");
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    let (_, _, _, o) = r.link.last_ask().expect("asked");
+    assert!(!o.partial && o.fix_typos);
+}
+
+#[test]
 fn the_grey_word_shows_and_letters_of_it_are_typed_through() {
     let (mut r, _d) = rig();
     hello(&mut r);
