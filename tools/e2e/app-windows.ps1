@@ -199,7 +199,15 @@ function Dump-Diag([string]$why) {
 }
 
 function Hosts { return @(Get-Process -Name grayling -ErrorAction SilentlyContinue) }
-function Kill-All { Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+# Ends the app and the host (also the packaged ones) and waits until they are gone: ending a process takes a moment, and a packaged one may need a second try.
+function Kill-All {
+    $t0 = Get-Date
+    do {
+        Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+    } while (@(Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue).Count -gt 0 -and ((Get-Date) - $t0).TotalSeconds -lt 15)
+    Start-Sleep -Seconds 1
+}
 function Engine-Pid { try { return [int]((Get-Content (Join-Path $dataDir 'engine.json') -Raw | ConvertFrom-Json).pid) } catch { return 0 } }
 # The Node client (packages/grayling, built): who answers at the real data folder.
 function Node-Json {
