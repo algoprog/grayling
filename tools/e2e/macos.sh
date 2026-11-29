@@ -20,7 +20,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="${E2E_OUT:-$ROOT/e2e-out}"
-RUN_SECONDS="${E2E_SECONDS:-900}"
+RUN_SECONDS="${E2E_SECONDS:-3600}"
 mkdir -p "$OUT/pics" "$OUT/data" "$OUT/pages"
 LOG="$OUT/harness.log"
 ERR="$OUT/harness.err"
@@ -474,6 +474,8 @@ if [ -d "$CHROME" ]; then
     for i in 1 2 3 4; do
       M=$(mark)
       chrome_open "$1"
+      # The switch of Chrome's pages is put on only once the person has typed or clicked in it (not merely switched to it): a harmless Esc.
+      press 53
       if wait_for "$M" ".kind==\"focus\" and .pid==$CPID and .text_box!=\"other\" and .role!=\"AXTextField\"" 10 || wait_for "$M" ".kind==\"focus\" and .pid==$CPID and .text_box==\"secure\"" 1; then return 0; fi
       say "Chrome: no page text box seen after load $i (focus lines: $(since "$M" | jq -c 'select(.kind=="focus" and .pid=='"$CPID"') | [.role,.subrole,.text_box]' | tr '\n' ' '))"
     done
@@ -650,6 +652,102 @@ fi
 osa -e 'tell application "Notes" to quit' >/dev/null 2>&1
 
 # ---------------------------------------------------------------------------------------------------------------------------------
+say "== Autocomplete (aria-autocomplete) in Safari, Chrome and Firefox"
+ac_values() { # BROWSER-LABEL MARK: what the focus lines since MARK said about the box
+  since "$2" | jq -r 'select(.kind=="focus" and .text_box!="other") | "\(.role)/\(.subrole) autocomplete=\"\(.autocomplete)\" own=\(.own_suggestions)"' | tail -n 1
+}
+ac_phase() { # LABEL OPENER(page) COUNTED(yes|no) TRIGGER
+  local label="$1" opener="$2" counted="$3" trigger="${4:-}" pg want got M2
+  for pg in acinline acboth aclist acnone acinput; do
+    M2=$(mark)
+    $opener "$pg"
+    [ -n "$trigger" ] && $trigger
+    sleep 4
+    got="$(ac_values "$label" "$M2")"
+    say "$label $pg: ${got:-no focus line}"
+    case "$pg" in
+      acinline | acboth | acinput) want='own=true' ;;
+      *) want='own=false' ;;
+    esac
+    if [ "$counted" = "yes" ]; then
+      if echo "$got" | grep -q "$want"; then ok "$label reads $pg as $want ($got)"; else fail "$label: $pg gave '${got:-nothing}', wanted $want"; fi
+    fi
+  done
+}
+# Safari
+with_timeout 30 open -a Safari
+sleep 3
+ac_phase Safari safari_open yes
+osa -e 'tell application "Safari" to quit' >/dev/null 2>&1
+# Chrome (without the flag: the switch of its pages is put on after the first key)
+if [ -d "$CHROME" ]; then
+  mkdir -p "$OUT/chrome-profile5"
+  "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile5" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen about:blank >"$OUT/chrome5.log" 2>&1 &
+  CPID=$!
+  sleep 6
+  chrome_ac_open() { chrome_open "$1"; press 53; sleep 1; press 53; }
+  ac_phase Chrome chrome_ac_open yes
+  osa -e 'tell application "Google Chrome" to quit' >/dev/null 2>&1
+  kill "$CPID" 2>/dev/null
+fi
+# Firefox (installed on the runner when it is quick; said, not counted)
+FIREFOX="/Applications/Firefox.app"
+if [ ! -d "$FIREFOX" ]; then
+  say "installing Firefox (brew)"
+  with_timeout 420 brew install --cask firefox >"$OUT/firefox-install.log" 2>&1
+fi
+if [ -d "$FIREFOX" ]; then
+  mkdir -p "$OUT/ff-profile"
+  cat >"$OUT/ff-profile/user.js" <<'FFEOF'
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage", "about:blank");
+user_pref("startup.homepage_welcome_url", "about:blank");
+user_pref("startup.homepage_welcome_url.additional", "");
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("app.update.auto", false);
+user_pref("app.update.enabled", false);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+FFEOF
+  "$FIREFOX/Contents/MacOS/firefox" -profile "$OUT/ff-profile" -no-remote about:blank >"$OUT/firefox.log" 2>&1 &
+  FFPID=$!
+  sleep 12
+  ff_open() { osa -e 'tell application "Firefox" to activate' >/dev/null; osa -e 'tell application "System Events" to keystroke "l" using command down' >/dev/null; sleep 0.5; type_text "$URL/$1.html"; press 36; sleep 3; }
+  ac_phase Firefox ff_open no
+  # Does Firefox give the class list (grayling-box)?
+  M2=$(mark)
+  ff_open graybox
+  sleep 2
+  say "Firefox graybox: focus $(since "$M2" | jq -c 'select(.kind=="focus" and .text_box!="other") | [.role,.subrole,.text_box]' | tail -n 1); read: $(since "$M2" | jq -c 'select(.kind=="read" and .path!="failed") | [.path,.classes]' | tail -n 1); grayling_box seen: $(count_since "$M2" '.kind=="tap_read" and .grayling_box==true')"
+  M2=$(mark)
+  ff_open textarea
+  type_text "Please let me know if you have any ques"
+  if wait_for "$M2" '.kind=="tap_show" and .yes==true and .grey==true' 8; then say "Firefox: grey text shows"; pic firefox-grey; else say "Firefox: no grey text (focus lines: $(since "$M2" | jq -c 'select(.kind=="focus") | [.role,.subrole,.text_box]' | tail -n 2 | tr '\n' ' '))"; pic firefox-nothing; fi
+  kill "$FFPID" 2>/dev/null
+  osa -e 'tell application "Firefox" to quit' >/dev/null 2>&1
+else
+  say "skipped: Firefox did not install ($(tail -n 2 "$OUT/firefox-install.log" 2>/dev/null | tr '\n' ' '))"
+fi
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== macOS's own predictions (NSAutomaticInlinePredictionEnabled)"
+PJ="$("$HARNESS" --predictions get)"
+say "$PJ"
+if [ "$(echo "$PJ" | jq -r .available)" = "true" ]; then
+  P0="$(echo "$PJ" | jq -r .state)"
+  for want in false true false; do
+    R="$("$HARNESS" --predictions "$([ "$want" = true ] && echo on || echo off)")"
+    D="$(defaults read -g NSAutomaticInlinePredictionEnabled 2>&1)"
+    if [ "$(echo "$R" | jq -r .state)" = "$want" ] && [ "$(echo "$R" | jq -r .set_ok)" = "true" ]; then ok "predictions::set($want) took: state $want, defaults read says $D"; else fail "predictions::set($want): $R (defaults: $D)"; fi
+  done
+  # The last value written is false: the same as what prepare_defaults wrote; the first value read was $P0.
+  say "predictions before the round trip: $P0"
+else
+  say "skipped: no inline predictions on this macOS ($PJ)"
+fi
+
+# ---------------------------------------------------------------------------------------------------------------------------------
 # Looking further, with nothing else asking: what turns the page's rectangles on in a Chrome that has not been told? The harness's loop is
 # stopped (it would ask Chrome too, and start whatever Chrome starts on being asked); a new Chrome, its page chrome://accessibility, then the
 # probe: first it only asks for the rectangle, once a second; then, if that never helps, sets and walks things one after the other.
@@ -678,6 +776,87 @@ if [ -d "$CHROME" ]; then
     say "Chrome gave no rectangle after any of the experiments"
   fi
   kill "$CPID" 2>/dev/null
+fi
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# What the switch costs Chrome. Five pages from the local server (one of them large), Chrome's processes' resident memory and CPU for 30 s idle
+# and 30 s of typing: before the switch, with it on, and with it off again. The harness's loop is stopped (it would put the switch on itself).
+if [ -d "$CHROME" ]; then
+  say "== Chrome: what the accessibility switch costs"
+  python3 - "$OUT/pages" <<'PYEOF'
+import sys, random
+d = sys.argv[1]
+random.seed(7)
+words = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua".split()
+def para(n=60): return " ".join(random.choice(words) for _ in range(n))
+open(d + "/article.html", "w").write("<!doctype html><meta charset=utf-8><title>article</title><body style='font:16px Georgia;max-width:40em;margin:2em auto'>" + "".join("<h2>Section %d</h2><p>%s</p><p><a href='#%d'>link %d</a> %s</p>" % (i, para(), i, i, para(30)) for i in range(120)))
+open(d + "/table.html", "w").write("<!doctype html><meta charset=utf-8><title>table</title><table border=1>" + "".join("<tr>" + "".join("<td>%d,%d %s</td>" % (r, c, random.choice(words)) for c in range(8)) + "</tr>" for r in range(1500)) + "</table>")
+open(d + "/big.html", "w").write("<!doctype html><meta charset=utf-8><title>big</title><body>" + "".join("<div class=row><h4>Item %d</h4><p>%s <a href='#i%d'>more</a> <span>%s</span> <b>%s</b></p></div>" % (i, para(40), i, para(10), para(6)) for i in range(14000)))
+open(d + "/form.html", "w").write("<!doctype html><meta charset=utf-8><title>form</title><form>" + "".join("<label>Field %d <input name=f%d value='%s'></label><br>" % (i, i, para(3)) for i in range(500)) + "</form>")
+PYEOF
+  ls -la "$OUT/pages"/{article,table,big,form,textarea}.html | awk '{print $5, $9}'
+  PROFILE="$OUT/chrome-profile4"
+  mkdir -p "$PROFILE"
+  "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$PROFILE" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "$URL/article.html" "$URL/table.html" "$URL/big.html" "$URL/form.html" "$URL/textarea.html" >"$OUT/chrome4.log" 2>&1 &
+  CPID=$!
+  sleep 25
+  dismiss_dialogs
+  osa -e 'tell application "Google Chrome" to activate' >/dev/null
+  osa -e 'tell application "Google Chrome" to set active tab index of front window to 5' >/dev/null
+  sleep 3
+  chrome_pids() { pgrep -f "user-data-dir=$PROFILE" | tr '\n' ' '; }
+  mem_mb() { ps -o rss= -p "$(chrome_pids | sed 's/ *$//; s/ /,/g')" 2>/dev/null | awk '{s+=$1} END{printf "%.0f", s/1024}'; }
+  # cpu_stats SECONDS FILE: the sum over all of Chrome's processes per second, the first sample (the average since start) left out
+  cpu_stats() {
+    local a="" p
+    for p in $(chrome_pids); do a="$a -pid $p"; done
+    # shellcheck disable=SC2086
+    top -l $(($1 + 1)) -s 1 -stats pid,cpu $a >"$2" 2>&1
+    awk '/^PID/ {n++; next} n>1 && NF==2 && $1 ~ /^[0-9]+$/ {s[n]+=$2} END {for (i in s) {t+=s[i]; c++; if (s[i]>m) m=s[i]} if (c) printf "{\\"mean\\":%.1f,\\"max\\":%.1f,\\"samples\\":%d}", t/c, m, c; else printf "null"}' "$2"
+  }
+  typing_30s() { osa -e 'tell application "Google Chrome" to activate' >/dev/null; osa -e 'tell application "System Events"' -e 'repeat 100 times' -e 'keystroke "a"' -e 'delay 0.3' -e 'end repeat' -e 'end tell' >/dev/null & echo $!; }
+  measure() { # LABEL: idle 30 s, then typing 30 s
+    local l="$1" mi ci mt ct tp
+    sleep 2
+    mi="$(mem_mb)"
+    ci="$(cpu_stats 30 "$OUT/top-chrome-$l-idle.txt")"
+    tp="$(typing_30s)"
+    ct="$(cpu_stats 30 "$OUT/top-chrome-$l-typing.txt")"
+    mt="$(mem_mb)"
+    wait "$tp" 2>/dev/null
+    say "Chrome $l: $(chrome_pids | wc -w | tr -d ' ') processes; memory idle ${mi} MB, after typing ${mt} MB; CPU % idle $ci; typing $ct"
+    jq -n --arg l "$l" --argjson mi "${mi:-0}" --argjson mt "${mt:-0}" --argjson ci "${ci:-null}" --argjson ct "${ct:-null}" --argjson n "$(chrome_pids | wc -w | tr -d ' ')" '{($l): {processes: $n, memory_idle_mb: $mi, memory_after_typing_mb: $mt, cpu_idle: $ci, cpu_typing: $ct}}' >>"$OUT/chrome-cost.ndjson"
+  }
+  : >"$OUT/chrome-cost.ndjson"
+  say "state before: $("$HARNESS" --ax-switch "$CPID" --ax-switch-to off | head -c 200)"
+  measure before
+  say "switch on: $("$HARNESS" --ax-switch "$CPID" --ax-switch-to on | head -c 200)"
+  sleep 10
+  measure on
+  say "switch off: $("$HARNESS" --ax-switch "$CPID" --ax-switch-to off | head -c 200)"
+  sleep 10
+  measure off
+  jq -s 'add' "$OUT/chrome-cost.ndjson" >"$OUT/chrome-cost.json"
+  cat "$OUT/chrome-cost.json"
+  pic chrome-cost-pages
+  kill "$CPID" 2>/dev/null
+fi
+
+# What macOS shows by itself when its inline predictions are on (a picture; the harness's loop is stopped, so nothing of Grayling's is on it).
+say "== TextEdit with macOS's inline predictions on (a picture)"
+if [ "$(jq -r .available <<<"$("$HARNESS" --predictions get)")" = "true" ]; then
+  "$HARNESS" --predictions on >/dev/null
+  osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
+  sleep 1
+  with_timeout 30 open -a TextEdit
+  sleep 3
+  osa -e 'tell application "TextEdit"' -e 'activate' -e 'if (count of documents) = 0 then make new document' -e 'set text of front document to ""' -e 'end tell' >/dev/null
+  sleep 1
+  type_text "Thank you for your message and I would like to say that it is a pleasure to meet you and I hope that we can talk tomorrow about the plans for the "
+  sleep 4
+  pic textedit-macos-predictions
+  osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
+  "$HARNESS" --predictions off >/dev/null
 fi
 
 # ---------------------------------------------------------------------------------------------------------------------------------

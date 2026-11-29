@@ -249,6 +249,11 @@ page textarea '<textarea id="ta" rows="4" autofocus></textarea>' ta
 page editable '<div id="ce" class="ce" contenteditable="true" autofocus></div>' ce
 page password '<input id="pw" type="password" autofocus>' pw
 page graybox '<textarea id="gb" class="grayling-box" rows="4" autofocus></textarea>' gb
+page acinline '<textarea id="ac" aria-autocomplete="inline" rows="4" autofocus></textarea>' ac
+page acboth '<textarea id="ac" aria-autocomplete="both" rows="4" autofocus></textarea>' ac
+page aclist '<textarea id="ac" aria-autocomplete="list" rows="4" autofocus></textarea>' ac
+page acnone '<textarea id="ac" rows="4" autofocus></textarea>' ac
+page acinput '<input id="ac" type="text" aria-autocomplete="inline" autofocus>' ac
 
 }
 
