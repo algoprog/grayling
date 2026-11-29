@@ -51,11 +51,13 @@ impl Emitter {
     /// An event from any thread.
     pub fn post(&self, e: Event) {
         crate::win::perf::EVENTS.hit();
-        // The hub is told of every event, not only the first of a burst: it waits until the burst is over (hub.rs, FLUSH_MS).
-        {
+        let wake = {
             let mut s = lock(&self.0.state);
             s.pending.push(e);
-            s.scheduled = true;
+            !std::mem::replace(&mut s.scheduled, true)
+        };
+        if !wake {
+            return;
         }
         let hub = self.0.hub.load(Ordering::SeqCst);
         // SAFETY: PostMessageW with a window handle and plain integers; a window that is gone makes it fail, and then we flush here.

@@ -263,6 +263,21 @@ pub struct ClsCache {
     classes: Vec<String>,
 }
 
+/// The font at the caret's line and the box's bounds, kept for a moment (a font does not change from one key to the next, nor a box's place).
+pub struct LookCache {
+    id: u64,
+    at: std::time::Instant,
+    /// The caret's top, rounded: another line, another font maybe.
+    line: i64,
+    font: Option<Font>,
+    bounds: Option<Rect>,
+    bounds_at: std::time::Instant,
+}
+
+/// How long a font is kept for the same box and line, and how long a box's bounds.
+const FONT_TTL: std::time::Duration = std::time::Duration::from_millis(1000);
+const BOUNDS_TTL: std::time::Duration = std::time::Duration::from_millis(300);
+
 struct Got {
     window: Window,
     anchor: Option<IUIAutomationTextRange>,
@@ -276,7 +291,9 @@ impl Worker {
     pub fn read_box(&mut self) -> Option<BoxState> {
         let t_focus = std::time::Instant::now();
         // SAFETY: COM call on the automation object this thread owns.
-        let el = match unsafe { self.auto.GetFocusedElement() } {
+        let focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+        let t_props = std::time::Instant::now();
+        let el = match focused {
             Ok(e) => e,
             Err(e) => {
                 self.ctx = None;
@@ -314,6 +331,8 @@ impl Worker {
         if let Ok(mut e) = self.last_exe.lock() {
             e.clone_from(&app.name);
         }
+        crate::win::perf::R_PROPS.add(t_props.elapsed());
+        let t_cls = std::time::Instant::now();
         let (cls, classes) = match self.cls_cache.as_ref().filter(|c| c.id == id && c.at.elapsed() < CLS_TTL) {
             Some(c) => (c.cls.clone(), c.classes.clone()),
             None => {
@@ -323,6 +342,7 @@ impl Worker {
                 (cls, classes)
             }
         };
+        crate::win::perf::R_CLS.add(t_cls.elapsed());
         let gti = gui_thread_info();
         let focus_hwnd = native.or_else(|| gti.as_ref().map(|g| g.hwndFocus).filter(|h| !h.is_invalid()));
         let kind = format!("exe={} ct={} class={} framework={}", app.name, cls.ct, cls.class, cls.framework);
@@ -356,16 +376,36 @@ impl Worker {
         b.rtl = is_rtl_text(&w.before.text);
         // Bounds.
         // SAFETY: COM call on an element we hold.
-        b.bounds = crate::win::perf::R_BOUNDS
-            .time(|| unsafe { el.CurrentBoundingRectangle().ok() })
-            .map(|r| rect_of(&r))
-            .filter(|r| r.w > 0.0 && r.h > 0.0);
+        b.bounds = match self.look_cache.as_ref().filter(|c| c.id == id && c.bounds_at.elapsed() < BOUNDS_TTL) {
+            Some(c) => c.bounds,
+            None => crate::win::perf::R_BOUNDS
+                .time(|| unsafe { el.CurrentBoundingRectangle().ok() })
+                .map(|r| rect_of(&r))
+                .filter(|r| r.w > 0.0 && r.h > 0.0),
+        };
         // The caret.
         let (caret, how) = crate::win::perf::R_CARET.time(|| self.caret_of(got.anchor.as_ref(), w, b.bounds.as_ref(), gti.as_ref()));
         b.caret = caret;
         // The font, the classes, the composition.
         let dpi = if fg.is_invalid() { 96 } else { unsafe { GetDpiForWindow(fg) }.max(96) };
-        b.font = crate::win::perf::R_FONT.time(|| got.anchor.as_ref().and_then(|a| font_of(a, w, dpi)));
+        let line = b.caret.map_or(i64::MIN, |c| c.y.round() as i64);
+        b.font = match self.look_cache.as_ref().filter(|c| c.id == id && c.line == line && c.at.elapsed() < FONT_TTL) {
+            Some(c) => c.font.clone(),
+            None => crate::win::perf::R_FONT.time(|| match (&got.anchor, got.edit) {
+                (Some(a), _) => font_of(a, w, dpi),
+                // A classic control read by messages: its own font, from the control.
+                (None, Some(ed)) => classic_font(ed),
+                (None, None) => None,
+            }),
+        };
+        let keep = self.look_cache.take().filter(|c| c.id == id);
+        let now = std::time::Instant::now();
+        self.look_cache = Some(match keep {
+            Some(c) if c.line == line && c.at.elapsed() < FONT_TTL => {
+                LookCache { bounds: b.bounds, bounds_at: if c.bounds_at.elapsed() < BOUNDS_TTL { c.bounds_at } else { now }, ..c }
+            }
+            _ => LookCache { id, at: now, line, font: b.font.clone(), bounds: b.bounds, bounds_at: now },
+        });
         b.classes = classes;
         b.composing = crate::win::perf::R_COMPOSING.time(|| self.composing(&el, gti.as_ref()));
         // One line for each change of what is read and how, not for each letter typed: the counts go in the line, not in its key.
@@ -404,6 +444,19 @@ impl Worker {
 
     fn read_text(&mut self, el: &IUIAutomationElement, cls: &Cls, focus_hwnd: Option<HWND>) -> Option<Got> {
         let edit = focus_hwnd.and_then(classic::edit_window);
+        // A plain Edit control (Notepad, the text boxes of Win32 and WinForms) is read by its messages: UI Automation's proxy for it sends the
+        // same messages, dozens of them for one read (several milliseconds of processor time a key); three do here.
+        if let Some(ed) = edit.filter(|e| !e.rich && classic::draws_with_gdi(&cls.class))
+            && let Some((full, s, e)) = classic::read_all(ed)
+        {
+            return Some(Got {
+                window: text::window_of_full(&full, s, e),
+                anchor: None,
+                mode: StepMode::CodePoint,
+                path: Path::Classic,
+                edit,
+            });
+        }
         if let Some(tp) = &cls.tp
             && let Some((window, anchor, mode)) = self.read_uia(el, tp)
         {
@@ -575,7 +628,14 @@ impl Worker {
                 }
             }
         }
-        // 3. The accessible caret, 4. the thread info's caret.
+        // 3. The accessible caret, 4. the thread info's caret (a classic control, read by messages, has its caret there, and asking for it
+        // costs one call, not a round trip into the program: first).
+        if anchor.is_none()
+            && let Some(g) = gti
+            && let Some(r) = caret_gui_thread(g).filter(|r| ok(r))
+        {
+            return (Some(r), "guithreadinfo");
+        }
         if let Some(g) = gti {
             let h = if !g.hwndCaret.is_invalid() { g.hwndCaret } else { g.hwndFocus };
             if !h.is_invalid()
@@ -698,6 +758,19 @@ impl Worker {
         };
         self.emitter.post(ev);
     }
+}
+
+/// The font of a classic control, as it says (`WM_GETFONT`): family, size in physical pixels (the em), the text colour the system gives edit controls.
+fn classic_font(ed: EditWindow) -> Option<Font> {
+    let (lf, _) = crate::win::gdi::control_logfont(ed.hwnd);
+    let lf = lf?;
+    let line = crate::win::gdi::line_of(&lf)?;
+    let c = unsafe { windows::Win32::Graphics::Gdi::GetSysColor(windows::Win32::Graphics::Gdi::COLOR_WINDOWTEXT) };
+    Some(Font {
+        family: Some(crate::win::gdi::face(&lf)).filter(|f| !f.is_empty()),
+        size: Some(line.em),
+        color: Some([(c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8, 255]),
+    })
 }
 
 /// The font of the character before the caret (else the one after it): family, size in physical pixels, colour; `None` when the program

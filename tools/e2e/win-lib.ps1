@@ -385,6 +385,54 @@ public static class DpiScale {
 }
 '@
 
+
+# The display's resolution: Windows offers a scale only up to what the size of the display allows (a runner's display is small: up to 125 %).
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class Resolution {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DEVMODE {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields;
+        public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency, dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(IntPtr dm, int flags);
+
+    static DEVMODE New() { DEVMODE dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)); return dm; }
+
+    public static string Current() { DEVMODE dm = New(); EnumDisplaySettings(null, -1, ref dm); return dm.dmPelsWidth + "x" + dm.dmPelsHeight; }
+
+    // The modes at 32 bits as "WxH", the biggest last.
+    public static string[] Modes() {
+        SortedDictionary<long, string> m = new SortedDictionary<long, string>();
+        DEVMODE dm = New();
+        for (int i = 0; EnumDisplaySettings(null, i, ref dm); i++) if (dm.dmBitsPerPel == 32) m[(long)dm.dmPelsWidth * 100000 + dm.dmPelsHeight] = dm.dmPelsWidth + "x" + dm.dmPelsHeight;
+        string[] r = new string[m.Count]; m.Values.CopyTo(r, 0); return r;
+    }
+
+    // For this session only (the registry's mode is back with Restore).
+    public static string Set(int w, int h) {
+        DEVMODE dm = New();
+        if (!EnumDisplaySettings(null, -1, ref dm)) return "EnumDisplaySettings failed";
+        dm.dmPelsWidth = w; dm.dmPelsHeight = h; dm.dmFields = 0x80000 | 0x100000;
+        int r = ChangeDisplaySettings(ref dm, 4);
+        return r == 0 ? "ok" : "ChangeDisplaySettings " + r;
+    }
+
+    public static void Restore() { ChangeDisplaySettings(IntPtr.Zero, 0); }
+}
+'@
+
 # The scale of what the tests draw (1.0 at 100 %): where a check looks for things that scale (a chip's padding).
 $script:UiScale = 1.0
 function Set-DpiScale([int]$percent) {

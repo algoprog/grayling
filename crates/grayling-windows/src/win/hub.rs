@@ -42,11 +42,7 @@ use windows::core::PCWSTR;
 const WM_CMD: u32 = WM_APP + 1;
 const TIMER_FLUSH: usize = 1;
 const TIMER_PASS: usize = 2;
-/// A burst of events is told to the loop once, this long after its last event, and no later than `FLUSH_MAX_MS` after its first: one key makes
-/// several events (the text changed, the selection, the caret moved) some milliseconds apart, and each read of the box is a score of calls into the
-/// program (about 5 ms of processor time on Windows 11 and Server 2025), so a read for each of them is twice the cost of one for the key.
-const FLUSH_MS: u32 = 12;
-const FLUSH_MAX_MS: u128 = 40;
+const FLUSH_MS: u32 = 6;
 /// How long a hotkey that was passed on stays released, so that the key we type is not caught by it again.
 const PASS_MS: u32 = 60;
 /// What a command waits for its thread.
@@ -168,8 +164,6 @@ struct State {
     suspended: bool,
     passing: Option<Key>,
     flush_timer: bool,
-    /// When the first event of the burst that waits came.
-    flush_first: Instant,
     msg_hwnd: HWND,
 }
 
@@ -284,16 +278,10 @@ fn on_message(_hwnd: HWND, msg: u32, wparam: WPARAM, _lparam: LPARAM) -> Option<
         }
         WM_FLUSH => {
             with_state(|s| {
-                // Each event of a burst pushes the flush back (setting a timer that runs sets it again), up to FLUSH_MAX_MS from the first.
                 if !s.flush_timer {
                     s.flush_timer = true;
-                    s.flush_first = Instant::now();
-                }
-                let waited = s.flush_first.elapsed().as_millis();
-                if waited < FLUSH_MAX_MS {
-                    let ms = (FLUSH_MAX_MS - waited).min(u128::from(FLUSH_MS)) as u32;
                     // SAFETY: a timer on our own window.
-                    unsafe { SetTimer(Some(s.msg_hwnd), TIMER_FLUSH, ms.max(1), None) };
+                    unsafe { SetTimer(Some(s.msg_hwnd), TIMER_FLUSH, FLUSH_MS, None) };
                 }
             });
             Some(LRESULT(0))
@@ -500,7 +488,6 @@ fn run(
                 suspended: false,
                 passing: None,
                 flush_timer: false,
-                flush_first: Instant::now(),
                 msg_hwnd,
             })
         });

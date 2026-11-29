@@ -364,7 +364,12 @@ function Build-Exe([string]$name, [string]$src, [string[]]$refs) {
         # Per-monitor aware (v2), as the programs that follow the display's scale are: not stretched by Windows when the scale changes.
         $manifest = Join-Path $Out 'permonitor.manifest'
         Set-Content -Path $manifest -Encoding UTF8 -Value '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware><dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness></windowsSettings></application></assembly>'
-        Add-Type -TypeDefinition $src -ReferencedAssemblies $refs -OutputAssembly $exe -OutputType WindowsApplication -CompilerOptions "/win32manifest:`"$manifest`"" -ErrorAction Stop
+        $cp = New-Object System.CodeDom.Compiler.CompilerParameters
+        [void]$cp.ReferencedAssemblies.AddRange($refs)
+        $cp.GenerateExecutable = $true
+        $cp.OutputAssembly = $exe
+        $cp.CompilerOptions = "/target:winexe /win32manifest:`"$manifest`""
+        Add-Type -TypeDefinition $src -CompilerParameters $cp -ErrorAction Stop
         return $exe
     } catch { Say "building $name failed: $($_.Exception.Message)"; return $null }
 }
@@ -670,8 +675,17 @@ user_pref("accessibility.uia.enable", true);
     # ================= 150 % =================
     # The same checks with the display's scale at 150 % (Windows tells the programs, which draw bigger; the grey text, the dots and the chip follow the DPI of the monitor).
     Say 'dpi 150'
-    Say ("display scale now: " + [DpiScale]::Info())
+    Say ("display scale now: " + [DpiScale]::Info() + "; resolution " + [Resolution]::Current() + "; modes: " + ([Resolution]::Modes() -join ' '))
+    $bigger = @([Resolution]::Modes() | Where-Object { $_ -match '^(\d+)x(\d+)$' -and [int]$Matches[1] -ge 1920 -and [int]$Matches[2] -ge 1080 } | Select-Object -First 1)
+    $changedRes = $false
+    if ($bigger.Count -eq 1 -and $bigger[0] -ne [Resolution]::Current()) {
+        $wh = $bigger[0].Split('x')
+        $r = [Resolution]::Set([int]$wh[0], [int]$wh[1])
+        Say ("resolution to $($bigger[0]): $r; display scale: " + [DpiScale]::Info())
+        $changedRes = ($r -eq 'ok')
+    }
     if (-not (Set-DpiScale 150)) {
+        if ($changedRes) { [Resolution]::Restore() }
         Skip 'dpi 150 %' ("the display's scale cannot be set on this computer: " + $script:DpiWhy)
     } else {
         try {
@@ -712,6 +726,7 @@ user_pref("accessibility.uia.enable", true);
         } finally {
             [void](Set-DpiScale 100)
             $script:UiScale = 1.0
+            if ($changedRes) { [Resolution]::Restore() }
         }
     }
 

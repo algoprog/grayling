@@ -138,6 +138,8 @@ pub struct Worker {
     pub last_exe: Arc<Mutex<String>>,
     pub last_fact: Option<String>,
     pub cls_cache: Option<crate::win::read::ClsCache>,
+    /// What a read asks of the program that changes rarely, kept for a moment: the font at the caret's line, the box's bounds.
+    pub look_cache: Option<crate::win::read::LookCache>,
     /// When the command being done must be done: a replacement that is late is not typed (the loop has been told it failed).
     pub deadline: Option<Instant>,
 }
@@ -249,6 +251,7 @@ fn thread_main(args: ThreadArgs) {
         last_exe,
         last_fact: None,
         cls_cache: None,
+        look_cache: None,
         deadline: None,
     };
     drop(tx);

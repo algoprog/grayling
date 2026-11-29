@@ -56,13 +56,18 @@ pub static PRESENT: Counter = Counter::new();
 
 /// Inside a read: the focused element and its process, the class and the text, the box's bounds, the caret's rectangle, the font, the composition.
 pub static R_FOCUS: Counter = Counter::new();
+/// Inside the focus part: `GetFocusedElement`, then what is asked of the element (process, id, window, program), then its class and patterns.
+pub static R_GFE: Counter = Counter::new();
+pub static R_PROPS: Counter = Counter::new();
+pub static R_CLS: Counter = Counter::new();
 pub static R_TEXT: Counter = Counter::new();
 pub static R_BOUNDS: Counter = Counter::new();
 pub static R_CARET: Counter = Counter::new();
 pub static R_FONT: Counter = Counter::new();
 pub static R_COMPOSING: Counter = Counter::new();
 
-const ALL: [&Counter; 14] = [
+const N: usize = 17;
+const ALL: [&Counter; N] = [
     &READS,
     &EVENTS,
     &WINEVENTS,
@@ -77,11 +82,14 @@ const ALL: [&Counter; 14] = [
     &R_CARET,
     &R_FONT,
     &R_COMPOSING,
+    &R_GFE,
+    &R_PROPS,
+    &R_CLS,
 ];
 
 struct Last {
     at: Instant,
-    seen: [(u64, u64); 14],
+    seen: [(u64, u64); N],
 }
 
 static LAST: Mutex<Option<Last>> = Mutex::new(None);
@@ -102,8 +110,8 @@ pub fn report() -> Option<String> {
         return None;
     }
     let cur = ALL.map(|c| c.get());
-    let mut d = [(0u64, 0u64); 14];
-    for i in 0..14 {
+    let mut d = [(0u64, 0u64); N];
+    for i in 0..N {
         d[i] = (cur[i].0 - l.seen[i].0, cur[i].1.saturating_sub(l.seen[i].1));
     }
     let secs = now.duration_since(l.at).as_secs_f64();
@@ -114,7 +122,7 @@ pub fn report() -> Option<String> {
     }
     let ms = |x: (u64, u64)| x.1 as f64 / 1000.0;
     Some(format!(
-        "perf over {secs:.1} s: reads {} ({:.2} ms each, {:.0} ms in all); events {}; winevents {}; frames {}; draws {} ({:.2} ms each, {:.0} ms in all: layout {:.2}, paint {:.2}, present {:.2} ms each); a read's parts, ms each: focus {:.2}, text {:.2}, bounds {:.2}, caret {:.2}, font {:.2}, composing {:.2}",
+        "perf over {secs:.1} s: reads {} ({:.2} ms each, {:.0} ms in all); events {}; winevents {}; frames {}; draws {} ({:.2} ms each, {:.0} ms in all: layout {:.2}, paint {:.2}, present {:.2} ms each); a read's parts, ms each: focus {:.2} (element {:.2}, its properties {:.2}, class {:.2}), text {:.2}, bounds {:.2}, caret {:.2}, font {:.2}, composing {:.2}",
         d[0].0,
         avg(d[0]),
         ms(d[0]),
@@ -128,6 +136,9 @@ pub fn report() -> Option<String> {
         avg(d[6]),
         avg(d[7]),
         avg(d[8]),
+        avg(d[14]),
+        avg(d[15]),
+        avg(d[16]),
         avg(d[9]),
         avg(d[10]),
         avg(d[11]),
