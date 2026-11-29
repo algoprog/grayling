@@ -708,6 +708,10 @@ user_pref("browser.startup.homepage", "about:blank");
 user_pref("startup.homepage_welcome_url", "about:blank");
 user_pref("startup.homepage_welcome_url.additional", "");
 user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.preonboarding.enabled", false);
+user_pref("browser.startup.upgradeDialog.enabled", false);
+user_pref("termsofuse.acceptedVersion", 999);
+user_pref("termsofuse.bypassNotification", true);
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("browser.tabs.warnOnClose", false);
 user_pref("app.update.auto", false);
@@ -717,6 +721,10 @@ FFEOF
   "$FIREFOX/Contents/MacOS/firefox" -profile "$OUT/ff-profile" -no-remote about:blank >"$OUT/firefox.log" 2>&1 &
   FFPID=$!
   sleep 12
+  # A first-run "Welcome to Firefox" page, if the preferences did not keep it away: its default button is Continue.
+  osa -e 'tell application "Firefox" to activate' >/dev/null
+  press 36
+  sleep 2
   ff_open() { osa -e 'tell application "Firefox" to activate' >/dev/null; osa -e 'tell application "System Events" to keystroke "l" using command down' >/dev/null; sleep 0.5; type_text "$URL/$1.html"; press 36; sleep 3; }
   ac_phase Firefox ff_open no
   # Does Firefox give the class list (grayling-box)?
@@ -816,7 +824,7 @@ PYEOF
     for p in $(chrome_pids); do a="$a -pid $p"; done
     # shellcheck disable=SC2086
     top -l $(($1 + 1)) -s 1 -stats pid,cpu $a >"$2" 2>&1
-    awk '/^PID/ {n++; next} n>1 && NF==2 && $1 ~ /^[0-9]+$/ {s[n]+=$2} END {for (i in s) {t+=s[i]; c++; if (s[i]>m) m=s[i]} if (c) printf "{\\"mean\\":%.1f,\\"max\\":%.1f,\\"samples\\":%d}", t/c, m, c; else printf "null"}' "$2"
+    awk '/^PID/ {n++; next} n>1 && NF==2 && $1 ~ /^[0-9]+$/ {s[n]+=$2} END {for (i in s) {t+=s[i]; c++; if (s[i]>m) m=s[i]} if (c) printf "{\"mean\":%.1f,\"max\":%.1f,\"samples\":%d}", t/c, m, c; else printf "null"}' "$2"
   }
   typing_30s() { osa -e 'tell application "Google Chrome" to activate' >/dev/null; osa -e 'tell application "System Events"' -e 'repeat 100 times' -e 'keystroke "a"' -e 'delay 0.3' -e 'end repeat' -e 'end tell' >/dev/null & echo $!; }
   measure() { # LABEL: idle 30 s, then typing 30 s
@@ -837,9 +845,11 @@ PYEOF
   say "switch on: $("$HARNESS" --ax-switch "$CPID" --ax-switch-to on | head -c 200)"
   sleep 10
   measure on
+  chrome_state chrome-accessibility-cost-on
   say "switch off: $("$HARNESS" --ax-switch "$CPID" --ax-switch-to off | head -c 200)"
   sleep 10
   measure off
+  chrome_state chrome-accessibility-cost-off
   jq -s 'add' "$OUT/chrome-cost.ndjson" >"$OUT/chrome-cost.json"
   cat "$OUT/chrome-cost.json"
   pic chrome-cost-pages
