@@ -29,6 +29,22 @@ env:
   TARGET: x86_64-pc-windows-msvc
 
 jobs:
+  # The Store package's build alone, with stand-in programs: a few seconds, so that a mistake in packaging/msix shows at once.
+  msix-build:
+    name: msix build (stand-in programs)
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path fake | Out-Null
+          Copy-Item "$env:SystemRoot\System32\notepad.exe" fake\grayling-desktop.exe
+          Copy-Item "$env:SystemRoot\System32\notepad.exe" fake\grayling.exe
+          try { ./packaging/msix/build-msix.ps1 -Version 0.0.1 -X64Dir fake -Out msix-out }
+          catch { Write-Host $_.InvocationInfo.PositionMessage; Write-Host $_.ScriptStackTrace; Write-Host $_.Exception.Message; exit 1 }
+          Get-ChildItem msix-out | Format-Table Name, Length
+
   app:
     name: app (${{ matrix.os }})
     strategy:
