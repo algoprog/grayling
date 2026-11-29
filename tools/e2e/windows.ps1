@@ -118,13 +118,17 @@ function Last-Read([string]$exeRx) {
 }
 
 function Focus-Program($win, [string]$exeRx, [double]$fx = 0.5, [double]$fy = 0.5) {
-    $m = Mark
-    Clear-Desktop
-    $front = Bring-To-Front $win
-    Click-In $win $fx $fy
-    $r = Wait-Ev { param($e) $e.ev -eq 'read' -and $e.exe -ne $null -and $e.exe -match $exeRx -and $e.editable -eq $true } $m 12
-    if ($r -eq $null) { $r = Last-Read $exeRx }
-    return ($front -and $r -ne $null)
+    # A toast or another window can take the focus in between: up to three tries.
+    for ($try = 0; $try -lt 3; $try++) {
+        $m = Mark
+        Clear-Desktop
+        $front = Bring-To-Front $win
+        Click-In $win $fx $fy
+        $r = Wait-Ev { param($e) $e.ev -eq 'read' -and $e.exe -ne $null -and $e.exe -match $exeRx -and $e.editable -eq $true } $m 8
+        if ($r -eq $null) { $r = Last-Read $exeRx }
+        if ($front -and $r -ne $null) { return $true }
+    }
+    return $false
 }
 
 # Waits for the text of the program $c to satisfy $pred and gives it: through UI Automation (Kind 'uia') or from the window's title (Kind 'title', Id).
