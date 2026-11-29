@@ -324,6 +324,7 @@ struct Core {
     dedup: Dedup,
     typist: Option<Typist>,
     enabled: HashSet<i32>,
+    enable_tries: u32,
 }
 
 fn refcon(ctx: &Arc<CbCtx>) -> *mut c_void {
@@ -349,6 +350,7 @@ impl Core {
             dedup: Dedup::default(),
             typist: Typist::new(),
             enabled: HashSet::new(),
+            enable_tries: 0,
         }
     }
 
@@ -428,7 +430,6 @@ impl Core {
             return;
         }
         let app = Element::application(info.pid);
-        self.enable_web(&app, &info);
         match Observer::new(info.pid, Some(observer_callback)) {
             Ok(obs) => {
                 self.observer = Some(obs);
@@ -451,6 +452,15 @@ impl Core {
             }
         }
         self.app = Some(app);
+        for i in 0..4 {
+            if self.enable_web() {
+                break;
+            }
+            if i < 3 {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        self.enable_tries = 0;
         self.refocus(true);
         report::emit_with(|| {
             Report::new("activate")
@@ -461,15 +471,24 @@ impl Core {
     }
 
     /// Chromium browsers and Electron programs only build their accessibility tree when told a client wants it.
-    fn enable_web(&mut self, app: &Element, info: &AppInfo) {
-        if !self.enabled.insert(info.pid) {
-            return;
+    fn enable_web(&mut self) -> bool {
+        let Some(app) = self.app.clone() else { return true };
+        let info = self.info.clone();
+        if self.enabled.contains(&info.pid) {
+            return true;
         }
+        let mut ok = true;
         if info.bundle.as_deref().is_some_and(logic::is_chromium_browser) {
-            let r = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+            // Chromium honours both names; either taking is enough.
+            let a = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+            let b = app.set_bool(names::MANUAL_ACCESSIBILITY, true);
             report::emit_with(|| {
-                Report::new("enable").name("what", "AXEnhancedUserInterface").int("error", r.err().map_or(0, |e| e.0 as i64))
+                Report::new("enable")
+                    .name("what", "AXEnhancedUserInterface+AXManualAccessibility")
+                    .int("error", a.err().map_or(0, |e| e.0 as i64))
+                    .int("error_manual", b.err().map_or(0, |e| e.0 as i64))
             });
+            ok = a.is_ok() || b.is_ok();
         }
         let electron = info.bundle_path.as_deref().is_some_and(|p| std::path::Path::new(p).join(logic::ELECTRON_FRAMEWORK).exists());
         if electron {
@@ -477,7 +496,13 @@ impl Core {
             report::emit_with(|| {
                 Report::new("enable").name("what", "AXManualAccessibility").int("error", r.err().map_or(0, |e| e.0 as i64))
             });
+            ok &= r.is_ok();
         }
+        // A program that is still starting says `CannotComplete`: it is asked again (`poll`), not given up on.
+        if ok {
+            self.enabled.insert(info.pid);
+        }
+        ok
     }
 
     /// Registers the application's notifications still pending; one that the program is too busy for (`CannotComplete`) stays pending.
@@ -676,6 +701,14 @@ impl Core {
     fn poll(&mut self) {
         if self.app.is_none() || !ax::trusted() {
             return;
+        }
+        if !self.enabled.contains(&self.info.pid) && self.enable_tries < 60 {
+            self.enable_tries += 1;
+            if self.enable_web() {
+                // The tree of the page exists now: look at what has the focus again.
+                self.focus = None;
+                self.refocus(true);
+            }
         }
         if let Some(app) = self.app.clone()
             && !self.pending_app.is_empty()

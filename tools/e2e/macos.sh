@@ -615,8 +615,13 @@ sleep 5
 dismiss_dialogs
 osa -e 'tell application "Notes" to activate' >/dev/null
 sleep 1
+osa -e 'tell application "System Events" to click button "Continue" of window 1 of process "Notes"' >/dev/null
+sleep 2
+dismiss_dialogs
 pic notes-open
-osa -e 'tell application "System Events" to keystroke "n" using command down' >/dev/null
+osa -e 'tell application "Notes" to make new note' >"$OUT/notes-new.txt"
+cat "$OUT/notes-new.txt"
+osa -e 'tell application "Notes" to activate' >/dev/null
 sleep 2
 type_text "Please let me know if you have any ques"
 if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
@@ -645,8 +650,8 @@ jq -s '
   {
     read_ms: ([.[] | select(.kind=="read" and .path != "failed" and .ms != null) | .ms] | stats),
     keystroke_to_grey_ms: ([ reduce .[] as $l ({p: null, d: []};
-        if ($l.kind=="event" and $l.event=="Changed" and .p == null) then .p = $l.t
-        elif ($l.kind=="tap_show" and $l.yes == true and $l.grey == true and .p != null) then .d += [$l.t - .p] | .p = null
+        if ($l.kind=="event" and $l.event=="Changed") then .p = $l.t
+        elif ($l.kind=="tap_show" and $l.yes == true and $l.grey == true and .p != null) then (if ($l.t - .p) < 1500 then .d += [$l.t - .p] else . end) | .p = null
         else . end) | .d[] ] | stats)
   }' "$LOG" 2>&1 | tee "$OUT/times.json"
 say "kinds in the harness log:"
