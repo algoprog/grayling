@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "externalBin": ["binaries/grayling"],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "hardenedRuntime": true,
+      "entitlements": "entitlements.plist",
+      "signingIdentity": null,
+      "dmg": {
+        "windowSize": { "width": 540, "height": 360 },
+        "appPosition": { "x": 140, "y": 170 },
+        "applicationFolderPosition": { "x": 400, "y": 170 }
+      }
+    }
+  }
+}

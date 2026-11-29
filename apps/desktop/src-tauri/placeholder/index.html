@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grayling</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 20px 24px; background: #12181d; color: #e6edf2; font: 14px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: #8fa0ad; }
+  .card { background: #1a2229; border-radius: 10px; padding: 12px 14px; margin: 0 0 12px; }
+  .ok { color: #2dd4bf; } .bad { color: #f0b429; }
+  pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<h1>Grayling <span id="which"></span></h1>
+<p>The pages are not built yet (npm run build in apps/desktop/ui). This stand-in only checks the shell: its commands, its events, its CSP.</p>
+<div class="card"><pre id="checks">…</pre></div>
+<div class="card"><pre id="state">…</pre></div>
+<script src="check.js"></script>
+</body>
+</html>

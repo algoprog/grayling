@@ -1,0 +1,46 @@
+{
+  "bundle": {
+    "targets": ["appimage", "deb", "rpm"],
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "priority": "optional",
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libayatana-appindicator3-1"],
+        "recommends": ["ibus"],
+        "desktopTemplate": "linux/grayling.desktop",
+        "files": {
+          "/usr/lib/grayling/grayling": "binaries/linux/grayling",
+          "/usr/lib/grayling/grayling-ibus": "binaries/linux/grayling-ibus",
+          "/usr/share/ibus/component/grayling.xml": "../../ibus/data/grayling.xml",
+          "/etc/xdg/autostart/grayling-desktop.desktop": "linux/grayling-autostart.desktop",
+          "/usr/share/icons/hicolor/48x48/apps/grayling.png": "icons/linux/grayling-48.png",
+          "/usr/share/icons/hicolor/128x128/apps/grayling.png": "icons/linux/grayling-128.png",
+          "/usr/share/icons/hicolor/256x256/apps/grayling.png": "icons/linux/grayling-256.png",
+          "/usr/share/icons/hicolor/scalable/apps/grayling.svg": "../../../brand/icon.svg"
+        }
+      },
+      "rpm": {
+        "depends": ["webkit2gtk4.1", "gtk3", "libayatana-appindicator-gtk3"],
+        "recommends": ["ibus"],
+        "desktopTemplate": "linux/grayling.desktop",
+        "files": {
+          "/usr/lib/grayling/grayling": "binaries/linux/grayling",
+          "/usr/lib/grayling/grayling-ibus": "binaries/linux/grayling-ibus",
+          "/usr/share/ibus/component/grayling.xml": "../../ibus/data/grayling.xml",
+          "/etc/xdg/autostart/grayling-desktop.desktop": "linux/grayling-autostart.desktop",
+          "/usr/share/icons/hicolor/48x48/apps/grayling.png": "icons/linux/grayling-48.png",
+          "/usr/share/icons/hicolor/128x128/apps/grayling.png": "icons/linux/grayling-128.png",
+          "/usr/share/icons/hicolor/256x256/apps/grayling.png": "icons/linux/grayling-256.png",
+          "/usr/share/icons/hicolor/scalable/apps/grayling.svg": "../../../brand/icon.svg"
+        }
+      },
+      "appimage": {
+        "bundleMediaFramework": false,
+        "files": {
+          "usr/bin/grayling": "binaries/linux/grayling",
+          "usr/bin/grayling-ibus": "binaries/linux/grayling-ibus"
+        }
+      }
+    }
+  }
+}

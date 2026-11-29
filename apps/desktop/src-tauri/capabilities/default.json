@@ -1,0 +1,33 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the pages of the welcome and Settings windows may do: call the app's own commands, listen to its events, close their window. No file, shell, network or window-making permission of Tauri's is given, and the pages load nothing from outside the app.",
+  "windows": ["welcome", "settings"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "allow-app-state",
+    "allow-set-settings",
+    "allow-set-host-settings",
+    "allow-pause",
+    "allow-ask-permission",
+    "allow-open-permission-settings",
+    "allow-set-up-input-source",
+    "allow-set-up-models",
+    "allow-bag-list",
+    "allow-bag-delete",
+    "allow-learn",
+    "allow-forget-kept",
+    "allow-reset-counts",
+    "allow-set-autostart",
+    "allow-programs",
+    "allow-pick-program",
+    "allow-check-update",
+    "allow-install-update",
+    "allow-open-url",
+    "allow-finish-welcome",
+    "allow-quit",
+    "allow-try-suggest"
+  ]
+}

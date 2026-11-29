@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Hardened runtime, and no sandbox: the app has to read other programs' text boxes (the Accessibility API), post key events to
+	  them and talk to the engine host's socket, none of which a sandbox allows. Nothing here asks for more than the hardened runtime
+	  gives: no JIT, no unsigned memory, no library validation off, no network client or server entitlement (the app opens only
+	  the host's socket on this computer and one HTTPS request for the update file).
+	-->
+</dict>
+</plist>

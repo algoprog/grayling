@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name={{name}}
+GenericName=Typing suggestions
+Comment={{comment}}
+Exec={{exec}} --settings
+Icon={{icon}}
+Terminal=false
+Categories=Utility;
+Keywords=typing;suggestions;autocomplete;writing;
+StartupWMClass=grayling-desktop
+X-GNOME-UsesNotifications=false

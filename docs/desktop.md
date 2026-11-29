@@ -134,6 +134,8 @@ input source (Linux), noticed as it is given; the set-up with its progress, and 
 Learning, Model, About. Dark and light; keyboard and screen reader first (labels, focus order, live regions for progress); in English,
 German, Spanish, French, Portuguese, Greek, Japanese and Chinese.
 
+The shell of the app (what it does, what was chosen, what is open) is described in [notes-shell.md](notes-shell.md); how to build it, in `apps/desktop/README.md`.
+
 ## How it is tested
 
 `grayling-app` with a fake system. On GitHub's computers, the packed app itself: TextEdit and Safari on macOS, Notepad and Edge on

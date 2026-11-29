@@ -14,6 +14,9 @@ members = [
     "crates/grayling-windows",
 ]
 
+# Tauri needs WebKitGTK on Linux: the app has a workspace and a lock of its own (apps/desktop/README.md).
+exclude = ["apps/desktop/src-tauri"]
+
 [workspace.package]
 version = "0.1.0"
 edition = "2024"

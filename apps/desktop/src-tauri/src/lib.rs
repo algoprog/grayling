@@ -1,0 +1,281 @@
+//! Grayling's desktop app (docs/desktop.md, docs/desktop-ui.md): a tray app. This crate is the shell: the tray, the windows that show the
+//! pages (`apps/desktop/ui`), the commands the pages call, updates, starting at sign-in, and on macOS and Windows the loop of
+//! `grayling-app` with the system's own text-box reader (`grayling-macos`, `grayling-windows`). On Linux the input method
+//! (`grayling-ibus`) does the loop's work; the app shows its settings, the welcome and the tray.
+//!
+//! **Trust** (docs/design.md): the app never sees keys; it opens no connection but the engine host's socket on this computer, and the
+//! update check (one HTTPS request for a small file on GitHub); nothing it writes holds what was typed but the encrypted bag. A crash
+//! leaves one technical line in `<data>/app.log`, with no text in it ([`crashlog`]).
+
+pub mod args;
+pub mod autostart;
+pub mod bagview;
+pub mod commands;
+pub mod core;
+pub mod crashlog;
+pub mod engine;
+pub mod host;
+pub mod input;
+pub mod panes;
+pub mod problems;
+pub mod programs;
+pub mod tray;
+pub mod updates;
+pub mod urls;
+pub mod words;
+
+use crate::core::{Core, VERSION};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use tauri::{AppHandle, Manager, RunEvent};
+
+/// Ends the app: the loop first (hotkeys released), then the process.
+pub fn quit(app: &AppHandle, core: &Arc<Core>) {
+    let (app, core) = (app.clone(), core.clone());
+    std::thread::spawn(move || {
+        core.shutdown();
+        app.exit(0);
+    });
+}
+
+/// A program of the Windows subsystem has no console: `--version` prints to the one of the program that started it (when its output is not
+/// redirected already).
+#[cfg(windows)]
+fn attach_console() {
+    use windows::Win32::Foundation::GENERIC_WRITE;
+    use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+    };
+    use windows::core::w;
+    // SAFETY: plain calls; a handle that cannot be made leaves the output where it was.
+    unsafe {
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_ok_and(|h| !h.is_invalid() && !h.0.is_null()) {
+            return;
+        }
+        if AttachConsole(ATTACH_PARENT_PROCESS).is_err() {
+            return;
+        }
+        if let Ok(h) = CreateFileW(w!("CONOUT$"), GENERIC_WRITE.0, FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None) {
+            let _ = SetStdHandle(STD_OUTPUT_HANDLE, h);
+            let _ = SetStdHandle(STD_ERROR_HANDLE, h);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_console() {}
+
+/// What the supervisor does once a second: the loop is looked after, the settings file is looked at (another program may have written it:
+/// the input method, the command line), the permission and the input source are looked at, and the tray follows the clock.
+fn supervise(core: Arc<Core>) {
+    let _ = std::thread::Builder::new().name("grayling-supervisor".into()).spawn(move || {
+        let mut tick: u64 = 0;
+        let mut was_paused = core.is_paused();
+        let mut granted = core.permission().granted;
+        while !core.quitting.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_secs(1));
+            tick += 1;
+            let mut changed = false;
+            core.engine.tick(&core);
+            if core.settings.lock().unwrap_or_else(|e| e.into_inner()).poll() {
+                core.engine.settings_changed(&core);
+                changed = true;
+            }
+            let p = core.is_paused();
+            if p != was_paused {
+                was_paused = p;
+                changed = true;
+            }
+            let g = core.permission().granted;
+            if g != granted {
+                granted = g;
+                changed = true;
+            }
+            let windows_open = core.app().is_some_and(panes::any_open);
+            if cfg!(target_os = "linux") && (tick % if windows_open { 3 } else { 30 } == 1) && input::refresh(&core) {
+                changed = true;
+            }
+            // The tray's menu follows the taskbar's theme (Windows) and the minutes left of a pause.
+            if (cfg!(windows) && tick.is_multiple_of(3)) || (p && tick.is_multiple_of(30)) {
+                changed = true;
+            }
+            if changed {
+                core.notify();
+            }
+        }
+    });
+}
+
+/// Asks the `grayling` program for its version, so that the host is replaced when the program is newer than the one that runs.
+fn read_program_version(core: Arc<Core>) {
+    let Some(program) = core.program.clone() else { return };
+    let _ = std::thread::Builder::new().name("grayling-version".into()).spawn(move || {
+        if let Some((true, out)) = input::run(&program, &["version"], Duration::from_secs(10))
+            && let Some(v) = out.split_whitespace().nth(1).filter(|v| v.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        {
+            *core.program_version.lock().unwrap_or_else(|e| e.into_inner()) = v.to_string();
+            core.notify();
+        }
+    });
+}
+
+fn updater_key_in(config: &tauri::Config) -> bool {
+    config.plugins.0.get("updater").and_then(|u| u.get("pubkey")).and_then(|k| k.as_str()).is_some_and(|k| !k.trim().is_empty())
+}
+
+pub fn run() {
+    let args = args::parse(std::env::args().skip(1));
+    if args.version || args.help {
+        attach_console();
+        if args.version {
+            println!("grayling-desktop {VERSION}");
+        } else {
+            print!("{}", args::HELP);
+        }
+        return;
+    }
+    let data = match grayling_protocol::paths::Paths::resolve() {
+        Ok(p) => p.data,
+        Err(e) => {
+            eprintln!("grayling-desktop: no data folder: {e}");
+            std::process::exit(1);
+        }
+    };
+    let _ = grayling_app::settings::create_private_dir(&data);
+    crashlog::install(&data, VERSION);
+
+    let channel = updates::detect();
+    let core = Core::new(data, engine::find_program(), channel);
+    let context = tauri::generate_context!();
+    let updater_on = channel == updates::Channel::App && updater_key_in(context.config());
+    core.updater_on.store(updater_on, Ordering::SeqCst);
+
+    let c_single = core.clone();
+    let mut builder = tauri::Builder::default()
+        // First: a second start tells the first (to show Settings, or to end) and ends.
+        .plugin(tauri_plugin_single_instance::init(move |app, argv, _cwd| {
+            let a = args::parse(argv.into_iter().skip(1));
+            if a.quit {
+                quit(app, &c_single);
+            } else {
+                panes::open_settings(app, &c_single, a.settings.as_deref().filter(|p| !p.is_empty()));
+            }
+        }))
+        .plugin(tauri_plugin_opener::init());
+    if channel != updates::Channel::Store {
+        builder = builder.plugin(autostart::plugin());
+    }
+    if updater_on {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+
+    let c_setup = core.clone();
+    let app = builder
+        .manage(core.clone())
+        .invoke_handler(tauri::generate_handler![
+            commands::app_state,
+            commands::set_settings,
+            commands::set_host_settings,
+            commands::pause,
+            commands::ask_permission,
+            commands::open_permission_settings,
+            commands::set_up_input_source,
+            commands::set_up_models,
+            commands::bag_list,
+            commands::bag_delete,
+            commands::learn,
+            commands::forget_kept,
+            commands::reset_counts,
+            commands::set_autostart,
+            commands::programs,
+            commands::pick_program,
+            commands::check_update,
+            commands::install_update,
+            commands::open_url,
+            commands::finish_welcome,
+            commands::quit,
+            commands::try_suggest,
+        ])
+        .setup(move |app| {
+            let core = c_setup;
+            if args.quit {
+                // Nothing runs that could be told to end.
+                std::process::exit(0);
+            }
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            let handle = app.handle().clone();
+            core.attach(handle.clone());
+            let welcomed = core.settings_value().welcomed;
+            // First start: start at sign-in is on. (Later it is the person's choice, kept in the settings and in the system.)
+            let mut on = autostart::is_on(&handle, core.channel);
+            if !welcomed && core.settings_value().autostart && !on {
+                match autostart::set(&handle, core.channel, true) {
+                    Ok(()) => on = true,
+                    Err(_) => core.report(problems::Fact::Autostart),
+                }
+            }
+            core.autostart.store(on, Ordering::SeqCst);
+            tray::build(&handle, &core)?;
+            let c = core.clone();
+            core.host.on_change(move || c.notify());
+            core.host.start();
+            core.start_notifier();
+            supervise(core.clone());
+            read_program_version(core.clone());
+            programs::track_front(core.clone());
+            if core.updater_on.load(Ordering::SeqCst) {
+                updates::start_checking(handle.clone(), core.clone());
+            }
+            // At sign-in (`--hidden`, or the Store's startup task) the tray is enough. A start by hand opens a window: the welcome the first
+            // time, Settings after.
+            let hidden = args.hidden || (core.channel == updates::Channel::Store && updates::started_by_startup_task());
+            if let Some(page) = &args.settings {
+                panes::open_settings(&handle, &core, Some(page));
+            } else if !hidden {
+                if welcomed { panes::open_settings(&handle, &core, None) } else { panes::open_welcome(&handle) }
+            }
+            core.notify();
+            Ok(())
+        })
+        .build(context)
+        .unwrap_or_else(|e| {
+            crashlog::line("start", "the app could not be built");
+            eprintln!("grayling-desktop: cannot start: {e}");
+            std::process::exit(1);
+        });
+
+    let core_end = core.clone();
+    app.run(move |app, event| match event {
+        // The last window closed: the app stays in the tray.
+        RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
+        RunEvent::Exit => core_end.shutdown(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => panes::open_settings(app, &core_end, None),
+        _ => {
+            let _ = app.state::<Arc<Core>>();
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    /// The build script lists the commands for the permissions of the capabilities file: they must be those the handler has.
+    #[test]
+    fn the_build_script_knows_the_commands() {
+        let build = include_str!("../build.rs");
+        for n in crate::commands::NAMES {
+            assert!(build.contains(&format!("\"{n}\"")), "{n} is not in build.rs");
+        }
+        let caps = include_str!("../capabilities/default.json");
+        for n in crate::commands::NAMES {
+            assert!(caps.contains(&format!("\"allow-{}\"", n.replace('_', "-"))), "{n} is not in capabilities/default.json");
+        }
+        let lib = include_str!("lib.rs");
+        for n in crate::commands::NAMES {
+            assert!(lib.contains(&format!("commands::{n},")), "{n} is not in the handler");
+        }
+    }
+}
