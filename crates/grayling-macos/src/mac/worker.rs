@@ -483,9 +483,17 @@ impl Core {
         let mut ok = true;
         if info.bundle.as_deref().is_some_and(logic::is_chromium_browser) {
             // Chromium honours both names; either taking is enough.
-            let a = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+            let mut a = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
             let b = app.set_bool(names::MANUAL_ACCESSIBILITY, true);
+            // Chrome has answered `NotImplemented` to a boolean while saying the attribute is settable: a number is the other way to say 1.
+            let n = if a.is_err() { Some(app.set_i32(names::ENHANCED_USER_INTERFACE, 1)) } else { None };
+            if let Some(Ok(())) = n {
+                a = Ok(());
+            }
             ok = a.is_ok() || b.is_ok();
+            if let Some(n) = &n {
+                report::emit_with(|| Report::new("enable_number").int("error", n.err().map_or(0, |e| e.0 as i64)));
+            }
             // Said on the first try, every twentieth and when it took, not on all sixty.
             if self.enable_tries == 0 || ok || self.enable_tries.is_multiple_of(20) {
                 // What the application element says it has: the names of its attributes, and whether the two can be set.

@@ -457,6 +457,10 @@ impl Element {
         self.set(name, CFBoolean::new(v))
     }
 
+    pub fn set_i32(&self, name: &str, v: i32) -> Result<()> {
+        self.set(name, &CFNumber::new_i32(v))
+    }
+
     pub fn set_range(&self, name: &str, r: CFRange) -> Result<()> {
         self.set(name, &range_value(r))
     }

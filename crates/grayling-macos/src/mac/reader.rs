@@ -389,8 +389,11 @@ fn markers_probe(el: &Element) -> String {
     let mut cur = el.clone();
     for _ in 0..10 {
         let role = cur.string(names::ROLE).unwrap_or_default();
-        let e = cur.attr(names::SELECTED_TEXT_MARKER_RANGE).err().map_or(0, |e| e.0);
-        let _ = write!(out, "{role}:{e} ");
+        let sel = cur.attr(names::SELECTED_TEXT_MARKER_RANGE);
+        let e = sel.as_ref().err().map_or(0, |e| e.0);
+        let start = sel.as_ref().ok().map(|s| cur.param(names::START_MARKER_FOR_RANGE, s).err().map_or(0, |e| e.0));
+        let is_range = sel.as_ref().ok().is_some_and(|s| s.downcast_ref::<objc2_application_services::AXTextMarkerRange>().is_some());
+        let _ = write!(out, "{role}:{e}/start={start:?}/range_type={is_range} ");
         match cur.element(names::PARENT) {
             Ok(p) => cur = p,
             Err(_) => break,
@@ -413,8 +416,18 @@ fn web_area(el: &Element) -> Option<Element> {
 
 fn markers_of(el: &Element) -> Option<Markers> {
     let selection = el.attr(names::SELECTED_TEXT_MARKER_RANGE).ok()?;
-    let start = el.param(names::START_MARKER_FOR_RANGE, &selection).ok()?;
-    let end = el.param(names::END_MARKER_FOR_RANGE, &selection).ok()?;
+    let by_name = el.param(names::START_MARKER_FOR_RANGE, &selection).ok().zip(el.param(names::END_MARKER_FOR_RANGE, &selection).ok());
+    let (start, end) = match by_name {
+        Some(p) => p,
+        // The public C functions on the marker range (Chromium does not answer the parameterized attributes for them).
+        None => {
+            let r = selection.downcast_ref::<objc2_application_services::AXTextMarkerRange>()?;
+            // SAFETY: plain accessors of a live marker range; each returns a retained marker.
+            let (a, z) = unsafe { (r.start_marker(), r.end_marker()) };
+            // SAFETY: an `AXTextMarker` is a CF object, read as the generic CF type the API passes around.
+            unsafe { (CFRetained::cast_unchecked::<CFType>(a), CFRetained::cast_unchecked::<CFType>(z)) }
+        }
+    };
     Some(Markers { selection, start, end })
 }
 
