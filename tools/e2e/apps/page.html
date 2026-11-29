@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Grayling test page</title>
+<style>
+  body { margin: 0; padding: 24px; font: 20px/1.4 sans-serif; background: #222; color: #eee; }
+  textarea, input[type=text], input[type=password] { display: block; width: 560px; margin: 0 0 24px; font: 22px/1.4 sans-serif; background: #111; color: #eee; border: 1px solid #666; }
+  textarea { height: 90px; }
+</style>
+<textarea id="t" spellcheck="false" autocomplete="off"></textarea>
+<input id="line" type="text" spellcheck="false" autocomplete="off">
+<div id="ce" contenteditable="true" spellcheck="false" tabindex="0" style="width: 560px; min-height: 60px; margin: 0 0 24px; border: 1px solid #666; background: #111; font: 22px/1.4 sans-serif"></div>
+<input id="pw" type="password" autocomplete="off">
+<script>
+  const queue = [];
+  const rep = (e) => queue.push({ t: Date.now(), ...e });
+  setInterval(() => { if (queue.length) navigator.sendBeacon('/report', JSON.stringify(queue.splice(0))); }, 50);
+  for (const id of ['t', 'line', 'ce', 'pw']) {
+    const el = document.getElementById(id);
+    const val = () => (el.value !== undefined ? el.value : el.textContent);
+    el.addEventListener('compositionupdate', (e) => rep({ k: 'composition', box: id, data: e.data, value: val() }));
+    el.addEventListener('compositionend', (e) => rep({ k: 'composition', box: id, data: '', value: val() }));
+    el.addEventListener('input', (e) => rep({ k: 'input', box: id, value: val() }));
+    el.addEventListener('focus', () => rep({ k: 'focus', box: id }));
+  }
+  rep({ k: 'ready' });
+  window.addEventListener('load', () => { document.getElementById('t').focus(); rep({ k: 'layout' }); });
+</script>

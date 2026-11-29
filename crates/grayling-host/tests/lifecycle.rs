@@ -287,6 +287,46 @@ fn stop_ends_it_with_its_files_and_the_lock_free_for_the_next() {
 }
 
 #[test]
+fn stop_if_alone_ends_the_host_only_when_the_asker_is_its_only_client() {
+    let h = home();
+    let paths = Paths::for_home(h.path()).unwrap();
+    let _end = Cleanup(paths.clone());
+    let mut s = spawn_serve(h.path(), &[], &[]);
+    let a = until(SECS, || Client::connect(&opts(&paths, "a"), |_| {}).ok()).unwrap();
+    let b = Client::connect(&opts(&paths, "b"), |_| {}).unwrap();
+    // Another client is connected: the host says it goes on, and does.
+    assert!(!a.stop_if_alone(Duration::from_secs(5)).unwrap());
+    assert!(b.state().is_ok());
+    assert!(a.state().is_ok());
+    assert!(s.try_wait().unwrap().is_none());
+    // The other one leaves (the host notices a moment later): alone, it ends.
+    b.close();
+    let ended = until(SECS, || match a.stop_if_alone(Duration::from_secs(5)) {
+        Ok(true) => Some(()),
+        _ => None,
+    });
+    assert!(ended.is_some(), "the host did not say it was ending");
+    assert_eq!(wait_exit(&mut s, SECS).unwrap().code(), Some(0));
+}
+
+#[test]
+fn bye_lets_go_of_the_connection_at_once() {
+    let h = home();
+    let paths = Paths::for_home(h.path()).unwrap();
+    let _end = Cleanup(paths.clone());
+    let mut s = spawn_serve(h.path(), &[], &[]);
+    let a = until(SECS, || Client::connect(&opts(&paths, "a"), |_| {}).ok()).unwrap();
+    let b = Client::connect(&opts(&paths, "b"), |_| {}).unwrap();
+    assert_eq!(a.info().unwrap().clients.len(), 2);
+    assert!(b.request("bye", json!({})).is_ok());
+    // The host has forgotten b by the time a's next request is answered.
+    assert!(until(SECS, || (a.info().unwrap().clients.len() == 1).then_some(())).is_some());
+    assert!(b.state().is_err(), "the connection is closed");
+    a.stop().unwrap();
+    assert_eq!(wait_exit(&mut s, SECS).unwrap().code(), Some(0));
+}
+
+#[test]
 fn a_newer_client_replaces_an_older_host_and_the_others_reconnect() {
     let h = home();
     let paths = Paths::for_home(h.path()).unwrap();
@@ -512,4 +552,56 @@ fn the_guard_ends_the_llama_server_when_the_host_has_gone_and_itself_when_the_ll
     assert!(host.try_wait().unwrap().is_none(), "the host was not touched");
     host.kill().unwrap();
     host.wait().unwrap();
+}
+
+/// With `PR_SET_PDEATHSIG` the llama-server ends when the *thread* that started it ends: it is started from a thread that lives as long as the
+/// host, and one started through the host is still there long after the runtime's blocking threads (10 s idle) have gone.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_llama_server_started_by_the_host_is_still_there_on_an_idle_runtime_30_s_later() {
+    use std::process::{Command, Stdio};
+    let h = home();
+    let dir = h.path().join("llama");
+    std::fs::create_dir_all(&dir).unwrap();
+    // The stand-in (docs/host.md): a copy of the program under the name llama-server, and a file for the model.
+    let llama = dir.join("llama-server");
+    std::fs::copy(BIN, &llama).unwrap();
+    let gguf = dir.join("model.gguf");
+    std::fs::write(&gguf, b"x").unwrap();
+    std::fs::write(h.path().join("settings.json"), br#"{"llm":"on"}"#).unwrap();
+    let envs: Vec<(&str, String)> = vec![
+        ("GRAYLING_HOME", h.path().display().to_string()),
+        ("GRAYLING_FAKE", "1".into()),
+        ("GRAYLING_LLAMA_SERVER", llama.display().to_string()),
+        ("GRAYLING_GGUF", gguf.display().to_string()),
+        ("GRAYLING_TEST_TIMINGS", "idle_exit=3600000".into()),
+    ];
+    let run = |args: &[&str]| Command::new(BIN).args(args).envs(envs.clone()).stdin(Stdio::null()).stderr(Stdio::null()).output().unwrap();
+    let llama_pid = || -> Option<u32> {
+        let o = run(&["info"]);
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).ok()?;
+        v["llamaPid"].as_u64().or_else(|| v["llama_pid"].as_u64()).map(|p| p as u32)
+    };
+    let mut host = spawn_serve(h.path(), &[], &envs.iter().map(|(k, v)| (*k, v.as_str())).collect::<Vec<_>>());
+    let t0 = Instant::now();
+    let pid = loop {
+        let _ = run(&["suggest", "Please send me your ques", "--json"]);
+        if let Some(p) = llama_pid() {
+            break p;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(30), "the llama-server did not start");
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    assert!(std::path::Path::new(&format!("/proc/{pid}")).exists());
+    std::thread::sleep(Duration::from_secs(32));
+    assert!(std::path::Path::new(&format!("/proc/{pid}")).exists(), "the llama-server went away while the host lived");
+    assert_eq!(llama_pid(), Some(pid), "the host still says it is the same one");
+    host.kill().unwrap();
+    host.wait().unwrap();
+    // ...and with the host killed it goes.
+    let t1 = Instant::now();
+    while std::path::Path::new(&format!("/proc/{pid}")).exists() && t1.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists(), "the llama-server stayed after the host was killed");
 }

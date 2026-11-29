@@ -392,6 +392,19 @@ pub fn close() {
 
 // ---- layout
 
+/// The visible frames of all screens (without the menu bar and the Dock), in Accessibility's coordinates: points, origin at the top left of the main
+/// screen, as the rectangles of the boxes and the caret are (main thread).
+pub fn visible_frames(mtm: MainThreadMarker) -> Vec<Rect> {
+    let ph = primary_height(mtm);
+    NSScreen::screens(mtm)
+        .iter()
+        .map(|s| {
+            let f = s.visibleFrame();
+            logic::from_appkit(Rect::new(f.origin.x, f.origin.y, f.size.width, f.size.height), ph)
+        })
+        .collect()
+}
+
 fn primary_height(mtm: MainThreadMarker) -> f64 {
     NSScreen::screens(mtm).iter().next().map_or(1_000.0, |s| s.frame().size.height)
 }

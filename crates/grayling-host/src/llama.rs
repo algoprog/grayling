@@ -301,7 +301,7 @@ impl Llama {
         }
         // It must not outlive the host (one engine: no llama-server without it).
         procs::die_with_host(&mut cmd);
-        let mut child = match cmd.spawn() {
+        let mut child = match procs::spawn_with_host(cmd) {
             Ok(c) => c,
             Err(e) => {
                 if self.current(epoch) {

@@ -32,16 +32,16 @@ pub struct Pump {
     conn: Arc<OnceLock<Connection>>,
     hub: Arc<Hub>,
     order: Arc<AsyncMutex<()>>,
-    timer: std::sync::mpsc::Sender<(std::time::Instant, EngineId)>,
+    timer: std::sync::mpsc::Sender<(std::time::Instant, EngineId, bool)>,
 }
 
 impl Pump {
     fn new(hub: Arc<Hub>) -> Pump {
         // One thread keeps the requests for text that wait a moment (after a key the program has not yet handled).
-        let (timer, due) = std::sync::mpsc::channel::<(std::time::Instant, EngineId)>();
+        let (timer, due) = std::sync::mpsc::channel::<(std::time::Instant, EngineId, bool)>();
         let h = hub.clone();
         let _ = std::thread::Builder::new().name("grayling-ibus-timer".into()).spawn(move || {
-            let mut waiting: Vec<(std::time::Instant, EngineId)> = Vec::new();
+            let mut waiting: Vec<(std::time::Instant, EngineId, bool)> = Vec::new();
             loop {
                 let next = waiting.iter().map(|w| w.0).min();
                 let got = match next {
@@ -56,8 +56,12 @@ impl Pump {
                 let now = std::time::Instant::now();
                 let (ready, rest): (Vec<_>, Vec<_>) = waiting.drain(..).partition(|w| w.0 <= now);
                 waiting = rest;
-                for (_, id) in ready {
-                    h.queue(id, Out::Require { after_ms: 0 });
+                for (_, id, again) in ready {
+                    if again {
+                        h.repeat_preedit(id);
+                    } else {
+                        h.queue(id, Out::Require { after_ms: 0 });
+                    }
                 }
             }
         });
@@ -68,10 +72,14 @@ impl Pump {
     pub async fn flush(&self) {
         let _turn = self.order.lock().await;
         for a in self.hub.take_outbox() {
-            if let Out::Require { after_ms } = a.out
+            if let Out::Require { after_ms } | Out::Again { after_ms } = a.out
                 && after_ms > 0
             {
-                let _ = self.timer.send((std::time::Instant::now() + std::time::Duration::from_millis(after_ms), a.engine));
+                let _ = self.timer.send((
+                    std::time::Instant::now() + std::time::Duration::from_millis(after_ms),
+                    a.engine,
+                    matches!(a.out, Out::Again { .. }),
+                ));
                 continue;
             }
             // A signal that cannot be sent (the connection is closing) is dropped: the program asks again by itself.
@@ -106,6 +114,7 @@ impl Pump {
                 c.emit_signal(none, path, ENGINE_IFACE, "ForwardKeyEvent", &(*keyval, *keycode, *state)).await
             }
             Out::Require { .. } => c.emit_signal(none, path, ENGINE_IFACE, "RequireSurroundingText", &()).await,
+            Out::Again { .. } => Ok(()),
             Out::RegisterProps(p) => {
                 c.emit_signal(none, path, ENGINE_IFACE, "RegisterProperties", &(wire::prop_list(std::slice::from_ref(p)),)).await
             }

@@ -71,7 +71,9 @@ newer host. The protocol has a number; a host serves clients of its own and the 
    meanwhile is followed). Browsers show a box's class list and ARIA properties to accessibility clients (macOS `AXDOMClassList`,
    UI Automation `ClassName` and `AriaProperties`, AT-SPI `class` and `autocomplete`), so the desktop app leaves it alone, in
    any browser, wherever its server runs. The same rule holds for any box that says `aria-autocomplete` `inline` or `both`
-   (`BoxState::own_suggestions`): the page has predictions of its own there.
+   (`BoxState::own_suggestions`): the page has predictions of its own there. Firefox shows accessibility clients neither of the
+   two on macOS, but a box's `id`: a box that has none gets `grayling-box-…`; and there a page of a web app that is known to have
+   Grayling in it (Hydor) is found by its window's title.
 3. When a client asked about the same text in the last two seconds (the same last 40 characters before the caret), the
    desktop app leaves that box alone until the focus moves.
 
@@ -89,8 +91,12 @@ Reading what people type, everywhere, is what a keylogger does, so the app is bu
   accessibility interface (macOS, Windows). The only keys it takes are Tab, Esc and → and only while a suggestion shows: they are
   registered as hotkeys when it appears (`RegisterEventHotKey`, `RegisterHotKey`) and released when it goes. On Linux it is the input
   method of the box, which is how Linux lets a program help with typing: every key passes through it and on to the program, and it
-  looks only at those same keys, and at dead keys and Compose, which an input method has to put together (´ and e make é). It keeps
-  none of them.
+  looks only at those same keys, at dead keys and Compose, which an input method has to put together (´ and e make é), and at the
+  letters of a box whose program tells it no text. It keeps none of them. It knows the text of the box you are in and nothing else: what the program tells it, or, from programs that tell it
+  no text (Chrome and what is built on it, Electron), the text it puts together from the letters that pass, starting from nothing
+  when you enter the box. That text is in memory only, for that one box, at most 2,000 characters; it is dropped when you leave the
+  box, at a click, an arrow key, a shortcut, a paste, Return or a pause, and the engine suggests nothing from it before a word is typed
+  from its first letter. Never in password boxes, where the program uses no input method at all.
 - **No key log.** Nothing is kept of when, where or in which order things were typed. For learning, the sentences a person
   finished (what they typed, not what was in the box or pasted) are kept in a bag: encrypted with a key in the system's
   keychain, in no order, with no time, program, window or address. Sentences with digits in runs of four or more, mail

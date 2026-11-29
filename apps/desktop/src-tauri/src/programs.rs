@@ -110,6 +110,18 @@ pub fn id_of_file(name: &str) -> String {
     n.strip_suffix(".exe").or_else(|| n.strip_suffix(".EXE")).unwrap_or(n).to_string()
 }
 
+/// Whether a program belongs to Windows itself: it lives under the Windows folder (`%WINDIR%`: the shell, the consent prompt, the sign-in
+/// and lock screens, system dialogs) and is not one of the two programs that live there and are programs people write in.
+pub fn is_windows_itself(path: &str, windir: &str) -> bool {
+    let norm = |s: &str| s.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
+    let (path, windir) = (norm(path), norm(windir));
+    if windir.is_empty() || !path.starts_with(&format!("{windir}\\")) {
+        return false;
+    }
+    let file = path.rsplit('\\').next().unwrap_or("");
+    !matches!(file, "notepad.exe" | "write.exe")
+}
+
 // ---- the systems ----
 
 #[cfg(target_os = "macos")]
@@ -133,8 +145,13 @@ mod sys {
             .collect()
     }
 
+    /// The program in front, when it is an application of the Dock's kind (the regular activation policy): not a background program
+    /// that shows a dialog (an authorization prompt, a permission sheet, the screen saver).
     pub fn frontmost() -> Option<Program> {
         let a = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        if a.activationPolicy() != NSApplicationActivationPolicy::Regular {
+            return None;
+        }
         of(&a).filter(|p| p.id != "com.algoprog.grayling")
     }
 }
@@ -151,8 +168,8 @@ mod sys {
     };
     use windows::core::{BOOL, PWSTR};
 
-    /// The program's file name without `.exe`, of a process, when it can be asked.
-    fn exe_of(pid: u32) -> Option<String> {
+    /// The path of a process's program, when it can be asked.
+    fn path_of(pid: u32) -> Option<String> {
         // SAFETY: a handle opened for a query only, closed again; the buffer is as long as it says.
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -161,18 +178,20 @@ mod sys {
             let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
             let _ = CloseHandle(h);
             r.ok()?;
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
-            let file = path.rsplit(['\\', '/']).next()?.to_string();
-            Some(id_of_file(&file))
+            Some(String::from_utf16_lossy(&buf[..len as usize]))
         }
+    }
+
+    fn program_of_path(path: &str) -> Option<Program> {
+        let id = id_of_file(path.rsplit(['\\', '/']).next()?);
+        Some(Program { name: id.clone(), id })
     }
 
     fn program(pid: u32) -> Option<Program> {
         if pid == std::process::id() {
             return None;
         }
-        let id = exe_of(pid)?;
-        Some(Program { name: id.clone(), id })
+        program_of_path(&path_of(pid)?)
     }
 
     unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -214,9 +233,16 @@ mod sys {
             }
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            program(pid).filter(|p| {
-                !matches!(p.id.to_ascii_lowercase().as_str(), "explorer" | "textinputhost" | "searchhost" | "shellexperiencehost")
-            })
+            if pid == std::process::id() {
+                return None;
+            }
+            let path = path_of(pid)?;
+            // Not a system dialog (the UAC prompt, the lock screen, the shell's own windows): only what is not Windows itself, and
+            // Notepad and WordPad, which are.
+            if super::is_windows_itself(&path, &std::env::var("SystemRoot").or_else(|_| std::env::var("WINDIR")).unwrap_or_default()) {
+                return None;
+            }
+            program_of_path(&path)
         }
     }
 }
@@ -416,6 +442,31 @@ mod tests {
         let l = entries(&s, &[], &running);
         let ids: Vec<_> = l.iter().map(|e| (e.id.as_str(), e.running)).collect();
         assert_eq!(ids, [("Alpha", true), ("Zoom", true), ("Slack", false)]);
+    }
+
+    #[test]
+    fn what_belongs_to_windows_and_what_does_not() {
+        let w = "C:\\Windows";
+        for system in [
+            "C:\\Windows\\System32\\consent.exe",
+            "C:\\Windows\\explorer.exe",
+            "c:\\windows\\system32\\LogonUI.exe",
+            "C:/Windows/System32/CredentialUIBroker.exe",
+            "C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe",
+        ] {
+            assert!(is_windows_itself(system, w), "{system}");
+        }
+        for person in [
+            "C:\\Windows\\System32\\notepad.exe",
+            "C:\\Windows\\notepad.exe",
+            "C:\\Windows\\System32\\WRITE.EXE",
+            "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+            "C:\\Users\\a\\AppData\\Local\\Windows Thing\\x.exe",
+            "C:\\WindowsApps\\x.exe",
+        ] {
+            assert!(!is_windows_itself(person, w), "{person}");
+        }
+        assert!(!is_windows_itself("C:\\Windows\\System32\\consent.exe", ""));
     }
 
     #[test]

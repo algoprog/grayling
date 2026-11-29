@@ -18,6 +18,14 @@ pub struct Args {
     pub updates: Option<String>,
 }
 
+impl Args {
+    /// The Settings window this start asks for: `Some(page)` (empty: as it was). `--hidden` takes the window back when no page is named: the
+    /// AppImage's launcher adds `--settings` to whatever it is given, so `Grayling.AppImage --hidden` arrives as `--settings --hidden`.
+    pub fn settings_window(&self) -> Option<&str> {
+        self.settings.as_deref().filter(|p| !p.is_empty() || !self.hidden)
+    }
+}
+
 /// The pages of the Settings window (docs/desktop-ui.md).
 pub const PAGES: [&str; 6] = ["general", "suggestions", "programs", "learning", "model", "about"];
 
@@ -79,6 +87,11 @@ mod tests {
         assert!(p(&["--quit"]).quit);
         assert!(p(&["-V"]).version);
         assert!(p(&["/some/file", "--unknown"]).settings.is_none());
+        // The AppImage's launcher: `--settings` first, then what was asked.
+        assert_eq!(p(&["--settings", "--hidden"]).settings_window(), None);
+        assert_eq!(p(&["--settings"]).settings_window(), Some(""));
+        assert_eq!(p(&["--settings", "about", "--hidden"]).settings_window(), Some("about"));
+        assert_eq!(p(&["--hidden"]).settings_window(), None);
         assert_eq!(p(&["--updates", "install"]).updates.as_deref(), Some("install"));
         assert_eq!(p(&["--updates", "check"]).updates.as_deref(), Some("check"));
         assert_eq!(p(&["--updates"]).updates.as_deref(), Some("check"));

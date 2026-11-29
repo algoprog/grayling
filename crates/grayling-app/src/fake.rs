@@ -70,6 +70,8 @@ pub struct FakeInner {
     pub caret_unreadable: bool,
     /// The system draws a chip at the box when the caret cannot be read (`System::draws_without_caret`).
     pub anchors_at_box: bool,
+    /// What `System::wanted` was told, in order.
+    pub wanted: Vec<bool>,
     pub secure: bool,
     pub editable: bool,
     pub composing: bool,
@@ -96,6 +98,11 @@ pub struct FakeInner {
     pub screen_reader: bool,
     pub screen_reader_asks: u64,
     pub announced: Vec<String>,
+    /// The counter of [`System::key_serial`]: a test moves it to say that a key was passed on.
+    pub key_serial: u64,
+    /// What `System::partial` and `System::fixes` say.
+    pub partial: bool,
+    pub fixes: bool,
 }
 
 /// A system with one text box. Clones are the same system: the loop owns one, the test another.
@@ -124,6 +131,7 @@ impl FakeSystem {
             x_shift: 0.0,
             caret_unreadable: false,
             anchors_at_box: false,
+            wanted: Vec::new(),
             secure: false,
             editable: true,
             composing: false,
@@ -147,6 +155,9 @@ impl FakeSystem {
             screen_reader: false,
             screen_reader_asks: 0,
             announced: Vec::new(),
+            key_serial: 0,
+            partial: false,
+            fixes: true,
         })))
     }
 
@@ -392,6 +403,23 @@ impl FakeSystem {
         self.with(|s| s.passed.clone())
     }
 
+    /// A key that changes the text was passed on to the program (and the text has not changed yet in what the system reads).
+    pub fn pass_key_on(&self) {
+        self.with(|s| s.key_serial += 1);
+    }
+
+    /// The text the system reads is partial (put together from keys), or fixes cannot be done in the box.
+    pub fn set_partial(&self, partial: bool, fixes: bool) {
+        self.with(|s| {
+            s.partial = partial;
+            s.fixes = fixes;
+        });
+    }
+
+    pub fn wanted(&self) -> Vec<bool> {
+        self.with(|s| s.wanted.clone())
+    }
+
     pub fn stopped(&self) -> bool {
         self.with(|s| s.stopped)
     }
@@ -448,6 +476,22 @@ impl System for FakeSystem {
 
     fn draws_without_caret(&self) -> bool {
         self.with(|s| s.anchors_at_box)
+    }
+
+    fn key_serial(&self) -> u64 {
+        self.with(|s| s.key_serial)
+    }
+
+    fn partial(&self) -> bool {
+        self.with(|s| s.partial)
+    }
+
+    fn fixes(&self) -> bool {
+        self.with(|s| s.fixes)
+    }
+
+    fn wanted(&mut self, on: bool) {
+        self.with(|s| s.wanted.push(on));
     }
 
     fn insert(&mut self, text: &str) -> bool {

@@ -48,8 +48,8 @@ wait_for() {
 
 count_since() { since "$1" | jq -c "select($2)" 2>/dev/null | wc -l | tr -d ' '; }
 
-type_text() {
-  osa -e 'on run argv' -e 'tell application "System Events" to keystroke (item 1 of argv)' -e 'end run' -- "$1" >/dev/null
+type_text() { # a key at a time, 25 ms apart: a whole string at once arrives in one or two bursts that the loop reads as a paste (never asked about)
+  osa -e 'on run argv' -e 'tell application "System Events"' -e 'repeat with c in characters of (item 1 of argv)' -e 'keystroke c' -e 'delay 0.025' -e 'end repeat' -e 'end tell' -e 'end run' -- "$1" >/dev/null
 }
 # type_slow TEXT: one key at a time, 60 ms apart (as a person types: the loop reads the box at most every 8 ms, and text that grows by several letters
 # between two reads counts as pasted, which is never checked for a typo).
@@ -76,6 +76,10 @@ dismiss_dialogs() {
     -e 'try' \
     -e 'click button "OK" of window 1 of p' \
     -e 'set b to "OK"' \
+    -e 'end try' \
+    -e 'try' \
+    -e 'click button "Open" of window 1 of p' \
+    -e 'set b to "Open"' \
     -e 'end try' \
     -e 'end try' \
     -e 'set out to out & (name of p) & ":" & b & ";"' \
@@ -249,6 +253,11 @@ page textarea '<textarea id="ta" rows="4" autofocus></textarea>' ta
 page editable '<div id="ce" class="ce" contenteditable="true" autofocus></div>' ce
 page password '<input id="pw" type="password" autofocus>' pw
 page graybox '<textarea id="gb" class="grayling-box" rows="4" autofocus></textarea>' gb
+page acinline '<textarea id="ac" aria-autocomplete="inline" rows="4" autofocus></textarea>' ac
+page acboth '<textarea id="ac" aria-autocomplete="both" rows="4" autofocus></textarea>' ac
+page aclist '<textarea id="ac" aria-autocomplete="list" rows="4" autofocus></textarea>' ac
+page acnone '<textarea id="ac" rows="4" autofocus></textarea>' ac
+page acinput '<input id="ac" type="text" aria-autocomplete="inline" autofocus>' ac
 
 }
 

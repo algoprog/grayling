@@ -709,6 +709,34 @@ pub fn title_kind(title: &str) -> Option<Kind> {
     None
 }
 
+// ---- pages that have Grayling in them, in browsers that do not say so ----
+
+/// Firefox and what is made of it: it tells accessibility clients neither a box's classes (macOS and Windows) nor, on macOS, its
+/// `aria-autocomplete`, so a box of `grayling/web` cannot be told from another one there.
+const FIREFOX: &[&str] =
+    &["org.mozilla.*", "firefox*", "librewolf*", "waterfox*", "net.waterfox.*", "zen", "zen-*", "app.zen-browser.*", "floorp*"];
+
+/// Web apps with Grayling in them, by the name their pages' titles end with.
+const EMBEDDING: &[&str] = &["Hydor"];
+
+/// Whether a title is one of a web app with Grayling in it: `Hydor`, `(3) Hydor`, `Notes · Hydor`, with or without the browser's own name
+/// after it. A page that only mentions one is not.
+fn is_embedding_title(title: &str) -> bool {
+    let parts = segments(title);
+    let n = match parts.last() {
+        Some(last) if parts.len() > 1 && is_browser_segment(last) => parts.len() - 1,
+        _ => parts.len(),
+    };
+    let Some(name) = parts[..n].last() else { return false };
+    let name = name.trim();
+    // A count of what waits, in front: `(3) Hydor`.
+    let name = match name.strip_prefix('(').and_then(|r| r.split_once(')')) {
+        Some((count, rest)) if !count.is_empty() && count.chars().all(|c| c.is_ascii_digit()) => rest.trim(),
+        _ => name,
+    };
+    EMBEDDING.iter().any(|e| fold(e) == fold(name))
+}
+
 // ---- boxes that cannot be seen ----
 
 /// The smallest box a person can see and type in: smaller than this wide or this high, a box is a hidden one (a web editor such as Google
@@ -793,6 +821,9 @@ impl Policy {
         }
         if b.own_suggestions {
             return alone(Why::OwnSuggestions);
+        }
+        if names_of(&b.app).iter().any(|n| FIREFOX.iter().any(|p| matches(p, n))) && is_embedding_title(&b.title) {
+            return alone(Why::GraylingBox);
         }
         if is_hidden(b.bounds, &self.screens) {
             return alone(Why::Hidden);
@@ -1020,6 +1051,50 @@ mod tests {
         let mut p = Policy::new();
         p.set_lists(&s);
         assert_eq!(p.decide(&b).left_alone, Some(Why::OwnSuggestions));
+    }
+
+    #[test]
+    fn in_firefox_a_page_with_grayling_in_it_is_found_by_its_title() {
+        let firefox = [
+            app(Some("org.mozilla.firefox"), None, None),
+            app(Some("org.mozilla.firefoxdeveloperedition"), None, None),
+            app(None, Some("firefox"), None),
+            app(None, Some("firefox.exe"), None),
+            app(None, Some("librewolf"), None),
+        ];
+        let hydor = [
+            "Hydor",
+            "(3) Hydor",
+            "Hydor — Mozilla Firefox",
+            "(12) Hydor - Mozilla Firefox",
+            "Notes · Hydor",
+            "Notes · Hydor — Firefox Developer Edition",
+        ];
+        let others = [
+            "",
+            "Hydor, the everything app - GitHub — Mozilla Firefox",
+            "Hydor - Wikipedia — Mozilla Firefox",
+            "About Hydor — Mozilla Firefox",
+            "(x) Hydor",
+        ];
+        for a in firefox {
+            for t in hydor {
+                let mut b = boxed(a.clone());
+                b.title = t.into();
+                assert_eq!(Policy::new().decide(&b).left_alone, Some(Why::GraylingBox), "{t} in {a:?}");
+            }
+            for t in others {
+                let mut b = boxed(a.clone());
+                b.title = t.into();
+                assert_eq!(Policy::new().decide(&b).left_alone, None, "{t} in {a:?}");
+            }
+        }
+        // Other browsers say themselves which boxes have suggestions (and Hydor's own may be off): there the title decides nothing.
+        for a in [app(Some("com.google.Chrome"), None, None), app(Some("com.apple.Safari"), None, None), app(None, Some("chrome"), None)] {
+            let mut b = boxed(a);
+            b.title = "Hydor - Google Chrome".into();
+            assert_eq!(Policy::new().decide(&b).left_alone, None);
+        }
     }
 
     #[test]

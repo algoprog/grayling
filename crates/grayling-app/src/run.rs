@@ -23,7 +23,7 @@
 use crate::bag::{Finished, Follower, Own, SharedBag};
 use crate::clock::{Clock, Millis};
 use crate::link::{AskOptions, Link, LinkEvent, LinkSink, NoAnswer, Reply};
-use crate::policy::Policy;
+use crate::policy::{Policy, Why};
 use crate::provider;
 use crate::settings::{Accept, Settings, SettingsFile};
 use crate::system::{BoxState, Chip, Event, GreyText, Key, Shown, Span, System};
@@ -267,11 +267,18 @@ pub struct Looper {
 
     // What is going on.
     shown: Shown,
+    /// What the system was last told by `System::wanted`.
+    wanted: Option<bool>,
+    /// The program with the focus is one that is left out (the person's list, the built-in list, a claimed program).
+    program_left_out: bool,
     armed: Vec<Key>,
     wake: Option<Millis>,
     caret_due: Option<Millis>,
     /// The requests out, with the box each was for.
     asks: HashMap<u64, u64>,
+    /// The system's [`System::key_serial`] as it was when the box a request was made for was read.
+    ask_serial: HashMap<u64, u64>,
+    read_serial: u64,
     own: Own,
 
     // Counts.
@@ -321,10 +328,14 @@ impl Looper {
             hung_for: HUNG_FIRST_MS,
             suspect: false,
             shown: Shown::default(),
+            wanted: None,
+            program_left_out: false,
             armed: Vec::new(),
             wake: None,
             caret_due: None,
             asks: HashMap::new(),
+            ask_serial: HashMap::new(),
+            read_serial: 0,
             own: Own::Nothing,
             counts: Counts::default(),
             judged: Judged::default(),
@@ -432,7 +443,9 @@ impl Looper {
 
     fn ask_options(&self) -> AskOptions {
         let s = self.s();
-        AskOptions { precision: s.precision, next_word: s.next_word, fix_typos: s.fix_typos }
+        let partial = self.sys.partial();
+        // In a box whose text is put together from keys nothing can be deleted safely: no fixing of words typed wrong.
+        AskOptions { precision: s.precision, next_word: s.next_word, fix_typos: s.fix_typos && !partial && self.sys.fixes(), partial }
     }
 
     /// The suggester, for tests and for whoever draws.
@@ -535,6 +548,7 @@ impl Looper {
                 } else {
                     // Asks that were out will never be answered.
                     self.asks.clear();
+                    self.ask_serial.clear();
                     self.hide_all();
                     self.regate(now);
                 }
@@ -557,6 +571,11 @@ impl Looper {
 
     fn on_answer(&mut self, id: u64, reply: Reply) {
         let Some(box_id) = self.asks.remove(&id) else { return };
+        // A key that changes the text was passed on after the box was read for this request: the answer is for text from before it.
+        let stale = self.ask_serial.remove(&id).is_some_and(|s| s != self.sys.key_serial());
+        if stale {
+            self.dirty = true;
+        }
         let now = self.clock.mono();
         if let Reply::None(NoAnswer::Elsewhere) = reply {
             self.elsewhere = Some(box_id);
@@ -570,8 +589,8 @@ impl Looper {
             return;
         }
         let answer = match reply {
-            Reply::Answer(a) => Some(*a),
-            Reply::None(_) => None,
+            Reply::Answer(a) if !stale => Some(*a),
+            _ => None,
         };
         let field = self.box_now.as_ref().map(field_of);
         let effects = self.sug.answered(now, id, answer, field);
@@ -590,6 +609,8 @@ impl Looper {
             self.hide_all();
         }
         let limit = self.sys.read_limit().as_millis() as Millis;
+        // Before the read, so that a key that comes during it counts as after it.
+        self.read_serial = self.sys.key_serial();
         let t0 = self.clock.mono();
         let r = self.sys.read();
         let took = self.clock.mono().saturating_sub(t0);
@@ -666,6 +687,7 @@ impl Looper {
             self.policy.set_screens(self.sys.screens());
         }
         let d = self.policy.decide(&b);
+        self.program_left_out = matches!(d.left_alone, Some(Why::LeftOut | Why::Listed(_) | Why::Claimed));
         self.learn_from(&b, d.keep, now);
         if d.left_alone.is_some() || self.elsewhere == Some(b.id) {
             self.box_now = None;
@@ -697,7 +719,17 @@ impl Looper {
             return;
         }
         let own = std::mem::replace(&mut self.own, Own::Nothing);
-        let done = self.follower.observe(now, b.id, &b.before, &b.after, &own);
+        // A text put together from keys begins in the middle of a sentence, in general: only what follows its first sentence mark was typed from
+        // a first letter.
+        let before = if self.sys.partial() {
+            match b.before.find(['.', '!', '?']) {
+                Some(i) => &b.before[i + 1..],
+                None => "",
+            }
+        } else {
+            b.before.as_str()
+        };
+        let done = self.follower.observe(now, b.id, before, &b.after, &own);
         self.bag_add(done);
     }
 
@@ -843,6 +875,11 @@ impl Looper {
 
     /// The hotkeys held are the ones the suggester would take, and none when nothing shows or the loop is not reading.
     fn reconcile(&mut self) {
+        let wanted = self.possible() && !self.program_left_out;
+        if self.wanted != Some(wanted) {
+            self.wanted = Some(wanted);
+            self.sys.wanted(wanted);
+        }
         // Only what is drawn has keys: a suggestion that cannot be drawn (the caret cannot be read) has nothing for them to do.
         let on = self.box_now.is_some() && self.possible() && !self.shown.is_empty();
         let want = if on { keys_to_arm(&self.sug, self.s().accept) } else { Vec::new() };
@@ -863,10 +900,12 @@ impl Looper {
                 Effect::Ask { request_id, request } => {
                     let tab = self.box_now.as_ref().map_or(0, |b| b.id);
                     self.asks.insert(request_id, tab);
+                    self.ask_serial.insert(request_id, self.read_serial);
                     let o = self.ask_options();
                     self.link.ask(request_id, tab, &request, &o);
                 }
                 Effect::Cancel { request_id } => {
+                    self.ask_serial.remove(&request_id);
                     if self.asks.remove(&request_id).is_some() {
                         self.link.cancel(request_id);
                     }

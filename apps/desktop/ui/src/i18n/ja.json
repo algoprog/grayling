@@ -242,7 +242,7 @@
  "Waiting for the switch…": "スイッチを待っています…",
  "That is the only permission it asks for: no Input Monitoring, no Screen Recording.": "必要な許可はこれだけです。入力監視も画面収録も必要ありません。",
  "Add the input source": "入力ソースを追加",
- "On Linux, the way to help with typing is an input source. Grayling adds one: every key still passes through to your program, and it looks only at Tab, Esc and → while a word shows.": "Linuxで入力を補助するには、入力ソースを使います。Graylingが1つ追加します。すべてのキーはそのままプログラムに渡され、候補の表示中にTab、Esc、→だけを確認します。",
+ "On Linux, the way to help with typing is an input source. Grayling adds one: every key passes through it to your program, and it knows only the text of the box you are in, until you leave it.": "Linuxでは、入力の補助は入力ソースを通じて行います。Graylingは入力ソースを1つ追加します。すべてのキーはそこを通ってお使いのプログラムに渡り、Graylingが知るのは今いる入力欄のテキストだけで、その欄を離れるまでです。",
  "The Grayling input source": "Graylingの入力ソース",
  "Ready": "準備完了",
  "Added": "追加済み",

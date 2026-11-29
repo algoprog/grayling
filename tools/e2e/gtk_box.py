@@ -17,7 +17,21 @@ flags = set(sys.argv[2:])
 os.makedirs(out, exist_ok=True)
 
 
+import time
+
+T0 = time.monotonic()
+
+
+def event(kind, text):
+    """`<out>/events.log`: every change of the text (T) and of the pre-edit (P), in the order they happened, as JSON lines."""
+    import json
+    with open(os.path.join(out, 'events.log'), 'a', encoding='utf-8') as f:
+        f.write(json.dumps({'ms': round((time.monotonic() - T0) * 1000), 'k': kind, 'v': text}, ensure_ascii=False) + '\n')
+
+
 def write(name, text):
+    if name in ('text', 'preedit'):
+        event('T' if name == 'text' else 'P', text)
     tmp = os.path.join(out, name + '.tmp')
     with open(tmp, 'w', encoding='utf-8') as f:
         f.write(text)

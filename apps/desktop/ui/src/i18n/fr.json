@@ -242,7 +242,7 @@
  "Waiting for the switch…": "En attente de l’interrupteur…",
  "That is the only permission it asks for: no Input Monitoring, no Screen Recording.": "C’est la seule autorisation demandée : ni Surveillance de l’entrée, ni Enregistrement de l’écran.",
  "Add the input source": "Ajouter la source de saisie",
- "On Linux, the way to help with typing is an input source. Grayling adds one: every key still passes through to your program, and it looks only at Tab, Esc and → while a word shows.": "Sous Linux, la façon d’aider à la saisie est une source de saisie. Grayling en ajoute une : chaque touche continue d’arriver à votre programme, et il ne regarde que Tab, Échap et → tant qu’un mot s’affiche.",
+ "On Linux, the way to help with typing is an input source. Grayling adds one: every key passes through it to your program, and it knows only the text of the box you are in, until you leave it.": "Sous Linux, l'aide à la frappe passe par une source de saisie. Grayling en ajoute une : chaque touche la traverse pour arriver à votre programme, et elle ne connaît que le texte de la zone où vous vous trouvez, jusqu'à ce que vous la quittiez.",
  "The Grayling input source": "La source de saisie Grayling",
  "Ready": "Prête",
  "Added": "Ajoutée",

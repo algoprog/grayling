@@ -38,6 +38,64 @@ mod linux {
   grayling-ibus --ibus                                     run as the engine (IBus starts this itself)
 ";
 
+    /// With `GRAYLING_IBUS_TRACE`: what is asked of the host and what comes back, as counts (never the text), into the trace file.
+    struct TraceLink {
+        inner: Box<dyn Link>,
+        hub: Arc<Hub>,
+    }
+
+    impl Link for TraceLink {
+        fn start(&mut self, sink: grayling_app::link::LinkSink) {
+            let hub = self.hub.clone();
+            self.inner.start(Arc::new(move |e| {
+                hub.trace(|| match &e {
+                    grayling_app::link::LinkEvent::Answer { id, reply } => format!("host answer {id}: {reply:?}"),
+                    other => format!("host event {:?}", std::mem::discriminant(other)),
+                });
+                sink(e)
+            }));
+        }
+
+        fn ask(&mut self, id: u64, tab: u64, request: &grayling_typing::types::Request, opts: &grayling_app::link::AskOptions) {
+            self.hub.trace(|| format!("host ask {id} for box {tab}: {} chars", request.text.chars().count()));
+            self.inner.ask(id, tab, request, opts);
+        }
+
+        fn cancel(&mut self, id: u64) {
+            self.hub.trace(|| format!("host cancel {id}"));
+            self.inner.cancel(id);
+        }
+
+        fn warm(&mut self) {
+            self.hub.trace(|| "host warm".to_string());
+            self.inner.warm();
+        }
+
+        fn count(&mut self, counts: grayling_typing::types::Counts) {
+            self.inner.count(counts);
+        }
+
+        fn judge(&mut self, judged: grayling_typing::types::Judged) {
+            self.inner.judge(judged);
+        }
+
+        fn keep(&mut self, word: &str) {
+            self.inner.keep(word);
+        }
+
+        fn provide(&mut self, on: bool, typed_at: u64) {
+            self.inner.provide(on, typed_at);
+        }
+
+        fn texts_reply(&mut self, reply: grayling_app::link::TextsReply) {
+            self.inner.texts_reply(reply);
+        }
+
+        fn stop(&mut self) {
+            self.inner.stop();
+        }
+    }
+
     pub fn main() -> i32 {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let has = |a: &str| args.iter().any(|x| x == a);
@@ -170,6 +228,9 @@ mod linux {
         config.hint = hint;
         config.settings_program = desktop_program();
         let hub = Hub::new(config);
+        if let Some(p) = std::env::var_os("GRAYLING_IBUS_TRACE").filter(|p| !p.is_empty()) {
+            hub.set_trace(std::path::Path::new(&p));
+        }
         end_on_signals(hub.clone());
         // Whether a screen reader runs: asked of the accessibility bus in a thread of its own, never waited for.
         grayling_ibus::a11y::start(&hub);
@@ -183,6 +244,11 @@ mod linux {
             o.program = host_program();
             o.engine = v.to_string();
             Box::new(grayling_app::HostLink::new(o))
+        };
+        let link: Box<dyn Link> = if std::env::var_os("GRAYLING_IBUS_TRACE").is_some_and(|v| !v.is_empty()) {
+            Box::new(TraceLink { inner: link, hub: hub.clone() })
+        } else {
+            link
         };
         let clock = Arc::new(SystemClock::new());
         let bag = grayling_app::open_bag(&paths.data, clock.clone());

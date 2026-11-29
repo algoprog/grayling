@@ -206,6 +206,9 @@ struct Inner {
     requests: u64,
     times: VecDeque<u64>,
     recent: VecDeque<(Vec<char>, Who, Instant)>,
+    /// Boxes (the tab) whose partial text was taken for another client's a moment ago: the next requests of the box are too (a text put together
+    /// from keys restarts after a click and is short for a while).
+    partial_tabs: HashMap<String, Instant>,
     /// When a box of another client than the desktop app and the command line last asked or got the focus.
     boxes_at: Option<Instant>,
     replaced: bool,
@@ -360,6 +363,7 @@ impl Service {
                     requests: 0,
                     times: VecDeque::new(),
                     recent: VecDeque::new(),
+                    partial_tabs: HashMap::new(),
                     boxes_at: None,
                     replaced: false,
                     ending: false,
@@ -1221,9 +1225,16 @@ impl Service {
                 }
             }
             Request::Info => Reply::ok(self.info()),
-            Request::Stop => {
+            Request::Stop { if_alone } => {
+                // `if_alone`: only when no other connection is open (the app that quits asks so: it must not end an engine that Hydor or
+                // the command line is using). The host decides, so that two clients that ask at once cannot each think the other is there.
+                if if_alone && self.lock().conns.len() > 1 {
+                    log::line("stop asked, not alone");
+                    return Reply::ok(json!({ "ok": true, "stopping": false }));
+                }
                 log::line("stop asked");
-                Reply { body: Ok(json!({ "ok": true })), end: Some(End::Stop) }
+                let body = if if_alone { json!({ "ok": true, "stopping": true }) } else { json!({ "ok": true }) };
+                Reply { body: Ok(body), end: Some(End::Stop) }
             }
             Request::Replace { engine } => self.replace(&engine),
         }
@@ -1308,11 +1319,22 @@ impl Service {
         (0..=LAG).any(|k| tail_eq(x, &y[..y.len().saturating_sub(k)]) || tail_eq(&x[..x.len().saturating_sub(k)], y))
     }
 
+    /// Whether `ours`, the text of a box that the client could only put together from keys (it may begin in the middle of the box's text), is
+    /// the end of `theirs`, another client's text of the same box (that client may be a letter or two ahead or behind). At least three letters.
+    fn partial_of(ours: &[char], theirs: &[char]) -> bool {
+        const LAG: usize = 6;
+        let ends = |t: &[char], o: &[char]| o.iter().filter(|c| c.is_alphabetic()).count() >= 3 && t.ends_with(o);
+        (0..=LAG).any(|k| ends(&theirs[..theirs.len().saturating_sub(k)], ours) || ends(theirs, &ours[..ours.len().saturating_sub(k)]))
+    }
+
     /// Whether `who` asks about text that another client asked about a moment ago (`elsewhere`, for the desktop app only). A request of
     /// any other client is noted. The input method asks at the key, before a page's box has its (30 ms) pause: while a box of another
     /// client is in use, its request waits up to `elsewhere_wait` for that client's request about the same text, so that the box is
     /// known as the other client's before the input method has shown anything there (the first letters of a box included).
-    async fn elsewhere(&self, who: &Who, text: &str) -> bool {
+    ///
+    /// A `partial` text (the input method in a box whose program tells it no text) matches another client's text when it is the end of it
+    /// ([`Self::partial_of`]); the box's next requests within a second are `elsewhere` too, whatever their text.
+    async fn elsewhere(&self, who: &Who, text: &str, partial: bool, tab: Option<&str>) -> bool {
         let Some(key) = Self::text_key(text) else { return false };
         let window = self.cfg.timings.elsewhere;
         let seen = |g: &mut Inner| {
@@ -1320,7 +1342,21 @@ impl Service {
             while g.recent.front().is_some_and(|(_, _, t)| now.duration_since(*t) > window) {
                 g.recent.pop_front();
             }
-            g.recent.iter().any(|(x, w, t)| w.client != "desktop" && now.duration_since(*t) <= window && Self::same_text(x, &key))
+            g.partial_tabs.retain(|_, t| now.duration_since(*t) <= Duration::from_secs(1));
+            let found = g.recent.iter().any(|(x, w, t)| {
+                w.client != "desktop"
+                    && now.duration_since(*t) <= window
+                    && if partial { Self::partial_of(&key, x) } else { Self::same_text(x, &key) }
+            });
+            if partial && let Some(tab) = tab {
+                if found {
+                    g.partial_tabs.insert(tab.to_string(), now);
+                } else if g.partial_tabs.contains_key(tab) {
+                    g.partial_tabs.insert(tab.to_string(), now);
+                    return true;
+                }
+            }
+            found
         };
         if who.client != "desktop" {
             self.box_seen(who);
@@ -1400,7 +1436,7 @@ impl Service {
         }
         self.mark_used();
         self.learn.requested();
-        if self.elsewhere(who, &req.text).await {
+        if self.elsewhere(who, &req.text, req.partial, req.tab.as_deref()).await {
             return none("elsewhere");
         }
         if self.lock().loaded.is_none() {

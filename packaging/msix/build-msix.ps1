@@ -39,7 +39,7 @@ param(
   [string]$Out = 'out'
 )
 $ErrorActionPreference = 'Stop'
-$here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Definition }
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version: not a version such as 1.2.3: $Version" }
 if (-not $X64Dir -and -not $Arm64Dir) { throw 'Give -X64Dir, -Arm64Dir, or both.' }

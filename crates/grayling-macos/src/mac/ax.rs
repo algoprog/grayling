@@ -121,6 +121,8 @@ pub mod names {
     pub const EDITABLE_ANCESTOR: &str = "AXEditableAncestor";
     pub const HIGHEST_EDITABLE_ANCESTOR: &str = "AXHighestEditableAncestor";
     pub const DOM_CLASS_LIST: &str = "AXDOMClassList";
+    pub const DOM_IDENTIFIER: &str = "AXDOMIdentifier";
+    pub const AUTOCOMPLETE_VALUE: &str = "AXAutocompleteValue";
     pub const NUMBER_OF_CHARACTERS: &str = "AXNumberOfCharacters";
     pub const SELECTED_TEXT_RANGE: &str = "AXSelectedTextRange";
     pub const SELECTED_TEXT: &str = "AXSelectedText";

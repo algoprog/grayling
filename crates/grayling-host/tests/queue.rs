@@ -165,6 +165,37 @@ fn elsewhere_is_for_the_desktop_app_only_and_only_for_the_same_text() {
 }
 
 #[test]
+fn a_partial_text_is_elsewhere_when_it_is_the_end_of_another_clients_text() {
+    let h = home();
+    let fakes = Fakes::new();
+    let mut t = quiet();
+    t.elsewhere = Duration::from_millis(900);
+    let host = start(h.path(), &fakes, t);
+    let hydor = client(&host.paths, "hydor");
+    let desktop = client(&host.paths, "desktop");
+    wait_loaded(&hydor, &host);
+    let long = "Dear Anna, I hope you are well and that th";
+    assert_eq!(word(hydor.suggest(&req(long)).unwrap()), format!("ans:{long}"));
+    let partial = |text: &str, tab: &str| SuggestRequest { partial: true, tab: Some(tab.into()), ..req(text) };
+    // The input method knows only what was typed since the focus: the end of the page's text. The box is the page's.
+    assert_eq!(none(desktop.suggest(&partial("I hope you are well and that th", "b1")).unwrap()), "elsewhere");
+    // A letter or two ahead of the page, or behind it.
+    assert_eq!(none(desktop.suggest(&partial("I hope you are well and that the", "b1")).unwrap()), "elsewhere");
+    // Another text with the same box within a second: the box's.
+    assert_eq!(none(desktop.suggest(&partial("a", "b1")).unwrap()), "elsewhere");
+    // Another box (another tab) with text that is nobody's, or too few letters, or a text that is not the end of the page's: its own.
+    assert!(matches!(desktop.suggest(&partial("Quite another sentence", "b2")).unwrap(), Suggestion::Answer(_)));
+    assert!(matches!(desktop.suggest(&partial("th", "b3")).unwrap(), Suggestion::Answer(_)));
+    assert!(matches!(desktop.suggest(&partial("Dear Anna, I hope", "b4")).unwrap(), Suggestion::Answer(_)));
+    // A short end (under 8 characters) matches only when the text is partial; a text that is not is not matched by so little.
+    assert_eq!(none(desktop.suggest(&partial("that th", "b5")).unwrap()), "elsewhere");
+    assert!(matches!(desktop.suggest(&req("that th")).unwrap(), Suggestion::Answer(_)));
+    // The box's own memory ends after a second.
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(matches!(desktop.suggest(&partial("zz zz", "b1")).unwrap(), Suggestion::Answer(_)));
+}
+
+#[test]
 fn the_desktop_apps_request_waits_for_a_box_in_use_to_ask_about_the_same_text() {
     let h = home();
     let fakes = Fakes::new();

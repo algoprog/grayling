@@ -242,7 +242,7 @@
  "Waiting for the switch…": "正在等待开关…",
  "That is the only permission it asks for: no Input Monitoring, no Screen Recording.": "这是它要的唯一权限：不需要“输入监控”，也不需要“屏幕录制”。",
  "Add the input source": "添加输入源",
- "On Linux, the way to help with typing is an input source. Grayling adds one: every key still passes through to your program, and it looks only at Tab, Esc and → while a word shows.": "在 Linux 上，协助输入的方式是输入源。Grayling 会添加一个：每个按键仍会交给你的程序，并且只在显示建议词时留意 Tab、Esc 和 →。",
+ "On Linux, the way to help with typing is an input source. Grayling adds one: every key passes through it to your program, and it knows only the text of the box you are in, until you leave it.": "在 Linux 上，辅助输入的方式是输入源。Grayling 会添加一个：每个按键都会经过它再传给你的程序，它只知道你所在输入框中的文字，直到你离开该输入框。",
  "The Grayling input source": "Grayling 输入源",
  "Ready": "已就绪",
  "Added": "已添加",

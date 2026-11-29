@@ -31,10 +31,16 @@ const opt = (n, d) => {
 const program = path.resolve(opt('program', ''));
 const ibus = path.resolve(opt('ibus', ''));
 const pkgDir = path.resolve(opt('package', path.join(here, '../../packages/grayling')));
-const browser = opt('browser', 'firefox');
+const browserName = opt('browser', 'firefox');
+// `electron`: an Electron program with the same page (Chromium inside, as Slack, Obsidian and Discord are): the binary of `npm i electron`.
+const electronBin = opt('electron', process.env.GRAYLING_ELECTRON ?? '/tmp/gray-electron/node_modules/electron/dist/electron');
+const browser = browserName === 'electron' ? electronBin : browserName;
+// A program whose IBus context sends no text (Chromium and what is built on it): the input method puts the text together from the keys.
+const blind = browserName !== 'firefox';
 const out = opt('out', '');
 const only = (opt('scenarios', '') || '').split(',').filter(Boolean);
 const keep = argv.includes('--keep');
+const trace = opt('trace', '');
 if (!fs.existsSync(program) || !fs.existsSync(ibus)) {
   console.error('once-ibus: --program and --ibus must be files');
   process.exit(2);
@@ -67,6 +73,8 @@ Object.assign(env, {
   GSETTINGS_BACKEND: 'memory',
   ...(process.env.GRAYLING_TRACE ? { GRAYLING_TRACE: '1' } : {}),
   NO_AT_BRIDGE: '1',
+  // What the input method sent and was told, as counts and places (never a text or a key): the file the person of this run reads.
+  ...(trace ? { GRAYLING_IBUS_TRACE: path.resolve(trace) } : {}),
 });
 const procs = [];
 const spawnBg = (cmd, args, o = {}) => {
@@ -164,6 +172,16 @@ httpPort = await until(() => {
 }, 20_000, 'grayling http');
 void httpProc;
 
+// The engine host loads its (stand-in) engine when it is first asked: until then every answer is `starting`, and a box that was typed in meanwhile has
+// no suggestion for a while. Warm it up and wait until it answers, so that the first scenario measures the input method and not the host's cold start.
+await until(async () => {
+  try {
+    await fetch(`http://127.0.0.1:${httpPort}/v1/warm`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const r = await fetch(`http://127.0.0.1:${httpPort}/v1/suggest`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Please send me your ques' }) });
+    return /tion/.test(await r.text());
+  } catch { return false; }
+}, 60_000, 'the engine host to answer', 500);
+
 const wins = () => sh('xdotool', ['search', '--onlyvisible', '--class', '.']).stdout.split('\n').filter(Boolean);
 const xdo = (...a) => sh('xdotool', a);
 // (Typing is waited for without blocking: the web server of this process must keep answering the page meanwhile.)
@@ -212,13 +230,13 @@ async function openBrowser(extraArgs = [], query = '') {
     'user_pref("browser.preonboarding.enabled", false);',
     'user_pref("browser.termsofuse.prompted", true);',
   ].join('\n'));
-  const args = browser === 'firefox' ? ['--no-remote', '--kiosk', '--profile', dirs.profile, ...extraArgs, `http://127.0.0.1:${webPort}/${query}`] : ['--user-data-dir=' + dirs.profile, '--no-sandbox', '--no-first-run', ...extraArgs, `http://127.0.0.1:${webPort}/${query}`];
+  const args = browserName === 'electron' ? ['--no-sandbox', `--user-data-dir=${dirs.profile}`, path.join(here, 'electron-app'), `http://127.0.0.1:${webPort}/${query}`] : browser === 'firefox' ? ['--no-remote', '--kiosk', '--profile', dirs.profile, ...extraArgs, `http://127.0.0.1:${webPort}/${query}`] : ['--user-data-dir=' + dirs.profile, '--no-sandbox', '--no-first-run', ...extraArgs, `http://127.0.0.1:${webPort}/${query}`];
   fx = spawnBg(browser, args, { name: 'browser', env: { GTK_IM_MODULE: 'ibus', QT_IM_MODULE: 'ibus', XMODIFIERS: '@im=ibus', MOZ_DISABLE_CONTENT_SANDBOX: '1', MOZ_ENABLE_WAYLAND: '0', MOZ_DBUS_REMOTE: '0' } });
   await until(() => events.some((e) => e.k === 'ready'), 60_000, 'the page to load', 100);
   await sleep(1500);
 }
 const geometry = () => {
-  const id = xdo('search', '--onlyvisible', '--class', browser === 'firefox' ? 'firefox|hydor' : 'chrom').stdout.split('\n').filter(Boolean).pop();
+  const id = xdo('search', '--onlyvisible', '--class', browser === 'firefox' ? 'firefox|hydor' : browserName === 'electron' ? 'electron' : 'chrom').stdout.split('\n').filter(Boolean).pop();
   return id;
 };
 async function focusBox(box) {
@@ -242,6 +260,22 @@ async function focusBox(box) {
   await sleep(300);
 }
 const lastValue = (box) => events.filter((e) => e.box === box && e.value !== undefined).pop()?.value ?? '';
+/** The text of a box without what is being composed (a browser's value holds the input method's grey text while it shows), at each event. */
+function committedValues(box, lasting = 0) {
+  let im = '';
+  const out = [];
+  const list = events.filter((x) => x.box === box).sort((a, b) => a.t - b.t);
+  list.forEach((e, i) => {
+    if (e.k === 'composition') im = e.data ?? '';
+    if (e.value === undefined) return;
+    // `lasting`: a state that the next event replaces within that many ms is not counted (Chromium applies an update of the grey text a moment before it
+    // handles the key passed on: for about a millisecond the word shows without its letter; the text settles right at once).
+    const next = list.slice(i + 1).find((x) => x.value !== undefined || x.k === 'composition');
+    if (lasting && next && next.t - e.t < lasting) return;
+    out.push(im && e.value.endsWith(im) ? e.value.slice(0, -im.length) : e.value);
+  });
+  return out;
+}
 
 /** What happened in a box from `since` on: when the input method's grey text showed, when the page's did, and for how long both at once. */
 function analyse(box, since = 0) {
@@ -326,21 +360,118 @@ await scenario('plain', async () => {
   record('plain: Tab inserts the word once', lastValue('plain') === TAKEN, `[${lastValue('plain')}]`);
 });
 
-for (const [name, delay] of [['plain-fast', 8], ['plain-quick', 25]]) {
+// In a burst of keys (a hundred a second and more) the input method's text is behind the box's. What it shows is cut or hidden at once, an answer made for text
+// from before a key is dropped, and Tab takes a word only when it fits the text as it is: after the burst the word shows, Tab puts it in once, and in no
+// moment is anything doubled (`questionquestion`, `quesstion`): the box holds the typed text, the typed text plus the word, and nothing else.
+for (const [name, delay] of [['plain-160', 160], ['plain-70', 70], ['plain-quick', 25], ['plain-8', 8], ['plain-4', 4], ['plain-0', 0]]) {
   await scenario(name, async () => {
     await openBrowser();
     await focusBox('plain');
-    const a = await typeInto('plain', WORD, delay);
-    // At a person's speed the grey text shows. In a burst of a hundred keys a second the input method may stay silent (it reads the
-    // box when the caret has rested): then Tab is a Tab. What must never happen is a word put in twice.
-    const fast = delay < 15;
-    record(`plain box, typed at ${delay} ms: ${fast ? 'the input method shows its grey text or none' : "the input method's grey text shows"}`, fast ? true : a.imEver && a.finalIm.startsWith(GREY), `pre-edit [${a.finalIm}]`);
+    const a = await typeInto('plain', WORD, delay, 2000);
+    const all = committedValues('plain', 10);
+    const odd = all.filter((v) => v !== '' && !WORD.startsWith(v) && v !== TAKEN);
+    if (process.env.ONCE_DEBUG && odd.length) {
+      const t0 = events.find((x) => x.box === 'plain')?.t ?? 0;
+      for (const e of events.filter((x) => x.box === 'plain').sort((a, b) => a.t - b.t).slice(-60)) log(`      +${e.t - t0} ${e.k} ${JSON.stringify(e.data ?? '')} ${e.value !== undefined ? JSON.stringify(e.value.slice(-14)) : ''}`);
+    }
+    record(`plain box, typed at ${delay} ms: the text is only ever what was typed (nothing doubled)`, odd.length === 0 && all.at(-1) === WORD, `[${all.at(-1)}]${odd.length ? ` odd [${odd.slice(0, 3)}]` : ''}`);
+    record(`plain box, typed at ${delay} ms: the input method shows its grey text after the burst`, a.imEver && a.finalIm.startsWith(GREY), `pre-edit [${a.finalIm}]`);
     await key('Tab');
-    await sleep(700);
+    await sleep(900);
     const v = lastValue('plain');
-    record(`plain box, typed at ${delay} ms: Tab inserts the word once, or nothing`, v === TAKEN || (fast && v === WORD), `[${v}]`);
+    record(`plain box, typed at ${delay} ms: Tab inserts the word once`, v === TAKEN, `[${v}]`);
   });
 }
+
+// A box whose program tells the input method no text (Chromium, Electron: `blind`): it puts the text together from the keys it passes on. After a click, Return,
+// a paste or an arrow what stood before is unknown: nothing is suggested until a word is typed from its first letter (after a space), and what shows then is right.
+const state = (box) => {
+  let im = '';
+  let value = '';
+  for (const e of events.filter((x) => x.box === box).sort((a, b) => a.t - b.t)) {
+    if (e.k === 'composition') im = e.data ?? '';
+    if (e.value !== undefined) value = im && e.value.endsWith(im) ? e.value.slice(0, -im.length) : e.value;
+  }
+  return { value, im };
+};
+await scenario('blind-edit', async () => {
+  await openBrowser();
+  await focusBox('plain');
+  const clipboard = (t) => spawnSync('sh', ['-c', `printf %s '${t}' | xclip -selection clipboard`], { env, stdio: 'ignore' });
+  const none = () => sleep(1500);
+  await typeText('Hello there, please send me your ques', 70);
+  await sleep(1500);
+  let st = state('plain');
+  record(`${browserName}: the grey text shows after words typed`, st.im.startsWith(GREY), `pre-edit [${st.im}]`);
+  // Backspaces, then the letters again.
+  for (let i = 0; i < 3; i++) await key('BackSpace');
+  await sleep(300);
+  await typeText('ues', 70);
+  await sleep(1500);
+  st = state('plain');
+  record(`${browserName}: after Backspaces the grey text shows again, right`, st.value.endsWith('your ques') && st.im.startsWith(GREY), `[${st.value}] pre-edit [${st.im}]`);
+  await key('Tab');
+  await sleep(900);
+  st = state('plain');
+  record(`${browserName}: Tab takes it once`, st.value === 'Hello there, please send me your question', `[${st.value}]`);
+  const before = st.value.length;
+  // Return: what stood before is unknown; letters typed at once after it stand inside a word as far as the input method can know.
+  await key('Return');
+  await typeText('ques', 70);
+  await none();
+  st = state('plain');
+  record(`${browserName}: after Return the first letters get no grey text${blind ? '' : ' (not required here: this program tells its text)'}`, !blind || st.im === '', `pre-edit [${st.im}]`);
+  await typeText(' ques', 70);
+  await sleep(1500);
+  st = state('plain');
+  record(`${browserName}: after Return and a space the grey text shows, right`, st.im.startsWith(GREY), `pre-edit [${st.im}]`);
+  await key('Tab');
+  await sleep(900);
+  st = state('plain');
+  record(`${browserName}: and Tab takes it once, after Return`, st.value.endsWith('\nques question') && st.value.length === before + 1 + 'ques question'.length, `[${st.value}]`);
+  // A paste.
+  clipboard('zz qq ');
+  await sleep(200);
+  await key('ctrl+v');
+  await sleep(300);
+  await typeText('ques', 70);
+  await none();
+  st = state('plain');
+  record(`${browserName}: after a paste the first letters get no grey text${blind ? '' : ' (not required here)'}`, !blind || st.im === '', `pre-edit [${st.im}]`);
+  await typeText(' ques', 70);
+  await sleep(1500);
+  st = state('plain');
+  record(`${browserName}: after a paste and a space the grey text shows, right`, st.im.startsWith(GREY) && st.value.includes('zz qq ques ques'), `[${st.value.slice(-30)}] pre-edit [${st.im}]`);
+  await key('Escape');
+  await sleep(500);
+  // A click elsewhere in the text: the caret is somewhere else; what shows must be right.
+  const r = events.filter((e) => e.k === 'layout').pop();
+  const b = r.boxes.plain;
+  const win = xdo('getwindowgeometry', '--shell', geometry()).stdout;
+  const wx = +(win.match(/X=(-?\d+)/)?.[1] ?? 0), wy = +(win.match(/Y=(-?\d+)/)?.[1] ?? 0);
+  await click(Math.round(wx + b.x + 12), Math.round(wy + r.top + b.y + 14));
+  await sleep(400);
+  const len = state('plain').value.length;
+  await typeText('ques', 70);
+  await none();
+  st = state('plain');
+  record(`${browserName}: after a click in the text the first letters get no grey text${blind ? '' : ' (not required here)'}`, !blind || st.im === '', `pre-edit [${st.im}]`);
+  await typeText(' ques', 70);
+  await sleep(1500);
+  st = state('plain');
+  record(`${browserName}: after a click and a space the grey text shows`, st.im.startsWith(GREY), `pre-edit [${st.im}]`);
+  await key('Tab');
+  await sleep(900);
+  st = state('plain');
+  record(`${browserName}: Tab takes it once where the click was, and nothing else of the text changed`, st.value.length === len + 'ques ques'.length + GREY.length && st.value.includes('ques ques' + GREY), `[${st.value.slice(0, 40)}] ${st.value.length} vs ${len}`);
+  // A dead key, composed by the input method.
+  const n = st.value.length;
+  await key('dead_acute');
+  await key('e');
+  await sleep(500);
+  st = state('plain');
+  record(`${browserName}: a dead key then e is é, once`, st.value.length === n + 1 && st.value.includes('é'), `length ${st.value.length} vs ${n}`);
+});
 
 for (const [name, delay] of [['slow', 160], ['normal', 70], ['quick', 25], ['fast', 8]]) {
   await scenario(`gbox-${name}`, async () => {
@@ -383,6 +514,23 @@ await scenario('focus', async () => {
   await sleep(700);
   const v = lastValue('gbox');
   record('grayling/web box, the focus lost and back: Tab inserts once', /question$/.test(v) && !/questionquestion|tiontion/.test(v), `[${v}]`);
+});
+
+await scenario('elsewhere', async () => {
+  // A browser has one input context for all the boxes of a page: after a `grayling/web` box (where the page's own grey text shows and the input
+  // method is told to leave the box) a plain textarea of the same page must get the input method's grey text, without the window losing the focus.
+  await openBrowser();
+  await focusBox('gbox');
+  const g = await typeInto('gbox', WORD, 70);
+  record('elsewhere: in the grayling/web box only the page shows', g.pageEver && !g.imEver, `page ${g.pageEver ? `[${g.finalPage}]` : 'never'}, input method ${g.imEver ? 'showed' : 'never'}`);
+  await key('Tab');
+  await sleep(700);
+  await focusBox('plain');
+  const a = await typeInto('plain', 'Dear Anna, thank you for your ques', 70, 2000);
+  record('elsewhere: the plain box of the same page, next: the input method shows its grey text', a.imEver && a.finalIm.startsWith(GREY), `pre-edit [${a.finalIm}]`);
+  await key('Tab');
+  await sleep(700);
+  record('elsewhere: and Tab puts the word in once', /question$/.test(lastValue('plain')) && !/questionquestion|tiontion/.test(lastValue('plain')), `[${lastValue('plain')}]`);
 });
 
 await scenario('claim', async () => {

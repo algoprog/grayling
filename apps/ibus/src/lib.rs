@@ -24,6 +24,7 @@
 #![deny(unsafe_code)]
 
 pub mod a11y;
+pub mod ahead;
 pub mod bus;
 pub mod compose;
 pub mod content;
@@ -36,6 +37,7 @@ pub mod panel;
 pub mod service;
 pub mod setup;
 pub mod surround;
+pub mod typed;
 pub mod wire;
 
 use std::path::PathBuf;

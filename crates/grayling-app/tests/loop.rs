@@ -34,6 +34,45 @@ fn fix_answer(typed: &str, word: &str, back: i64) -> Answer {
 }
 
 #[test]
+fn an_answer_asked_before_a_key_that_was_passed_on_is_dropped() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    let (id, ..) = r.link.last_ask().expect("asked");
+    // A key was passed on to the program after the request was made (the system's text is still behind it): the answer is for older text.
+    r.sys.pass_key_on();
+    r.link.answer(id, answer("orld", " and"));
+    r.pump();
+    assert!(r.sys.shown().is_empty(), "nothing shows for text from before the key");
+    assert!(r.sys.armed().is_empty());
+    // The text then moves on (the key reaches the box): what is asked about is the text as it is, and its answer shows.
+    r.sys.type_char('o');
+    r.advance(200);
+    let (id2, _, req, _) = r.link.last_ask().expect("asked again");
+    assert!(id2 > id && req.text == "Hello wo");
+    r.link.answer(id2, answer("rld", " and"));
+    r.pump();
+    assert_eq!(r.sys.shown().grey.unwrap().word, "rld");
+}
+
+#[test]
+fn a_partial_text_is_asked_about_as_partial_and_without_fixes_and_a_box_where_fixes_fail_gets_none() {
+    let (mut r, _d) = rig();
+    r.sys.set_partial(true, true);
+    hello(&mut r);
+    let (_, _, _, o) = r.link.last_ask().expect("asked");
+    assert!(o.partial && !o.fix_typos, "{o:?}");
+    let (mut r, _d) = rig();
+    r.sys.set_partial(false, false);
+    hello(&mut r);
+    let (_, _, _, o) = r.link.last_ask().expect("asked");
+    assert!(!o.partial && !o.fix_typos, "{o:?}");
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    let (_, _, _, o) = r.link.last_ask().expect("asked");
+    assert!(!o.partial && o.fix_typos);
+}
+
+#[test]
 fn the_grey_word_shows_and_letters_of_it_are_typed_through() {
     let (mut r, _d) = rig();
     hello(&mut r);
@@ -695,6 +734,30 @@ fn a_typo_typed_letter_by_letter_gets_its_chip_without_a_caret_after_a_chip_at_t
     }
     r.advance(300);
     assert!(r.sys.shown().chip.is_some(), "the typo chip shows: {:?}", r.sys.shown());
+}
+
+#[test]
+fn the_system_is_told_when_suggestions_are_wanted_and_when_they_are_not() {
+    let (mut r, _d) = rig();
+    r.sys.focus(editor(), 1, "");
+    r.advance(20);
+    assert_eq!(r.sys.wanted().last(), Some(&true), "wanted at first: {:?}", r.sys.wanted());
+    // Paused: not wanted; and wanted again when the pause ends.
+    r.change_settings(serde_json::json!({ "paused_until": r.clock_wall() + 60_000 }));
+    r.advance(20);
+    assert_eq!(r.sys.wanted().last(), Some(&false), "{:?}", r.sys.wanted());
+    r.change_settings(serde_json::json!({ "paused_until": 0 }));
+    r.advance(20);
+    assert_eq!(r.sys.wanted().last(), Some(&true), "{:?}", r.sys.wanted());
+    // A program that is left out: not wanted while it has the focus.
+    r.change_settings(serde_json::json!({ "left_out": ["com.apple.TextEdit"] }));
+    r.type_then_ask("Hello w", 120);
+    r.advance(100);
+    assert_eq!(r.sys.wanted().last(), Some(&false), "left out: {:?}", r.sys.wanted());
+    // Off: not wanted either.
+    r.change_settings(serde_json::json!({ "left_out": [], "enabled": false }));
+    r.advance(20);
+    assert_eq!(r.sys.wanted().last(), Some(&false));
 }
 
 #[test]

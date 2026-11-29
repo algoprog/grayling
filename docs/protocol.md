@@ -64,6 +64,10 @@ stopped by the installer's hooks (`grayling.exe stop`) before the files are repl
   box 30 ms later, so while a box of another client (not `desktop`, not `cli`) is in use (it asked, or got the focus with `warm`, in the
   last 5 s), the `desktop` request waits up to 120 ms for that client's request about the same text: the box is the page's before the input
   method has shown anything in it (the first letters of a box too). A box that was answered `elsewhere` is left alone until the focus moves.
+  A request may carry `"partial": true` (omitted when false; an older host ignores it): the text is only what the client could put
+  together from the keys since it began (an input method in a program that tells it no text), not the start of the box. The host then
+  also answers `elsewhere` when the other client's text *ends with* it (at least 3 letters, or the same tab within 1 s), and the client
+  asks for no fix of a word typed wrong and keeps no sentence that does not begin after a sentence mark.
 - `cancel` `{"target": <id>}` → `{"id", "ok": true}`.
 - `session` `{"session", "texts": [..], "own"?: [..]}` → `{"id", "ok": true}`.
 
@@ -140,7 +144,12 @@ engine       the version
 
 ## The host itself
 
+- `bye` → `{"id", "ok": true}`, and the host closes the connection and forgets the client at once. A client that is done says it (best effort); an older host answers the error `op`.
+
 - `info` → `{"id", "pid", "engine", "data", "cache", "clients": [{client, instance, version, since}], "worker_mb", "llama_pid", "log"}`.
-- `stop` → `{"id", "ok": true}`: it ends (a client that still wants it starts it again).
+- `stop` → `{"id", "ok": true}`: it ends (a client that still wants it starts it again). `stop` `{"if_alone": true}` → `{"id", "ok": true,
+  "stopping": true|false}`: the host ends only when the asking connection is the only one it has, and says `false` (and goes on) when another
+  is open. The host decides, so that two clients that ask at once cannot each take the other for a reason to stay. It is what the desktop
+  app asks when it quits: an engine that Hydor or the command line uses goes on.
 
 Errors: `op`, `bad`, `protocol`, `replaced`, `busy`, `cannot`, `failed`, `hello`.

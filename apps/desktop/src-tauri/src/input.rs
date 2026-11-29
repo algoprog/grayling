@@ -47,6 +47,15 @@ pub fn run(program: &PathBuf, args: &[&str], limit: Duration) -> Option<(bool, S
 
 /// What `grayling-ibus status --json` said, as the pages' `input`.
 pub fn view_of(j: &Value, lang: &str) -> InputOut {
+    view_with(j, lang, is_plasma())
+}
+
+/// Whether the desktop is KDE Plasma (where IBus is chosen in the virtual keyboard's page of the settings, and `grayling-ibus setup` only says what to click).
+fn is_plasma() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|p| p.eq_ignore_ascii_case("kde")))
+}
+
+pub fn view_with(j: &Value, lang: &str, plasma: bool) -> InputOut {
     let s = |k: &str| j.get(k).and_then(Value::as_str).unwrap_or("");
     let ibus = j.get("ibus").and_then(Value::as_bool).unwrap_or(false);
     let active = j.get("active").and_then(Value::as_bool).unwrap_or(false);
@@ -59,6 +68,10 @@ pub fn view_of(j: &Value, lang: &str) -> InputOut {
         None
     } else if component == "user" && !active {
         Some("Log out and in again to finish setting up the input source.")
+    } else if source == "manual" && !active && plasma {
+        Some(
+            "On Plasma with Wayland, choose IBus Wayland in System Settings ▸ Keyboard ▸ Virtual Keyboard, then add Grayling in ibus-setup (Input Method ▸ Add ▸ Other ▸ Grayling).",
+        )
     } else if source == "manual" && !active {
         Some("Add Grayling as an input source in your desktop's settings, then switch to it.")
     } else if !active {
@@ -135,16 +148,20 @@ mod tests {
 
     #[test]
     fn what_the_pages_get() {
-        let ok = view_of(&json!({"ibus": true, "component": "system", "source": "added", "active": true}), "");
+        let ok = view_with(&json!({"ibus": true, "component": "system", "source": "added", "active": true}), "", false);
         assert!(ok.installed && ok.active && ok.detail.is_none());
-        let none = view_of(&json!({"ibus": true, "component": "none", "source": "not-added", "active": false}), "");
+        let none = view_with(&json!({"ibus": true, "component": "none", "source": "not-added", "active": false}), "", false);
         assert!(!none.installed);
-        let user = view_of(&json!({"ibus": true, "component": "user", "source": "added", "active": false}), "");
+        let user = view_with(&json!({"ibus": true, "component": "user", "source": "added", "active": false}), "", false);
         assert!(user.installed && !user.active);
         assert!(user.detail.unwrap().starts_with("Log out"));
-        let manual = view_of(&json!({"ibus": true, "component": "system", "source": "manual", "active": false}), "");
+        let manual = view_with(&json!({"ibus": true, "component": "system", "source": "manual", "active": false}), "", false);
         assert!(manual.installed && manual.detail.unwrap().contains("desktop's settings"));
-        let off = view_of(&json!({"ibus": false, "component": "system", "source": "added"}), "");
+        let off = view_with(&json!({"ibus": false, "component": "system", "source": "added"}), "", false);
+        let plasma = view_with(&json!({"ibus": true, "component": "system", "source": "manual", "active": false}), "", true);
+        assert!(plasma.detail.unwrap().starts_with("On Plasma with Wayland, choose IBus Wayland"));
+        let plasma_on = view_with(&json!({"ibus": true, "component": "system", "source": "manual", "active": true}), "", true);
+        assert!(plasma_on.detail.is_none());
         assert!(!off.installed && off.detail.unwrap().contains("IBus is not running"));
     }
 }

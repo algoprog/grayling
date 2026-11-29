@@ -147,6 +147,12 @@ fn it_ends_when_its_stdin_closes_and_keeps_the_part() {
     let dest = d.path().join("a");
     let mut r = start(&Plan { files: vec![pf(s.url("/a"), &dest, &body)], stall_secs: 30 });
     r.lines.recv_timeout(Duration::from_secs(10)).expect("it is downloading");
+    // Some of it is on the disk (the first line can come before the first bytes do).
+    let there = || fs::metadata(format!("{}.part", dest.display())).is_ok_and(|m| m.len() > 0);
+    let t = Instant::now();
+    while !there() && t.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let t = Instant::now();
     drop(r.stdin.take()); // what a host does when it is asked to stop, or when it dies
     assert_eq!(r.wait(5), Some(3), "stopped");

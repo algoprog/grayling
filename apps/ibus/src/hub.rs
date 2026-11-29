@@ -9,16 +9,18 @@
 //! Signals leave in the order they were queued, and a key's answer is sent after the signals that came with it, so that the pre-edit is
 //! hidden or shortened *before* the program is told to handle the key itself.
 
+use crate::ahead::{Ahead, Op};
 use crate::compose::{self, Composer, Feed, Table};
 use crate::content::{self, Content};
 use crate::keys::{self, Swallowed, Verdict};
 use crate::panel;
 use crate::surround::{self, Edit, Surround};
+use crate::typed::Typed;
 use crate::wire::{self, Attr, Prop};
 use grayling_app::settings::{Accept, SettingsFile};
 use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -29,6 +31,8 @@ pub type EngineId = u64;
 pub const DEAF_AFTER: Duration = Duration::from_millis(300);
 /// After a key passed, the program's text is asked for this much later (it has handled the key by then).
 pub const REQUIRE_AFTER_KEY_MS: u64 = 20;
+/// After a letter was typed through the grey text, the grey text is sent again this much later (Firefox ends its composition when it handles the letter).
+pub const REPEAT_AFTER_KEY_MS: u64 = 40;
 /// Another request for surrounding text is not made while one is out, unless it is this old.
 pub const REQUIRE_LAPSE: Duration = Duration::from_millis(150);
 
@@ -57,6 +61,10 @@ pub enum Out {
         keyval: u32,
         keycode: u32,
         state: u32,
+    },
+    /// The pre-edit is sent again after `after_ms`, if it is still wanted then (see [`Hub::repeat_preedit`]); never a signal itself.
+    Again {
+        after_ms: u64,
     },
     /// `RequireSurroundingText`: the program sends its text again (after `after_ms`).
     Require {
@@ -104,12 +112,24 @@ struct Engine {
     /// None: the program has not said (all are assumed).
     caps: Option<u32>,
     content: Content,
-    surround: Option<Surround>,
+    /// The text the program sent and what was done to it since (the box is ahead of what the program says).
+    ahead: Ahead,
+    /// The program tells the engine no text (no surrounding-text capability, or none came though letters were passed on): the engine puts the
+    /// text together from the keys it passes on (`typed.rs`).
+    blind: bool,
+    typed: Typed,
+    /// Letters passed on while the program had sent no text at all (four of them make the engine blind).
+    silent_keys: u32,
+    /// The blind text started over: the loop is given a new box (see [`Hub::renew_box`]).
+    renew: bool,
     caret: Option<Rect>,
     /// When the first key came while no surrounding text had.
     first_key: Option<Instant>,
     /// What the program shows now of what was sent.
     preedit: Option<(String, Vec<Attr>)>,
+    /// The pre-edit texts shown in the last second: a program that puts the pre-edit in its own text (LibreOffice) says them in its surrounding
+    /// text, right after the caret, and that is not its text.
+    trail: Vec<(Instant, String)>,
     aux: Option<String>,
     /// When the last request for surrounding text was made and has not been answered.
     requested: Option<Instant>,
@@ -118,6 +138,45 @@ struct Engine {
     compose: Composer,
     compose_release: Option<u32>,
 }
+
+impl Engine {
+    /// Applies an edit (a key passed on, or what this engine committed) to what is known of the text: the model that runs ahead of the program, or,
+    /// for a blind box, the text put together from the keys. A start of the blind text (what stood before is unknown now) is a new box for the loop.
+    fn edit(&mut self, now: Instant, op: Op) {
+        if !self.blind {
+            self.ahead.push(now, op);
+            return;
+        }
+        let had = !self.typed.is_empty();
+        match op {
+            Op::Insert(t) => {
+                self.typed.insert(&t);
+                if had && self.typed.is_empty() {
+                    self.renew = true;
+                }
+            }
+            Op::Backspace => self.typed.backspace(),
+            Op::Delete { .. } | Op::DeleteForward | Op::Unknown => {
+                self.typed.restart();
+                self.renew |= had;
+            }
+        }
+    }
+
+    /// A letter passed on while the program has said nothing of its text: four of them and the program has no text to give.
+    fn silent_letter(&mut self) {
+        if !self.blind && !self.ahead.is_known() {
+            self.silent_keys += 1;
+            if self.silent_keys >= SILENT_LETTERS {
+                self.blind = true;
+                self.typed.restart();
+            }
+        }
+    }
+}
+
+/// Letters passed on without a word of text from the program before the engine stops waiting for it.
+pub const SILENT_LETTERS: u32 = 4;
 
 struct Inner {
     events: Option<Sender<Event>>,
@@ -145,6 +204,11 @@ pub struct Hub {
     wakes: async_channel::Receiver<()>,
     /// The Compose table, read by a thread of its own when the hub is made (or by the first dead key, if that comes first).
     table: Arc<OnceLock<Arc<Table>>>,
+    /// Keys that change the text and were passed on to the program.
+    keys_passed: AtomicU64,
+    /// `GRAYLING_IBUS_TRACE=<file>`: what the engine sent and was told, as counts and places, never a text or a key (tools/e2e/ibus-apps.sh).
+    trace: Mutex<Option<std::fs::File>>,
+    started: Instant,
     /// A screen reader runs (a11y.rs keeps it true; false where nothing says).
     screen_reader: AtomicBool,
     /// Where what is to be said to a screen reader goes (a11y.rs).
@@ -189,6 +253,20 @@ fn is_modifier(keyval: u32) -> bool {
     matches!(keyval, 0xffe1..=0xffee | 0xff7f | 0xff7e | 0xfe01..=0xfe13 | 0xff14)
 }
 
+/// What a key passed on does to the text, as far as it can be told: a letter is typed, BackSpace and Delete remove a character; Return, Tab,
+/// the arrows, shortcuts and the rest do what the program makes of them.
+fn op_of(keyval: u32, state: u32) -> Op {
+    let shortcut = state & (keys::CONTROL | (1 << 3) | (1 << 26) | (1 << 27) | (1 << 28)) != 0;
+    if shortcut {
+        return Op::Unknown;
+    }
+    match keyval {
+        0xff08 => Op::Backspace,
+        0xffff => Op::DeleteForward,
+        k => char_of_keyval(k).map_or(Op::Unknown, |c| Op::Insert(c.to_string())),
+    }
+}
+
 impl Hub {
     pub fn new(config: Config) -> Arc<Hub> {
         Hub::with_clocks(config, Arc::new(Instant::now), Arc::new(wall_ms))
@@ -198,6 +276,7 @@ impl Hub {
     pub fn with_clocks(config: Config, now: Arc<dyn Fn() -> Instant + Send + Sync>, wall: Arc<dyn Fn() -> u64 + Send + Sync>) -> Arc<Hub> {
         let settings = SettingsFile::open(config.settings.clone());
         let accept = settings.get().accept;
+        let started = now();
         let (wake, wakes) = async_channel::unbounded();
         let table: Arc<OnceLock<Arc<Table>>> = Arc::new(OnceLock::new());
         let t = table.clone();
@@ -225,6 +304,9 @@ impl Hub {
             wake,
             wakes,
             table,
+            keys_passed: AtomicU64::new(0),
+            trace: Mutex::new(None),
+            started,
             screen_reader: AtomicBool::new(false),
             speaker: Mutex::new(None),
         })
@@ -299,9 +381,70 @@ impl Hub {
         while self.wakes.try_recv().is_ok() {}
     }
 
+    /// Opens the trace file (appending).
+    pub fn set_trace(&self, path: &std::path::Path) {
+        if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            *self.trace.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+        }
+    }
+
+    pub fn trace(&self, line: impl FnOnce() -> String) {
+        let mut t = self.trace.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(f) = t.as_mut() {
+            use std::io::Write;
+            let ms = (self.now)().saturating_duration_since(self.started).as_millis();
+            let _ = writeln!(f, "{ms} {}", line());
+        }
+    }
+
+    /// Gives the box a new id for the loop when its blind text started over (it forgets `elsewhere`, the bag ends its stretch); what showed is hidden.
+    fn renew_box(g: &mut Inner, eid: EngineId) -> Vec<(EngineId, Out)> {
+        let next = g.next_box;
+        let mut outs = Vec::new();
+        if let Some(e) = g.engines.get_mut(&eid)
+            && std::mem::take(&mut e.renew)
+            && let Some(f) = e.focus.as_mut()
+        {
+            f.id = next;
+            if e.preedit.take().is_some() {
+                outs.push((eid, Out::HidePreedit));
+            }
+            if e.aux.take().is_some() {
+                outs.push((eid, Out::HideAux));
+            }
+            g.next_box += 1;
+        }
+        outs
+    }
+
+    /// Notes a pre-edit that was sent (see `Engine::trail`).
+    fn sent_preedit(e: &mut Engine, now: Instant, text: &str) {
+        if !text.is_empty() {
+            e.trail.push((now, text.to_string()));
+            if e.trail.len() > 6 {
+                e.trail.remove(0);
+            }
+        }
+    }
+
     fn flush(&self, inner: &mut Inner, outs: Vec<(EngineId, Out)>) {
         if outs.is_empty() {
             return;
+        }
+        for (_, o) in &outs {
+            self.trace(|| match o {
+                Out::Commit(t) => format!("commit chars={}", t.chars().count()),
+                Out::Preedit { text, .. } => format!("preedit chars={}", text.chars().count()),
+                Out::HidePreedit => "preedit hidden".to_string(),
+                Out::Aux(t) => format!("aux chars={}", t.chars().count()),
+                Out::HideAux => "aux hidden".to_string(),
+                Out::Delete { offset, n } => format!("delete offset={offset} n={n}"),
+                Out::Forward { .. } => "forward key".to_string(),
+                Out::Require { .. } => "require surrounding".to_string(),
+                Out::Again { .. } => "preedit again later".to_string(),
+                Out::RegisterProps(_) => "menu registered".to_string(),
+                Out::UpdateProp(_) => "menu updated".to_string(),
+            });
         }
         inner.outbox.extend(outs.into_iter().map(|(engine, out)| Addressed { engine, out }));
         let _ = self.wake.try_send(());
@@ -353,9 +496,11 @@ impl Hub {
             // Told twice.
             return;
         }
+        self.trace(|| format!("focus client={client} keys_passed={}", self.keys_passed.load(Ordering::SeqCst)));
         *e = Engine {
             caps: e.caps,
             content: e.content,
+            blind: e.caps.is_some_and(|c| c & content::CAP_SURROUNDING_TEXT == 0),
             focus: Some(Focus { ctx: ctx.to_string(), client: client.to_string(), id }),
             ..Engine::default()
         };
@@ -383,7 +528,7 @@ impl Hub {
             _ => {}
         }
         e.focus = None;
-        e.surround = None;
+        e.ahead.clear();
         e.caret = None;
         e.preedit = None;
         e.aux = None;
@@ -396,27 +541,65 @@ impl Hub {
         }
     }
 
-    /// `Reset`: the program dropped what it showed of the pre-edit.
+    /// The grey text that was cut after a typed letter is sent again if it is still wanted (nothing hid or changed it meanwhile): a program that
+    /// ended its composition when it handled the letter (Firefox) shows it again, and one that did not (GTK) is sent what it shows.
+    pub fn repeat_preedit(&self, eid: EngineId) {
+        let mut g = self.lock();
+        let outs = match g.engines.get(&eid) {
+            Some(e) if e.focus.is_some() && !e.compose.active() => {
+                e.preedit.clone().map(|(text, attrs)| (eid, Out::Preedit { text, attrs })).into_iter().collect()
+            }
+            _ => Vec::new(),
+        };
+        self.flush(&mut g, outs);
+    }
+
+    /// `Reset`: the program dropped what it showed of the pre-edit. A sequence being composed is given up. Grey text that is still wanted is sent
+    /// again: Firefox ends its composition when a letter is typed through the grey text (and calls reset), and the grey text would be gone while Tab
+    /// is held for it.
     pub fn reset(&self, eid: EngineId) {
         let mut g = self.lock();
+        let mut outs = Vec::new();
+        self.trace(|| "reset".to_string());
         if let Some(e) = g.engines.get_mut(&eid) {
-            e.preedit = None;
-            e.aux = None;
+            let composing = e.compose.active();
             e.compose.cancel();
             e.compose_release = None;
+            e.aux = None;
+            if e.blind {
+                // The toolkit sends it on a click (the caret may be anywhere now): a start. What showed was for text that is not the box's now.
+                if !e.typed.is_empty() {
+                    e.renew = true;
+                }
+                e.typed.restart();
+                e.preedit = None;
+            } else if composing {
+                e.preedit = None;
+            } else if let Some((text, attrs)) = e.preedit.clone() {
+                outs.push((eid, Out::Preedit { text, attrs }));
+            }
         }
+        outs.extend(Hub::renew_box(&mut g, eid));
+        self.flush(&mut g, outs);
         if g.focused == Some(eid) {
             Hub::tell(&g, Event::Changed);
         }
     }
 
     pub fn set_capabilities(&self, eid: EngineId, caps: u32) {
+        self.trace(|| format!("caps {caps:#x}"));
         if let Some(e) = self.lock().engines.get_mut(&eid) {
             e.caps = Some(caps);
+            // A program that says it has no surrounding text is blind from the start; one that says it has is trusted until letters pass.
+            if caps & content::CAP_SURROUNDING_TEXT == 0 && !e.blind {
+                e.blind = true;
+                e.typed.restart();
+            }
         }
     }
 
     pub fn set_content_type(&self, eid: EngineId, purpose: u32, hints: u32) {
+        self.trace(|| format!("content purpose={purpose} hints={hints:#x}"));
         let mut g = self.lock();
         if let Some(e) = g.engines.get_mut(&eid) {
             e.content = Content { purpose, hints };
@@ -428,14 +611,41 @@ impl Hub {
 
     pub fn set_surrounding(&self, eid: EngineId, text: &str, cursor: u32, anchor: u32) {
         let mut g = self.lock();
+        let now = (self.now)();
+        let next = g.next_box;
         let Some(e) = g.engines.get_mut(&eid) else { return };
-        let s = Surround::new(text, cursor as usize, anchor as usize);
-        e.requested = None;
-        if e.surround.as_ref() == Some(&s) {
-            return;
+        let mut s = Surround::new(text, cursor as usize, anchor as usize);
+        if e.blind && e.caps.is_none_or(|c| c & content::CAP_SURROUNDING_TEXT != 0) {
+            // It does send text after all: what it says is what is believed, from now on.
+            e.blind = false;
+            e.typed.restart();
         }
-        e.surround = Some(s);
-        if g.focused == Some(eid) {
+        e.trail.retain(|(t, _)| now.duration_since(*t) < Duration::from_secs(1));
+        s.without_preedit(e.trail.iter().map(|(_, p)| p.as_str()));
+        e.requested = None;
+        let chars = text.chars().count();
+        let (changed, jumped) = e.ahead.confirm(now, s);
+        let (pending, unknown) = (e.ahead.pending(), e.ahead.is_unknown());
+        self.trace(|| format!("surrounding chars={chars} cursor={cursor} anchor={anchor} changed={changed} jumped={jumped} pending={pending} unknown={unknown}"));
+        let mut outs = Vec::new();
+        let mut renewed = false;
+        if jumped && let Some(f) = e.focus.as_mut() {
+            // A browser has one input context for all the boxes of a page: text that has nothing of the box's beginning is another box.
+            // It is a new box for the loop (what was known of the old one, as `elsewhere`, does not hold), and what showed is gone.
+            f.id = next;
+            renewed = true;
+            if e.preedit.take().is_some() {
+                outs.push((eid, Out::HidePreedit));
+            }
+            if e.aux.take().is_some() {
+                outs.push((eid, Out::HideAux));
+            }
+        }
+        if renewed {
+            g.next_box += 1;
+        }
+        self.flush(&mut g, outs);
+        if (changed || renewed) && g.focused == Some(eid) {
             Hub::tell(&g, Event::Changed);
         }
     }
@@ -445,6 +655,7 @@ impl Hub {
         let now = (self.now)();
         let Some(e) = g.engines.get_mut(&eid) else { return };
         let r = Rect::new(f64::from(x), f64::from(y), f64::from(w), f64::from(h));
+        self.trace(|| format!("caret {x} {y} {w} {h}"));
         if e.caret == Some(r) {
             return;
         }
@@ -473,7 +684,14 @@ impl Hub {
         let focused = g.focused == Some(eid);
         let held_now = if focused { g.held.filter(|(_, released)| !released).map(|(s, _)| s) } else { None };
         // A screen reader runs and the setting is off: every key passes (the dead keys and Compose are the input method's job, as always).
-        let armed = if focused && !self.quiet(&g) { g.armed.clone() } else { Vec::new() };
+        // Something must show: after a key the grey text may be hidden already (the loop has not heard of it yet), and then the keys are the
+        // program's.
+        let shown = g.engines.get(&eid).is_some_and(|e| e.preedit.is_some() || e.aux.is_some());
+        let mut armed = if focused && shown && !self.quiet(&g) { g.armed.clone() } else { Vec::new() };
+        // A blind box: → would move a caret that cannot be seen: it is passed on (and ends the text that was put together).
+        if g.engines.get(&eid).is_some_and(|e| e.blind) {
+            armed.retain(|k| *k != Key::Right);
+        }
         if focused {
             let release = state & keys::RELEASE != 0;
             // Read already by the thread that began it, or now (the first dead key waits for it: a few milliseconds, once).
@@ -487,7 +705,7 @@ impl Hub {
                         return true;
                     }
                 } else {
-                    let (fed, outs) = Hub::compose_step(eid, e, &table, keyval, state);
+                    let (fed, outs) = Hub::compose_step(eid, e, now, &table, keyval, state);
                     match fed {
                         Feed::Taken { .. } => {
                             e.compose_release = Some(keyval);
@@ -521,13 +739,23 @@ impl Hub {
                     return false;
                 }
                 let mut outs = Vec::new();
+                let mut changed = false;
                 if let Some(e) = g.engines.get_mut(&eid)
                     && e.focus.is_some()
                 {
-                    if e.surround.is_none() && e.first_key.is_none() {
+                    if !e.ahead.is_known() && e.first_key.is_none() {
                         e.first_key = Some(now);
                     }
                     if !is_modifier(keyval) {
+                        // The box is ahead of what the program says from here on: the loop reads the text as this key makes it, and an answer
+                        // asked before it is not shown (the serial) nor taken.
+                        self.keys_passed.fetch_add(1, Ordering::SeqCst);
+                        let op = op_of(keyval, state);
+                        if matches!(op, Op::Insert(_)) {
+                            e.silent_letter();
+                        }
+                        e.edit(now, op);
+                        changed = true;
                         // The key will change the text (or the caret): the grey text must not stay in its way. What is typed through is
                         // cut off the grey text at once; anything else hides it, before the program is told to handle the key.
                         let ctrl = state & (keys::CONTROL | (1 << 3) | (1 << 26) | (1 << 27) | (1 << 28)) != 0;
@@ -545,8 +773,10 @@ impl Hub {
                                             .filter(|a| a.end > 1)
                                             .map(|a| Attr { start: a.start.saturating_sub(1), end: a.end - 1, ..*a })
                                             .collect();
+                                        Hub::sent_preedit(e, now, &rest);
                                         e.preedit = Some((rest.clone(), shifted.clone()));
                                         outs.push((eid, Out::Preedit { text: rest, attrs: shifted }));
+                                        outs.push((eid, Out::Again { after_ms: REPEAT_AFTER_KEY_MS }));
                                     }
                                 }
                                 _ => {
@@ -564,14 +794,18 @@ impl Hub {
                         }
                     }
                 }
+                outs.extend(Hub::renew_box(&mut g, eid));
                 self.flush(&mut g, outs);
+                if changed {
+                    Hub::tell(&g, Event::Changed);
+                }
                 false
             }
         }
     }
 
     /// Feeds a key press to the sequence of the engine and gives the signals that come of it.
-    fn compose_step(eid: EngineId, e: &mut Engine, table: &Table, keyval: u32, state: u32) -> (Feed, Vec<(EngineId, Out)>) {
+    fn compose_step(eid: EngineId, e: &mut Engine, now: Instant, table: &Table, keyval: u32, state: u32) -> (Feed, Vec<(EngineId, Out)>) {
         let fed = e.compose.feed(table, keyval, state);
         let mut outs = Vec::new();
         let (pre, commit) = match &fed {
@@ -583,9 +817,7 @@ impl Hub {
             if e.preedit.take().is_some() {
                 outs.push((eid, Out::HidePreedit));
             }
-            if let Some(s) = e.surround.as_mut() {
-                s.commit(&c);
-            }
+            e.edit(now, Op::Insert(c.clone()));
             outs.push((eid, Out::Commit(c)));
         }
         if e.aux.take().is_some() {
@@ -595,6 +827,7 @@ impl Hub {
             Some(text) => {
                 let n = text.chars().count() as u32;
                 let attrs = vec![Attr { kind: wire::ATTR_UNDERLINE, value: 1, start: 0, end: n }];
+                Hub::sent_preedit(e, now, &text);
                 e.preedit = Some((text.clone(), attrs.clone()));
                 outs.push((eid, Out::Preedit { text, attrs }));
             }
@@ -626,9 +859,18 @@ impl Hub {
         Some((id, e, f))
     }
 
-    /// The box with the focus, as the loop reads it.
+    /// The box with the focus, as the loop reads it: the text as it is after the keys passed on, whether or not the program has said so.
     pub fn read(&self) -> Option<BoxState> {
-        let g = self.lock();
+        let mut g = self.lock();
+        let now = (self.now)();
+        // Paused, off or quiet: a text put together from keys is not kept (it starts again when suggestions do).
+        let off = {
+            let s = g.settings.get();
+            !s.enabled || s.paused((self.wall)()) || self.quiet(&g)
+        };
+        if off && let Some(e) = g.focused.and_then(|id| g.engines.get_mut(&id)) {
+            e.typed.restart();
+        }
         let (_, e, f) = Hub::focused_engine(&g)?;
         let mut b = BoxState::new(content::app_of(&f.client), f.id, "", "");
         b.caret = e.caret;
@@ -638,24 +880,60 @@ impl Hub {
         if e.content.private() {
             b.title = content::PRIVATE_TITLE.to_string();
         }
-        let now = (self.now)();
-        let no_text = e.caps.is_some_and(|c| c & content::CAP_SURROUNDING_TEXT == 0);
-        let deaf = e.surround.is_none() && e.first_key.is_some_and(|t| now.duration_since(t) >= DEAF_AFTER);
-        match &e.surround {
-            Some(s) if s.is_sane() => {
-                let p = s.split();
-                b.before = p.before;
-                b.picked = p.picked;
-                b.after = p.after;
+        if e.blind {
+            // The text put together from the keys: all before the caret; left alone until a word is known from its first letter.
+            b.before = e.typed.text().to_string();
+            b.editable = e.typed.safe();
+        } else {
+            let no_text = e.caps.is_some_and(|c| c & content::CAP_SURROUNDING_TEXT == 0);
+            let deaf = !e.ahead.is_known() && e.first_key.is_some_and(|t| now.duration_since(t) >= DEAF_AFTER);
+            match e.ahead.model() {
+                Some(s) if s.is_sane() => {
+                    let p = s.split();
+                    b.before = p.before;
+                    b.picked = p.picked;
+                    b.after = p.after;
+                }
+                // Counts that do not fit the text: another unit, or out of date. Left alone until they do.
+                Some(_) => b.editable = false,
+                // A key whose effect is not known: left alone until the program says its text.
+                None if e.ahead.is_unknown() => b.editable = false,
+                None => {}
             }
-            // Counts that do not fit the text: another unit, or out of date. Left alone until they do.
-            Some(_) => b.editable = false,
-            None => {}
+            if no_text || deaf {
+                b.editable = false;
+            }
         }
-        if no_text || deaf {
-            b.editable = false;
-        }
+        self.trace(|| {
+            format!(
+                "read before={} editable={} secure={} composing={} blind={} keys_passed={}",
+                b.before.chars().count(),
+                b.editable,
+                b.secure,
+                b.composing,
+                e.blind,
+                self.keys_passed.load(Ordering::SeqCst)
+            )
+        });
         Some(b)
+    }
+
+    /// The box with the focus has a text that the engine put together (see `typed.rs`).
+    pub fn is_blind(&self) -> bool {
+        let g = self.lock();
+        Hub::focused_engine(&g).is_some_and(|(_, e, _)| e.blind)
+    }
+
+    /// Whether a word typed wrong can be put right in the box with the focus: not in a blind box, nor in a program whose deleting around the caret is
+    /// wrong (LibreOffice's).
+    pub fn fixes(&self) -> bool {
+        let g = self.lock();
+        Hub::focused_engine(&g).is_none_or(|(_, e, f)| !e.blind && content::fixes_allowed(&f.client))
+    }
+
+    /// How many keys that change the text were passed on: the loop notes it when it reads, and drops an answer asked before the last one.
+    pub fn keys_passed(&self) -> u64 {
+        self.keys_passed.load(Ordering::SeqCst)
     }
 
     fn check_settings(&self, g: &mut Inner) {
@@ -774,10 +1052,18 @@ impl System for IbusSystem {
         if text.is_empty() {
             return true;
         }
-        if let Some(sur) = g.engines.get_mut(&eid).and_then(|e| e.surround.as_mut()) {
-            sur.commit(text);
+        let now = (h.now)();
+        let mut outs = Vec::new();
+        if let Some(e) = g.engines.get_mut(&eid) {
+            // The grey word is what is being committed: it goes before the text does.
+            if e.preedit.take().is_some() {
+                outs.push((eid, Out::HidePreedit));
+            }
+            e.edit(now, Op::Insert(text.to_string()));
         }
-        h.flush(&mut g, vec![(eid, Out::Commit(text.to_string()))]);
+        outs.push((eid, Out::Commit(text.to_string())));
+        outs.extend(Hub::renew_box(&mut g, eid));
+        h.flush(&mut g, outs);
         Hub::tell(&g, Event::Changed);
         true
     }
@@ -786,8 +1072,12 @@ impl System for IbusSystem {
         let h = &self.hub;
         let mut g = h.lock();
         let Some((eid, e, f)) = Hub::focused_engine(&g) else { return false };
+        // Nothing can be deleted safely where the text is put together from keys, nor where the program deletes around the caret wrongly.
+        if e.blind || !content::fixes_allowed(&f.client) {
+            return false;
+        }
         // The box must still be the one the loop read, with the same text around the caret.
-        let Some(s) = e.surround.as_ref().filter(|s| s.is_sane()) else { return false };
+        let Some(s) = e.ahead.model().filter(|s| s.is_sane()) else { return false };
         let p = s.split();
         if f.id != b.id || p.before != b.before || p.picked != b.picked || p.after != b.after {
             return false;
@@ -800,11 +1090,12 @@ impl System for IbusSystem {
             outs.push((eid, Out::Delete { offset, n: delete }));
         }
         // What the program holds now: the loop reads it at once (the program says the same a moment later).
-        if let Some(sur) = g.engines.get_mut(&eid).and_then(|e| e.surround.as_mut()) {
+        let now = (h.now)();
+        if let Some(e) = g.engines.get_mut(&eid) {
             if delete > 0 {
-                sur.delete(offset, delete);
+                e.ahead.push(now, Op::Delete { offset, n: delete });
             }
-            sur.commit(&commit);
+            e.ahead.push(now, Op::Insert(commit.clone()));
         }
         outs.push((eid, Out::Commit(commit)));
         h.flush(&mut g, outs);
@@ -820,7 +1111,15 @@ impl System for IbusSystem {
         let quiet = h.quiet(&g);
         let Some(eid) = g.focused else { return };
         let box_now = Hub::focused_engine(&g).map(|(_, _, f)| f.id);
+        let client = Hub::focused_engine(&g).map(|(_, _, f)| f.client.clone()).unwrap_or_default();
         let current = box_now == Some(v.box_id);
+        h.trace(|| {
+            format!(
+                "loop shows grey={} chip={} for_this_box={current}",
+                v.grey.as_ref().map_or(0, |g| g.word.chars().count() + g.next.chars().count()),
+                v.chip.is_some()
+            )
+        });
         let Some(e) = g.engines.get_mut(&eid) else { return };
         let caps = e.caps.unwrap_or(u32::MAX);
         let mut outs = Vec::new();
@@ -839,12 +1138,16 @@ impl System for IbusSystem {
                 Some((text, attrs)) => outs.push((eid, Out::Preedit { text: text.clone(), attrs: attrs.clone() })),
                 None => outs.push((eid, Out::HidePreedit)),
             }
+            if let Some((t, _)) = &want {
+                Hub::sent_preedit(e, (h.now)(), t);
+            }
             e.preedit = want;
         }
 
         // The chip of a word typed wrong: the auxiliary text. Whether the program draws it (it says so in its capabilities) or the panel does
         // (the daemon sends it there when the program does not), it is sent. Where Tab is not held there is nothing to tell the person to press.
-        let want_aux = match (&v.chip, current && !quiet) {
+        let fixes = !e.blind && content::fixes_allowed(&client);
+        let want_aux = match (&v.chip, current && !quiet && fixes) {
             (Some(c), true) if c.tab => Some(chip_text(accept, &c.word)),
             _ => None,
         };
@@ -859,6 +1162,7 @@ impl System for IbusSystem {
     }
 
     fn arm(&mut self, keys: &[Key]) {
+        self.hub.trace(|| format!("loop holds {} keys", keys.len()));
         let mut g = self.hub.lock();
         g.armed = keys.to_vec();
     }
@@ -881,7 +1185,27 @@ impl System for IbusSystem {
             outs.push((eid, Out::Forward { keyval: sw.keyval, keycode: sw.keycode, state: sw.state | keys::RELEASE }));
         }
         g.held = None;
+        // The program does with the key what it does: the box is ahead by something that cannot be worked out.
+        let now = (h.now)();
+        if let Some(e) = g.engines.get_mut(&eid) {
+            e.edit(now, Op::Unknown);
+        }
+        h.keys_passed.fetch_add(1, Ordering::SeqCst);
+        outs.extend(Hub::renew_box(&mut g, eid));
         h.flush(&mut g, outs);
+        Hub::tell(&g, Event::Changed);
+    }
+
+    fn key_serial(&self) -> u64 {
+        self.hub.keys_passed()
+    }
+
+    fn partial(&self) -> bool {
+        self.hub.is_blind()
+    }
+
+    fn fixes(&self) -> bool {
+        self.hub.fixes()
     }
 
     fn permission(&self) -> bool {
@@ -1018,6 +1342,211 @@ mod tests {
         t.hub.set_surrounding(t.eid, "one two three", 3, 7);
         let b = t.sys.read().unwrap();
         assert_eq!((b.before.as_str(), b.picked.as_str(), b.after.as_str()), ("one", " two", " three"));
+    }
+
+    #[test]
+    fn text_with_nothing_of_the_boxs_beginning_is_another_box_of_the_same_context() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:firefox");
+        t.sur("Hello wor", 9);
+        let id = t.sys.read().unwrap().id;
+        // Typing on, deleting, a click inside the text: the same box.
+        t.sur("Hello worl", 10);
+        t.sur("Hello", 5);
+        assert_eq!(t.sys.read().unwrap().id, id);
+        t.outs();
+        t.events();
+        let g = t.grey(id, "d", "");
+        t.sys.show(&g);
+        // Another box of the page, the same input context: a new box for the loop, and what showed is gone.
+        t.sur("A plain textarea", 16);
+        let b = t.sys.read().unwrap();
+        assert_ne!(b.id, id);
+        assert_eq!(b.before, "A plain textarea");
+        assert!(t.outs().contains(&Out::HidePreedit));
+        assert!(t.events().contains(&Event::Changed));
+        // A box that starts empty and the first letters are not "another box".
+        t.sur("", 0);
+        let id2 = t.sys.read().unwrap().id;
+        t.sur("H", 1);
+        assert_eq!(t.sys.read().unwrap().id, id2);
+    }
+
+    #[test]
+    fn a_program_that_says_the_pre_edit_in_its_own_text_is_not_believed_about_it() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("Hello ques", 10);
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", " about"));
+        // LibreOffice: its text holds the pre-edit, right after the caret.
+        t.hub.set_surrounding(t.eid, "Hello questions about", 10, 10);
+        let b = t.sys.read().unwrap();
+        assert_eq!((b.before.as_str(), b.after.as_str()), ("Hello ques", ""));
+        // Long after, it is the program's own text again.
+        t.advance(2000);
+        t.hub.set_surrounding(t.eid, "Hello questions about", 10, 10);
+        assert_eq!(t.sys.read().unwrap().after, "tions about");
+    }
+
+    #[test]
+    fn a_reset_that_dropped_the_grey_text_gets_it_back_while_it_is_wanted() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:firefox");
+        t.sur("Hello ques", 10);
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", ""));
+        t.outs();
+        t.hub.reset(t.eid);
+        let outs = t.outs();
+        assert!(matches!(&outs[..], [Out::Preedit { text, .. }] if text == "tions"), "{outs:?}");
+        // Once hidden, a reset has nothing to give back; a sequence being composed is given up.
+        t.sys.show(&Shown::default());
+        t.outs();
+        t.hub.reset(t.eid);
+        assert!(t.outs().is_empty());
+        assert!(t.hub.process_key(t.eid, 0xfe51, 0, 0));
+        t.outs();
+        t.hub.reset(t.eid);
+        assert!(!t.sys.read().unwrap().composing);
+        assert!(t.outs().is_empty());
+    }
+
+    /// A box of a program that tells no text (Chrome): the engine's own text starts empty at the focus.
+    fn blind_rig() -> T {
+        let t = rig();
+        t.hub.set_capabilities(t.eid, 0b01_1001); // pre-edit, focus, property: no surrounding text
+        t.focus("/ctx/1", "gtk3-im:google-chrome");
+        t.hub.set_cursor_location(t.eid, 10, 20, 1, 16);
+        t
+    }
+
+    fn type_str(t: &T, s: &str) {
+        for c in s.chars() {
+            assert!(!t.hub.process_key(t.eid, c as u32, 30, 0));
+            t.hub.process_key(t.eid, c as u32, 30, keys::RELEASE);
+        }
+    }
+
+    #[test]
+    fn a_program_that_tells_no_text_gets_a_text_put_together_from_its_keys() {
+        let mut t = blind_rig();
+        assert!(t.sys.partial());
+        // Nothing is known at the focus (the box may be full of text), and nothing is suggested until a word is known from its first letter.
+        let b = t.sys.read().unwrap();
+        assert_eq!((b.before.as_str(), b.editable), ("", false));
+        type_str(&t, "the");
+        let b = t.sys.read().unwrap();
+        assert_eq!((b.before.as_str(), b.editable, b.after.as_str()), ("the", false, ""));
+        type_str(&t, " ques");
+        let b = t.sys.read().unwrap();
+        assert_eq!((b.before.as_str(), b.editable), ("the ques", true));
+        // Backspaces are known; the space typed away makes the word unknown again.
+        t.hub.process_key(t.eid, 0xff08, 22, 0);
+        assert_eq!(t.sys.read().unwrap().before, "the que");
+        // Nothing can be deleted, so nothing is fixed; Tab commits what is asked for and the text follows.
+        let b = t.sys.read().unwrap();
+        assert!(!t.sys.fixes());
+        assert!(!t.sys.replace(&b, 0, 3, "x"));
+        assert!(t.sys.insert("stions"));
+        assert_eq!(t.sys.read().unwrap().before, "the questions");
+    }
+
+    #[test]
+    fn what_moves_the_caret_or_changes_the_text_unseen_is_a_start() {
+        let mut t = blind_rig();
+        type_str(&t, "one two");
+        let id = t.sys.read().unwrap().id;
+        for (key, state) in [
+            (0xff51u32, 0u32),
+            (0xff50, 0),
+            (0xff55, 0),
+            (0xffff, 0),
+            (0xff0d, 0),
+            (0xff1b, 0),
+            (0xff09, 0),
+            (0x76, keys::CONTROL),
+            (0xff63, 1),
+        ] {
+            type_str(&t, "one two");
+            assert!(!t.hub.process_key(t.eid, key, 40, state), "{key:#x}");
+            let b = t.sys.read().unwrap();
+            assert_eq!((b.before.as_str(), b.editable), ("", false), "{key:#x}");
+            assert_ne!(b.id, id, "a start is a new box for the loop");
+        }
+        // A click: the toolkit's Reset.
+        type_str(&t, "one two");
+        let id = t.sys.read().unwrap().id;
+        t.hub.reset(t.eid);
+        let b = t.sys.read().unwrap();
+        assert_eq!((b.before.as_str(), b.editable), ("", false));
+        assert_ne!(b.id, id);
+        // A new focus is a start too, and so is a pause.
+        type_str(&t, "one two");
+        t.hub.focus_out(t.eid, None);
+        t.focus("/ctx/2", "gtk3-im:google-chrome");
+        assert_eq!(t.sys.read().unwrap().before, "");
+        type_str(&t, "one two");
+        let f = SettingsFile::open(t._dir.path().join("desktop.json"));
+        drop(f);
+        std::fs::write(t._dir.path().join("desktop.json"), r#"{"enabled": false}"#).unwrap();
+        t.hub.poll_settings();
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(t.sys.read().unwrap().before, "");
+    }
+
+    #[test]
+    fn right_is_passed_on_in_a_blind_box_and_ends_the_text() {
+        let mut t = blind_rig();
+        type_str(&t, "the ques");
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", ""));
+        t.sys.arm(&[Key::Tab, Key::Right, Key::Escape]);
+        t.outs();
+        assert!(!t.hub.process_key(t.eid, keys::KEY_RIGHT, 114, 0), "→ takes nothing");
+        assert_eq!(t.sys.read().unwrap().before, "");
+        // Tab still is held while the grey text shows.
+        let mut t = blind_rig();
+        type_str(&t, "the ques");
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", ""));
+        t.sys.arm(&[Key::Tab, Key::Right, Key::Escape]);
+        assert!(t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
+    }
+
+    #[test]
+    fn a_program_that_says_it_has_text_and_never_sends_it_is_blind_after_four_letters() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:slack");
+        t.hub.set_cursor_location(t.eid, 10, 20, 1, 16);
+        assert!(!t.sys.partial());
+        type_str(&t, "abc");
+        assert!(!t.sys.partial());
+        type_str(&t, "d");
+        assert!(t.sys.partial(), "four letters and no text");
+        // What is known begins with the letter that made it blind (the ones before it were not kept).
+        type_str(&t, "e fg");
+        assert_eq!(t.sys.read().unwrap().before, "de fg");
+        // A program that does send its text is believed from then on.
+        t.hub.set_surrounding(t.eid, "abcde fg", 8, 8);
+        assert!(!t.sys.partial());
+        assert_eq!(t.sys.read().unwrap().before, "abcde fg");
+    }
+
+    #[test]
+    fn libreoffice_gets_no_fix_but_its_suggestions_stay() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:soffice");
+        t.sur("I wrold ", 8);
+        let b = t.sys.read().unwrap();
+        assert!(!t.sys.fixes() && !t.sys.partial());
+        assert!(!t.sys.replace(&b, 2, 7, "world"));
+        t.outs();
+        let chip = Chip { span: Span { start: 2, end: 7 }, typed: "wrold".into(), word: "world".into(), tab: true };
+        t.sys.show(&Shown { box_id: b.id, chip: Some(chip), ..Shown::default() });
+        assert!(t.outs().is_empty(), "no auxiliary text where the fix is not offered");
+        t.sys.show(&t.grey(b.id, "tions", ""));
+        assert!(matches!(&t.outs()[..], [Out::Preedit { .. }]));
     }
 
     #[test]
@@ -1170,7 +1699,11 @@ mod tests {
         assert_eq!(text, "ions about");
         // The colours moved with it: the word covers 4 characters now, the next word begins at 4.
         assert_eq!((attrs[0].start, attrs[0].end, attrs[1].start, attrs[1].end), (0, 4, 4, 10));
-        assert_eq!(outs[1], Out::Require { after_ms: REQUIRE_AFTER_KEY_MS });
+        assert_eq!(outs[1], Out::Again { after_ms: REPEAT_AFTER_KEY_MS });
+        assert_eq!(outs[2], Out::Require { after_ms: REQUIRE_AFTER_KEY_MS });
+        // Sent again when it is due, if it is still wanted; not after it was hidden.
+        t.hub.repeat_preedit(t.eid);
+        assert!(matches!(&t.outs()[..], [Out::Preedit { text, .. }] if text == "ions about"));
         // The release changes nothing; another letter that does not fit hides it.
         assert!(!t.hub.process_key(t.eid, 't' as u32, 28, keys::RELEASE));
         assert!(t.outs().is_empty());
@@ -1225,8 +1758,17 @@ mod tests {
         t.outs();
         // Not held: passes.
         assert!(!t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
+        t.sur("Hello ques", 10);
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", ""));
         t.outs();
+        // Held, but nothing shows (the grey text was hidden by a key): the key is the program's.
         t.sys.arm(&[Key::Tab, Key::Escape]);
+        t.sys.show(&Shown::default());
+        assert!(!t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
+        t.sur("Hello ques", 10);
+        t.sys.show(&t.grey(id, "tions", ""));
+        t.outs();
         assert!(t.hub.process_key(t.eid, keys::KEY_TAB, 23, 0));
         assert!(t.events().contains(&Event::Key(Key::Tab)));
         // The loop finds it was not for the suggestion and types the key into the program: its press now, its release passes by itself.

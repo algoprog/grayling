@@ -239,7 +239,9 @@ pub fn system_compose_file(locale: &str) -> Option<PathBuf> {
     let dir = Path::new("/usr/share/X11/locale");
     let norm = |s: &str| s.to_ascii_lowercase().replace("utf8", "utf-8");
     let want = norm(locale.split('@').next().unwrap_or(locale));
-    if let Ok(list) = std::fs::read_to_string(dir.join("compose.dir")) {
+    // The C locale's table holds Latin-1 only (no œ, no €, no Greek): what is typed here is UTF-8, so it gets the English one.
+    let plain_c = matches!(want.as_str(), "" | "c" | "posix");
+    if !plain_c && let Ok(list) = std::fs::read_to_string(dir.join("compose.dir")) {
         for line in list.lines() {
             if line.starts_with('#') {
                 continue;
@@ -530,6 +532,9 @@ mod tests {
         if Path::new("/usr/share/X11/locale/compose.dir").exists() {
             assert!(system_compose_file("en_US.UTF-8").is_some());
             assert!(system_compose_file("xx_XX.UTF-8").is_some());
+            // No locale, or the C locale, is not the Latin-1 table of X11 but the English UTF-8 one.
+            assert_eq!(system_compose_file("C"), system_compose_file("en_US.UTF-8"));
+            assert_eq!(system_compose_file("POSIX"), system_compose_file("en_US.UTF-8"));
         }
     }
 

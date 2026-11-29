@@ -17,7 +17,7 @@ use crate::logic::{self, BoxKind, Dedup, Note, Probe, ReplacePlan, TextMap};
 use grayling_app::system::{App, BoxState, Event, Font, Key, Rect};
 use objc2_application_services::{AXObserver, AXUIElement};
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext, CFString, kCFRunLoopDefaultMode};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -25,6 +25,14 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+/// A browser's accessibility switch is put on once it has been the active program this long.
+pub const SWITCH_AFTER: Duration = Duration::from_secs(2);
+/// And taken off again when it has not been the active program for this long (`GRAYLING_SWITCH_IDLE_SECS` shortens it, for the tests).
+pub const SWITCH_IDLE_OFF: Duration = Duration::from_secs(600);
+
+fn switch_idle_off() -> Duration {
+    std::env::var("GRAYLING_SWITCH_IDLE_SECS").ok().and_then(|s| s.parse::<u64>().ok()).map_or(SWITCH_IDLE_OFF, Duration::from_secs)
+}
 /// How long the thread may be stuck in one job before it is replaced.
 pub const STUCK_REPLACE: Duration = Duration::from_secs(5);
 /// How often the safety poll looks at the box with the focus (programs that send few notifications).
@@ -77,6 +85,10 @@ pub enum Cmd {
         line_h: f64,
         tx: Sender<Vec<Option<Rect>>>,
     },
+    /// The loop wants suggestions (true) or does not (paused, off, the program left out): see `System::wanted`.
+    Wanted(bool),
+    /// Take every switch we turned on off again, and say when done.
+    Release(Sender<()>),
     Stop,
 }
 
@@ -279,6 +291,8 @@ fn run(queue: Arc<Queue>, busy: Arc<AtomicU64>, abandoned: Arc<AtomicBool>, even
 /// What is known of the element with the focus.
 struct Focus {
     el: Element,
+    /// The names of the element's attributes (for the harness's report only).
+    attrs: String,
     probe: Probe,
     kind: BoxKind,
     id: u64,
@@ -325,6 +339,14 @@ struct Core {
     typist: Option<Typist>,
     enabled: HashSet<i32>,
     enable_tries: u32,
+    /// The loop wants suggestions now (`System::wanted`); the switch of a browser is only put on while it does.
+    loop_wants: bool,
+    /// When the active program became active (a switch is put on only for input after that).
+    active_since: Instant,
+    /// The programs whose accessibility switch we put on (and take off again), with the last moment each was the active program.
+    switched: HashMap<i32, Instant>,
+    /// The active program is a Chromium browser or an Electron program (it has a switch).
+    has_switch: bool,
 }
 
 fn refcon(ctx: &Arc<CbCtx>) -> *mut c_void {
@@ -351,6 +373,10 @@ impl Core {
             typist: Typist::new(),
             enabled: HashSet::new(),
             enable_tries: 0,
+            loop_wants: true,
+            active_since: Instant::now(),
+            switched: HashMap::new(),
+            has_switch: false,
         }
     }
 
@@ -397,7 +423,18 @@ impl Core {
                 let r = self.rects(id, &spans, line_h);
                 let _ = tx.send(r);
             }
+            Cmd::Wanted(on) => {
+                self.loop_wants = on;
+                if !on {
+                    self.release_switches();
+                }
+            }
+            Cmd::Release(tx) => {
+                self.release_switches();
+                let _ = tx.send(());
+            }
             Cmd::Stop => {
+                self.release_switches();
                 self.detach();
                 self.stopped = true;
                 return true;
@@ -452,15 +489,10 @@ impl Core {
             }
         }
         self.app = Some(app);
-        for i in 0..4 {
-            if self.enable_web() {
-                break;
-            }
-            if i < 3 {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-        }
         self.enable_tries = 0;
+        self.active_since = Instant::now();
+        self.has_switch = info.bundle.as_deref().is_some_and(logic::is_chromium_browser)
+            || info.bundle_path.as_deref().is_some_and(|p| std::path::Path::new(p).join(logic::ELECTRON_FRAMEWORK).exists());
         self.refocus(true);
         report::emit_with(|| {
             Report::new("activate")
@@ -471,6 +503,72 @@ impl Core {
     }
 
     /// Chromium browsers and Electron programs only build their accessibility tree when told a client wants it.
+    /// Puts a browser's accessibility switch on: the loop wants suggestions, the program is a Chromium browser or an Electron program, and it has
+    /// been the active program for 2 s (not merely passed through). Nothing about the keyboard or the mouse is looked at. Returns whether the switch
+    /// was put on just now.
+    fn maybe_switch(&mut self) -> bool {
+        let pid = self.info.pid;
+        if !self.loop_wants || self.app.is_none() || self.enabled.contains(&pid) {
+            return false;
+        }
+        if !self.has_switch {
+            self.enabled.insert(pid);
+            return false;
+        }
+        let since = self.active_since.elapsed().as_secs_f64();
+        if since < SWITCH_AFTER.as_secs_f64() || self.enable_tries >= 60 {
+            return false;
+        }
+        let on = self.enable_web();
+        self.enable_tries += 1;
+        if on {
+            self.switched.insert(pid, Instant::now());
+            report::emit_with(|| Report::new("switch").flag("on", true).int("pid", pid as i64).num("active_s", since));
+        }
+        on
+    }
+
+    /// Takes the switch of programs that have not been the active program for ten minutes off again (Chromium's accessibility mode costs memory
+    /// and time, and nobody is typing there).
+    fn expire_switches(&mut self) {
+        let pid = self.info.pid;
+        if let Some(t) = self.switched.get_mut(&pid) {
+            *t = Instant::now();
+        }
+        let stale: Vec<i32> = self.switched.iter().filter(|(_, t)| t.elapsed() > switch_idle_off()).map(|(p, _)| *p).collect();
+        for p in stale {
+            self.release_pid(p);
+        }
+    }
+
+    /// Takes off again every switch put on: the loop does not want suggestions, or we end.
+    fn release_switches(&mut self) {
+        let pids: Vec<i32> = self.switched.keys().copied().collect();
+        for pid in pids {
+            self.release_pid(pid);
+        }
+        self.enable_tries = 0;
+    }
+
+    fn release_pid(&mut self, pid: i32) {
+        if self.switched.remove(&pid).is_none() {
+            return;
+        }
+        let app = Element::application(pid);
+        let r = app.set_bool(names::ENHANCED_USER_INTERFACE, false);
+        let m = app.set_bool(names::MANUAL_ACCESSIBILITY, false);
+        let state = app.bool(names::ENHANCED_USER_INTERFACE).unwrap_or(false);
+        self.enabled.remove(&pid);
+        report::emit_with(|| {
+            Report::new("switch")
+                .flag("on", false)
+                .int("pid", pid as i64)
+                .int("error", r.err().map_or(0, |e| e.0 as i64))
+                .int("error_manual", m.err().map_or(0, |e| e.0 as i64))
+                .flag("reads_back", state)
+        });
+    }
+
     fn enable_web(&mut self) -> bool {
         let Some(app) = self.app.clone() else { return true };
         let info = self.info.clone();
@@ -624,6 +722,7 @@ impl Core {
             let kind = logic::classify(&probe);
             let f = Focus {
                 el: el.clone(),
+                attrs: if report::listening() { el.attribute_names().unwrap_or_default().join(",") } else { String::new() },
                 probe: probe.clone(),
                 kind,
                 id: self.next_id,
@@ -646,6 +745,9 @@ impl Core {
                     .int("pid", self.info.pid as i64)
                     .name("role", &probe.role)
                     .name("subrole", &probe.subrole)
+                    .name("autocomplete", &probe.autocomplete)
+                    .name("attributes", &f.attrs)
+                    .flag("own_suggestions", logic::own_suggestions(&probe))
                     .name("text_box", k)
                     .flag("value_settable", probe.value_settable)
                     .flag("range_settable", probe.range_settable)
@@ -710,13 +812,11 @@ impl Core {
         if self.app.is_none() || !ax::trusted() {
             return;
         }
-        if !self.enabled.contains(&self.info.pid) && self.enable_tries < 60 {
-            self.enable_tries += 1;
-            if self.enable_web() {
-                // The tree of the page exists now: look at what has the focus again.
-                self.focus = None;
-                self.refocus(true);
-            }
+        self.expire_switches();
+        if self.maybe_switch() {
+            // The tree of the page exists soon: look at what has the focus again.
+            self.focus = None;
+            self.refocus(true);
         }
         if let Some(app) = self.app.clone()
             && !self.pending_app.is_empty()
@@ -814,6 +914,9 @@ impl Core {
             }
         };
         b.editable = editable;
+        // The box completes inline by itself (`aria-autocomplete` inline or both): the page shows its own grey words.
+        let own_suggestions = logic::own_suggestions(&f.probe);
+        b.own_suggestions = own_suggestions;
         b.bounds = multi.get(3).and_then(|v| v.as_deref().and_then(ax::as_rect)).map(ax::rect_of).filter(|r| r.w > 0.0 && r.h > 0.0);
         b.composing = multi.get(2).and_then(|v| v.as_deref().and_then(ax::as_range)).is_some_and(|r| r.length > 0);
         let (caret, caret_path) = reader::caret_rect(&el, &text, b.bounds.as_ref());
@@ -843,6 +946,7 @@ impl Core {
                 .int("picked", b.picked.chars().count() as i64)
                 .int("after", b.after.chars().count() as i64)
                 .flag("altered", text.map.altered)
+                .flag("own_suggestions", own_suggestions)
                 .flag("composing", b.composing)
                 .flag("editable", b.editable)
                 .int("classes", b.classes.len() as i64)
