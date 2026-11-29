@@ -18,10 +18,15 @@ use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static VOICE_OVER: AtomicBool = AtomicBool::new(false);
+static LOOKED: AtomicBool = AtomicBool::new(false);
 
-/// Looks at VoiceOver (main thread only).
+/// Looks at VoiceOver (main thread only); the first look and each change are reported (the end-to-end test reads them).
 pub fn look(_mtm: MainThreadMarker) {
-    VOICE_OVER.store(NSWorkspace::sharedWorkspace().isVoiceOverEnabled(), Ordering::SeqCst);
+    let now = NSWorkspace::sharedWorkspace().isVoiceOverEnabled();
+    let was = VOICE_OVER.swap(now, Ordering::SeqCst);
+    if was != now || !LOOKED.swap(true, Ordering::SeqCst) {
+        super::report::emit_with(|| super::report::Report::new("voice_over").flag("running", now));
+    }
 }
 
 /// Whether VoiceOver ran at the last look; any thread, never waits.

@@ -111,6 +111,8 @@ mod real {
         t0: Instant,
         /// While this file exists the caret of every box read is dropped (a box whose caret cannot be found: the chip is anchored at the box).
         no_caret: Option<std::path::PathBuf>,
+        /// What `screen_reader` said last.
+        sign: std::sync::atomic::AtomicBool,
     }
 
     impl Tap {
@@ -224,10 +226,16 @@ mod real {
         }
 
         fn screen_reader(&self) -> bool {
-            self.inner.screen_reader()
+            // Told when it changes (the loop asks at every focus and every 2 s).
+            let now = self.inner.screen_reader();
+            if self.sign.swap(now, std::sync::atomic::Ordering::SeqCst) != now {
+                self.line("screen_reader", json!({ "running": now }));
+            }
+            now
         }
 
         fn announce(&mut self, text: &str) {
+            self.line("announce", json!({ "chars": text.chars().count() }));
             self.inner.announce(text);
         }
     }
@@ -416,7 +424,13 @@ mod real {
         link.set_brain(brain);
         let bag = Bag::new(data.join("bag"), Box::new(MemoryKeyStore::new()), clock.clone()).shared();
         let settings = SettingsFile::open(data.join("desktop.json"));
-        let system = Tap { inner: MacSystem::new(), e2e, t0, no_caret: arg("--no-caret-file").map(std::path::PathBuf::from) };
+        let system = Tap {
+            inner: MacSystem::new(),
+            e2e,
+            t0,
+            no_caret: arg("--no-caret-file").map(std::path::PathBuf::from),
+            sign: Default::default(),
+        };
         let handle =
             spawn(Config { system: Box::new(system), link: Box::new(link), clock, settings, bag, speech: grayling_app::plain_speech() });
         let handle = match handle {
