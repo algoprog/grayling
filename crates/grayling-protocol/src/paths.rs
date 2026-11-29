@@ -353,10 +353,7 @@ mod tests {
     /// fallback folder, or it would never find the host.
     #[test]
     fn names_the_node_client_computes_too() {
-        assert_eq!(
-            pipe_name("S-1-5-21-1-2-3-1001", Path::new(r"C:\Users\a\.grayling")),
-            r"\\.\pipe\grayling-cc8fb76aecf5cc5e"
-        );
+        assert_eq!(pipe_name("S-1-5-21-1-2-3-1001", Path::new(r"C:\Users\a\.grayling")), r"\\.\pipe\grayling-cc8fb76aecf5cc5e");
         assert_eq!(sha256_hex(&format!("/tmp/{}", "x".repeat(90)), 12), "4e12f28eea80");
     }
 
