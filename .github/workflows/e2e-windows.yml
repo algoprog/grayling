@@ -111,7 +111,9 @@ jobs:
       - name: Build
         shell: powershell
         run: |
-          cargo build --release -p grayling -p grayling-windows --example harness
+          cargo build --release -p grayling-host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo build --release -p grayling-windows --example harness
           if ($LASTEXITCODE -ne 0) { exit 1 }
           cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit 1 }
