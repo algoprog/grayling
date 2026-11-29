@@ -1,5 +1,6 @@
 // Word suggestions for a plain <textarea> or <input type="text">, with no framework: `attach(el, options)`.
 import type { SuggestCounts, SuggestPlan, SuggestRequest, SuggestResponse } from '../index.js';
+import { Announcer, spokenOf } from './announce.js';
 import { BoxAdapter, bindBox, isOn, keepBoxClass } from './box.js';
 import { newClientId, type TextBox } from './dom.js';
 import type { Gate, Place, View } from './logic.js';
@@ -42,6 +43,11 @@ export interface AttachOptions {
   attributes?: Attributes;
   /** The key drawn beside a word on a chip (default: a <kbd> with the label). */
   kbd?: OverlayOptions['kbd'];
+  /**
+   * Tell a screen reader about a suggestion that has stood for 1.2 s, in a polite live region that cannot be seen (default true; the words are
+   * `labels.suggestion` and `labels.correction`). A web page cannot tell whether a screen reader runs, so this is for everyone.
+   */
+  announce?: boolean;
   /** Told what suggestions did, as counts only (see `UsageBatch`). */
   onCount?: (c: Partial<SuggestCounts>) => void;
   /** Told whether a guess, shown or not, was right: how sure it was and which plan made it, never the word. */
@@ -93,6 +99,7 @@ export function attach(el: TextBox, options: AttachOptions = {}): Attached {
   const state = { place: options.place ?? 'other', context: options.context } as const;
   const ad = new BoxAdapter(() => el, () => state);
   let shown: Shown | null = null;
+  const announcer = options.announce === false ? null : new Announcer(el.ownerDocument, { labels: options.labels });
   const overlay = new Overlay(el, {
     classes: options.classes,
     labels: options.labels,
@@ -108,6 +115,7 @@ export function attach(el: TextBox, options: AttachOptions = {}): Attached {
     (v: View) => {
       shown = v.grey || v.marks.length || v.fix ? { v, before: el.value.slice(0, el.selectionStart ?? 0) } : null;
       redraw();
+      announcer?.show(shown && spokenOf(shown.v, shown.before));
     },
     { send, gate, client: options.client ?? newClientId(), count: options.onCount, judge: options.onJudge, keep: options.onKeep, rest: options.rest },
   );
@@ -123,6 +131,7 @@ export function attach(el: TextBox, options: AttachOptions = {}): Attached {
   // In the capture phase, so that the box's own Tab handling (a form's, an editor's) never gets the key a suggestion takes.
   (el as HTMLElement).addEventListener('keydown', key, true);
   const unsub = options.subscribe?.(refresh);
+  const unlisten = announcer?.listen(el);
   ctl.sync();
   let gone = false;
   return {
@@ -131,12 +140,14 @@ export function attach(el: TextBox, options: AttachOptions = {}): Attached {
       if (gone) return;
       gone = true;
       unsub?.();
+      unlisten?.();
       el.removeEventListener('input', typed);
       el.removeEventListener('focus', cls.refresh);
       (el as HTMLElement).removeEventListener('keydown', key, true);
       unbind();
       ctl.reset();
       overlay.destroy();
+      announcer?.destroy();
       cls.stop();
     },
   };

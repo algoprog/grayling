@@ -47,6 +47,7 @@ Options (all optional, but you need `url` or `send`):
 | `midText`, `fixTypos`, `enabled` | Simple switches (all on by default): words inside a text, words typed wrong, on or off (a boolean or a function). |
 | `gate()` | Instead of the simple switches: a function that returns a `Gate` (enabled, state, where, midText, fixTypos). `subscribe(cb)` tells the box the switches changed; `refresh()` on the result does the same by hand. |
 | `warm()` | Called when the box gets the focus (start your engine here). |
+| `announce` | Tell a screen reader about a suggestion that has stood for 1.2 s, in a polite live region (default `true`; `false` turns it off). See "Labels and theming". |
 | `labels`, `classes`, `attributes`, `kbd` | Words, class names, extra attributes, and the key element. See "Labels and theming". |
 | `onCount`, `onJudge`, `onKeep` | Counts of what suggestions did, guesses judged by how sure they were, and words kept as typed. Never any text except the kept word. |
 
@@ -81,7 +82,9 @@ function Note() {
 `subscribe(cb)` (your switches changed; return what unsubscribes), `warm()`, `count`, `judge` and `keep`, and gives back
 `makeSuggester(adapter, onView)` for a box that is not a plain textarea (an editor: write the adapter, draw the view) and the chips with
 your look already on them (`FixChip`, `MidChip`, for the editor's own view). `icons: { close }` draws the × that keeps a word with
-your icon set instead of the package's. The pieces `GreyMirror`, `FixChip`, `MidChip` and `Layer` are exported on their own, as are
+your icon set instead of the package's. `announce: false` turns the screen reader live region off (below); a box you draw yourself with
+`makeSuggester` can use `Announcer` (`new Announcer(document, { labels })`, `announcer.show(spokenOf(view, before))` whenever the view
+changes, `announcer.listen(box)` for an input method composing, `announcer.destroy()` when the box goes). The pieces `GreyMirror`, `FixChip`, `MidChip` and `Layer` are exported on their own, as are
 `keepBoxClass` and `isOn` in `grayling/web` (the class `grayling-box` for an editor that is not a textarea).
 
 ## A server of your own
@@ -230,6 +233,16 @@ show once, not twice.
 ```js
 attach(box, { url, labels: { replace: (w) => `Ersetzen durch ${w}`, keep: () => 'So lassen', complete: (w) => `Mit ${w} beenden`, tab: () => 'Tab' } });
 ```
+
+Two of the labels are what a screen reader hears, not what is drawn: `suggestion(word, key)` ("Suggestion: questions. Tab takes it.") and
+`correction(word, typed, key)` ("Correction: definitely for definately. Tab takes it."); `key` is what `tab()` says.
+
+**Screen readers.** A web page cannot tell whether a screen reader runs, so a suggestion that has stood for 1.2 s is put in a polite live
+region for everyone: one element for the page, visually hidden the way assistive text is (a clipped 1 px box, not `display: none`, which a
+screen reader would skip), emptied when the suggestion goes, never twice for the same suggestion and not while an input method composes. It
+goes away with the last `detach` (or the last box that unmounts). The grey text and the chips are hidden from screen readers, since the
+box's own text is what is being read. `announce: false` turns it all off: `attach(box, { url, announce: false })`, or
+`createSuggest({ ..., announce: false })`.
 
 **Classes.** `classes` gives your own class names for every element (`mirror`, `grey`, `greyNext`, `marks`, `mark`, `layer`,
 `chip`, `chipBox`, `chipBar`, `chipPart`, `chipStrong`, `chipTyped`, `chipRest`, `chipDim`, `kbd`, `chipClose`), for example
