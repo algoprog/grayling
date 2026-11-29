@@ -137,7 +137,7 @@ function Wait-Host([double]$Sec = 90) {
 function Write-Settings([string]$json) { [System.IO.File]::WriteAllText($settingsFile, $json, (New-Object System.Text.UTF8Encoding($false))) }
 
 function Start-App([string]$extra = '--hidden') {
-    $script:AppProc = Start-Process -FilePath $app -ArgumentList $extra -PassThru
+    if ($extra -eq '') { $script:AppProc = Start-Process -FilePath $app -PassThru } else { $script:AppProc = Start-Process -FilePath $app -ArgumentList $extra -PassThru }
     Start-Sleep -Milliseconds 500
 }
 
@@ -222,6 +222,7 @@ try {
         Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name 'TextPredictionEnabled' -Value 0 -Type DWord
     } catch { }
 
+    try {
     # ================= the installer =================
     Say 'installer'
     Check 'the setup program exists' (Test-Path $Setup) $Setup
@@ -239,6 +240,8 @@ try {
     Say $ver
     Check 'the pages are the real ones' ($ver -match 'pages: real') $ver
 
+    } catch { Fail 'section: the installer' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= the welcome window (not welcomed yet) =================
     Say 'welcome'
     Remove-Item $settingsFile -ErrorAction SilentlyContinue
@@ -254,6 +257,8 @@ try {
     Tray-Menu-Shot 'tray-menu-welcome'
     Check 'the app quits' (Quit-App) 'something is still running'
 
+    } catch { Fail 'section: the welcome window (not welcomed yet)' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= the app, welcomed =================
     Say 'the app, welcomed'
     Write-Settings '{"welcomed":true}'
@@ -274,6 +279,8 @@ try {
     Number ("CPU idle for 60 s: " + [math]::Round($idle, 2) + " % of one core (the app's processes together)")
     Check 'the app uses little CPU at rest (< 5 % of a core)' ($idle -lt 5) "$idle %"
 
+    } catch { Fail 'section: the app, welcomed' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= Notepad =================
     Say 'Notepad'
     $nw = Open-Notepad
@@ -354,6 +361,8 @@ try {
         Clear-Box
     }
 
+    } catch { Fail 'section: Notepad' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= a console window =================
     Say 'console'
     $cmd = Start-Process cmd.exe -ArgumentList '/k', 'title grayling-console' -PassThru
@@ -367,6 +376,8 @@ try {
         try { Stop-Process -Id $cmd.Id -Force } catch { }
     }
 
+    } catch { Fail 'section: a console window' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= Edge and Chrome =================
     $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
     $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -402,6 +413,8 @@ try {
         Start-Sleep -Milliseconds 800
     }
 
+    } catch { Fail 'section: Edge and Chrome' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= the settings window =================
     Say 'settings'
     & $app --settings general 2>&1 | Out-Null
@@ -417,6 +430,8 @@ try {
     $ws = @(App-Windows)
     if ($ws.Count -gt 0) { Shot-Window $ws[0] 'settings-window-programs' }
 
+    } catch { Fail 'section: the settings window' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= quit: nothing left, no hotkey held =================
     Say 'quit'
     $nw = Open-Notepad
@@ -434,6 +449,8 @@ try {
     }
     Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
+    } catch { Fail 'section: quit: nothing left, no hotkey held' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= uninstall =================
     Say 'uninstall'
     $before = @(Get-ChildItem $installDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) })
@@ -454,6 +471,8 @@ try {
     # the data stays unless the person wants it gone: this test removes it itself
     Remove-Item -Recurse -Force $installDir -ErrorAction SilentlyContinue
 
+    } catch { Fail 'section: uninstall' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= the Store package =================
     if ($Msix -ne '') {
         Say 'msix'
@@ -545,6 +564,8 @@ try {
         Get-ChildItem 'Cert:\CurrentUser\My' | Where-Object { $_.Subject -eq 'CN=Grayling contributors' } | Remove-Item -ErrorAction SilentlyContinue
     }
 
+    } catch { Fail 'section: the Store package' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
     # ================= Defender, after everything =================
     Say 'defender'
     try {
@@ -553,6 +574,7 @@ try {
         foreach ($t in $threats) { Say ("detection: " + ($t | Format-List | Out-String)) }
         Check 'Get-MpThreatDetection: nothing detected during the whole run' ($threats.Count -eq 0) "$($threats.Count) detections"
     } catch { Skip 'Get-MpThreatDetection' $_.Exception.Message }
+    } catch { Fail 'section: Defender, after everything' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
 }
 catch {
     Fail 'the script itself' ($_.ToString() + ' at ' + $_.ScriptStackTrace)
