@@ -13,7 +13,7 @@
 //! too ([`Overlay::announce`]): a UI Automation notification of the grey window.
 
 use crate::diag::{Diag, Problem};
-use crate::layout::{self, NEXT_DIM, grey_span, grey_top, scale_of, underline};
+use crate::layout::{self, LineFont, NEXT_DIM, baseline_y, dots_row, grey_span, scale_of};
 use crate::win::a11y::{self, Look, Theme};
 use crate::win::com::{hr, wide};
 use grayling_app::system::{Font, Rect};
@@ -28,10 +28,9 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_DOT, D2D1_DRAW_TEXT_OPTIONS_NONE,
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_LINE_JOIN_MITER, D2D1_RENDER_TARGET_PROPERTIES,
-    D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory,
+    D2D1_ANTIALIAS_MODE_ALIASED, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+    D2D1_FEATURE_LEVEL_DEFAULT, D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE,
+    D2D1_ROUNDED_RECT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
@@ -71,6 +70,8 @@ pub struct GreyDraw {
     /// Times the program's font size.
     pub size: f64,
     pub rtl: bool,
+    /// The program's own line, when it is a classic control that says (GDI's ascent and whole-pixel size).
+    pub line: Option<LineFont>,
 }
 
 /// Where a chip goes.
@@ -106,7 +107,16 @@ pub struct Frame {
     pub chip: Option<ChipDraw>,
     /// The words typed wrong, one rectangle for each line.
     pub marks: Vec<Rect>,
+    /// The font the marks' lines stand under (to find the baseline of each).
+    pub marks_font: MarksFont,
     pub opacity: f64,
+}
+
+/// What the lines under the words typed wrong need to find the baseline of the words: the program's font and, for a classic control, its line.
+#[derive(Clone, PartialEq, Default)]
+pub struct MarksFont {
+    pub font: Option<Font>,
+    pub line: Option<LineFont>,
 }
 
 /// Counts only: a frame holds words that were typed.
@@ -525,7 +535,12 @@ impl Renderer {
     }
 
     fn draw_grey(&mut self, g: &GreyDraw, opacity: f64, dark: bool, theme: Option<&Theme>) -> Option<Rect> {
-        let px = layout::font_px(g.font.as_ref(), g.caret.h, g.size);
+        let mult = if g.size > 0.0 { g.size } else { 1.0 };
+        // A classic control's font is at whole pixels, as GDI made it; else the program's size (or the caret's height says).
+        let px = match &g.line {
+            Some(l) => (l.em * mult).clamp(layout::FONT_MIN_PX, layout::FONT_MAX_PX),
+            None => layout::font_px(g.font.as_ref(), g.caret.h, g.size),
+        };
         let family = g.font.as_ref().and_then(|f| f.family.clone()).unwrap_or_else(|| "Segoe UI".into());
         let all = format!("{}{}", g.word, g.next);
         if all.is_empty() {
@@ -533,15 +548,18 @@ impl Renderer {
         }
         let t = self.text(&all, &family, px, None, g.rtl)?;
         let (left, vis_w) = grey_span(g.caret.x, t.w, g.rtl, g.bounds.as_ref())?;
-        let top = grey_top(&g.caret, t.baseline, t.h, px);
-        let (w, h) = (vis_w.ceil() as i32 + 1, t.h.ceil() as i32 + 1);
+        // The baseline on a whole pixel row (GDI's text stands on one; so do the browsers'), and the layout drawn so that its own baseline is there.
+        let base = baseline_y(&g.caret, t.baseline, t.h, g.line.as_ref()).round();
+        let top = (base - t.baseline).floor();
+        let dy = base - t.baseline - top;
+        let (w, h) = (vis_w.ceil() as i32 + 1, (t.h + dy).ceil() as i32 + 1);
         // A contrast theme: the system's text colour, never fainter than 0.85 (the next word too).
         let rgb = theme.map_or_else(|| layout::text_rgb(g.font.as_ref(), dark), |t| t.text);
         let a = layout::grey_strength(opacity.clamp(0.1, 1.0), theme.is_some());
         let next_a = layout::grey_strength(a * NEXT_DIM, theme.is_some());
         let (word_u, next_u) = (g.word.encode_utf16().count() as u32, g.next.encode_utf16().count() as u32);
         let origin_x = if g.rtl { vis_w - t.w } else { 0.0 };
-        let (rx, ry) = (left.round() as i32, top.round() as i32);
+        let (rx, ry) = (left.round() as i32, top as i32);
         let ok = self.paint(0, rx, ry, w, h, |rt| {
             // SAFETY: COM calls on the render target inside BeginDraw/EndDraw, with brushes and a layout we hold.
             unsafe {
@@ -553,7 +571,12 @@ impl Renderer {
                     let _ = t.layout.SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: word_u, length: next_u });
                 }
                 rt.PushAxisAlignedClip(&rect_f(0.0, 0.0, f64::from(w), f64::from(h)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                rt.DrawTextLayout(windows_numerics::Vector2 { X: origin_x as f32, Y: 0.0 }, &t.layout, &main, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                rt.DrawTextLayout(
+                    windows_numerics::Vector2 { X: origin_x as f32, Y: dy as f32 },
+                    &t.layout,
+                    &main,
+                    D2D1_DRAW_TEXT_OPTIONS_NONE,
+                );
                 rt.PopAxisAlignedClip();
             }
         });
@@ -588,6 +611,13 @@ impl Renderer {
         };
         let (w, h) = ((body_w + 2.0 * margin).ceil() as i32 + 1, (height + 2.0 * margin).ceil() as i32 + 1);
         let hc = |k: f64| layout::grey_strength(k, theme.is_some());
+        // The word of a fix: the letters that did not change in the muted colour, the ones that did semibold in the full colour (the web chip's
+        // `--grayling-chip-fg` and `--grayling-chip-fg-strong`); a contrast theme has one colour and the weight alone says it.
+        let muted_strong: Option<(D2D1_COLOR_F, D2D1_COLOR_F)> = match (theme, dark) {
+            (Some(_), _) => None,
+            (None, true) => Some((color([196, 200, 207], 1.0), color([243, 244, 246], 1.0))),
+            (None, false) => Some((color([75, 82, 96], 1.0), color([20, 22, 26], 1.0))),
+        };
         let (bg, border, fg, cap_bg, cap_border, shadow) = if let Some(t) = theme {
             (color(t.window, 1.0), color(t.text, 1.0), color(t.text, 1.0), color(t.window, 1.0), color(t.text, 1.0), color(t.text, 0.0))
         } else if dark {
@@ -684,10 +714,23 @@ impl Renderer {
                     let _ =
                         word.layout.SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: rest_from as u32, length: rest_len as u32 });
                 }
+                // A fix: what did not change muted (before and after the changed letters), what did in the full colour and semibold.
+                let (a_u, b_u) = (a as u32, b as u32);
+                let strong_brush = muted_strong.and_then(|(_, st)| rt.CreateSolidColorBrush(&st, None).ok());
+                if b_u > a_u
+                    && let Some((mu, _)) = muted_strong
+                    && let Ok(mb) = rt.CreateSolidColorBrush(&mu, None)
+                    && let Ok(u) = mb.cast::<IUnknown>()
+                {
+                    let _ = word.layout.SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: 0, length: a_u });
+                    let _ = word
+                        .layout
+                        .SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: b_u, length: (rest_from as u32).saturating_sub(b_u) });
+                }
                 rt.DrawTextLayout(
                     windows_numerics::Vector2 { X: (cx + left) as f32, Y: (cy + (height - word.h) / 2.0) as f32 },
                     &word.layout,
-                    &fgb,
+                    strong_brush.as_ref().filter(|_| b_u > a_u).unwrap_or(&fgb),
                     D2D1_DRAW_TEXT_OPTIONS_NONE,
                 );
                 if let (Some(k), Some(kw)) = (&cap, cap_w) {
@@ -720,45 +763,47 @@ impl Renderer {
         ok.then(|| Rect::new((ox - margin).round(), (oy - margin).round(), f64::from(w), f64::from(h)))
     }
 
-    /// The marks under words typed wrong: an amber dotted line, 2 DIP.
-    fn draw_marks(&mut self, marks: &[Rect], theme: Option<&Theme>) -> Option<Rect> {
+    /// The marks under words typed wrong: an amber dotted line of square dots on whole pixels, just below the baseline of each word.
+    fn draw_marks(&mut self, marks: &[Rect], mf: &MarksFont, theme: Option<&Theme>) -> Option<Rect> {
         let (_, dpi) = monitor_at(marks[0].x, marks[0].y);
         let s = scale_of(dpi);
-        let lines: Vec<Rect> = marks.iter().map(|r| underline(r, s)).collect();
-        let u = lines.iter().skip(1).fold(lines[0], |a, b| crate::geom::union(&a, b));
-        let pad = 3.0 * s;
-        let (x, y) = ((u.x - pad).floor(), (u.y - pad).floor());
-        let (w, h) = ((u.w + 2.0 * pad).ceil() as i32 + 1, (u.h + 2.0 * pad).ceil() as i32 + 1);
+        let family = mf.font.as_ref().and_then(|f| f.family.clone()).unwrap_or_else(|| "Segoe UI".into());
+        let mut rows: Vec<Rect> = Vec::new();
+        for r in marks {
+            // The baseline of the line the word stands on: a classic control's own, else our font's laid in the word's rectangle.
+            let base = match &mf.line {
+                Some(l) => baseline_y(r, l.ascent, l.height, Some(l)),
+                None => {
+                    let px = layout::font_px(mf.font.as_ref(), r.h, 1.0);
+                    let (b, h) = self.text("x", &family, px, None, false).map_or((r.h * 0.8, r.h), |t| (t.baseline, t.h));
+                    baseline_y(r, b, h, None)
+                }
+            };
+            rows.push(dots_row(r, base, s));
+        }
+        let u = rows.iter().skip(1).fold(rows[0], |a, b| crate::geom::union(&a, b));
+        let (x, y) = (u.x.floor() - 1.0, u.y.floor() - 1.0);
+        let (w, h) = ((u.w + 2.0).ceil() as i32 + 1, (u.h + 2.0).ceil() as i32 + 1);
         if w > 4000 || h > 4000 {
             return None;
         }
         let amber = theme.map_or_else(|| color([240, 180, 41], 1.0), |t| color(t.accent, 1.0));
-        let d2d = self.d2d.clone();
         let ok = self.paint(2, x as i32, y as i32, w, h, |rt| {
             // SAFETY: COM calls on the render target inside BeginDraw/EndDraw.
             unsafe {
                 let Ok(brush) = rt.CreateSolidColorBrush(&amber, None) else { return };
-                let props = D2D1_STROKE_STYLE_PROPERTIES {
-                    startCap: D2D1_CAP_STYLE_ROUND,
-                    endCap: D2D1_CAP_STYLE_ROUND,
-                    dashCap: D2D1_CAP_STYLE_ROUND,
-                    lineJoin: D2D1_LINE_JOIN_MITER,
-                    miterLimit: 10.0,
-                    dashStyle: D2D1_DASH_STYLE_DOT,
-                    dashOffset: 0.0,
-                };
-                let style = d2d.CreateStrokeStyle(&props, None).ok();
-                for r in &lines {
-                    let yy = (r.y - y + r.h / 2.0) as f32;
-                    let (x0, x1) = ((r.x - x) as f32, (r.x - x + r.w) as f32);
-                    rt.DrawLine(
-                        windows_numerics::Vector2 { X: x0, Y: yy },
-                        windows_numerics::Vector2 { X: x1, Y: yy },
-                        &brush,
-                        (2.0 * s) as f32,
-                        style.as_ref(),
-                    );
+                // Whole pixels, no anti-aliasing: every dot is the same square, a dot's size apart.
+                rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+                for r in &rows {
+                    let d = r.h;
+                    let (y0, x1) = (r.y - y, r.x - x + r.w);
+                    let mut x0 = r.x - x;
+                    while x0 < x1 {
+                        rt.FillRectangle(&rect_f(x0, y0, (x0 + d).min(x1), y0 + d), &brush);
+                        x0 += 2.0 * d;
+                    }
                 }
+                rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             }
         });
         ok.then(|| Rect::new(x, y, f64::from(w), f64::from(h)))
@@ -781,7 +826,7 @@ impl Renderer {
             self.chip.hide();
         }
         if !f.marks.is_empty() {
-            placed.marks = self.draw_marks(&f.marks, theme.as_ref());
+            placed.marks = self.draw_marks(&f.marks, &f.marks_font, theme.as_ref());
         }
         if placed.marks.is_none() {
             self.marks.hide();

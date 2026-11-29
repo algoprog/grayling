@@ -167,6 +167,7 @@ function Test-Completion($c, [bool]$Shorten = $false) {
     Check "${name}: Tab is armed" ($armed -ne $null) 'Tab was never armed'
     Start-Sleep -Milliseconds 400
     Shot-Placed "$name-grey"
+    if ($p -ne $null) { [void](Check-Baseline $name $p.grey) }
     if ($Shorten) {
         $m1 = Mark
         Send-Text 't'

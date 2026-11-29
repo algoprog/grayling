@@ -50,14 +50,28 @@ pub fn grey_span(caret_x: f64, text_w: f64, rtl: bool, bounds: Option<&Rect>) ->
 /// Most fonts' descent is about this many ems (Segoe UI 0.25, Calibri 0.25, Consolas 0.26, Arial 0.21, Times 0.22).
 pub const DESCENT_EM: f64 = 0.24;
 
-/// The top of the grey text so that its baseline is the program's. `baseline` is the layout's distance from its top, `line_h` its height.
+/// A classic (GDI) control's own line, as GDI measures its font: the em in whole pixels (a control's font is made at a whole number of
+/// pixels), and the ascent and the height of a line of it (`tmAscent`, `tmHeight`). The control's text stands on `top of the line + ascent`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineFont {
+    pub em: f64,
+    pub ascent: f64,
+    pub height: f64,
+}
+
+/// The line where the baseline is, in the screen's y: where the program's text stands, so that ours stands on the same line.
 ///
-/// The caret's rectangle is the program's line. Where it is about as tall as our line (Edit, WPF, a web page), its bottom is a descent
-/// below the program's baseline, and the descent is about the same in every font (the lines' own heights differ, so the middles of the
-/// lines would not do). Where it is much taller (a RichEdit adds the space between paragraphs below the line: WordPad's rectangle is
-/// 34 px for a 14.7 px font), the program's baseline is an ascent below its top, and ours is put there.
-pub fn grey_top(caret: &Rect, baseline: f64, line_h: f64, px: f64) -> f64 {
-    if caret.h > line_h * 1.12 { caret.y } else { caret.y + caret.h - DESCENT_EM * px - baseline }
+/// `caret` is the program's line (the caret's rectangle, or a word's), `ascent` and `line_h` are our font's (the layout's baseline and
+/// height at the size drawn). A classic control gives its own ascent ([`LineFont`]): the text stands on the line's top plus that (an Edit
+/// draws its text from the top of the line, and a RichEdit adds the space between paragraphs below it). Elsewhere the rectangle holds
+/// ascent + descent and what is left over is spread as browsers do, half above and half below; a rectangle much taller than the line
+/// (a RichEdit without its font) has the text at its top.
+pub fn baseline_y(caret: &Rect, ascent: f64, line_h: f64, native: Option<&LineFont>) -> f64 {
+    match native {
+        Some(n) => caret.y + n.ascent,
+        None if caret.h > line_h * 1.12 => caret.y + ascent,
+        None => caret.y + (caret.h - line_h) / 2.0 + ascent,
+    }
 }
 
 /// The parts of a chip's word: the letters shared with the typed word and the ones that differ (shown strong).
@@ -66,10 +80,15 @@ pub fn diff_parts(typed: &str, word: &str) -> (String, String, String) {
     (d.pre, d.mid, d.post)
 }
 
-/// The line under a word: its rectangles' bottoms, 1.5 px thick at the scale, from left to right.
-pub fn underline(r: &Rect, scale: f64) -> Rect {
-    let t = (1.5 * scale).round().max(1.0);
-    Rect::new(r.x, r.y + r.h - t - 1.0, r.w.max(2.0), t)
+/// The dotted line under a word typed wrong: square dots on whole pixels (so that every dot is the same), in a row `thickness` high, just
+/// below the baseline (its middle about 2 DIP under it, within the line's descent). `r` is the word's rectangle, `baseline` the line the
+/// letters stand on (a whole pixel). Returns the row's rectangle: its `x` and `w` are whole pixels, `h` the dot's size.
+pub fn dots_row(r: &Rect, baseline: f64, scale: f64) -> Rect {
+    let d = (1.5 * scale).round().max(1.0);
+    let top = baseline.round() + (2.0 * scale - d / 2.0).round().max(1.0);
+    let x0 = r.x.round();
+    let x1 = (r.x + r.w.max(2.0)).round().max(x0 + d);
+    Rect::new(x0, top, x1 - x0, d)
 }
 
 /// The scale of the overlay's parts at a DPI.
@@ -120,19 +139,34 @@ mod tests {
     }
 
     #[test]
-    fn centred_on_the_caret() {
-        // A 22 px Segoe UI: baseline 23.7 from the top of a 29.3 px line: the line sits where the program's does.
-        let top = grey_top(&Rect::new(0.0, 100.0, 1.0, 29.3), 23.7, 29.3, 22.0);
-        assert!((top - 100.32).abs() < 0.01);
-        // A rectangle much taller than the line (the space below a RichEdit's paragraph): top to top.
-        assert_eq!(grey_top(&Rect::new(0.0, 242.0, 1.0, 34.0), 15.8, 19.5, 14.67), 242.0);
-        // A little shorter than ours (Notepad): by the bottoms.
-        assert!(grey_top(&Rect::new(0.0, 100.0, 1.0, 15.0), 15.8, 19.5, 14.67) < 100.0);
+    fn baseline_from_the_caret_and_the_font() {
+        // A 22 px Segoe UI: baseline 23.7 from the top of a 29.3 px line, in a 29.3 px rectangle: the line sits where the program's does.
+        let b = baseline_y(&Rect::new(0.0, 100.0, 1.0, 29.3), 23.7, 29.3, None);
+        assert!((b - 123.7).abs() < 0.01);
+        // A rectangle a little taller than the line: the rest is spread half above, half below.
+        assert!((baseline_y(&Rect::new(0.0, 100.0, 1.0, 31.3), 23.7, 29.3, None) - 124.7).abs() < 0.01);
+        // A rectangle much taller than the line (the space below a RichEdit's paragraph): the baseline an ascent from its top.
+        assert_eq!(baseline_y(&Rect::new(0.0, 242.0, 1.0, 34.0), 15.8, 19.5, None), 257.8);
+        // A classic control says its own ascent (Consolas at 15 px: tmAscent 12 of a 17 px line), whatever the caret's height is.
+        let n = LineFont { em: 15.0, ascent: 12.0, height: 17.0 };
+        assert_eq!(baseline_y(&Rect::new(0.0, 100.0, 1.0, 17.0), 15.8, 19.5, Some(&n)), 112.0);
+        assert_eq!(baseline_y(&Rect::new(0.0, 242.0, 1.0, 34.0), 15.8, 19.5, Some(&n)), 254.0);
+    }
+
+    #[test]
+    fn dots_below_the_baseline_on_whole_pixels() {
+        // 100 %: 2 px dots, the first row one pixel under the baseline row; 150 %: 2 px dots (1.5 x 1.5 = 2.25), three pixels under.
+        let r = dots_row(&Rect::new(10.4, 90.0, 40.2, 20.0), 105.0, 1.0);
+        assert_eq!((r.x, r.y, r.w, r.h), (10.0, 106.0, 41.0, 2.0));
+        let r = dots_row(&Rect::new(10.0, 90.0, 40.0, 20.0), 105.4, 1.5);
+        assert_eq!((r.y, r.h), (105.0 + 2.0, 2.0));
+        // Never above the baseline, never thinner than a pixel.
+        let r = dots_row(&Rect::new(0.0, 0.0, 10.0, 10.0), 8.0, 0.5);
+        assert!(r.y > 8.0 && r.h >= 1.0);
     }
 
     #[test]
     fn the_strong_letters_of_a_fix() {
         assert_eq!(diff_parts("definately", "definitely"), ("defin".into(), "i".into(), "tely".into()));
-        let _ = underline(&Rect::new(10.0, 10.0, 50.0, 20.0), 1.0);
     }
 }

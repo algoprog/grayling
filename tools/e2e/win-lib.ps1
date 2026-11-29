@@ -179,6 +179,60 @@ public static class Win {
 }
 '@
 
+# What the letters on the screen look like, measured: the baseline and the x-height of the typed text just before the caret and of the grey text after it.
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+
+public static class Ink {
+    // The ink of a stretch of a picture: the lowest row (the baseline of letters without descenders) and the row the letters' tops are at (the
+    // median of the columns' tops: the x-height of "ues" or "tions"), as "bottom,top,columns", or "none".
+    static string Stretch(Bitmap bmp, int ox, int oy, int x0, int x1, int y0, int y1) {
+        x0 = Math.Max(x0, ox); y0 = Math.Max(y0, oy); x1 = Math.Min(x1, ox + bmp.Width - 1); y1 = Math.Min(y1, oy + bmp.Height - 1);
+        if (x1 <= x0 || y1 <= y0) return "none";
+        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        int[,] px = new int[w, h];
+        Dictionary<int, int> seen = new Dictionary<int, int>();
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            Color c = bmp.GetPixel(x0 - ox + x, y0 - oy + y);
+            px[x, y] = (c.R << 16) | (c.G << 8) | c.B;
+            int q = ((c.R >> 3) << 10) | ((c.G >> 3) << 5) | (c.B >> 3);
+            int n; seen.TryGetValue(q, out n); seen[q] = n + 1;
+        }
+        int best = 0, bq = 0;
+        foreach (KeyValuePair<int, int> kv in seen) if (kv.Value > best) { best = kv.Value; bq = kv.Key; }
+        int br = ((bq >> 10) & 31) << 3, bg = ((bq >> 5) & 31) << 3, bb = (bq & 31) << 3;
+        int[,] d = new int[w, h];
+        int peak = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int v = px[x, y];
+            int dd = Math.Max(Math.Abs(((v >> 16) & 255) - br), Math.Max(Math.Abs(((v >> 8) & 255) - bg), Math.Abs((v & 255) - bb)));
+            d[x, y] = dd; if (dd > peak) peak = dd;
+        }
+        if (peak < 24) return "none";
+        double lim = peak * 0.45;
+        int bottom = -1; List<int> tops = new List<int>();
+        for (int x = 0; x < w; x++) {
+            int top = -1, bot = -1;
+            for (int y = 0; y < h; y++) if (d[x, y] >= lim) { if (top < 0) top = y; bot = y; }
+            if (top >= 0) { tops.Add(top + y0); if (y0 + bot > bottom) bottom = y0 + bot; }
+        }
+        if (tops.Count == 0) return "none";
+        tops.Sort();
+        return bottom + "," + tops[tops.Count / 2] + "," + tops.Count;
+    }
+
+    // The letters before the caret (the last three or so of "ques": "ues" has no descender) and the grey ones after it ("tions" has none): "black;grey".
+    public static string Measure(Bitmap bmp, int ox, int oy, int gx, int gy, int gw, int gh, double em) {
+        int y0 = gy - gh / 3, y1 = gy + gh + gh / 3;
+        string b = Stretch(bmp, ox, oy, gx - (int)Math.Round(1.4 * em), gx - (int)Math.Round(0.15 * em), y0, y1);
+        string g = Stretch(bmp, ox, oy, gx + 2, gx + gw - 1, y0, y1);
+        return b + ";" + g;
+    }
+}
+'@
+
 # The pictures need real pixels.
 [Win]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 
@@ -343,3 +397,32 @@ function Set-Theme([int]$light) {
     Start-Sleep -Milliseconds 2600   # the system reads the setting every 2 s
 }
 
+# Is the grey text on the baseline of the text before it, and as tall (x-height)? From the screen, round the rectangle the overlay placed the grey text in
+# ($grey: x, y, w, h in pixels). Says what it measured; passes when the baselines and the x-heights differ by at most one pixel. Returns the numbers.
+function Check-Baseline([string]$name, $grey) {
+    if ($grey -eq $null -or @($grey).Count -ne 4) { Fail "${name}: the grey text is on the text's baseline" 'the overlay did not say where the grey text is'; return $null }
+    $gx = [int][Math]::Round([double]$grey[0]); $gy = [int][Math]::Round([double]$grey[1]); $gw = [int][Math]::Round([double]$grey[2]); $gh = [int][Math]::Round([double]$grey[3])
+    $em = $gh / 1.25
+    $x0 = [int]($gx - 3 * $em); $y0 = [int]($gy - $gh); $w = [int](3 * $em + $gw + 8); $h = [int](3 * $gh)
+    try {
+        $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $x0 = [Math]::Max($x0, $v.Left); $y0 = [Math]::Max($y0, $v.Top)
+        $w = [Math]::Min($w, $v.Right - $x0); $h = [Math]::Min($h, $v.Bottom - $y0)
+        $bmp = New-Object System.Drawing.Bitmap($w, $h)
+        $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
+        $res = [Ink]::Measure($bmp, $x0, $y0, $gx, $gy, $gw, $gh, $em)
+        $script:Shots++
+        $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
+        $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
+        $big.Save((Join-Path $Out ("{0:00}-{1}-baseline.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
+        $big.Dispose(); $bmp.Dispose()
+    } catch { Fail "${name}: the grey text is on the text's baseline" ("could not measure: " + $_.Exception.Message); return $null }
+    $parts = $res.Split(';')
+    if ($parts[0] -eq 'none' -or $parts[1] -eq 'none') { Fail "${name}: the grey text is on the text's baseline" "no letters found to measure (black: $($parts[0]), grey: $($parts[1]))"; return $null }
+    $b = $parts[0].Split(',') | ForEach-Object { [int]$_ }; $gr = $parts[1].Split(',') | ForEach-Object { [int]$_ }
+    $dy = $gr[0] - $b[0]; $bx = $b[0] - $b[1] + 1; $gxh = $gr[0] - $gr[1] + 1; $dx = $gxh - $bx
+    Say ("${name}: baseline black {0} grey {1} (grey {2:+0;-0;0} px); x-height black {3} grey {4} (grey {5:+0;-0;0} px); grey text size {6}" -f $b[0], $gr[0], $dy, $bx, $gxh, $dx, $gh)
+    Check "${name}: the grey text's baseline is the typed text's (within 1 px)" ([Math]::Abs($dy) -le 1) ("grey is $dy px from the baseline of the typed letters")
+    Check "${name}: the grey text is as tall as the typed text (x-height within 1 px)" ([Math]::Abs($dx) -le 1) ("x-height black $bx, grey $gxh")
+    return @{ Dy = $dy; Dx = $dx }
+}

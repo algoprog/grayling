@@ -196,7 +196,7 @@ fn caret_gui_thread(gti: &GUITHREADINFO) -> Option<Rect> {
     ok.then(|| Rect::new(tl.x as f64, tl.y as f64, (br.x - tl.x) as f64, (br.y - tl.y) as f64))
 }
 
-fn gui_thread_info() -> Option<GUITHREADINFO> {
+pub(crate) fn gui_thread_info() -> Option<GUITHREADINFO> {
     let mut gti = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
     // SAFETY: `gti` has its size set and outlives the call; thread id 0 is the foreground thread.
     unsafe { GetGUIThreadInfo(0, &mut gti).ok()? };

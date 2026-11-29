@@ -29,6 +29,12 @@ pub fn edit_kind(class: &str) -> Option<bool> {
     }
 }
 
+/// Whether the class draws its text with GDI (`Edit`, WinForms' text boxes, RichEdit up to 5.0), not with DirectWrite (`RichEditD2DPT`, the new
+/// Notepad's).
+pub fn draws_with_gdi(class: &str) -> bool {
+    edit_kind(class).is_some() && !class.to_ascii_lowercase().contains("d2d")
+}
+
 pub fn class_of(hwnd: HWND) -> String {
     let mut buf = [0u16; 128];
     // SAFETY: the buffer is 128 units and the call writes at most that many.
@@ -132,6 +138,8 @@ mod tests {
         assert_eq!(edit_kind("RichEditD2DPT"), Some(true));
         assert_eq!(edit_kind("Chrome_RenderWidgetHostHWND"), None);
         assert_eq!(edit_kind("TextBox"), None);
+        assert!(draws_with_gdi("Edit") && draws_with_gdi("RICHEDIT50W") && draws_with_gdi("WindowsForms10.EDIT.app.0.1"));
+        assert!(!draws_with_gdi("RichEditD2DPT") && !draws_with_gdi("Chrome_RenderWidgetHostHWND"));
         assert_eq!(edit_kind("WindowsForms10.EDIT.app.0.34f5582_r7_ad1"), Some(false));
         assert_eq!(edit_kind("WindowsForms10.RichEdit20W.app.0.1"), Some(true));
     }
