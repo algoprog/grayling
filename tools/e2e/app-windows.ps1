@@ -401,6 +401,8 @@ try {
         if ($ok) {
             Start-Sleep -Milliseconds 500
             Shot 'notepad-grey'
+            # What a person sees: the grey text on the baseline of the typed text, as big (measured from the screen)
+            [void](Check-Baseline 'notepad (the app)' (Overlay-Rect 'grayling-grey'))
             Send-Keys '{TAB}'
             $t = Wait-Text { param($x) $x.TrimEnd().EndsWith('any question') } 8
             Check 'notepad: Tab takes the word' ($t -ne $null -and $t.TrimEnd().EndsWith('any question')) ("text: '" + $t + "'")
@@ -415,6 +417,8 @@ try {
         if ($ok) {
             Start-Sleep -Milliseconds 400
             Shot 'notepad-chip'
+            Check-ChipLetters 'notepad (the app)' (Overlay-Rect 'grayling-chip')
+            Check-Dots 'notepad (the app)' (Overlay-Rect 'grayling-marks')
             Send-Keys '{TAB}'
             $t = Wait-Text { param($x) $x -match 'I definitely\s*$' } 8
             Check 'notepad: Tab puts the right word in' ($t -ne $null -and $t -match 'I definitely\s*$') ("text: '" + $t + "'")

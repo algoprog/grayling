@@ -600,6 +600,18 @@ function Wait-Page([scriptblock]$Pred, $win, [string]$id, [double]$Sec = 6) {
 function Overlay-Visible { return [Win]::CountVisible('GraylingOverlay') }
 function Overlay-Titles { return @([Win]::VisibleTitles('GraylingOverlay')) }
 
+# Where an overlay window is (x, y, width, height), by its title, or $null.
+function Overlay-Rect([string]$title) {
+    foreach ($w in [Win]::Windows()) {
+        $p = $w.Split('|', 4)
+        if ($p[2] -eq 'GraylingOverlay' -and $p[3] -eq $title) {
+            $r = New-Object Win+RECT
+            if ([Win]::GetWindowRect([IntPtr][int64]$p[0], [ref]$r)) { return @($r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top)) }
+        }
+    }
+    return $null
+}
+
 function Set-Theme([int]$light) {
     $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
