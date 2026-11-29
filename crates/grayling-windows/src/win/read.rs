@@ -376,6 +376,9 @@ impl Worker {
             }
         };
         crate::win::perf::R_CLS.add(t_cls.elapsed());
+        if self.cls_cache.as_ref().is_some_and(|c| c.id == id && c.classic) {
+            self.drop_handlers();
+        }
         let focus_hwnd = native.or_else(|| gti.as_ref().map(|g| g.hwndFocus).filter(|h| !h.is_invalid()));
         let kind = format!("exe={} ct={} class={} framework={}", app.name, cls.ct, cls.class, cls.framework);
         if cls.password {
