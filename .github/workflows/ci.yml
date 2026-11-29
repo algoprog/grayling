@@ -101,8 +101,16 @@ jobs:
         run: cargo test --no-fail-fast
 
   npm:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    name: npm (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -113,4 +121,7 @@ jobs:
           cache-dependency-path: packages/grayling/package-lock.json
       - run: cargo build -p grayling-host
       - working-directory: packages/grayling
-        run: npm ci && npm run typecheck && npm run build && GRAYLING_TEST_PROGRAM="$GITHUB_WORKSPACE/target/debug/grayling" npm test
+        run: |
+          exe=grayling
+          if [ "$RUNNER_OS" = Windows ]; then exe=grayling.exe; fi
+          npm ci && npm run typecheck && npm run build && GRAYLING_TEST_PROGRAM="$GITHUB_WORKSPACE/target/debug/$exe" npm test

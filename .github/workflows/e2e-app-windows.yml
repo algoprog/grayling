@@ -18,6 +18,9 @@ on:
       - "tools/e2e/win-lib.ps1"
       - "tools/e2e/e2e-page.html"
       - "packaging/msix/**"
+      - "packages/grayling/**"
+      - "crates/grayling-protocol/**"
+      - "tools/e2e/node-client.mjs"
       - ".github/workflows/e2e-app-windows.yml"
 
 permissions:
@@ -63,7 +66,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/desktop/ui/package-lock.json
+          cache-dependency-path: |
+            apps/desktop/ui/package-lock.json
+            packages/grayling/package-lock.json
       - name: The pages
         shell: powershell
         run: |
@@ -78,17 +83,39 @@ jobs:
         run: |
           node apps/desktop/scripts/stage-program.mjs --target $env:TARGET --profile release
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: The app and its installer (NSIS, per user, unsigned)
+      - name: "The app and its installer, twice (0.1.0, and 0.1.1 with another host, for the update test)"
         shell: powershell
         working-directory: apps/desktop/src-tauri
         run: |
-          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" build --ci --target $env:TARGET --config '{}' -- --locked
+          New-Item -ItemType Directory -Force -Path ../../../dist/new, ../../../winapp | Out-Null
+          # (a file: PowerShell passes a JSON argument to npx without its quotes)
+          Set-Content v010.json '{"version":"0.1.0"}' -Encoding ASCII
+          Set-Content v011.json '{"version":"0.1.1"}' -Encoding ASCII
+          # 0.1.0: the setup program, and what the Store's package is made of (the app and the host).
+          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" build --ci --target $env:TARGET --config v010.json -- --locked
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          New-Item -ItemType Directory -Force -Path ../../../dist, ../../../winapp | Out-Null
-          Copy-Item "target/$env:TARGET/release/bundle/nsis/*-setup.exe" ../../../dist/Grayling-setup.exe
+          Copy-Item "target/$env:TARGET/release/bundle/nsis/*-setup.exe" ../../../dist/Grayling-0.1.0-setup.exe
           Copy-Item "target/$env:TARGET/release/grayling-desktop.exe" ../../../winapp/
           Copy-Item "binaries/grayling-$env:TARGET.exe" ../../../winapp/grayling.exe
-          Get-ChildItem ../../../dist, ../../../winapp | Format-Table Name, Length
+          # 0.1.1: the same, with a host that differs (4 KB of padding after the program: a valid program, other bytes), so that "the new files
+          # are there" can be told for the host as well as for the app.
+          $f = "binaries/grayling-$env:TARGET.exe"
+          $fs = [IO.File]::Open((Resolve-Path $f).Path, 'Append', 'Write'); $fs.Write((New-Object byte[] 4096), 0, 4096); $fs.Close()
+          Remove-Item "target/$env:TARGET/release/bundle/nsis" -Recurse -Force
+          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" build --ci --target $env:TARGET --config v011.json -- --locked
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item "target/$env:TARGET/release/bundle/nsis/*-setup.exe" ../../../dist/Grayling-0.1.1-setup.exe
+          Copy-Item "target/$env:TARGET/release/grayling-desktop.exe" ../../../dist/new/
+          Copy-Item $f ../../../dist/new/grayling.exe
+          Get-ChildItem ../../../dist, ../../../dist/new, ../../../winapp | Format-Table Name, Length
+      - name: "The Node client (for the check that it and the app find the same engine)"
+        shell: powershell
+        working-directory: packages/grayling
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: The Store package (placeholder identity; unsigned here, signed by the test with its own certificate)
         shell: powershell
         run: |
@@ -96,8 +123,9 @@ jobs:
           catch { Write-Host $_.InvocationInfo.PositionMessage; Write-Host $_.ScriptStackTrace; Write-Host $_.Exception.Message; exit 1 }
           Copy-Item msix-out/Grayling-0.0.1.msixbundle dist/Grayling-test.msixbundle
       - name: End to end, the app
+        timeout-minutes: 40
         shell: powershell
-        run: .\tools\e2e\app-windows.ps1 -Setup dist\Grayling-setup.exe -Msix dist\Grayling-test.msixbundle -Out app-out
+        run: .\tools\e2e\app-windows.ps1 -Setup dist\Grayling-0.1.0-setup.exe -SetupNew dist\Grayling-0.1.1-setup.exe -NewDir dist\new -Msix dist\Grayling-test.msixbundle -Out app-out
       - name: Keep the pictures and the numbers
         if: always()
         uses: actions/upload-artifact@v4
