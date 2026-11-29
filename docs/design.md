@@ -28,14 +28,19 @@ and marks words typed wrong. Everything runs on the person's own computer. It is
 crates/grayling            the engine: library (crates.io)
 crates/grayling-protocol   what is said between a client and the engine host: types, where the socket is, the client
 crates/grayling-host       the engine host and the command line: the `grayling` program
+crates/grayling-store      what the host keeps: settings, counts, thresholds, kept words
+crates/grayling-pins       which models and programs are downloaded: their addresses, sizes and checksums
 crates/grayling-fetch      downloads: `grayling fetch` (the child that touches the network) and the host's set-up of models, llama.cpp, uv and Python
 crates/grayling-learn      learning: the schedule, the texts from the clients, the run of python/grayling_train, the device, the swap
 crates/grayling-typing     one text box's suggestions: the rules of when to ask, what shows, what keys do (a port of packages/grayling/src/web)
-apps/desktop               the desktop app (Tauri): tray, settings, and each system's text boxes
+crates/grayling-app        the desktop app's loop: which boxes, what shows, the bag of sentences; the same on every system
+crates/grayling-macos      text boxes, overlay and hotkeys on macOS
+crates/grayling-windows    the same on Windows
+apps/desktop               the desktop app (Tauri): tray, welcome and settings, updates
 apps/ibus                  the Linux input method
 bindings/python            PyPI `grayling`
-bindings/wasm              the engine in a web page (small model only)
 packages/grayling          npm `grayling`: node (client), web (plain JavaScript), react
+packaging                  Homebrew, winget, the Microsoft Store
 python/grayling_train      learning (PyTorch), run by the engine host
 training                   how the model was trained
 ```
