@@ -222,6 +222,14 @@ mod real {
         fn stop(&mut self) {
             self.inner.stop();
         }
+
+        fn screen_reader(&self) -> bool {
+            self.inner.screen_reader()
+        }
+
+        fn announce(&mut self, text: &str) {
+            self.inner.announce(text);
+        }
     }
 
     fn arg(name: &str) -> Option<String> {
@@ -409,7 +417,7 @@ mod real {
         let bag = Bag::new(data.join("bag"), Box::new(MemoryKeyStore::new()), clock.clone()).shared();
         let settings = SettingsFile::open(data.join("desktop.json"));
         let system = Tap { inner: MacSystem::new(), e2e, t0, no_caret: arg("--no-caret-file").map(std::path::PathBuf::from) };
-        let handle = spawn(Config { system: Box::new(system), link: Box::new(link), clock, settings, bag });
+        let handle = spawn(Config { system: Box::new(system), link: Box::new(link), clock, settings, bag, speech: grayling_app::plain_speech() });
         let handle = match handle {
             Ok(h) => h,
             Err(e) => {

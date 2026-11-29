@@ -285,6 +285,7 @@ fn config(core: &Arc<Core>, system: Box<dyn grayling_app::System>) -> Result<Con
         clock: core.clock.clone(),
         settings: grayling_app::SettingsFile::open(grayling_app::settings_path(&core.data)),
         bag: core.bag.clone(),
+        speech: grayling_app::plain_speech(),
     })
 }
 

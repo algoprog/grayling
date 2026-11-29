@@ -272,4 +272,13 @@ pub trait System: Send {
     fn ask_permission(&mut self);
     /// The app ends: release everything (added; the loop has hidden and disarmed already).
     fn stop(&mut self) {}
+    /// Whether a screen reader runs (VoiceOver, Narrator, NVDA, JAWS, Orca…), as the system says. Cheap: the loop asks at its start, at
+    /// every [`Event::Focus`] and every 2 s while anything could show, from its own thread. A system that cannot tell says `false`.
+    fn screen_reader(&self) -> bool {
+        false
+    }
+    /// Has the screen reader say `text` after what it is saying now (politely: it is never cut off). Called from the loop's thread; a
+    /// system whose API wants another thread hands it over. Only called while a screen reader runs and the person turned
+    /// `with_screen_reader` on.
+    fn announce(&mut self, _text: &str) {}
 }

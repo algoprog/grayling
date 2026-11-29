@@ -237,6 +237,14 @@ mod harness {
         fn stop(&mut self) {
             self.inner.stop();
         }
+
+        fn screen_reader(&self) -> bool {
+            self.inner.screen_reader()
+        }
+
+        fn announce(&mut self, text: &str) {
+            self.inner.announce(text);
+        }
     }
 
     /// Prints where the overlay's windows are, when that changes.
@@ -501,6 +509,7 @@ mod harness {
             clock,
             settings: SettingsFile::open(grayling_app::settings_path(&data)),
             bag,
+            speech: grayling_app::plain_speech(),
         };
         let handle = match spawn(config) {
             Ok(h) => h,

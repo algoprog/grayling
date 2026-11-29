@@ -13,6 +13,9 @@
 //!   says (Tab, → and Esc, with the key `accept` names doing Tab's work) and none while the loop is not showing anything: when the focus
 //!   leaves, the computer sleeps, suggestions are paused or turned off, the box is left alone, or the host is gone, everything is hidden and
 //!   released in the same call.
+//! * **A screen reader running** (docs/accessibility.md): while [`System::screen_reader`] says so and the setting `with_screen_reader`
+//!   is off, the loop is as paused: hides and releases every key in the same call, reads nothing, tells the bag's follower nothing.
+//!   With the setting on, a suggestion that has stood unchanged for [`SPEAK_AFTER_MS`] is said once through [`System::announce`].
 //! * **A hung program** (a read that takes longer than the system's [`System::read_limit`]) hides everything, and the loop does not read
 //!   again for 250 ms, doubling up to 4 s, so that it costs nothing.
 //! * **Nothing typed is logged.** This module has no log.
@@ -28,6 +31,7 @@ use grayling_typing::logic::{self, add_counts, add_verdict, chips_of, split_coun
 use grayling_typing::types::{Counts, Judged, State, Where};
 use grayling_typing::{Effect, Effects, Field, Gate, Key as TKey, Place, Suggester};
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -48,6 +52,79 @@ pub const HUNG_MAX_MS: Millis = 4_000;
 pub const PROVIDE_EVERY_MS: u64 = 60_000;
 /// `warm` is sent at most this often.
 pub const WARM_EVERY_MS: Millis = 10_000;
+
+/// The screen reader is asked for at least this often while anything could show.
+pub const SCREEN_READER_EVERY_MS: Millis = 2_000;
+/// A suggestion that has stood unchanged this long is said aloud (once) when a screen reader runs and the person allows it.
+pub const SPEAK_AFTER_MS: Millis = 700;
+
+/// What is said aloud, for the shell's [`Speech`] to put in the person's language. `key` is the key that takes the word (the setting
+/// `accept`); a fix that is only tapped (no key takes it) has none.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Spoken {
+    /// The whole word, "questions" (not only the rest of it that is grey).
+    Word { word: String, key: Accept },
+    /// A word typed wrong, and the right one.
+    Fix { word: String, typed: String, key: Option<Accept> },
+}
+
+/// What a word typed in a box is, in a log: how much, never which words.
+impl std::fmt::Debug for Spoken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Spoken::Word { word, key } => write!(f, "Spoken::Word({} characters, {key:?})", word.chars().count()),
+            Spoken::Fix { word, typed, key } => {
+                write!(f, "Spoken::Fix({} for {} characters, {key:?})", word.chars().count(), typed.chars().count())
+            }
+        }
+    }
+}
+
+/// The words of an announcement, in the person's language (the shell gives it in [`Config`]).
+pub type Speech = Box<dyn Fn(Spoken) -> String + Send>;
+
+/// English: "questions, Tab" and "definitely, for definately, Tab" (docs/accessibility.md).
+pub fn plain_speech() -> Speech {
+    Box::new(|s| {
+        let label = |k: Accept| match k {
+            Accept::Tab => "Tab",
+            Accept::Right => "Right arrow",
+            Accept::CtrlSpace => "Control Space",
+        };
+        match s {
+            Spoken::Word { word, key } => format!("{word}, {}", label(key)),
+            Spoken::Fix { word, typed, key: Some(k) } => format!("{word}, for {typed}, {}", label(k)),
+            Spoken::Fix { word, typed, key: None } => format!("{word}, for {typed}"),
+        }
+    })
+}
+
+/// What the loop knows about a screen reader, as the shell shows it (the tray, Settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ScreenReader {
+    /// One runs.
+    pub running: bool,
+    /// One runs and the setting is off: the loop is quiet for that reason.
+    pub quiet: bool,
+}
+
+/// [`ScreenReader`] shared between the loop's thread and the shell.
+#[derive(Debug, Default)]
+pub struct ScreenReaderSign {
+    running: AtomicBool,
+    quiet: AtomicBool,
+}
+
+impl ScreenReaderSign {
+    pub fn get(&self) -> ScreenReader {
+        ScreenReader { running: self.running.load(Ordering::SeqCst), quiet: self.quiet.load(Ordering::SeqCst) }
+    }
+
+    fn set(&self, v: ScreenReader) {
+        self.running.store(v.running, Ordering::SeqCst);
+        self.quiet.store(v.quiet, Ordering::SeqCst);
+    }
+}
 
 /// What the app (the tray, the settings window) tells the loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +153,8 @@ pub struct Config {
     /// `<data>/desktop.json`.
     pub settings: SettingsFile,
     pub bag: SharedBag,
+    /// The words of what is said to a screen reader, in the person's language ([`plain_speech`] is English).
+    pub speech: Speech,
 }
 
 /// The key that does Tab's work, and how the keys pressed map to the rules' keys.
@@ -152,6 +231,7 @@ pub struct Looper {
     clock: Arc<dyn Clock>,
     settings: SettingsFile,
     bag: SharedBag,
+    speech: Speech,
     policy: Policy,
     sug: Suggester,
     follower: Follower,
@@ -163,6 +243,13 @@ pub struct Looper {
     asleep: bool,
     quit: bool,
     paused: bool,
+    /// A screen reader runs (as the system said last), when it was asked, and what the shell is told.
+    screen_reader: bool,
+    screen_reader_due: Millis,
+    sign: Arc<ScreenReaderSign>,
+    /// What stands now and since when, and what was said already (while it stands).
+    talk: Option<(Spoken, Millis)>,
+    spoken: Option<Spoken>,
 
     // The box.
     /// The last box read that suggestions show in (None: left alone, or none).
@@ -210,6 +297,7 @@ impl Looper {
             clock: c.clock,
             settings: c.settings,
             bag: c.bag,
+            speech: c.speech,
             policy,
             sug,
             follower: Follower::new(),
@@ -219,6 +307,11 @@ impl Looper {
             asleep: false,
             quit: false,
             paused: false,
+            screen_reader: false,
+            screen_reader_due: 0,
+            sign: Arc::new(ScreenReaderSign::default()),
+            talk: None,
+            spoken: None,
             box_now: None,
             focus_box: None,
             elsewhere: None,
@@ -253,6 +346,9 @@ impl Looper {
         let now = self.clock.mono();
         self.settings_due = now + SETTINGS_EVERY_MS;
         self.paused = self.settings.get().paused(self.clock.wall());
+        self.screen_reader = self.sys.screen_reader();
+        self.screen_reader_due = now + SCREEN_READER_EVERY_MS;
+        self.publish_sign();
         let learn = self.settings.get().learn;
         self.link.provide(learn, 0);
         self.provided = Some(learn);
@@ -267,15 +363,65 @@ impl Looper {
         self.settings.get()
     }
 
+    /// Whether anything could show now (apart from a screen reader).
+    fn could_show(&self) -> bool {
+        self.began && !self.quit && !self.asleep && self.permission && self.s().enabled && !self.paused
+    }
+
+    /// A screen reader runs and the person did not ask for suggestions then: the loop is as paused.
+    fn quiet(&self) -> bool {
+        self.screen_reader && !self.s().with_screen_reader
+    }
+
     /// Whether the loop reads boxes at all now.
     fn possible(&self) -> bool {
-        self.began && !self.quit && !self.asleep && self.permission && self.s().enabled && !self.paused
+        self.could_show() && !self.quiet()
+    }
+
+    /// What the shell is told about a screen reader.
+    pub fn screen_reader(&self) -> ScreenReader {
+        ScreenReader { running: self.screen_reader, quiet: self.quiet() }
+    }
+
+    /// The sign the shell reads from another thread.
+    pub fn sign(&self) -> Arc<ScreenReaderSign> {
+        self.sign.clone()
+    }
+
+    fn publish_sign(&self) {
+        self.sign.set(self.screen_reader());
+    }
+
+    /// Asks the system whether a screen reader runs; what follows from a change is done at once.
+    fn ask_screen_reader(&mut self) {
+        let now = self.clock.mono();
+        self.screen_reader_due = now + SCREEN_READER_EVERY_MS;
+        let running = self.sys.screen_reader();
+        if running == self.screen_reader {
+            return;
+        }
+        self.screen_reader = running;
+        self.screen_reader_changed(now);
+    }
+
+    /// What follows from a screen reader that came or went, or from the setting that decides what it means.
+    fn screen_reader_changed(&mut self, now: Millis) {
+        self.publish_sign();
+        if !self.could_show() {
+            return;
+        }
+        if self.quiet() {
+            self.stand_down();
+        } else {
+            self.regate(now);
+            self.dirty = true;
+        }
     }
 
     fn gate(&self) -> Gate {
         let s = self.s();
         Gate {
-            enabled: s.enabled && !self.paused && self.permission,
+            enabled: s.enabled && !self.paused && self.permission && !self.quiet(),
             state: if self.host_up { self.engine } else { None },
             places: Where::ALL,
             browser: true,
@@ -335,6 +481,9 @@ impl Looper {
         match e {
             Event::Focus | Event::Changed | Event::Moved => {
                 self.asleep = false;
+                if e == Event::Focus && self.could_show() {
+                    self.ask_screen_reader();
+                }
                 self.dirty = true;
             }
             Event::Blur => {
@@ -597,6 +746,57 @@ impl Looper {
             self.sys.show(&s);
             self.shown = s;
         }
+        self.watch_speech();
+    }
+
+    // ---- saying what shows
+
+    /// What a screen reader is to hear for what shows now: only while one runs and the person allows suggestions then.
+    fn spoken_now(&self) -> Option<Spoken> {
+        if !self.screen_reader || !self.s().with_screen_reader || self.shown.is_empty() {
+            return None;
+        }
+        let accept = self.s().accept;
+        if let Some(c) = &self.shown.chip {
+            return Some(Spoken::Fix { word: c.word.clone(), typed: c.typed.clone(), key: c.tab.then_some(accept) });
+        }
+        let g = self.shown.grey.as_ref()?;
+        let before = self.box_now.as_ref().map_or("", |b| b.before.as_str());
+        let from = before
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| c.is_alphanumeric() || *c == '\'' || *c == '\u{2019}')
+            .last()
+            .map_or(before.len(), |(i, _)| i);
+        let word = format!("{}{}", &before[from..], g.word.trim());
+        (!word.trim().is_empty()).then_some(Spoken::Word { word, key: accept })
+    }
+
+    /// Follows what stands: a new one starts the clock, one that was said stays said while it stands, and nothing resets both.
+    fn watch_speech(&mut self) {
+        let Some(s) = self.spoken_now() else {
+            self.talk = None;
+            self.spoken = None;
+            return;
+        };
+        if self.spoken.as_ref() == Some(&s) {
+            self.talk = None;
+        } else if self.talk.as_ref().is_none_or(|(t, _)| *t != s) {
+            self.talk = Some((s, self.clock.mono()));
+        }
+    }
+
+    /// Says what has stood long enough.
+    fn speak_if_due(&mut self, now: Millis) {
+        if self.talk.as_ref().is_some_and(|(_, since)| now >= since + SPEAK_AFTER_MS)
+            && let Some((s, _)) = self.talk.take()
+        {
+            let text = (self.speech)(s.clone());
+            self.spoken = Some(s);
+            if !text.is_empty() {
+                self.sys.announce(&text);
+            }
+        }
     }
 
     fn release(&mut self) {
@@ -799,12 +999,19 @@ impl Looper {
                 }
             }
         }
+        // What the shell was told last says whether the loop was quiet before the settings changed.
+        let was_quiet = self.sign.get().quiet;
+        if self.could_show() {
+            self.screen_reader = self.sys.screen_reader();
+            self.screen_reader_due = now + SCREEN_READER_EVERY_MS;
+        }
+        self.publish_sign();
         if !self.possible() {
             self.stand_down();
         } else {
             self.regate(now);
             self.recheck();
-            if was_paused && !self.paused {
+            if (was_paused && !self.paused) || was_quiet {
                 self.dirty = true;
             }
         }
@@ -836,6 +1043,10 @@ impl Looper {
             }
         }
         let now = self.clock.mono();
+        if self.could_show() && now >= self.screen_reader_due {
+            self.ask_screen_reader();
+        }
+        let now = self.clock.mono();
         if self.dirty && self.can_read(now) && self.last_read.is_none_or(|t| now >= t + READ_EVERY_MS) {
             self.do_read();
         } else if !self.dirty && self.box_now.is_some() && self.caret_due.is_some_and(|t| now >= t) && self.can_read(now) {
@@ -851,6 +1062,7 @@ impl Looper {
                 self.apply(effects);
             }
         }
+        self.speak_if_due(now);
         if let Some(done) = self.follower.tick(now) {
             self.bag_add(vec![done]);
         }
@@ -886,6 +1098,10 @@ impl Looper {
             t.push(self.last_read.map_or(now, |l| l + READ_EVERY_MS).max(self.hung_until));
         }
         t.extend(self.wake);
+        if self.could_show() {
+            t.push(self.screen_reader_due);
+        }
+        t.extend(self.talk.as_ref().map(|(_, since)| since + SPEAK_AFTER_MS));
         if self.box_now.is_some() {
             t.extend(self.caret_due.map(|c| c.max(self.hung_until)));
         }
@@ -921,9 +1137,15 @@ impl Looper {
 pub struct Handle {
     tx: Sender<Input>,
     join: Option<JoinHandle<()>>,
+    sign: Arc<ScreenReaderSign>,
 }
 
 impl Handle {
+    /// Whether a screen reader runs, and whether the loop is quiet for that reason (the tray and Settings say so).
+    pub fn screen_reader(&self) -> ScreenReader {
+        self.sign.get()
+    }
+
     /// Tell the loop that `desktop.json` was changed.
     pub fn settings_changed(&self) {
         let _ = self.tx.send(Input::Control(Control::SettingsChanged));
@@ -957,6 +1179,7 @@ pub fn spawn(config: Config) -> Result<Handle, String> {
     let clock = config.clock.clone();
     let (tx, rx): (Sender<Input>, Receiver<Input>) = mpsc::channel();
     let mut looper = Looper::new(config);
+    let sign = looper.sign();
     // The system's events come on a channel of their own and are forwarded.
     let (etx, erx) = mpsc::channel::<Event>();
     let t2 = tx.clone();
@@ -1004,5 +1227,5 @@ pub fn spawn(config: Config) -> Result<Handle, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Handle { tx, join: Some(join) })
+    Ok(Handle { tx, join: Some(join), sign })
 }

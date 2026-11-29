@@ -190,6 +190,7 @@ mod linux {
             clock,
             settings: SettingsFile::open(&settings_file),
             bag,
+            speech: grayling_app::plain_speech(),
         })?;
 
         // The menu follows the settings when the settings window (or another copy) changes them.
