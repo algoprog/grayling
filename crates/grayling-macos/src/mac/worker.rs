@@ -349,6 +349,8 @@ struct Core {
     switched: HashMap<i32, Instant>,
     /// Programs in which `AXTextInputMarkedRange` has been seen with a length (so that none there means that nothing is being composed).
     marked_seen: HashSet<i32>,
+    /// When the window list was last looked at for the accent menu, for which program, and what it showed (kept for a moment: a read follows every key).
+    menu_seen: Option<(Instant, i32, bool)>,
     /// The active program is a Chromium browser or an Electron program (it has a switch).
     has_switch: bool,
 }
@@ -381,6 +383,7 @@ impl Core {
             active_since: Instant::now(),
             switched: HashMap::new(),
             marked_seen: HashSet::new(),
+            menu_seen: None,
             has_switch: false,
         }
     }
@@ -838,6 +841,18 @@ impl Core {
         if !matches!(f.kind, BoxKind::Text { .. }) {
             return;
         }
+        // The accent menu opens a moment after a key goes down and the box tells nothing of it: the window list is looked at here, and a
+        // difference is a change (the loop reads again, and hides what shows, or shows again when the menu is gone).
+        let pid = self.info.pid;
+        let open = popup::accent_menu_open(pid);
+        let was = self.menu_seen.is_some_and(|(_, p, v)| p == pid && v);
+        self.menu_seen = Some((Instant::now(), pid, open));
+        if open != was {
+            report::emit_with(|| Report::new("poll_change").flag("accent_menu", open));
+            self.send(Event::Changed, 0);
+            return;
+        }
+        let Some(f) = &self.focus else { return };
         let sig = signature(&f.el);
         if sig.is_some() && sig != f.sig {
             let first = f.sig.is_none();
@@ -931,9 +946,21 @@ impl Core {
         }
         let marked_real = self.marked_seen.contains(&info.pid);
         let method = input_source::method_composes();
-        // The accent menu of press-and-hold owns Esc, Tab and the arrows while it is open.
-        let menu = popup::accent_menu_open(info.pid);
-        b.composing = logic::composing(marked_len, method, marked_real) || menu;
+        // The accent menu of press-and-hold owns Esc, Tab and the arrows while it is open (looked at only when nothing else says composing, and
+        // not more than ten times a second).
+        let mut menu = false;
+        b.composing = logic::composing(marked_len, method, marked_real);
+        if !b.composing {
+            menu = match self.menu_seen {
+                Some((at, pid, v)) if pid == info.pid && at.elapsed() < Duration::from_millis(100) => v,
+                _ => {
+                    let v = popup::accent_menu_open(info.pid);
+                    self.menu_seen = Some((Instant::now(), info.pid, v));
+                    v
+                }
+            };
+            b.composing = menu;
+        }
         let (caret, caret_path) = reader::caret_rect(&el, &text, b.bounds.as_ref());
         b.caret = caret;
         b.font = reader::font_at(&el, &text);
