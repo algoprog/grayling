@@ -742,7 +742,7 @@ impl Worker {
 
     /// Whether a composition may be running in the box (`text::composing`): what the box says through `TextEditPattern.GetActiveComposition`, else the input method's composition
     /// string; and, where the box does not say, that an input method is open in a native mode.
-    fn composing(&self, el: &IUIAutomationElement, gti: Option<&GUITHREADINFO>, classic: bool, chromium: bool) -> bool {
+    fn composing(&mut self, el: &IUIAutomationElement, gti: Option<&GUITHREADINFO>, classic: bool, chromium: bool) -> bool {
         let focus = gti.map(|g| g.hwndFocus).filter(|h| !h.is_invalid());
         // SAFETY: COM calls on a pattern and a range we hold; the IMM calls take the window that has the focus and release the context.
         unsafe {
@@ -765,7 +765,18 @@ impl Worker {
             }
             // The keyboard is only asked about when it can matter.
             // (Chromium's provider answers "no composition" whatever the input method does: it does not say.)
-            let ime = !uia && !imm && (!box_says || chromium) && focus.is_some_and(ime_native_open);
+            let ime_state = focus.map(ime_state);
+            let ime = !uia && !imm && (!box_says || chromium) && ime_state.is_some_and(|(i, o, c)| text::ime_native_open(i, o, c));
+            // (Said when an input method is the keyboard: whether it is open and its mode, and what the box says.)
+            if let Some((true, o, c)) = ime_state {
+                let f = format!(
+                    "input method: open {o}, conversion {c:#x}; the box says {box_says} (composition {uia}), the input context's string {imm}; composing {ime}"
+                );
+                if f != self.last_ime_fact {
+                    self.diag.fact(&f);
+                    self.last_ime_fact = f;
+                }
+            }
             text::composing(box_says, uia, imm, ime)
         }
     }
@@ -839,9 +850,9 @@ impl Worker {
     }
 }
 
-/// Whether the keyboard of the window with the focus is an input method that is open in a native mode: `ImmIsIME` of the layout of the window's thread, then, to the input method's
-/// window, `WM_IME_CONTROL` with `IMC_GETOPENSTATUS` and `IMC_GETCONVERSIONMODE` (sent with a time limit: a program that hangs costs 50 ms, not the loop).
-fn ime_native_open(hwnd: HWND) -> bool {
+/// The keyboard of the window with the focus: whether it is an input method (`ImmIsIME` of its thread's layout) and, if so, whether it is open and its conversion mode
+/// (`WM_IME_CONTROL` with `IMC_GETOPENSTATUS` and `IMC_GETCONVERSIONMODE` to `ImmGetDefaultIMEWnd`, with a 50 ms limit: a program that hangs costs that, not the loop).
+fn ime_state(hwnd: HWND) -> (bool, bool, u32) {
     use windows::Win32::UI::Input::Ime::{ImmGetDefaultIMEWnd, ImmIsIME};
     use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
     use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, WM_IME_CONTROL};
@@ -853,11 +864,13 @@ fn ime_native_open(hwnd: HWND) -> bool {
         (ImmIsIME(GetKeyboardLayout(tid)).as_bool(), ImmGetDefaultIMEWnd(hwnd))
     };
     if !is_ime || ime_wnd.is_invalid() {
-        return false;
+        return (false, false, 0);
     }
     let ask = |what: usize| crate::win::com::send_plain(ime_wnd, WM_IME_CONTROL, what, 0, 50);
-    let (Some(open), Some(conv)) = (ask(IMC_GETOPENSTATUS), ask(IMC_GETCONVERSIONMODE)) else { return false };
-    text::ime_native_open(is_ime, open != 0, conv as u32)
+    match (ask(IMC_GETOPENSTATUS), ask(IMC_GETCONVERSIONMODE)) {
+        (Some(open), Some(conv)) => (true, open != 0, conv as u32),
+        _ => (true, false, 0),
+    }
 }
 
 /// The font of a classic control, as it says (`WM_GETFONT`): family, size in physical pixels (the em), the text colour the system gives edit controls.

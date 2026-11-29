@@ -139,6 +139,8 @@ pub struct Worker {
     pub ctx: Option<crate::win::read::Ctx>,
     pub last_exe: Arc<Mutex<String>>,
     pub last_fact: Option<String>,
+    /// The input method state last said in a fact.
+    pub last_ime_fact: String,
     pub cls_cache: Option<crate::win::read::ClsCache>,
     /// What a read asks of the program that changes rarely, kept for a moment: the font at the caret's line, the box's bounds.
     pub look_cache: Option<crate::win::read::LookCache>,
@@ -269,6 +271,7 @@ fn thread_main(args: ThreadArgs) {
         ctx: None,
         last_exe,
         last_fact: None,
+        last_ime_fact: String::new(),
         cls_cache: None,
         look_cache: None,
         deadline: None,

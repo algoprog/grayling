@@ -247,6 +247,8 @@ function Test-InputMethod($c) {
     $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
     $armed = @(Events-Since $m { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
     $comp = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.composing -eq $true })
+    $imeFact = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'input method:*' }) | ForEach-Object { $_.msg } | Select-Object -Last 2
+    Say "${name}: the loop's facts about the input method: " + ($imeFact -join ' | ')
     Check "${name}: the input method open in a native mode: the box is read as composing" ($comp.Count -ge 1) 'no read with composing'
     Check "${name}: the input method open in a native mode: nothing shows" ($shown.Count -eq 0 -and (Overlay-Visible) -eq 0) 'something showed while the input method was open'
     Check "${name}: the input method open in a native mode: no key is held (Tab stays the input method's)" ($armed.Count -eq 0) 'a hotkey was armed'
