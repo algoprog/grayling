@@ -1,0 +1,249 @@
+import { useSignal } from '@preact/signals';
+import { Announce, Banner, Button, Dot, Group, PageTitle, Progress, Row, Select, Switch } from '../components/ui';
+import { fmtNum, fmtPercent, fmtSpan, fmtUntil } from '../format';
+import { LANGUAGES, LANGUAGE_NAMES, t } from '../i18n';
+import { appState, ipc } from '../ipc';
+import { activityOf, pauseMinutes, todayNumbers, toneOf, isPaused, type Activity } from '../logic';
+import { quietly, setSetting } from '../store';
+import type { AppState } from '../types';
+
+export function activityText(a: Activity): { line: string; sub?: string } {
+  switch (a.kind) {
+    case 'host-gone':
+      return { line: t("Grayling's engine is not running"), sub: a.detail };
+    case 'permission':
+      return { line: t('Waiting for your permission'), sub: t('Grayling cannot read the text box you are typing in until you allow it.') };
+    case 'input':
+      return { line: t('The input source is not set up'), sub: a.detail };
+    case 'failed':
+      return { line: t('Getting ready did not work'), sub: a.detail };
+    case 'off':
+      return { line: t('Suggestions are off'), sub: t('Nothing is shown and nothing is read.') };
+    case 'paused':
+      return { line: a.until === -1 ? t('Paused until you turn it on again') : t('Paused until {time}', { time: fmtUntil(a.until ?? 0) }), sub: t('Nothing is shown and nothing is read.') };
+    case 'waiting':
+      return { line: t('Not set up yet'), sub: t('It downloads what it needs the first time you type somewhere, or now.') };
+    case 'setting-up':
+      return { line: t('Getting ready'), sub: a.label ?? a.detail };
+    case 'starting':
+      return { line: t('Starting') };
+    case 'learning':
+      return { line: t('Learning from your sentences'), sub: a.detail };
+    case 'learning-paused':
+      return { line: t('Learning is paused'), sub: t('It goes on when you press Learn now.') };
+    default:
+      return { line: t('Suggestions are on'), sub: t('Grey words show in the text boxes you type in.') };
+  }
+}
+
+/** The line, and the bar under it where something is under way; the time left only where it is known. */
+export function StatusCard({ s }: { s: AppState }) {
+  const a = activityOf(s);
+  const { line, sub } = activityText(a);
+  const pct = typeof a.progress === 'number' ? Math.round(a.progress * 100) : null;
+  const step = pct === null ? '' : `${Math.floor(pct / 10) * 10}`;
+  return (
+    <div class="card status">
+      <div class="status-line">
+        <Dot tone={toneOf(a)} />
+        <div class="status-text">
+          <div class="status-title">{line}</div>
+          {sub && <div class="status-sub">{sub}</div>}
+        </div>
+        {a.kind === 'waiting' && (
+          <Button small onClick={() => void quietly(ipc.setUpModels(false))}>
+            {t('Get ready now')}
+          </Button>
+        )}
+      </div>
+      {a.progress !== undefined && (
+        <div class="status-bar">
+          <Progress value={a.progress} label={line} />
+          <div class="status-meta">
+            <span>{pct !== null ? fmtPercent(pct / 100) : ''}</span>
+            {a.eta !== undefined && <span>{t('About {time} left', { time: fmtSpan(a.eta) })}</span>}
+          </div>
+        </div>
+      )}
+      <Announce text={step ? `${line}: ${step}%` : line} />
+    </div>
+  );
+}
+
+/** What a notice above already says, with a button: the state card would only say it again. */
+const NOTICED = ['host-gone', 'permission', 'input', 'failed'];
+
+function Notices({ s }: { s: AppState }) {
+  const out = [];
+  if (!s.host.connected)
+    out.push(
+      <Banner key="host" tone="bad" title={t("Grayling's engine is not running")} actions={<Button small icon="refresh" onClick={() => void quietly(ipc.appState())}>{t('Try again')}</Button>}>
+        {s.host.error ?? t('Suggestions work again as soon as it is back.')}
+      </Banner>,
+    );
+  if (s.permission.needed && !s.permission.granted)
+    out.push(
+      <Banner
+        key="perm"
+        tone="warn"
+        title={t('Allow Grayling to help')}
+        actions={
+          <>
+            <Button small kind="primary" onClick={() => void quietly(ipc.askPermission())}>
+              {t('Allow…')}
+            </Button>
+            <Button small onClick={() => void quietly(ipc.openPermissionSettings())}>
+              {t('Open System Settings')}
+            </Button>
+          </>
+        }
+      >
+        {t('It reads the text box you are typing in through Accessibility. Switch Grayling on under Privacy & Security → Accessibility.')}
+      </Banner>,
+    );
+  if (s.input.needed && !(s.input.installed && s.input.active))
+    out.push(
+      <Banner
+        key="input"
+        tone="warn"
+        title={s.input.installed ? t('Choose Grayling as an input source') : t('Add the Grayling input source')}
+        actions={
+          !s.input.installed && (
+            <Button small kind="primary" onClick={() => void quietly(ipc.setUpInputSource())}>
+              {t('Set it up')}
+            </Button>
+          )
+        }
+      >
+        {s.input.detail ?? t('On Linux, Grayling works as an input source: every key still passes through to the program.')}
+      </Banner>,
+    );
+  if (s.host.connected && s.host.status?.state === 'failed')
+    out.push(
+      <Banner key="failed" tone="bad" title={t('Getting ready did not work')} actions={<Button small icon="refresh" onClick={() => void quietly(ipc.setUpModels(false))}>{t('Try again')}</Button>}>
+        {s.host.status.detail}
+      </Banner>,
+    );
+  for (const p of s.problems)
+    out.push(
+      <Banner key={p.kind + p.text} tone="warn" title={t('Something is in the way')}>
+        {p.text}
+      </Banner>,
+    );
+  if (s.update && s.update.progress === undefined)
+    out.push(
+      <Banner key="update" tone="good" title={t('Version {version} is ready', { version: s.update.version })} actions={<Button small kind="primary" icon="download" onClick={() => void quietly(ipc.installUpdate())}>{t('Install and restart')}</Button>}>
+        {s.update.notes}
+      </Banner>,
+    );
+  return out.length ? <div class="notices">{out}</div> : null;
+}
+
+function Today({ s }: { s: AppState }) {
+  const n = todayNumbers(s.host.status?.usage?.today);
+  return (
+    <section class="group" aria-labelledby="today-t">
+      <h2 class="group-title" id="today-t">
+        {t('Today')}
+      </h2>
+      <div class="stats">
+        <Stat value={fmtNum(n.taken)} label={t('Words taken')} />
+        <Stat value={fmtNum(n.saved)} label={t('Keystrokes saved')} />
+        <Stat value={n.right === null ? '–' : fmtPercent(n.right)} label={t('Right of shown')} sr={n.right === null ? t('Not enough yet') : undefined} />
+      </div>
+    </section>
+  );
+}
+
+function Stat({ value, label, sr }: { value: string; label: string; sr?: string }) {
+  return (
+    <div class="stat">
+      <div class="stat-value">
+        <span aria-hidden={sr ? true : undefined}>{value}</span>
+        {sr && <span class="sr-only">{sr}</span>}
+      </div>
+      <div class="stat-label">{label}</div>
+    </div>
+  );
+}
+
+export function General() {
+  const s = appState.value!;
+  const checked = useSignal(false);
+  const checking = useSignal(false);
+  const paused = isPaused(s.settings);
+  const check = async () => {
+    checking.value = true;
+    await quietly(ipc.checkUpdate());
+    checking.value = false;
+    checked.value = true;
+  };
+  const up = s.update;
+  return (
+    <>
+      <PageTitle>{t('General')}</PageTitle>
+      <Notices s={s} />
+      {!NOTICED.includes(activityOf(s).kind) && <StatusCard s={s} />}
+      <Group>
+        <Row label={t('Suggestions')} hint={t('Grey words in the text boxes of your programs.')}>
+          <Switch on={s.settings.enabled} onChange={(enabled) => void setSetting({ enabled })} />
+        </Row>
+        <Row label={t('Pause')} hint={paused ? (s.settings.paused_until === -1 ? t('Paused until you turn it on again') : t('Paused until {time}', { time: fmtUntil(s.settings.paused_until) })) : t('Nothing is shown and nothing is read while it is paused.')} stack>
+          {paused ? (
+            <Button small icon="play" onClick={() => void quietly(ipc.pause(0))}>
+              {t('Turn on again')}
+            </Button>
+          ) : (
+            <div class="btn-row" role="group" aria-label={t('Pause')}>
+              <Button small icon="pause" onClick={() => void quietly(ipc.pause(pauseMinutes('hour')))}>
+                {t('For an hour')}
+              </Button>
+              <Button small onClick={() => void quietly(ipc.pause(pauseMinutes('tomorrow')))}>
+                {t('Until tomorrow')}
+              </Button>
+              <Button small onClick={() => void quietly(ipc.pause(pauseMinutes('forever')))}>
+                {t('Until I turn it on')}
+              </Button>
+            </div>
+          )}
+        </Row>
+        <Row label={t('Start when I sign in')}>
+          <Switch on={s.autostart} onChange={(on) => void quietly(ipc.setAutostart(on))} />
+        </Row>
+      </Group>
+      <Today s={s} />
+      <Group title={t('Updates')}>
+        {up && up.progress !== undefined ? (
+          <Row label={t('Installing version {version}', { version: up.version })} hint={t('Grayling restarts when it is done.')} stack>
+            <Progress value={up.progress} label={t('Installing version {version}', { version: up.version })} />
+          </Row>
+        ) : (
+          <Row
+            label={t('Grayling {version}', { version: s.version })}
+            hint={up ? t('Version {version} is ready', { version: up.version }) : checked.value ? t('You have the newest version.') : t('It looks for a newer version on github.com now and then.')}
+          >
+            {up ? (
+              <Button small kind="primary" icon="download" onClick={() => void quietly(ipc.installUpdate())}>
+                {t('Install and restart')}
+              </Button>
+            ) : (
+              <Button small icon="refresh" busy={checking.value} onClick={() => void check()}>
+                {t('Check for updates')}
+              </Button>
+            )}
+          </Row>
+        )}
+      </Group>
+      <Group title={t('Language')}>
+        <Row label={t('Language')} hint={t('Grayling suggests in the language you write in; this is the language of these windows.')}>
+          <Select
+            value={s.settings.language}
+            onChange={(language) => void setSetting({ language })}
+            options={[{ value: '', label: t('Same as the system') }, ...LANGUAGES.map((l) => ({ value: l as string, label: LANGUAGE_NAMES[l] }))]}
+          />
+        </Row>
+      </Group>
+    </>
+  );
+}
+

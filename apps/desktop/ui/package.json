@@ -1,0 +1,32 @@
+{
+  "name": "grayling-desktop-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The pages of the Grayling desktop app: the welcome and the settings.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "i18n": "node scripts/i18n-check.mjs",
+    "test": "vitest run",
+    "shots": "node scripts/shots.mjs"
+  },
+  "dependencies": {
+    "@preact/signals": "^2.11.4",
+    "@tauri-apps/api": "^2.13.0",
+    "preact": "^11.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "axe-core": "^4.14.1",
+    "playwright-core": "^1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}
