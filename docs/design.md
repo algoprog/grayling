@@ -71,7 +71,8 @@ newer host. The protocol has a number; a host serves clients of its own and the 
    meanwhile is followed). Browsers show a box's class list and ARIA properties to accessibility clients (macOS `AXDOMClassList`,
    UI Automation `ClassName` and `AriaProperties`, AT-SPI `class` and `autocomplete`), so the desktop app leaves it alone, in
    any browser, wherever its server runs. The same rule holds for any box that says `aria-autocomplete` `inline` or `both`
-   (`BoxState::own_suggestions`): the page has predictions of its own there.
+   (`BoxState::own_suggestions`): the page has predictions of its own there. Firefox shows accessibility clients neither of the
+   two; there a page of a web app that is known to have Grayling in it (Hydor) is found by its window's title.
 3. When a client asked about the same text in the last two seconds (the same last 40 characters before the caret), the
    desktop app leaves that box alone until the focus moves.
 
