@@ -128,6 +128,8 @@ engine       the version
 
 ## The host itself
 
+- `bye` → `{"id", "ok": true}`, and the host closes the connection and forgets the client at once. A client that is done says it (best effort); an older host answers the error `op`.
+
 - `info` → `{"id", "pid", "engine", "data", "cache", "clients": [{client, instance, version, since}], "worker_mb", "llama_pid", "log"}`.
 - `stop` → `{"id", "ok": true}`: it ends (a client that still wants it starts it again). `stop` `{"if_alone": true}` → `{"id", "ok": true,
   "stopping": true|false}`: the host ends only when the asking connection is the only one it has, and says `false` (and goes on) when another

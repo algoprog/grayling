@@ -172,6 +172,14 @@ async fn run(stream: BoxStream, svc: &Arc<Service>) {
             handle.close_after_flush();
             break;
         }
+        // `bye`: the client is done. The connection is let go of at once, here, so that the host counts the clients that are left truthfully (a named
+        // pipe on Windows is not closed by a client that merely stops using it while a thread of its own still waits for a line from it).
+        if frame.op == "bye" {
+            if conn.is_some() {
+                handle.send(answer_line(&id, json!({ "ok": true })));
+            }
+            break;
+        }
         let req = match Request::from_frame(frame) {
             Ok(r) => r,
             Err(e) => {

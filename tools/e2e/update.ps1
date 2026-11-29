@@ -218,7 +218,7 @@ function Finish {
   if ($script:Fail -gt 0) {
     foreach ($f in @((Join-Path $HomeDir 'app.log'), (Join-Path $HomeDir 'host.log'), (Join-Path $W 'server.log'), (Join-Path $W 'holder.log'))) {
       Say "--- $f"
-      if (Test-Path $f) { Get-Content $f -TotalCount 40 }
+      if (Test-Path $f) { Get-Content $f -Tail 40 }
     }
     Say '--- left in the temporary folder and the installation'
     Leftovers | ForEach-Object { Say $_ }
