@@ -541,6 +541,48 @@ pub fn status(host: &dyn Host) -> (String, bool) {
     (lines.join("\n") + "\n", ok)
 }
 
+/// `grayling-ibus status --json`: the same facts as `status`, for the desktop app (docs/desktop-ui.md, `input`).
+///
+/// `component` is `system` (in a folder IBus reads), `user` (only in the person's own folder: IBus reads it at the next login) or `none`;
+/// `source` is `added`, `not-added`, `unknown` (GNOME's settings could not be read) or `manual` (a desktop that is not GNOME: the person
+/// adds it); `active` is whether IBus has Grayling selected now.
+pub fn status_json(host: &dyn Host) -> serde_json::Value {
+    let env = |k: &str| host.env(k);
+    let running = crate::bus::find(&|k| env(k), &crate::bus::machine_id()).is_ok();
+    let system = installed_at(host);
+    let own = data_home(host).map(|d| d.join("ibus/component").join(FILE)).filter(|p| p.is_file());
+    let component = if system.is_some() {
+        "system"
+    } else if own.is_some() {
+        "user"
+    } else {
+        "none"
+    };
+    let source = if has_gnome_sources(host) {
+        match gnome_sources(host) {
+            Some(v) if v.iter().any(|(k, n)| k == "ibus" && n == ENGINE) => "added",
+            Some(_) => "not-added",
+            None => "unknown",
+        }
+    } else {
+        "manual"
+    };
+    let active = running && host.run("ibus", &["engine"]).is_ok_and(|s| s.trim() == ENGINE);
+    let version = crate::bus::version().map(|v| format!("{}.{}.{}", v.0, v.1, v.2));
+    serde_json::json!({
+        "ibus": running,
+        "ibus_version": version,
+        "component": component,
+        "source": source,
+        "active": active,
+        "session": host.env("XDG_SESSION_TYPE").unwrap_or_default(),
+        "desktop": host.env("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+        "gtk_im_module": host.env("GTK_IM_MODULE").unwrap_or_default(),
+        "qt_im_module": host.env("QT_IM_MODULE").unwrap_or_default(),
+        "xmodifiers": host.env("XMODIFIERS").unwrap_or_default(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -567,6 +609,30 @@ mod tests {
             let key = format!("{program} {}", args.first().unwrap_or(&""));
             self.said.get(&key).cloned().unwrap_or(Err("not found".to_string()))
         }
+    }
+
+    #[test]
+    fn status_json_has_what_the_desktop_app_reads() {
+        // A GNOME desktop without the source and without IBus running: nothing is ready, and the facts are named.
+        let mut f = Fake::default();
+        f.env.insert("XDG_SESSION_TYPE".into(), "wayland".into());
+        f.env.insert("XDG_CURRENT_DESKTOP".into(), "GNOME".into());
+        f.env.insert("IBUS_COMPONENT_PATH".into(), "/nonexistent-folder".into());
+        f.said.insert("gsettings list-keys".into(), Ok("sources\n".into()));
+        f.said.insert("gsettings get".into(), Ok("[('xkb', 'us')]\n".into()));
+        let j = status_json(&f);
+        assert_eq!(j["ibus"], false);
+        assert_eq!(j["component"], "none");
+        assert_eq!(j["source"], "not-added");
+        assert_eq!(j["active"], false);
+        assert_eq!(j["session"], "wayland");
+        // The source is added: `added`.
+        f.said.insert("gsettings get".into(), Ok("[('xkb', 'us'), ('ibus', 'grayling')]\n".into()));
+        assert_eq!(status_json(&f)["source"], "added");
+        // A desktop that is not GNOME: the person adds it.
+        let mut g = Fake::default();
+        g.env.insert("IBUS_COMPONENT_PATH".into(), "/nonexistent-folder".into());
+        assert_eq!(status_json(&g)["source"], "manual");
     }
 
     #[test]

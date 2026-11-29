@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "targets": ["nsis"],
+    "externalBin": ["binaries/grayling"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "languages": ["English", "German", "Spanish", "French", "PortugueseBR", "Japanese", "SimpChinese"],
+        "compression": "lzma",
+        "startMenuFolder": "Grayling",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

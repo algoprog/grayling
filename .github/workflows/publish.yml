@@ -1,0 +1,202 @@
+name: publish
+
+# Sends a published release to the places people install from: npm, PyPI, crates.io, the Homebrew tap and winget. It starts when the draft that
+# release.yml made is published (by a person, after looking at it), and each job runs only when its token exists as a secret; a job whose token
+# is missing is skipped with a notice, and nothing else is affected.
+#
+#   npm        NPM_TOKEN (granular, publish rights for `grayling` and the six `grayling-<system>-<arch>` packages)
+#   PyPI       PYPI_API_TOKEN (the package is built from bindings/python when that exists)
+#   crates.io  CARGO_REGISTRY_TOKEN
+#   Homebrew   HOMEBREW_TAP_TOKEN (may push to algoprog/homebrew-grayling)
+#   winget     WINGET_TOKEN (a personal access token with public_repo, for pull requests to microsoft/winget-pkgs)
+#
+# By hand (workflow_dispatch) it takes a tag that is already published.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of a published release (v0.1.0)
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      npm: ${{ steps.t.outputs.npm }}
+      pypi: ${{ steps.t.outputs.pypi }}
+      crates: ${{ steps.t.outputs.crates }}
+      tap: ${{ steps.t.outputs.tap }}
+      winget: ${{ steps.t.outputs.winget }}
+    steps:
+      - id: v
+        run: |
+          set -eu
+          case "$TAG" in v[0-9]*) ;; *) echo "::error::$TAG is not a version tag"; exit 1 ;; esac
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - id: t
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          set -eu
+          check() { # name, value
+            if [ -n "$2" ]; then echo "$1=true" >> "$GITHUB_OUTPUT"; else echo "$1=false" >> "$GITHUB_OUTPUT"; echo "::notice title=$1 is skipped::its token secret is not set"; fi
+          }
+          check npm "$NPM_TOKEN"
+          check pypi "$PYPI_API_TOKEN"
+          check crates "$CARGO_REGISTRY_TOKEN"
+          check tap "$HOMEBREW_TAP_TOKEN"
+          check winget "$WINGET_TOKEN"
+
+  npm:
+    needs: plan
+    if: needs.plan.outputs.npm == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: The release's programs
+        run: |
+          set -eu
+          mkdir -p archives programs
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'grayling-*-*.tar.gz' --pattern 'grayling-*-*.zip' --dir archives
+          # The platform packages are made from the programs themselves: each archive holds one.
+          for a in archives/*.tar.gz; do
+            t="$(basename "$a" .tar.gz)"; t="${t#"grayling-$VERSION-"}"
+            mkdir -p "programs/$t"; tar -xzf "$a" -C "programs/$t" grayling
+          done
+          for a in archives/*.zip; do
+            t="$(basename "$a" .zip)"; t="${t#"grayling-$VERSION-"}"
+            mkdir -p "programs/$t"; unzip -q -o "$a" grayling.exe -d "programs/$t"
+          done
+          cp archives/* programs/
+      - name: Make the packages
+        run: node packages/platforms/scripts/platform-packages.mjs --programs programs --version "$VERSION" --out npm-out --main packages/grayling
+      - name: Publish the platform packages, then the main one
+        run: |
+          set -eu
+          for p in npm-out/*/; do (cd "$p" && npm publish --access public --provenance); done
+          cd packages/grayling
+          npm ci
+          npm run build
+          npm publish --access public --provenance
+
+  pypi:
+    needs: plan
+    if: needs.plan.outputs.pypi == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Is there a Python package yet?
+        id: has
+        run: |
+          if [ -f bindings/python/pyproject.toml ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "yes=false" >> "$GITHUB_OUTPUT"; echo "::notice::bindings/python does not exist: nothing to publish to PyPI"; fi
+      - uses: actions/setup-python@v5
+        if: steps.has.outputs.yes == 'true'
+        with:
+          python-version: "3.12"
+      - name: Build and upload
+        if: steps.has.outputs.yes == 'true'
+        working-directory: bindings/python
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          set -eu
+          python -m pip install build twine
+          python -m build
+          python -m twine upload dist/*
+
+  crates:
+    needs: plan
+    if: needs.plan.outputs.crates == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Publish the engine crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked -p grayling
+
+  tap:
+    needs: plan
+    if: needs.plan.outputs.tap == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: The cask the release made
+        run: |
+          set -eu
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern grayling.rb --dir cask
+      - name: Push it to the tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -eu
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/algoprog/homebrew-grayling.git" tap
+          mkdir -p tap/Casks
+          cp cask/grayling.rb tap/Casks/grayling.rb
+          cd tap
+          git config user.name "grayling release"
+          git config user.email "noreply@github.com"
+          git add Casks/grayling.rb
+          if git diff --cached --quiet; then echo "the cask is as it was"; exit 0; fi
+          git commit -m "grayling ${TAG#v}"
+          git push
+
+  winget:
+    needs: plan
+    if: needs.plan.outputs.winget == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Send the new version to winget-pkgs
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG"
+          ./wingetcreate.exe update algoprog.Grayling --version $env:VERSION `
+            --urls "$base/Grayling-$env:VERSION-windows-x64-setup.exe|x64" "$base/Grayling-$env:VERSION-windows-arm64-setup.exe|arm64" `
+            --submit --token $env:WINGET_TOKEN

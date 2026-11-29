@@ -1,0 +1,78 @@
+# Not a member of the root workspace (see `exclude` there): Tauri needs WebKitGTK on Linux, and `cargo test --workspace` must run on
+# computers without it. This crate has a workspace and a Cargo.lock of its own; apps/desktop/README.md says how to build it.
+[workspace]
+
+[package]
+name = "grayling-desktop"
+version = "0.1.0"
+description = "Grayling's desktop app: the tray, the welcome and settings windows, updates, and on macOS and Windows the loop that suggests in every program."
+edition = "2024"
+rust-version = "1.89"
+license = "AGPL-3.0-only"
+repository = "https://github.com/algoprog/grayling"
+homepage = "https://github.com/algoprog/grayling"
+authors = ["Grayling contributors"]
+publish = false
+default-run = "grayling-desktop"
+
+[lib]
+name = "grayling_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "grayling-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", default-features = false, features = ["tray-icon", "image-png", "wry", "common-controls-v6", "compression", "dynamic-acl"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "zip"] }
+tauri-plugin-opener = "2"
+grayling-app = { path = "../../../crates/grayling-app" }
+grayling-protocol = { path = "../../../crates/grayling-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The file dialog of "Add a program…" (tauri-plugin-dialog 2.8 needs an rfd that conflicts with Tauri 2.13's gtk 0.19).
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+sys-locale = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+grayling-macos = { path = "../../../crates/grayling-macos" }
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+plist = "1"
+
+[target.'cfg(windows)'.dependencies]
+grayling-windows = { path = "../../../crates/grayling-windows" }
+winreg = "0.55"
+windows = { version = "0.62", features = [
+    "ApplicationModel",
+    "ApplicationModel_Activation",
+    "Foundation",
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+grayling-app = { path = "../../../crates/grayling-app", features = ["fake"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 1

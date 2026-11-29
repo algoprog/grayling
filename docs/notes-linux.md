@@ -90,4 +90,4 @@ edits), `compose` (dead keys), `hub` (the shared state and `IbusSystem`), `servi
 * Typed-through letters in the pre-edit are matched by keysym → character (the table of GDK for non-Latin layouts). A layout whose keys type
   several characters, or an engine on top of another (Japanese, Chinese), is not supported: IBus runs one engine at a time.
 * `grayling-ibus setup` on KDE, Cinnamon, MATE and others only prints what to click; GNOME is done with `gsettings`.
-* The `grayling-desktop --settings` the menu starts does not exist yet (apps/desktop).
+* `grayling-desktop --settings [page]` (the menu's and the IBus setup button's) is the desktop app's (`apps/desktop`, docs/notes-shell.md); the app reads this program's `status --json` and runs its `setup`.

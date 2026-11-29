@@ -1,0 +1,11 @@
+{
+  "name": "grayling-icons",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Makes the app's icons, the tray's icons and the Microsoft Store's tiles from brand/*.svg. The results are committed: this runs when a brand file changes.",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "engines": { "node": ">=20" },
+  "scripts": { "icons": "node make-icons.mjs" },
+  "dependencies": { "@resvg/resvg-js": "^2.6.2" }
+}

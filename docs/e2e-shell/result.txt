@@ -1,0 +1,20 @@
+The shell on Linux, run in an Ubuntu 24.04 container (the runtime packages the deb depends on, Xvfb 1100x800, a session bus, GRAYLING_FAKE=1,
+GRAYLING_HOME in a temporary folder), with a debug build and the stand-in page (apps/desktop/src-tauri/placeholder: no window manager, so the windows
+are undecorated). `tools/smoke/desktop-smoke.sh /app/grayling-desktop /app/grayling` printed:
+
+== 1. the program the app carries
+grayling 0.1.0 (protocol 1)
+== 2. the app starts
+== 3. the app starts the engine host and connects to it
+connected: Connected:       desktop/ibus 0.1.0 (since just now), cli 0.1.0 (since just now)
+== 4. a suggestion is answered
+{"word":"tion","next":"","conf":0.9,"conf_next":0.0,"theta":0.2,"show":true,"show_next":false,"plan":"slm","lang":"eng_Latn","model":"base","rows":1,"ms":{"total":0.1,"llm":0.0,"slm":0.1},"id":3}
+== 5. a second start shows Settings in the first and ends
+== 6. quit
+nothing is left running
+SMOKE OK
+
+linux-welcome-stand-in.png: the first start (welcome window, label `welcome`, address ?window=welcome). Every check of the stand-in page passed: the
+CSP stops eval, the state event arrives, open_url refuses an address that is not on the list, app_state answers with the host connected, bag_list
+answers, try_suggest answers null while the host loads.
+linux-settings-stand-in.png: with `welcomed` in desktop.json, `grayling-desktop --settings learning`: the Settings window (?window=settings&page=learning).

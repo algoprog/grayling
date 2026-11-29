@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Grayling
+Comment=Suggestions as you type: the tray icon
+Exec=grayling-desktop --hidden
+Icon=grayling
+Terminal=false
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=5
+NoDisplay=true

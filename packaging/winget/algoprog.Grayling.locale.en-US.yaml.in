@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: algoprog.Grayling
+PackageVersion: "@VERSION@"
+PackageLocale: en-US
+Publisher: Grayling contributors
+PublisherUrl: https://github.com/algoprog
+PublisherSupportUrl: https://github.com/algoprog/grayling/issues
+PrivacyUrl: https://github.com/algoprog/grayling/blob/main/PRIVACY.md
+Author: Grayling contributors
+PackageName: Grayling
+PackageUrl: https://github.com/algoprog/grayling
+License: AGPL-3.0-only
+LicenseUrl: https://github.com/algoprog/grayling/blob/main/LICENSE
+Copyright: Copyright © Grayling contributors
+ShortDescription: Small grey words that swim ahead of your cursor.
+Description: >-
+  Grayling shows the rest of the word you are typing, and the next one, in grey, in the text boxes of any program. Tab takes it.
+  It also marks words typed wrong. Everything runs on your own computer; nothing you type leaves it.
+Moniker: grayling
+Tags:
+  - autocomplete
+  - suggestions
+  - typing
+  - writing
+ReleaseNotesUrl: https://github.com/algoprog/grayling/releases/tag/v@VERSION@
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

@@ -5,7 +5,7 @@
 //! grayling-ibus --ibus            run as the engine (what the component file says)
 //! grayling-ibus --xml             print the component file
 //! grayling-ibus setup [--remove] [--user] [--no-sources]
-//! grayling-ibus status
+//! grayling-ibus status [--json]
 //! ```
 //!
 //! `GRAYLING_FAKE_LINK=1` replaces the engine host with a small brain that knows a few words (tests, tools/e2e/ibus.sh).
@@ -33,7 +33,7 @@ mod linux {
     const USAGE: &str = "grayling-ibus: Grayling's suggestions as an IBus input method.
 
   grayling-ibus setup [--remove] [--user] [--no-sources]   install the component and add the input source (--remove undoes it)
-  grayling-ibus status                                     what is ready and what is not
+  grayling-ibus status [--json]                            what is ready and what is not
   grayling-ibus --xml                                      print the component file
   grayling-ibus --ibus                                     run as the engine (IBus starts this itself)
 ";
@@ -64,6 +64,10 @@ mod linux {
                 }
                 // Not finished (a log-out is left, or a click) is not a failure: what is left is in the lines above.
                 i32::from(r.failed)
+            }
+            Some("status") if has("--json") => {
+                println!("{}", setup::status_json(&setup::Here));
+                0
             }
             Some("status") => {
                 let (text, ok) = setup::status(&setup::Here);

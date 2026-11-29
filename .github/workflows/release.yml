@@ -1,0 +1,688 @@
+name: release
+
+# What a release is made of, built on GitHub's computers from the tagged source, in the open:
+#
+#   programs   the `grayling` program (the engine host and the command line) for six targets, as grayling-<version>-<target>.tar.gz or .zip
+#   ui         the pages of the desktop app (apps/desktop/ui)
+#   app-*      the desktop app: macOS (arm64, x64: .dmg), Windows (x64, arm64: setup program), Linux (x64, arm64: AppImage, deb, rpm), each
+#              tried as installed from its package (tools/smoke): it starts, starts the engine host, a suggestion is answered, it quits,
+#              nothing is left running (Windows: also a silent install and uninstall)
+#   msix       the Microsoft Store's package of the two Windows builds, unsigned (the Store signs it)
+#   npm        the npm package and the six platform packages that carry the program, as tarballs
+#   release    SHA256SUMS, build attestations, latest.json for the app's updater, the filled Homebrew cask and winget manifests, and a DRAFT
+#              GitHub release (on a tag). Publishing the release starts publish.yml, which sends it to npm, PyPI, crates.io, the Homebrew tap
+#              and winget, each only when its token exists.
+#
+# On a tag `v*` it makes the draft release. By hand (workflow_dispatch) it builds everything and keeps it as artifacts: nothing is published.
+#
+# Signing happens when the secrets are there, else the build is unsigned and says so (a notice):
+#   macOS     MAC_CERTIFICATE (.p12, base64), MAC_CERTIFICATE_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID: Developer ID,
+#             hardened runtime, notarization. (Tauri's own names are APPLE_CERTIFICATE, APPLE_PASSWORD…: they are mapped below.)
+#   Windows   SIGNPATH_API_TOKEN (+ the variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG): the setup program
+#   updater   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD, and the variable TAURI_UPDATER_PUBKEY (the public key, which is
+#             built into the app): the files the app updates itself from are signed last, after everything else was done to them.
+# The Microsoft Store's identity: the variables GRAYLING_STORE_NAME, GRAYLING_STORE_PUBLISHER, GRAYLING_STORE_PUBLISHER_NAME.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The Tauri command line: pinned, so that a release is made by the same tool each time.
+  TAURI_CLI: "2.13.0"
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sign_mac: ${{ steps.secrets.outputs.sign_mac }}
+      sign_windows: ${{ steps.secrets.outputs.sign_windows }}
+      sign_updater: ${{ steps.secrets.outputs.sign_updater }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The version (the tag, the workspace and the packages must agree)
+        id: version
+        run: |
+          set -eu
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          desktop="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/src-tauri/Cargo.toml | head -n 1)"
+          npm="$(node -p "require('./packages/grayling/package.json').version")"
+          [ "$version" = "$desktop" ] || { echo "::error::Cargo.toml says $version, apps/desktop/src-tauri/Cargo.toml says $desktop"; exit 1; }
+          [ "$version" = "$npm" ] || { echo "::error::Cargo.toml says $version, packages/grayling/package.json says $npm"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$version" ]; then
+            echo "::error::The tag is ${GITHUB_REF_NAME} but the version is $version"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Which signing there is
+        id: secrets
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          set -eu
+          if [ -n "$MAC_CERTIFICATE" ] && [ -n "$MAC_CERTIFICATE_PASSWORD" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "sign_mac=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign_mac=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=macOS is not signed::The secrets MAC_CERTIFICATE, MAC_CERTIFICATE_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID are not all set: the .dmg is not signed or notarized."
+          fi
+          if [ -n "$SIGNPATH_API_TOKEN" ]; then
+            echo "sign_windows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign_windows=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Windows is not signed::SIGNPATH_API_TOKEN is not set: the setup programs are not signed."
+          fi
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$TAURI_UPDATER_PUBKEY" ]; then
+            echo "sign_updater=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign_updater=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=The updater is off::TAURI_SIGNING_PRIVATE_KEY or the variable TAURI_UPDATER_PUBKEY is missing: the app is built without its updater, and there is no latest.json."
+          fi
+
+  # ---- the `grayling` program, six targets -------------------------------------------------------------------------------------------
+  programs:
+    name: program ${{ matrix.target }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: windows-2025, target: x86_64-pc-windows-msvc }
+          - { os: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: program-${{ matrix.target }}
+      - name: Build
+        shell: bash
+        run: |
+          set -eu
+          rustup target add "$TARGET"
+          packages="-p grayling-host"
+          case "$TARGET" in *linux*) packages="$packages -p grayling-ibus" ;; esac
+          # shellcheck disable=SC2086
+          cargo build --release --locked --target "$TARGET" $packages
+      - name: Sign the program (macOS, when the certificate is there)
+        if: runner.os == 'macOS' && needs.plan.outputs.sign_mac == 'true'
+        uses: ./.github/actions/macos-keychain
+        id: keychain
+        with:
+          certificate: ${{ secrets.MAC_CERTIFICATE }}
+          password: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+      - name: Sign the program (macOS)
+        if: runner.os == 'macOS' && needs.plan.outputs.sign_mac == 'true'
+        run: |
+          codesign --force --options runtime --timestamp --sign "${{ steps.keychain.outputs.identity }}" "target/$TARGET/release/grayling"
+          codesign --verify --strict --verbose=2 "target/$TARGET/release/grayling"
+      - name: Gather
+        shell: bash
+        run: |
+          set -eu
+          out="programs/$TARGET"
+          mkdir -p "$out"
+          rel="target/$TARGET/release"
+          case "$TARGET" in
+            *windows*) cp "$rel/grayling.exe" "$out/" ;;
+            *linux*)   cp "$rel/grayling" "$rel/grayling-ibus" "$out/" ;;
+            *)         cp "$rel/grayling" "$out/" ;;
+          esac
+          cp LICENSE "$out/"
+          # The version it says is the version of the tag.
+          case "$TARGET" in *windows*) exe="$out/grayling.exe" ;; *) exe="$out/grayling" ;; esac
+          "$exe" --version | tee version.txt
+          grep -q "grayling $VERSION " version.txt || { echo "::error::the program says $(cat version.txt), the release is $VERSION"; exit 1; }
+          # The archive the npm package downloads where no platform package fits: the program and the licence.
+          case "$TARGET" in
+            *windows*) powershell -NoProfile -Command "Compress-Archive -Path '$out/grayling.exe','$out/LICENSE' -DestinationPath 'programs/grayling-$VERSION-$TARGET.zip'" ;;
+            *)         tar -czf "programs/grayling-$VERSION-$TARGET.tar.gz" -C "$out" grayling LICENSE ;;
+          esac
+          ls -la programs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ matrix.target }}
+          path: programs
+          if-no-files-found: error
+
+  # ---- the pages of the desktop app -----------------------------------------------------------------------------------------------
+  ui:
+    name: pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: Build the pages
+        working-directory: apps/desktop/ui
+        run: |
+          npm ci
+          npm run build
+          test -f dist/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: apps/desktop/ui/dist
+          if-no-files-found: error
+
+  # ---- the desktop app: Linux ------------------------------------------------------------------------------------------------------
+  app-linux:
+    name: app linux ${{ matrix.arch }}
+    needs: [plan, programs, ui]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, arch: x64, deb: amd64, rpm: x86_64, appimage: amd64 }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, arch: arm64, deb: arm64, rpm: aarch64, appimage: aarch64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+      NO_STRIP: "true"
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+            libssl-dev patchelf rpm xvfb dbus-x11 xdotool x11-apps file desktop-file-utils
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: app-${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: program-${{ matrix.target }}
+          path: programs
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: apps/desktop/ui/dist
+      - name: Stage the programs the app carries
+        run: node apps/desktop/scripts/stage-program.mjs --target "$TARGET" --from programs
+      - name: Build (AppImage, deb, rpm)
+        working-directory: apps/desktop/src-tauri
+        env:
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          SIGN_UPDATER: ${{ needs.plan.outputs.sign_updater }}
+        run: |
+          set -eu
+          config='{}'
+          # The app's own updater is built in only when it has a key to check what it downloads.
+          if [ "$SIGN_UPDATER" = "true" ]; then config="$(node -e 'console.log(JSON.stringify({plugins:{updater:{pubkey:process.env.UPDATER_PUBKEY}}}))')"; fi
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target "$TARGET" --config "$config" -- --locked
+      - name: Name the files
+        run: |
+          set -eu
+          b="apps/desktop/src-tauri/target/$TARGET/release/bundle"
+          mkdir -p dist
+          cp "$b"/deb/*.deb "dist/Grayling-$VERSION-linux-$ARCH.deb"
+          cp "$b"/rpm/*.rpm "dist/Grayling-$VERSION-linux-$ARCH.rpm"
+          cp "$b"/appimage/*.AppImage "dist/Grayling-$VERSION-linux-$ARCH.AppImage"
+          ls -la dist
+      - name: Look inside the deb
+        run: |
+          set -eu
+          deb="dist/Grayling-$VERSION-linux-$ARCH.deb"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb" | tee contents.txt
+          for f in ./usr/bin/grayling-desktop ./usr/lib/grayling/grayling ./usr/lib/grayling/grayling-ibus ./usr/share/ibus/component/grayling.xml ./etc/xdg/autostart/grayling-desktop.desktop; do
+            grep -q " $f\$" contents.txt || { echo "::error::$f is not in the deb"; exit 1; }
+          done
+          grep -q "usr/share/applications/.*\.desktop" contents.txt || { echo "::error::no desktop file in the deb"; exit 1; }
+          rpm -qlp "dist/Grayling-$VERSION-linux-$ARCH.rpm" | tee rpm-contents.txt
+          for f in /usr/lib/grayling/grayling /usr/lib/grayling/grayling-ibus /usr/share/ibus/component/grayling.xml /etc/xdg/autostart/grayling-desktop.desktop; do
+            grep -qx "$f" rpm-contents.txt || { echo "::error::$f is not in the rpm"; exit 1; }
+          done
+      - name: Smoke test, the deb as installed
+        run: |
+          set -eu
+          sudo apt-get install -y --no-install-recommends "./dist/Grayling-$VERSION-linux-$ARCH.deb"
+          test -x /usr/lib/grayling/grayling-ibus
+          /usr/lib/grayling/grayling-ibus --version
+          desktop-file-validate /etc/xdg/autostart/grayling-desktop.desktop || true
+          xvfb-run -a dbus-run-session -- tools/smoke/desktop-smoke.sh /usr/bin/grayling-desktop /usr/lib/grayling/grayling
+      - name: Smoke test, the AppImage
+        run: |
+          set -eu
+          cp "dist/Grayling-$VERSION-linux-$ARCH.AppImage" "$RUNNER_TEMP/Grayling.AppImage"
+          chmod +x "$RUNNER_TEMP/Grayling.AppImage"
+          mkdir -p "$RUNNER_TEMP/extracted"
+          (cd "$RUNNER_TEMP/extracted" && "$RUNNER_TEMP/Grayling.AppImage" --appimage-extract >/dev/null)
+          test -x "$RUNNER_TEMP/extracted/squashfs-root/usr/bin/grayling"
+          xvfb-run -a dbus-run-session -- tools/smoke/desktop-smoke.sh "$RUNNER_TEMP/Grayling.AppImage" "$RUNNER_TEMP/extracted/squashfs-root/usr/bin/grayling"
+      - name: Sign the file the app updates itself from
+        if: needs.plan.outputs.sign_updater == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign "dist/Grayling-$VERSION-linux-$ARCH.AppImage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-linux-${{ matrix.arch }}
+          path: dist
+          if-no-files-found: error
+
+  # ---- the desktop app: macOS ------------------------------------------------------------------------------------------------------
+  app-macos:
+    name: app macos ${{ matrix.arch }}
+    needs: [plan, programs, ui]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin, arch: arm64 }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: app-${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: program-${{ matrix.target }}
+          path: programs
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: apps/desktop/ui/dist
+      - name: Stage the programs the app carries
+        run: |
+          # The program was signed in its own job; the app's bundler signs it again with the app's identity.
+          node apps/desktop/scripts/stage-program.mjs --target "$TARGET" --from programs
+      - name: Signing identity
+        id: keychain
+        uses: ./.github/actions/macos-keychain
+        with:
+          certificate: ${{ needs.plan.outputs.sign_mac == 'true' && secrets.MAC_CERTIFICATE || '' }}
+          password: ${{ needs.plan.outputs.sign_mac == 'true' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+      - name: Build (.app and .dmg; signed and notarized when the secrets are there)
+        working-directory: apps/desktop/src-tauri
+        env:
+          # Tauri's names for what the repository's secrets are called.
+          APPLE_SIGNING_IDENTITY: ${{ steps.keychain.outputs.identity }}
+          APPLE_ID: ${{ needs.plan.outputs.sign_mac == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ needs.plan.outputs.sign_mac == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ needs.plan.outputs.sign_mac == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          SIGN_UPDATER: ${{ needs.plan.outputs.sign_updater }}
+        run: |
+          set -eu
+          config='{}'
+          if [ "$SIGN_UPDATER" = "true" ]; then config="$(node -e 'console.log(JSON.stringify({plugins:{updater:{pubkey:process.env.UPDATER_PUBKEY}}}))')"; fi
+          # Without an identity the app is not signed (Tauri would sign it ad hoc: that is what an unsigned arm64 build needs to start at all).
+          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then unset APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; fi
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target "$TARGET" --config "$config" -- --locked
+      - name: Name the files
+        run: |
+          set -eu
+          b="apps/desktop/src-tauri/target/$TARGET/release/bundle"
+          mkdir -p dist
+          cp "$b"/dmg/*.dmg "dist/Grayling-$VERSION-macos-$ARCH.dmg"
+          # The file the updater downloads: the app, in a .tar.gz.
+          tar -czf "dist/Grayling-$VERSION-macos-$ARCH.app.tar.gz" -C "$b/macos" Grayling.app
+          ls -la dist
+      - name: Look at the signature
+        env:
+          SIGNED: ${{ needs.plan.outputs.sign_mac }}
+        run: |
+          set -eu
+          app="apps/desktop/src-tauri/target/$TARGET/release/bundle/macos/Grayling.app"
+          codesign --display --verbose=2 "$app" 2>&1 | head -20 || true
+          plutil -p "$app/Contents/Info.plist" | grep -E "LSUIElement|CFBundleIdentifier|LSMinimumSystemVersion"
+          test -x "$app/Contents/MacOS/grayling" || { echo "::error::the engine host is not in the app"; exit 1; }
+          if [ "$SIGNED" = "true" ]; then
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign --display --verbose=4 "$app" 2>&1 | grep -E "flags=.*runtime" || { echo "::error::the hardened runtime is not on"; exit 1; }
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose=4 "$app"
+          else
+            echo "::notice::not signed: signature checks skipped"
+          fi
+      - name: Smoke test, the app as installed from the .dmg
+        run: |
+          set -eu
+          dmg="dist/Grayling-$VERSION-macos-$ARCH.dmg"
+          mnt="$RUNNER_TEMP/grayling-dmg"
+          mkdir -p "$mnt" "$RUNNER_TEMP/Applications"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          cp -R "$mnt/Grayling.app" "$RUNNER_TEMP/Applications/"
+          hdiutil detach "$mnt"
+          app="$RUNNER_TEMP/Applications/Grayling.app/Contents/MacOS"
+          tools/smoke/desktop-smoke.sh "$app/grayling-desktop" "$app/grayling"
+      - name: Sign the file the app updates itself from
+        if: needs.plan.outputs.sign_updater == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign "dist/Grayling-$VERSION-macos-$ARCH.app.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-macos-${{ matrix.arch }}
+          path: dist
+          if-no-files-found: error
+
+  # ---- the desktop app: Windows ----------------------------------------------------------------------------------------------------
+  app-windows:
+    name: app windows ${{ matrix.arch }}
+    needs: [plan, programs, ui]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, target: x86_64-pc-windows-msvc, arch: x64 }
+          - { os: windows-11-arm, target: aarch64-pc-windows-msvc, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: app-${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: program-${{ matrix.target }}
+          path: programs
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: apps/desktop/ui/dist
+      - name: Stage the programs the app carries
+        run: node apps/desktop/scripts/stage-program.mjs --target "$TARGET" --from programs
+      - name: "Build (the setup program, per user, no administrator)"
+        working-directory: apps/desktop/src-tauri
+        env:
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          SIGN_UPDATER: ${{ needs.plan.outputs.sign_updater }}
+        run: |
+          set -eu
+          config='{}'
+          if [ "$SIGN_UPDATER" = "true" ]; then config="$(node -e 'console.log(JSON.stringify({plugins:{updater:{pubkey:process.env.UPDATER_PUBKEY}}}))')"; fi
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target "$TARGET" --config "$config" -- --locked
+      - name: Name the files
+        run: |
+          set -eu
+          b="apps/desktop/src-tauri/target/$TARGET/release"
+          mkdir -p dist winapp
+          cp "$b"/bundle/nsis/*-setup.exe "dist/Grayling-$VERSION-windows-$ARCH-setup.exe"
+          # What the Store's package is made of: the app and the engine host.
+          cp "$b/grayling-desktop.exe" winapp/
+          cp "apps/desktop/src-tauri/binaries/grayling-$TARGET.exe" winapp/grayling.exe
+          ls -la dist winapp
+      # The setup program is signed by SignPath when its token exists; the file is uploaded, signed there, and taken back.
+      - name: Keep the unsigned setup program (for the signing request)
+        if: needs.plan.outputs.sign_windows == 'true'
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-setup-${{ matrix.arch }}
+          path: dist/Grayling-${{ env.VERSION }}-windows-${{ matrix.arch }}-setup.exe
+      - name: Sign the setup program (SignPath)
+        if: needs.plan.outputs.sign_windows == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'grayling' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: Take the signed setup program
+        if: needs.plan.outputs.sign_windows == 'true'
+        run: |
+          set -eu
+          ls -la signed
+          cp "signed/Grayling-$VERSION-windows-$ARCH-setup.exe" "dist/Grayling-$VERSION-windows-$ARCH-setup.exe"
+      - name: Not signed
+        if: needs.plan.outputs.sign_windows != 'true'
+        run: echo "::notice::The setup program is not signed (no SIGNPATH_API_TOKEN)."
+      - name: Smoke test, silent install, run, quit, silent uninstall
+        shell: pwsh
+        run: tools/smoke/desktop-smoke.ps1 -Setup "$PWD/dist/Grayling-$env:VERSION-windows-$env:ARCH-setup.exe"
+      - name: Sign the file the app updates itself from
+        if: needs.plan.outputs.sign_updater == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign "dist/Grayling-$VERSION-windows-$ARCH-setup.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-windows-${{ matrix.arch }}
+          path: dist
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winapp-${{ matrix.arch }}
+          path: winapp
+          if-no-files-found: error
+
+  # ---- the Microsoft Store's package --------------------------------------------------------------------------------------------------
+  msix:
+    name: Microsoft Store package
+    needs: [plan, app-windows]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GRAYLING_STORE_NAME: ${{ vars.GRAYLING_STORE_NAME }}
+      GRAYLING_STORE_PUBLISHER: ${{ vars.GRAYLING_STORE_PUBLISHER }}
+      GRAYLING_STORE_PUBLISHER_NAME: ${{ vars.GRAYLING_STORE_PUBLISHER_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: winapp-x64
+          path: winapp/x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: winapp-arm64
+          path: winapp/arm64
+      - name: The package
+        shell: pwsh
+        run: |
+          if (-not $env:GRAYLING_STORE_NAME) { Write-Host '::notice title=The Store identity is not set::GRAYLING_STORE_NAME, GRAYLING_STORE_PUBLISHER and GRAYLING_STORE_PUBLISHER_NAME are not repository variables: the package has placeholder values and the Store will refuse it.' }
+          ./packaging/msix/build-msix.ps1 -Version $env:VERSION -X64Dir winapp/x64 -Arm64Dir winapp/arm64 -Out msix-out
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "msix-out/Grayling-$env:VERSION.msixbundle" "dist/Grayling-$env:VERSION-store-unsigned.msixbundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msix
+          path: dist
+          if-no-files-found: error
+
+  # ---- npm ---------------------------------------------------------------------------------------------------------------------
+  npm:
+    name: npm packages
+    needs: [plan, programs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/grayling/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: program-*
+          path: programs
+          merge-multiple: true
+      - name: The platform packages, and program.json of the main package
+        run: |
+          set -eu
+          find programs -type f -ls
+          node packages/platforms/scripts/platform-packages.mjs --programs programs --version "$VERSION" --out npm-out --main packages/grayling
+      - name: Pack
+        run: |
+          set -eu
+          mkdir -p dist
+          (cd packages/grayling && npm ci && npm run build && npm pack --pack-destination ../../dist)
+          for p in npm-out/*/; do (cd "$p" && npm pack --pack-destination ../../dist); done
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm
+          path: dist
+          if-no-files-found: error
+
+  # ---- the draft release -------------------------------------------------------------------------------------------------------------
+  release:
+    name: release
+    needs: [plan, programs, app-linux, app-macos, app-windows, msix, npm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: program-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: msix
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm
+          path: npm
+      - name: Only the files of the release
+        run: |
+          set -eu
+          # The programs' folders (for npm) stay out; the archives, the apps and the Store's package go on the release.
+          find release -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
+          find release -maxdepth 1 -type f -ls
+      - name: latest.json for the app's updater
+        if: needs.plan.outputs.sign_updater == 'true'
+        run: |
+          set -eu
+          printf 'Grayling %s\n\nhttps://github.com/algoprog/grayling/releases/tag/v%s\n' "$VERSION" "$VERSION" > notes.txt
+          node tools/release/latest-json.mjs --version "$VERSION" --dir release --out release/latest.json --notes notes.txt
+      - name: The Homebrew cask and the winget manifests
+        run: |
+          set -eu
+          node tools/release/fill-templates.mjs --version "$VERSION" --dir release --out filled
+          cp filled/homebrew/grayling.rb release/grayling.rb
+          (cd filled/winget && zip -qr "../../release/winget-manifests-$VERSION.zip" manifests)
+      - name: Checksums
+        run: tools/release/checksums.sh release
+      - name: Build attestations
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release/*
+      - name: Keep the files (a manual run publishes nothing)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            release
+            npm
+          if-no-files-found: error
+      - name: The draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          SIGN_MAC: ${{ needs.plan.outputs.sign_mac }}
+          SIGN_WINDOWS: ${{ needs.plan.outputs.sign_windows }}
+          SIGN_UPDATER: ${{ needs.plan.outputs.sign_updater }}
+        run: |
+          set -eu
+          {
+            echo "Grayling $VERSION."
+            echo
+            echo "- **macOS**: Grayling-$VERSION-macos-arm64.dmg (Apple silicon), Grayling-$VERSION-macos-x64.dmg (Intel); or \`brew install --cask algoprog/grayling/grayling\`."
+            echo "- **Windows**: Grayling-$VERSION-windows-x64-setup.exe, Grayling-$VERSION-windows-arm64-setup.exe (per user, no administrator); or \`winget install algoprog.Grayling\`."
+            echo "- **Linux**: .AppImage, .deb and .rpm for x64 and arm64. The input method needs IBus."
+            echo "- **The \`grayling\` program** (the engine host and the command line): grayling-$VERSION-<target>.tar.gz or .zip; also \`npm i grayling\`, \`pip install grayling\`, \`cargo add grayling\`."
+            echo
+            echo "Every file is built on GitHub's computers from this tag, with a build attestation (\`gh attestation verify <file> --repo algoprog/grayling\`) and a checksum in SHA256SUMS."
+            if [ "$SIGN_MAC" != "true" ] || [ "$SIGN_WINDOWS" != "true" ]; then
+              echo
+              echo "> **Not signed yet**:$([ "$SIGN_MAC" != "true" ] && echo ' the macOS builds (no Developer ID / notarization)')$([ "$SIGN_WINDOWS" != "true" ] && echo ' the Windows setup programs')."
+            fi
+            if [ "$SIGN_UPDATER" != "true" ]; then
+              echo
+              echo "> This build has no updater (no signing key for it)."
+            fi
+          } > release-notes.md
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "v$VERSION" release/* --draft $prerelease --title "Grayling $VERSION" --notes-file release-notes.md --verify-tag --generate-notes
