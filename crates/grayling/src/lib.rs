@@ -28,3 +28,7 @@ pub mod vocab;
 pub use api::{Answer, FixAnswer, LoadOptions, Loaded, Millis, Plan, Request, Surface, Want};
 pub use engine::Engine;
 pub use error::{Error, Result};
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
