@@ -299,3 +299,44 @@ fn the_menu_is_registered_with_the_focus_and_its_items_write_the_settings() {
         r.stop();
     });
 }
+
+#[test]
+fn a_screen_reader_keeps_the_engine_quiet_and_tab_stays_tab_until_the_setting_is_on() {
+    run(true, |mut r| async move {
+        let e = ready(&mut r, "gtk3-im:gedit").await;
+        // The accessibility bus says a screen reader runs (a11y.rs keeps this up; here the test is the bus).
+        r.hub.set_screen_reader(true);
+        r.settle(&e, 100).await;
+        r.type_str(&e, "Hello ques", 140).await;
+        r.settle(&e, 800).await;
+        assert!(!has_pre(&r), "nothing shows while a screen reader runs; seen {:?}", r.seen);
+        assert!(r.prog.aux.is_none());
+        // Tab is not the engine's: the program gets it.
+        assert!(!r.process_key(&e, KEY_TAB, 23, 0).await, "Tab passes");
+        assert!(!r.process_key(&e, KEY_RIGHT, 106, 0).await, "→ passes");
+        // The person allows suggestions with a screen reader: the next word shows, and Tab is held again.
+        std::fs::write(r.dir.path().join("desktop.json"), r#"{"with_screen_reader": true}"#).unwrap();
+        r.settle(&e, 1_600).await;
+        r.prog.set("Hello que", 9);
+        r.send_surrounding(&e).await;
+        r.type_char(&e, 's').await;
+        assert!(r.until(&e, 3000, has_pre).await, "the grey text shows with the setting on; seen {:?}", r.seen);
+        assert!(r.process_key(&e, KEY_TAB, 23, 0).await, "Tab is for the engine again");
+        // The screen reader goes: as before.
+        r.hub.set_screen_reader(false);
+        assert!(!r.hub.screen_reader());
+        r.stop();
+    });
+}
+
+#[test]
+fn no_session_bus_and_no_property_is_no_screen_reader() {
+    // The hub says false until told otherwise, and asking it costs no wait.
+    let hub = grayling_ibus::hub::Hub::new(grayling_ibus::hub::Config::new(std::env::temp_dir().join("grayling-a11y-test.json")));
+    assert!(!hub.screen_reader());
+    let t = std::time::Instant::now();
+    for _ in 0..1000 {
+        let _ = hub.screen_reader();
+    }
+    assert!(t.elapsed() < std::time::Duration::from_millis(50));
+}

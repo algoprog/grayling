@@ -171,6 +171,8 @@ mod linux {
         config.settings_program = desktop_program();
         let hub = Hub::new(config);
         end_on_signals(hub.clone());
+        // Whether a screen reader runs: asked of the accessibility bus in a thread of its own, never waited for.
+        grayling_ibus::a11y::start(&hub);
 
         let link: Box<dyn Link> = if std::env::var_os("GRAYLING_FAKE_LINK").is_some_and(|v| v == "1") {
             Box::new(harness::link())
