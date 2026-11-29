@@ -69,16 +69,24 @@ impl RealAdopter {
     }
 }
 
-/// A folder given to `adopt`: an absolute path of a folder that is there.
-fn folder(s: &str) -> Result<PathBuf, String> {
+/// A folder given to `adopt`: an absolute path. None when nothing is there (it was adopted before, or never was): nothing to do, no error.
+fn folder(s: &str) -> Result<Option<PathBuf>, String> {
     let p = PathBuf::from(s);
     if !p.is_absolute() {
         return Err(format!("{s}: give the folder's whole path"));
     }
+    if !p.exists() {
+        return Ok(None);
+    }
     if !p.is_dir() {
         return Err(format!("{s}: not a folder"));
     }
-    Ok(p)
+    Ok(Some(p))
+}
+
+/// What `f` makes of the folder, or nothing done when it is not there.
+fn in_folder(s: &str, f: impl FnOnce(&Path) -> Result<bool, String>) -> Result<bool, String> {
+    folder(s)?.map_or(Ok(false), |d| f(&d))
 }
 
 /// The files of a folder, linked (else copied) into `to`.
@@ -291,15 +299,15 @@ impl Adopter for RealAdopter {
             run.note("settings", "settings".into(), Ok(fresh("settings") && self.settings(v)));
         }
         if let Some(d) = &what.personal {
-            run.note("personal", "personal".into(), folder(d).and_then(|d| self.personal(&d)));
+            run.note("personal", "personal".into(), in_folder(d, |d| self.personal(d)));
         }
         if let Some(d) = &what.llama {
-            run.note("llama", "llama".into(), folder(d).and_then(|d| self.llama(&d)));
+            run.note("llama", "llama".into(), in_folder(d, |d| self.llama(d)));
         }
         for (name, d, gpu) in [("venv", &what.venv, false), ("venv_gpu", &what.venv_gpu, true)] {
             if let Some(d) = d {
-                let r = folder(d).and_then(|d| {
-                    let r = if gpu { self.fetcher.adopt_gpu_venv(&d) } else { self.fetcher.adopt_venv(&d) };
+                let r = in_folder(d, |d| {
+                    let r = if gpu { self.fetcher.adopt_gpu_venv(d) } else { self.fetcher.adopt_venv(d) };
                     r.map_err(|e| e.to_string())
                 });
                 run.note(name, name.into(), r);
@@ -310,7 +318,8 @@ impl Adopter for RealAdopter {
             let mut err = None;
             for d in dirs.iter().take(8) {
                 match folder(d) {
-                    Ok(d) => took |= !self.fetcher.adopt_models(&d).is_empty(),
+                    Ok(Some(d)) => took |= !self.fetcher.adopt_models(&d).is_empty(),
+                    Ok(None) => {}
                     Err(e) => err = Some(e),
                 }
             }
@@ -363,7 +372,9 @@ mod tests {
     #[test]
     fn folders_must_be_whole_paths_of_folders() {
         assert!(folder("relative/dir").is_err());
-        assert!(folder("/definitely/not/here").is_err());
-        assert!(folder(&std::env::temp_dir().to_string_lossy()).is_ok());
+        assert_eq!(folder("/definitely/not/here"), Ok(None));
+        assert!(folder(&std::env::temp_dir().to_string_lossy()).unwrap().is_some());
+        let f = tempfile::NamedTempFile::new().unwrap();
+        assert!(folder(&f.path().to_string_lossy()).is_err(), "a file is not a folder");
     }
 }

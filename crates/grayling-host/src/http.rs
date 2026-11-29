@@ -92,7 +92,6 @@ fn reason(status: u16) -> &'static str {
         405 => "Method Not Allowed",
         408 => "Request Timeout",
         409 => "Conflict",
-        411 => "Length Required",
         413 => "Payload Too Large",
         431 => "Request Header Fields Too Large",
         501 => "Not Implemented",
@@ -350,14 +349,10 @@ async fn read_request<R: AsyncBufReadExt + AsyncReadExt + Unpin>(r: &mut R, firs
     }
     let len = match find("content-length") {
         Some(v) => v.parse::<usize>().map_err(|_| Resp::error(400, "bad", "Content-Length is not a number"))?,
-        None if matches!(method, "POST" | "PUT") => return Err(Resp::error(411, "length", "send a Content-Length")),
         None => 0,
     };
     if len > BODY_MAX {
         return Err(Resp::error(413, "size", "the body is too long"));
-    }
-    if find("expect").is_some_and(|v| v.eq_ignore_ascii_case("100-continue")) {
-        // A client that waits for it (curl does, for big bodies) gets it from the writer side: see `serve_connection`.
     }
     let mut body = vec![0u8; len];
     if len > 0 {
