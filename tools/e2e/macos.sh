@@ -740,8 +740,9 @@ FFEOF
   sleep 2
   FFREAL="$(osa -e 'tell application "System Events" to get unix id of first process whose name is "Firefox"')"
   "$HARNESS" --dump-ax "${FFREAL:-$FFPID}" >"$OUT/firefox-dump.json" 2>&1
-  say "Firefox dump ($(jq -r .how "$OUT/firefox-dump.json" 2>/dev/null)): $(jq -c '[.attributes | to_entries[] | {(.key): (.value | (.string // .bool // .number // .range // .rect // .element // .array // .other // .error))}] | add' "$OUT/firefox-dump.json" 2>/dev/null | head -c 5000)"
-  say "Firefox attribute names: $(jq -r '.attributes | keys | join(",")' "$OUT/firefox-dump.json" 2>/dev/null | head -c 1200)"
+  say "Firefox walk: $(jq -c 'select(.kind=="dump_roles" or .kind=="dump_walk")' "$OUT/firefox-dump.json" | head -c 700)"
+  say "Firefox dump ($(jq -r 'select(.kind=="dump") | .how' "$OUT/firefox-dump.json" 2>/dev/null)): $(jq -c 'select(.kind=="dump") | [.attributes | to_entries[] | {(.key): (.value | (.string // .bool // .number // .range // .rect // .element // .array // .other // .error))}] | add' "$OUT/firefox-dump.json" 2>/dev/null | head -c 5000)"
+  say "Firefox attribute names: $(jq -r 'select(.kind=="dump") | .attributes | keys | join(",")' "$OUT/firefox-dump.json" 2>/dev/null | head -c 1200)"
   M2=$(mark)
   ff_open textarea
   type_text "Please let me know if you have any ques"

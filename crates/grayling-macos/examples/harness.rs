@@ -431,6 +431,9 @@ mod real {
         use grayling_macos::ax::{Element, names};
         use objc2_core_foundation::{CFArray, CFType};
         let app = Element::application(pid);
+        // Firefox builds its page content for an accessibility client once it is told one is there.
+        let _ = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+        std::thread::sleep(Duration::from_secs(3));
         let el = match app.element(names::FOCUSED_UI_ELEMENT) {
             Ok(e) => e,
             Err(e) => {
@@ -446,11 +449,13 @@ mod real {
             how = "first text box below the focused element";
             let mut queue = std::collections::VecDeque::from([el.clone()]);
             let mut seen = 0;
+            let mut roles: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
             while let Some(e) = queue.pop_front() {
                 seen += 1;
-                if seen > 4000 {
+                if seen > 20000 {
                     break;
                 }
+                *roles.entry(e.string(names::ROLE).unwrap_or_default()).or_default() += 1;
                 if is_box(&e) {
                     found = Some(e);
                     break;
@@ -468,8 +473,10 @@ mod real {
                     }
                 }
             }
+            out(json!({ "kind": "dump_roles", "nodes": seen, "roles": roles }));
         }
         let target = found.unwrap_or(el);
+        out(json!({ "kind": "dump_walk", "found_a_text_box": is_box(&target) }));
         let mut attrs = serde_json::Map::new();
         for n in target.attribute_names().unwrap_or_default() {
             attrs.insert(n.clone(), target.attr(&n).map_or_else(|e| json!({ "error": e.0 }), |v| describe(&v)));
