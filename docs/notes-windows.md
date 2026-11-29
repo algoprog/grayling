@@ -102,8 +102,11 @@ Threads:
   A RichEdit counts a line end as one character while its text may be given with `\r\n`: a RichEdit whose text holds a line end before the
   caret is not read by messages. `WM_GETFONT` is below `WM_USER`, and Windows lets `GetObject` read the returned font handle of another
   program.
-- **The read limit is 400 ms**, not the loop's 250 ms default (`WinSystem::read_limit`): a WPF box that answered slowly once made the loop
-  take the program for hung at the moment Tab was pressed, and Tab went to the program. The UI Automation calls keep their own 250 ms.
+- **The read limit is 800 ms**, not the loop's 250 ms default (`WinSystem::read_limit`): a read that takes longer is taken for a hung program, which hides
+  what shows, releases the keys and **passes the Tab that was pressed on to the program** (focus moves in a page). On a busy or emulated computer a
+  Firefox read took up to 650 ms (63 ms on average while typing), and a WPF box answered slowly once; at 400 ms both lost a Tab. The UI Automation
+  calls keep their own 250 ms. **A box that was read a moment ago and gives no text** is tried twice more, 12 ms apart, before it is believed: one
+  failed read of a WPF box (no text source, once, 340 ms after the grey text showed) hid the suggestion and released Tab.
 
 ### Keys, typing and replacing
 

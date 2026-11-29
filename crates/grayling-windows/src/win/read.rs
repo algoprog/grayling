@@ -415,7 +415,19 @@ impl Worker {
         }
         crate::win::perf::R_FOCUS.add(t_focus.elapsed());
         // The text.
-        let got = crate::win::perf::R_TEXT.time(|| self.read_text(&el, &cls, focus_hwnd));
+        let mut got = crate::win::perf::R_TEXT.time(|| self.read_text(&el, &cls, focus_hwnd));
+        // A box that was read a moment ago and gives no text now has most likely answered late or in the middle of a change (a slow WPF box): a read that finds no
+        // box hides what shows and lets Tab go to the program, so it is tried twice more, 12 ms apart, before it is believed.
+        if got.is_none() && self.ctx.as_ref().is_some_and(|c| c.id == id) {
+            for _ in 0..2 {
+                std::thread::sleep(std::time::Duration::from_millis(12));
+                got = crate::win::perf::R_TEXT.time(|| self.read_text(&el, &cls, focus_hwnd));
+                if got.is_some() {
+                    self.fact_once(&format!("focus {kind} the text came on a second try"));
+                    break;
+                }
+            }
+        }
         let Some(got) = got else {
             self.ctx = None;
             self.fact_once(&format!("focus {kind} no-text-source"));
