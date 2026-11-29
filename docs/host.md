@@ -14,9 +14,7 @@ comes through a child process, `grayling fetch`, so that the host itself opens n
 | `worker.rs` | the engine's thread: loading, the queue (one at a time, the newest of each tab), cancelling, unloading after 10 idle minutes |
 | `llama.rs` | llama-server: start, health, idle stop, restart |
 | `store/` | JSON files written whole (a temporary file, then a rename; 0600): settings, usage, judged (fit), kept, state |
-| `pins.rs` | what is downloaded: sizes and SHA-256 |
-| `fetch.rs` | `grayling fetch`: a list of files on stdin, progress on stdout; resumes, checks, unpacks |
-| `setup.rs` | the small model's release, the GGUF, llama.cpp, uv, the Python environments for learning |
+| `pins.rs`, `fetch.rs`, `setup.rs` | in `crates/grayling-fetch` (the host calls `grayling_fetch::run_fetch` for `grayling fetch` and `Setup` for the rest): what is downloaded (sizes and SHA-256); the child, a plan of files on stdin and progress on stdout, which resumes, checks and unpacks; the small model's release, the GGUF, llama.cpp, uv and the Python environments for learning (`python.rs`) |
 | `learn.rs`, `gpu.rs`, `procs.rs` | learning runs: texts from the providers, train.py, the device, the swap; processes left behind |
 | `adopt.rs` | what an earlier Hydor kept |
 | `cli.rs`, `tryit.rs`, `http.rs` | `grayling status`, `stop`, `suggest`, `try`, `http`, `setup`, `learn` |

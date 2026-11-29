@@ -1,0 +1,24 @@
+[package]
+name = "grayling-fetch"
+description = "Grayling's downloads: the child process that fetches files (and so keeps the engine host off the network), and the host's side that plans, runs and checks them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+flate2 = "1"
+fs4 = { version = "1", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+tempfile = "3"
