@@ -321,7 +321,7 @@ fn llama_cpp_is_downloaded_and_unpacked() {
     let lines = Lines::default();
     s.prepare_llama(lines.sink(), &Cancel::new()).unwrap();
     let bin = s.llama_binary().unwrap();
-    assert_eq!(bin, f.data.join("llama").join("b1").join("llama-server"));
+    assert_eq!(bin, f.data.join("llama").join("b1").join(exe("llama-server")));
     assert!(bin.parent().unwrap().join("libx.so").exists());
     assert!(lines.has("Downloading llama.cpp: "), "{:?}", lines.all());
     assert!(lines.has("Unpacking llama.cpp"), "{:?}", lines.all());
@@ -375,13 +375,13 @@ fn a_llama_cpp_an_earlier_hydor_unpacked_is_taken() {
     let f = fixture("r1111111111111111");
     let h = f.dir.path().join("hydor-data/suggest/llama/b1");
     fs::create_dir_all(&h).unwrap();
-    fs::write(h.join("llama-server"), b"hydor's").unwrap();
+    fs::write(h.join(exe("llama-server")), b"hydor's").unwrap();
     fs::write(h.join("libx.so"), b"x").unwrap();
     let s = f.setup.clone().with_hydor_llama(Some(h.clone()));
     s.prepare_llama(|_| {}, &Cancel::new()).unwrap();
     assert!(f.server.hits().is_empty());
     assert_eq!(fs::read(s.llama_binary().unwrap()).unwrap(), b"hydor's");
-    assert!(h.join("llama-server").exists(), "Hydor's own is left");
+    assert!(h.join(exe("llama-server")).exists(), "Hydor's own is left");
 }
 
 #[test]
@@ -401,7 +401,7 @@ fn uv_is_downloaded_unpacked_and_runs() {
     let lines = Lines::default();
     s.prepare_uv(lines.sink(), &Cancel::new()).unwrap();
     let uv = s.uv().unwrap();
-    assert_eq!(uv, f.data.join("uv").join("9.9.9").join("uv"));
+    assert_eq!(uv, f.data.join("uv").join("9.9.9").join(exe("uv")));
     assert!(lines.has("Downloading uv: ") && lines.has("Unpacking uv"), "{:?}", lines.all());
     #[cfg(unix)]
     {
