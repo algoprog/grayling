@@ -33,8 +33,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        # windows-11-arm is Windows 11 itself: its Notepad is the packaged one (RichEditD2DPT); it is tried, and does not fail the workflow yet.
+        os: [windows-2022, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'windows-11-arm' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +70,10 @@ jobs:
       - name: The desktop the test runs on
         shell: powershell
         run: |
+          Get-AppxPackage *Notepad* | Format-List Name, Version, InstallLocation
+          Get-Command winget -ErrorAction SilentlyContinue | Format-List Source
+          Get-Item "$env:SystemRoot\System32\notepad.exe" | Format-List FullName, Length
+          [System.Environment]::OSVersion.VersionString
           Get-CimInstance Win32_VideoController | Format-List Name, CurrentHorizontalResolution, CurrentVerticalResolution
           [System.Environment]::OSVersion.VersionString
           Get-Process -Id $PID | Format-List SessionId
