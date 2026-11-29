@@ -368,6 +368,7 @@ pub fn caret_rect(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<Rect
         why.push_str("markers:none ");
     } else {
         why.push_str("markers:absent ");
+        why.push_str(&markers_probe(el));
     }
     report::emit_with(|| Report::new("caret_none").name("why", why.trim()).rect("bounds", bounds.copied()));
     (None, "none")
@@ -378,6 +379,24 @@ fn marker_bounds(el: &Element, a: &Value, b: &Value) -> Option<Rect> {
     let range = el.param(names::MARKER_RANGE_FOR_UNORDERED, pair.as_ref()).ok()?;
     let v = el.param(names::BOUNDS_FOR_MARKER_RANGE, &range).ok()?;
     ax::as_rect(&v).map(ax::rect_of)
+}
+
+/// What the element and its ancestors answer about text markers, for the harness when no caret rectangle is found: role and the error code (0:
+/// the attribute is there) of `AXSelectedTextMarkerRange`, from the element up.
+fn markers_probe(el: &Element) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let mut cur = el.clone();
+    for _ in 0..10 {
+        let role = cur.string(names::ROLE).unwrap_or_default();
+        let e = cur.attr(names::SELECTED_TEXT_MARKER_RANGE).err().map_or(0, |e| e.0);
+        let _ = write!(out, "{role}:{e} ");
+        match cur.element(names::PARENT) {
+            Ok(p) => cur = p,
+            Err(_) => break,
+        }
+    }
+    out
 }
 
 /// The web area (`AXWebArea`) above an element: text markers belong to it in WebKit and Chromium.

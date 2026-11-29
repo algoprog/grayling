@@ -488,6 +488,18 @@ impl Core {
             ok = a.is_ok() || b.is_ok();
             // Said on the first try, every twentieth and when it took, not on all sixty.
             if self.enable_tries == 0 || ok || self.enable_tries.is_multiple_of(20) {
+                // What the application element says it has: the names of its attributes, and whether the two can be set.
+                let names_list = app.attribute_names().unwrap_or_default();
+                let has = |n: &str| names_list.iter().any(|x| x == n);
+                let settable = |n: &str| app.is_settable(n).map_or(-1, i64::from);
+                report::emit_with(|| {
+                    Report::new("enable_probe")
+                        .int("attributes", names_list.len() as i64)
+                        .flag("has_enhanced", has(names::ENHANCED_USER_INTERFACE))
+                        .flag("has_manual", has(names::MANUAL_ACCESSIBILITY))
+                        .int("settable_enhanced", settable(names::ENHANCED_USER_INTERFACE))
+                        .int("settable_manual", settable(names::MANUAL_ACCESSIBILITY))
+                });
                 report::emit_with(|| {
                     Report::new("enable")
                         .int("try", self.enable_tries as i64)
