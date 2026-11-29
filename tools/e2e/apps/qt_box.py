@@ -36,6 +36,22 @@ def with_preedit(base):
 
 
 app = QApplication(sys.argv[:1])
+# The dark theme, for the pictures (Fusion with a dark palette).
+try:
+    if version == '5':
+        from PyQt5.QtGui import QColor, QPalette
+        role, group = QPalette, QPalette
+    else:
+        from PyQt6.QtGui import QColor, QPalette
+        role, group = QPalette.ColorRole, QPalette.ColorRole
+    app.setStyle('Fusion')
+    pal = QPalette()
+    for name, colour in (('Window', '#2b2b2b'), ('WindowText', '#e6e6e6'), ('Base', '#1e1e1e'), ('Text', '#e6e6e6'), ('Button', '#3a3a3a'), ('ButtonText', '#e6e6e6'),
+                         ('Highlight', '#3584e4'), ('HighlightedText', '#ffffff')):
+        pal.setColor(getattr(role, name), QColor(colour))
+    app.setPalette(pal)
+except Exception:  # the palette is for the look only
+    pass
 if password:
     edit = with_preedit(QLineEdit)()
     edit.setEchoMode(PASSWORD)

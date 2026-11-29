@@ -226,6 +226,7 @@ mod linux {
         let hint = version.is_some_and(bus::has_hint);
         let mut config = hub::Config::new(&settings_file);
         config.hint = hint;
+        config.suggest = hub::Suggest::from_env(std::env::var("GRAYLING_IBUS_SUGGEST").ok().as_deref());
         config.settings_program = desktop_program();
         let hub = Hub::new(config);
         if let Some(p) = std::env::var_os("GRAYLING_IBUS_TRACE").filter(|p| !p.is_empty()) {

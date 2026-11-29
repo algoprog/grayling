@@ -39,6 +39,7 @@ edits), `compose` (dead keys), `hub` (the shared state and `IbusSystem`), `servi
   only ever what was typed, the grey text shows after the burst, Tab puts the word in once; and `elsewhere`: the plain box after a `grayling/web` box of the same page.
   The host is warmed up before the first scenario (its first answers are `starting`).
 * `tools/e2e/ibus-apps.sh`: the table of programs below (the image `ibus-apps.Dockerfile`).
+* `tools/e2e/ibus-wayland.sh`: GNOME Shell on Wayland, on Ubuntu 24.04 and Fedora 43, pictures and the table of "GNOME Shell on Wayland" below (the images `ibus-wayland.Dockerfile`, `ibus-wayland-fedora.Dockerfile`).
 
 ## No stale word (the box is ahead of the program)
 
@@ -192,18 +193,52 @@ A typo that the program corrects itself (Writer's own autocorrect, with `definat
 The cursor's place is the rectangle the program sends with `SetCursorLocation`: x grows while typing and y stays in the window's height in every program
 (coordinates are the window's own); only "there is one" is used.
 
-**Wayland** (tried, not finished; about an hour). Needs a compositor with IBus: Weston 13 (the image has it) has no IBus bridge (`ibus-wayland` is not in the Ubuntu
-package) and Mutter alone has none (GNOME's is in gnome-shell's JavaScript). What did run, in a second image (`FROM gray-ibus-apps` plus `mutter gnome-shell` and friends,
-about 700 MB more): `ibus-daemon` started with `WAYLAND_DISPLAY=wl-gray` already set (its address file is named after it, else the shell cannot find it), a private `dbus-daemon`
-as the *system* bus (`DBUS_SYSTEM_BUS_ADDRESS`; gnome-shell's init fails without one), `gsettings set org.gnome.desktop.input-sources sources "[('ibus','grayling')]"`
-(keyfile backend), then `gnome-shell --headless --wayland --no-x11 --virtual-monitor 1024x768 --wayland-display wl-gray`, keys typed through the shell's
-`org.gnome.Mutter.RemoteDesktop` (`NotifyKeyboardKeysym`), a GTK 4 entry with `GDK_BACKEND=wayland`. Result: the engine is started by the shell, **its client is `gnome-shell`**
-(not the program: `content::app_of` knows no program there, so the policy by program name and the LibreOffice rule do not apply on GNOME Wayland), it gets the focus,
-the surrounding text of the entry arrives (`SetSurroundingText`, characters counted as typed), `RequireSurroundingText` and the caret rectangle too, and the engine sent a pre-edit of 11 characters for `Hello ques`
-(the harness's `tions about`). **Not established:** whether it is drawn, and what Tab does: the entry's own report of its text stayed empty in that run, which contradicts
-the surrounding text the engine was told, and was not looked into. Chrome with `--enable-wayland-ime` and Qt 6 on Wayland were not run. Left for a GNOME session on a real machine.
+## GNOME Shell on Wayland, seen (the popup, not the pre-edit)
 
-Not measured: KDE (Wayland and X11), Qt on Wayland, Chrome on Wayland, GNOME Shell with a real session, fcitx5.
+`tools/e2e/ibus-wayland.sh` (images `ibus-wayland.Dockerfile` and `ibus-wayland-fedora.Dockerfile`; pictures `docs/e2e-ibus/wayland/<system>/`, the dark theme): a real `ibus-daemon`, the
+real GNOME Shell **headless with a virtual monitor of 1280×800** and, one after the other, a program on Wayland. Two systems: **Ubuntu 24.04** (GNOME Shell 46.0, IBus 1.5.29, GTK 4.14,
+Firefox 161, Chrome 158, PyQt6 6.6, gedit 46) and **Fedora 43** (GNOME Shell 49.10, IBus 1.5.33 with the prediction hint, GTK 4.20, Qt 6.10, Firefox 161, Chrome 158, gedit 49).
+Nested was tried first as asked: GNOME 46's `--nested --wayland` started as a display server with Xwayland and made no window in Xvfb, and 49 has no nested mode, so the headless Shell
+(the same on both) is used, and what an Xvfb would have given is the Shell's own screenshot call (`org.gnome.Shell.Screenshot`, unsafe mode); keys are real key events through Mutter's
+`org.gnome.Mutter.RemoteDesktop` (one session for the whole run: when it ends the Shell moves the focus), windows and focus are set with the Shell's `Eval`. Recipe facts, found the hard way:
+IBus names its address file after `WAYLAND_DISPLAY`, so the daemon and the Shell must see the same name; the Shell needs a D-Bus *system* bus (a private `dbus-daemon` will do); `Eval`
+needs `--unsafe-mode`; `meta_window.delete()` on Chrome's window crashes the Ubuntu 46 Shell ("Tried to ping window W0 with a bad serial"), so programs are killed by pid; Chrome needs
+`--password-store=basic` (else GNOME's "Choose password for new keyring" dialog blocks it); Fedora's image needs a user of id 1000 (dbus-daemon); two windows of one GTK application are one process
+(a second `Gtk.Application` window made the first's box write empty text files: the other window for "the focus leaves" is a program of the other toolkit).
+
+**What the Shell is to the engine.** The engine's client is `gnome-shell` (not the program: `content::app_of` knows no program there, so the policy by program name and the LibreOffice rule
+do not apply on GNOME Wayland); text-input-v3 carries the surrounding text, the caret rectangle, the content type and a pre-edit with **no style**. The Shell hands the pre-edit string to the
+toolkit, which underlines it in the colour of the text: GTK 4, GTK 3, Firefox, Chrome and Qt (Fedora) on both systems, and the Shell's own entries too. IBus 1.5.33's prediction hint changes
+nothing there (Fedora 43 looks the same as Ubuntu 24.04). So **the grey word reads as the person's own text** (pictures `side-by-side-*.png`, left), which is what the next section decides.
+
+**The two ways, side by side, and the choice.** `GRAYLING_IBUS_SUGGEST=preedit|aux` (an environment variable for these tests, not a setting) forces one; without it the engine decides (`hub::Suggest::popup`):
+the **suggestion goes to the Shell's candidate popup** (the auxiliary text: the whole word and the next one, then the key: `questions about ⇥ Tab`, under the caret, like the typo's `Tab ⇥ world`)
+when the client is `gnome-shell`, or the program takes no pre-edit at all (what the capabilities say); everywhere else it is the pre-edit as before. Why the popup:
+
+1. In the picture the pre-edit is the person's text with an underline: a person cannot tell a suggestion from what they typed, and Tab after text that looks typed is a surprise. The popup is read as a suggestion at once and says the key.
+2. **Chrome (Wayland, pre-edit): a letter typed through the grey word is lost** (`Hello que` + `s`,`t`,`i` gave `Hello quesi`; probably Chrome takes the `t` as the end of its composition and the engine's cut grey word replaces it: not looked into), and **the grey word stays in the text as typed text when the window loses the focus** (`Hello questions about` after the focus left and came back).
+   Qt's IBus plugin (Ubuntu's Qt 6.4 has no text-input-v3, so there the client is `QIBusInputContext`, which Ubuntu's session sets with `QT_IM_MODULE=ibus`) does the same on focus loss. The popup is not in the text at all: none of this can happen.
+3. Qt 6.10 on Fedora (text-input-v3) keeps the pre-edit drawn after the focus left (the text is right, the grey word stays in the window until it is back).
+4. The popup needs the panel to draw it, and on GNOME the Shell is the panel (it drew it in every program here; on X11 under Ubuntu's `ibus-ui-gtk3` no window was drawn under Xvfb, see "Open": that is why the rule is the client name `gnome-shell` and not "GNOME").
+
+Typed through: the popup stays while the letters follow the suggestion (the whole word does not change) and goes at the first letter that does not; Esc hides it; Tab takes it once.
+
+Programs × system, **what the engine does now** (`table-auto.md` in each folder; "shows" = what was sent: a pre-edit, or the popup):
+
+| Program | Ubuntu 24.04 (GNOME 46, IBus 1.5.29) | Fedora 43 (GNOME 49, IBus 1.5.33) |
+|---|---|---|
+| GTK 4 (python box), GNOME Text Editor (GTK 4), gedit (GTK 3), Firefox, Chrome | **popup** under the caret; Esc hides; Tab once; typed through ok; nothing stays when the focus leaves; typo's word in the popup, Tab puts it right; password: nothing, Tab not taken; cursor's place right | the same |
+| Qt 6 | client `QIBusInputContext`: **pre-edit, really grey** (the plugin carries the colour: `qt6-popup.png` on Ubuntu); Esc, Tab, typed through, typo, password ok; **focus leaves: the grey word becomes text** | **popup**; all ok |
+
+and with the pre-edit forced (`table-pre.md`, pictures `*-preedit.png`): the look is **underline in the colour of the text** (GTK 4, GTK 3, Firefox, Chrome, Qt on Fedora; the pictures are the evidence);
+Esc, Tab, typed through and the typo ok in every program except Chrome (typed through: letter lost; focus leaves: the word stays as text, `chrome-preedit-*.png`) and Qt on Fedora (the pre-edit stays drawn after the focus left,
+`qt6-preedit-focus-leaves.png`) and Qt on Ubuntu (the word becomes text). Passwords: GTK 4, Firefox and Chrome show nothing; Qt 6 is below. The cursor's place is right everywhere
+(the caret rectangle is relative to the window). The typo's auxiliary text shows in the Shell's popup in GTK 4 (`gtk4-typo.png`), and the same popup is what shows the suggestion now.
+gedit 46 and 49 draw a white current line under this theme (white text on it): that is gedit's look in this headless session, not ours (the pre-edit is there, `gedit-preedit.png`).
+
+**A password box in Qt 6 on Wayland said only "private".** GNOME Shell turns Qt's hidden-text/sensitive-data hints into IBus's `PRIVATE` hint and leaves the purpose at normal (`content purpose=0 hints=0x800`); until now `private` only kept
+the text out of the bag, so the engine suggested in a Qt password box on Fedora (Tab took a word there). `Content::secure()` now includes `private` (tests in `content.rs` and `hub.rs`); GTK 4, Firefox and Chrome had the purpose already. Private browser windows (Firefox sends the
+hint) get no suggestions either, as docs/design.md "Trust" says.
 
 **KDE Plasma** (not run; from Plasma's and IBus's own pages, [Plasma 6 and IBus](https://discuss.kde.org/t/ibus-issue-with-wayland/3680)): we have an IBus engine, not an fcitx5 one.
 
@@ -224,9 +259,11 @@ an append to a string of at most 2,000 characters for each key.
 
 ## Open
 
-* **GNOME Shell (Wayland and X11) and KDE Plasma were not run with a real session** (Wayland: above). By
-  [ibus-llm-assist's table](https://github.com/maximeallanic/ibus-llm-assist), GNOME Shell 50 and older drop the pre-edit styles, so the grey text
-  is plain underlined pre-edit there; Chromium ignores the prediction hint. Whether the underline is acceptable is a product decision.
+* **KDE Plasma 6** (kwin_wayland with IBus Wayland) was not run: the Docker setup would be new work (KWin's virtual backend, its own text-input and virtual-keyboard bridge, key injection) and was left (the limit was 45 minutes
+  and the GNOME work took them). The steps above are from KDE's own pages. A first look would be the client name KWin gives the engine (the popup rule is `gnome-shell`), and whether Plasma draws the auxiliary text (kimpanel does, in a list).
+* **The grey word becomes text when the focus leaves, in Chrome (Wayland) and in Qt's IBus plugin**, and Qt 6.10 on Wayland leaves it drawn: all with the pre-edit. On GNOME Wayland the popup avoids it. Elsewhere (X11, other desktops) the pre-edit is still used: the same Blink and Qt code may do the same
+  on X11 (not measured). If it does, the cure would be to hide the grey word when the pointer or a shortcut can move the focus, which the engine cannot know; or the popup there too, where a panel draws it.
+* **GNOME 50 and older drop the pre-edit styles** ([ibus-llm-assist's table](https://github.com/maximeallanic/ibus-llm-assist); measured here on 46 and 49: no colour, no dimming from the hint): on GNOME the popup is the way. Whether a later Shell takes the prediction hint into text-input is to be looked at when one is out.
 * The typo chip is the panel's auxiliary text: its delivery is tested (the engine sends it, the daemon routes it to the panel) and Tab applying
   the fix is tested in every program of the table, but `ibus-ui-gtk3` drew no window for it under Xvfb, so there is no picture of the chip. GNOME Shell shows it
   in its input-source popup.

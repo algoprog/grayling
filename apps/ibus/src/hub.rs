@@ -82,19 +82,52 @@ pub struct Addressed {
 }
 
 /// What the person has chosen that the hub needs to know, and where the settings are.
+/// Where the suggestion shows: in the text as pre-edit, or in the input method's own popup (the auxiliary text).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Suggest {
+    Auto,
+    Preedit,
+    Popup,
+}
+
+impl Suggest {
+    /// Whether the suggestion goes to the popup. Auto: where a pre-edit is not a good way to show it. GNOME Shell on Wayland (the client name is `gnome-shell`): text-input-v3
+    /// carries no style, the toolkits underline the pre-edit in the colour of the text (the same with IBus 1.5.33's prediction hint: GNOME 49 on Fedora 43 shows it the same), so
+    /// it cannot be told from the person's own text; and Chrome there takes a letter typed through it as the end of its composition and loses the letter, and keeps the grey word as
+    /// text when the window loses the focus (docs/notes-linux.md). And a program that does not take a pre-edit at all (what the capabilities say).
+    pub fn popup(self, client: &str, caps: u32) -> bool {
+        match self {
+            Suggest::Popup => true,
+            Suggest::Preedit => false,
+            Suggest::Auto => caps & content::CAP_PREEDIT_TEXT == 0 || client == "gnome-shell",
+        }
+    }
+
+    /// `GRAYLING_IBUS_SUGGEST`: `aux` or `preedit` (for tests); anything else is `Auto`.
+    pub fn from_env(v: Option<&str>) -> Suggest {
+        match v {
+            Some("aux") | Some("popup") => Suggest::Popup,
+            Some("preedit") => Suggest::Preedit,
+            _ => Suggest::Auto,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Config {
     /// `<data>/desktop.json`.
     pub settings: std::path::PathBuf,
     /// IBus 1.5.33 and later know the prediction hint.
     pub hint: bool,
+    /// Where a suggestion is shown: by what is known (`Auto`), or always one way (for the tests of both: `GRAYLING_IBUS_SUGGEST=aux|preedit`; not a setting).
+    pub suggest: Suggest,
     /// The program of the settings window (`grayling-desktop --settings`); None: the menu has the item but it does nothing.
     pub settings_program: Option<std::path::PathBuf>,
 }
 
 impl Config {
     pub fn new(settings: impl Into<std::path::PathBuf>) -> Config {
-        Config { settings: settings.into(), hint: false, settings_program: None }
+        Config { settings: settings.into(), hint: false, suggest: Suggest::Auto, settings_program: None }
     }
 }
 
@@ -131,6 +164,8 @@ struct Engine {
     /// text, right after the caret, and that is not its text.
     trail: Vec<(Instant, String)>,
     aux: Option<String>,
+    /// A suggestion shown in the popup instead of the pre-edit: what is left of it to type (what a letter typed through cuts off). `aux` holds its text.
+    aux_grey: Option<String>,
     /// When the last request for surrounding text was made and has not been answered.
     requested: Option<Instant>,
     require_pending: bool,
@@ -240,6 +275,17 @@ pub fn chip_text(accept: Accept, word: &str) -> String {
         Accept::Right => format!("→ {word}"),
         Accept::CtrlSpace => format!("Ctrl+Space {word}"),
     }
+}
+
+/// The text of a suggestion shown in the popup: the whole word (and the next one), then the key that takes it. It is not the chip of a word typed wrong (the key first, then
+/// the word that replaces it).
+pub fn suggestion_text(accept: Accept, whole: &str, next: &str) -> String {
+    let key = match accept {
+        Accept::Tab => "Tab",
+        Accept::Right => "→",
+        Accept::CtrlSpace => "Ctrl+Space",
+    };
+    format!("{whole}{next}  ⇥ {key}")
 }
 
 /// The character a key press types, when it types one (`None`: a modifier, an arrow, Backspace, a dead key…). Letters of every script count.
@@ -785,7 +831,18 @@ impl Hub {
                                 }
                             }
                         }
-                        if e.aux.take().is_some() {
+                        // A suggestion in the popup stays while the letters follow it (the whole word does not change), else it goes.
+                        let typed = if ctrl { None } else { char_of_keyval(keyval) };
+                        let follows = match (&e.aux_grey, typed) {
+                            (Some(rest), Some(t)) if e.aux.is_some() && rest.starts_with(t) && rest.chars().count() > 1 => {
+                                Some(rest.chars().skip(1).collect::<String>())
+                            }
+                            _ => None,
+                        };
+                        if let Some(rest) = follows {
+                            e.aux_grey = Some(rest);
+                        } else if e.aux.take().is_some() {
+                            e.aux_grey = None;
                             outs.push((eid, Out::HideAux));
                         }
                         if !e.require_pending {
@@ -1128,8 +1185,12 @@ impl System for IbusSystem {
             return;
         }
 
+        // Where the suggestion shows: in the text as pre-edit (grey where the toolkit allows), or in the popup of the input method, where a pre-edit would look like the
+        // person's own text (`Suggest::popup`).
+        let popup = h.config.suggest.popup(&client, caps);
+
         // The grey text: the pre-edit, with the caret before it.
-        let want = match (&v.grey, current && !quiet && caps & content::CAP_PREEDIT_TEXT != 0) {
+        let want = match (&v.grey, current && !quiet && !popup) {
             (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => Some(preedit_of(&g.word, &g.next, h.config.hint)),
             _ => None,
         };
@@ -1146,10 +1207,28 @@ impl System for IbusSystem {
 
         // The chip of a word typed wrong: the auxiliary text. Whether the program draws it (it says so in its capabilities) or the panel does
         // (the daemon sends it there when the program does not), it is sent. Where Tab is not held there is nothing to tell the person to press.
+        // A suggestion in the popup is the same text: the whole word and the key.
         let fixes = !e.blind && content::fixes_allowed(&client);
+        let mut grey_rest = None;
         let want_aux = match (&v.chip, current && !quiet && fixes) {
             (Some(c), true) if c.tab => Some(chip_text(accept, &c.word)),
-            _ => None,
+            _ => match (&v.grey, popup && current && !quiet) {
+                (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => {
+                    let before =
+                        if e.blind { e.typed.text().to_string() } else { e.ahead.model().map(|s| s.split().before).unwrap_or_default() };
+                    let start: String = before
+                        .chars()
+                        .rev()
+                        .take_while(|c| c.is_alphanumeric() || *c == '\'')
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect();
+                    grey_rest = Some(format!("{}{}", g.word, g.next));
+                    Some(suggestion_text(accept, &format!("{start}{}", g.word), &g.next))
+                }
+                _ => None,
+            },
         };
         if want_aux != e.aux {
             match &want_aux {
@@ -1158,6 +1237,7 @@ impl System for IbusSystem {
             }
             e.aux = want_aux;
         }
+        e.aux_grey = grey_rest;
         h.flush(&mut g, outs);
     }
 
@@ -1259,12 +1339,16 @@ mod tests {
     }
 
     fn rig() -> T {
+        rig_in(Suggest::Auto)
+    }
+
+    fn rig_in(suggest: Suggest) -> T {
         let dir = tempfile::tempdir().unwrap();
         let start = Instant::now();
         let now = Arc::new(Mutex::new(start));
         let n = now.clone();
         let hub = Hub::with_clocks(
-            Config::new(dir.path().join("desktop.json")),
+            Config { suggest, ..Config::new(dir.path().join("desktop.json")) },
             Arc::new(move || *n.lock().unwrap()),
             Arc::new(|| 1_796_040_000_000),
         );
@@ -1334,9 +1418,10 @@ mod tests {
         assert!(t.sys.read().unwrap().secure);
         t.hub.set_content_type(t.eid, content::PURPOSE_TERMINAL, 0);
         assert!(t.sys.read().unwrap().secure);
+        // Private (sensitive: all that Qt 6 on Wayland says of a password box): left alone, and not learned from.
         t.hub.set_content_type(t.eid, 0, content::HINT_PRIVATE);
         let b = t.sys.read().unwrap();
-        assert!(!b.secure);
+        assert!(b.secure);
         assert!(grayling_app::policy::is_private_title(&b.title), "{:?}", b.title);
         // A selection is read as picked text.
         t.hub.set_surrounding(t.eid, "one two three", 3, 7);
@@ -1662,10 +1747,64 @@ mod tests {
         // What is for another box does not show.
         t.sys.show(&t.grey(id + 5, "x", ""));
         assert!(t.outs().is_empty());
-        // A program that cannot show pre-edit text gets none.
+        // A program that cannot show pre-edit text gets the suggestion in the popup instead (what the capabilities say).
         t.hub.set_capabilities(t.eid, 0b10);
         t.sys.show(&t.grey(id, "tions", ""));
-        assert!(t.outs().is_empty());
+        assert_eq!(
+            t.outs(),
+            [Out::Aux("tions  ⇥ Tab".into())],
+            "no pre-edit; the box is blind here (no surrounding text), so the whole word is what is known of it"
+        );
+    }
+
+    #[test]
+    fn where_the_suggestion_shows_is_decided_by_what_is_known() {
+        let all = 0b11_1111;
+        // GNOME Shell on Wayland carries no style: the pre-edit looks like the person's own text (with and without the prediction hint of IBus 1.5.33).
+        assert!(Suggest::Auto.popup("gnome-shell", all));
+        assert!(!Suggest::Auto.popup("gtk3-im:firefox", all));
+        assert!(!Suggest::Auto.popup("", all));
+        // A program that takes no pre-edit.
+        assert!(Suggest::Auto.popup("gtk3-im:x", 0b10));
+        assert!(Suggest::Popup.popup("gtk3-im:x", all) && !Suggest::Preedit.popup("gnome-shell", 0));
+        assert_eq!(
+            (Suggest::from_env(Some("aux")), Suggest::from_env(Some("preedit")), Suggest::from_env(None)),
+            (Suggest::Popup, Suggest::Preedit, Suggest::Auto)
+        );
+    }
+
+    #[test]
+    fn a_suggestion_in_the_popup_is_the_whole_word_and_the_key_and_stays_while_the_letters_follow_it() {
+        let mut t = rig_in(Suggest::Popup);
+        t.focus("/ctx/1", "gnome-shell");
+        t.sur("Hello ques", 10);
+        t.outs();
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", " about"));
+        // No pre-edit; the whole word (not what is left of it), the next word, the key.
+        assert_eq!(t.outs(), [Out::Aux("questions about  ⇥ Tab".into())]);
+        t.sys.show(&t.grey(id, "tions", " about"));
+        assert!(t.outs().is_empty(), "sent once");
+        t.sys.arm(&[Key::Tab, Key::Right, Key::Escape]);
+        // The next letter of the suggestion: the popup stays (the whole word is the same); anything else takes it away.
+        assert!(!t.hub.process_key(t.eid, 0x74, 28, 0));
+        let o = t.outs();
+        assert!(!o.contains(&Out::HideAux), "{o:?}");
+        assert!(!t.hub.process_key(t.eid, 0x78, 53, 0));
+        let o = t.outs();
+        assert!(o.contains(&Out::HideAux), "{o:?}");
+        // A word typed wrong has its chip in the same place, and wins.
+        let chip = Chip { span: Span { start: 2, end: 12 }, typed: "definately".into(), word: "definitely".into(), tab: true };
+        t.sur("I definately ", 13);
+        t.outs();
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&Shown {
+            box_id: id,
+            chip: Some(chip),
+            grey: Some(GreyText { word: "x".into(), next: "".into(), mid: false }),
+            ..Shown::default()
+        });
+        assert_eq!(t.outs(), [Out::Aux("Tab ⇥ definitely".into())]);
     }
 
     #[test]
