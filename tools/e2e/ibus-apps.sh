@@ -9,6 +9,8 @@
 #   docker run --rm --init -u $(id -u):$(id -g) -v /tmp:/tmp -v $PWD:$PWD -w $PWD -e HOME=/tmp/gray-home gray-ibus-apps \
 #       tools/e2e/ibus-apps.sh --binary /tmp/gray-target/debug/grayling-ibus --out /tmp/gray-apps-out [--programs gtk3,gtk4,qt5,qt6,firefox,chrome,electron,writer,writer-x11,mousepad,gedit]
 #
+# The Electron row needs the binary of `npm i electron` (GRAYLING_ELECTRON, else /tmp/gray-electron/node_modules/electron/dist/electron; a folder with `npm init -y && npm i electron`).
+#
 # Writes `<out>/apps.md` (the table), a picture of each program with the grey text showing and with a typo's word, and the engine's trace of each.
 set -u
 
