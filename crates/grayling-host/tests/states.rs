@@ -69,7 +69,8 @@ fn a_failed_set_up_waits_and_waits_twice_as_long_after_each_failure() {
     fakes.setup.ready.store(false, Ordering::SeqCst);
     *fakes.setup.prepare_error.lock().unwrap() = Some("no space left on device".into());
     let mut t = quiet();
-    t.retry_base = Duration::from_millis(500);
+    // Doubled from 500 ms: a loaded runner must not reach the next try inside the checks below.
+    t.retry_base = Duration::from_millis(1000);
     let host = start(h.path(), &fakes, t);
     let c = client(&host.paths, "t");
     let prepares = || fakes.setup.prepares.load(Ordering::SeqCst);
@@ -85,21 +86,21 @@ fn a_failed_set_up_waits_and_waits_twice_as_long_after_each_failure() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(prepares(), 1);
-    // After 500 ms the next request tries again, and fails again: now 1000 ms.
-    std::thread::sleep(Duration::from_millis(600).saturating_sub(first.elapsed()));
+    // After 1000 ms the next request tries again, and fails again: now 2000 ms.
+    std::thread::sleep(Duration::from_millis(1200).saturating_sub(first.elapsed()));
     assert_eq!(none(c.suggest(&req("a")).unwrap()), "starting");
     assert!(until(SECS, || (prepares() == 2).then_some(())).is_some());
     assert!(until(SECS, || (state(&c).state == State::Failed).then_some(())).is_some());
     let second = std::time::Instant::now();
-    std::thread::sleep(Duration::from_millis(700));
+    std::thread::sleep(Duration::from_millis(1400));
     assert_eq!(none(c.suggest(&req("a")).unwrap()), "failed", "the second wait is longer than the first");
     assert_eq!(prepares(), 2);
-    std::thread::sleep(Duration::from_millis(1100).saturating_sub(second.elapsed()));
+    std::thread::sleep(Duration::from_millis(2200).saturating_sub(second.elapsed()));
     assert_eq!(none(c.suggest(&req("a")).unwrap()), "starting");
     assert!(until(SECS, || (prepares() == 3).then_some(())).is_some());
     // When it works again, the waits start over.
     *fakes.setup.prepare_error.lock().unwrap() = None;
-    std::thread::sleep(Duration::from_millis(2200));
+    std::thread::sleep(Duration::from_millis(4400));
     c.warm().unwrap();
     assert!(until(SECS, || host.service.is_loaded().then_some(())).is_some());
     assert_eq!(host.service.failed_times(), 0);

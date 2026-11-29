@@ -427,7 +427,9 @@ mod tests {
     #[test]
     fn folders_must_be_whole_paths_of_folders() {
         assert!(folder("relative/dir").is_err());
-        assert_eq!(folder("/definitely/not/here"), Ok(None));
+        // An absolute path that is not there: `/` starts one on Unix, a drive does on Windows.
+        let missing = if cfg!(windows) { r"C:\definitely\not\here" } else { "/definitely/not/here" };
+        assert_eq!(folder(missing), Ok(None));
         assert!(folder(&std::env::temp_dir().to_string_lossy()).unwrap().is_some());
         let f = tempfile::NamedTempFile::new().unwrap();
         assert!(folder(&f.path().to_string_lossy()).is_err(), "a file is not a folder");

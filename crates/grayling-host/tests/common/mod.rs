@@ -116,7 +116,10 @@ impl Raw {
     /// Whether the host closes the connection (within `within`).
     pub fn closed(&mut self, within: Duration) -> bool {
         let end = Instant::now() + within;
-        self.r.get_ref().set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        // A socket the host has closed refuses a timeout on macOS (InvalidInput): that is closed too.
+        if self.r.get_ref().set_read_timeout(Some(Duration::from_millis(100))).is_err() {
+            return true;
+        }
         loop {
             let mut l = String::new();
             match self.r.read_line(&mut l) {
