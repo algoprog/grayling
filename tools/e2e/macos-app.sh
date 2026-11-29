@@ -127,8 +127,9 @@ if [ -n "$WTEXT" ] && ! echo "$WTEXT" | grep -q "execution error"; then ok "the 
 say "windows on the screen: $(windows_info "$APPPID")"
 # In front (the app's own window is not the active one: it was started by `open` behind the test): another picture, to tell a page that has not drawn
 # yet from one that draws only when it is active.
-osa -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $APPPID) to true" >/dev/null
+osa -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($APPPID).activateWithOptions(2)" >/dev/null 2>&1
 sleep 3
+say "frontmost now: $(osa -e 'tell application "System Events" to get name of first process whose frontmost is true')"
 pic app-welcome-front
 quit_app "$HOMEA"
 [ -z "$(app_pid)" ] && ok "the app ended on --quit (welcome)" || fail "the app is still running after --quit"
@@ -358,11 +359,17 @@ sleep 2
 TRAYPOS="$(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'set p to position of menu bar item 1 of menu bar 2' -e 'set z to size of menu bar item 1 of menu bar 2' -e 'return (((item 1 of p) + (item 1 of z) / 2) as integer as text) & " " & (((item 2 of p) + (item 2 of z) / 2) as integer as text)' -e 'end tell')"
 say "tray item at: $TRAYPOS"
 read -r TX TY <<<"$(echo "$TRAYPOS" | tr -d ',')"
-osa -e "tell application \"System Events\" to click at {${TX:-0}, ${TY:-0}}" >"$OUT/tray-click.txt" 2>&1
-cat "$OUT/tray-click.txt" | head -n 3
+# A real mouse event is needed (System Events' `click at` is an AX action and the status item ignores it): cliclick posts one.
+command -v cliclick >/dev/null 2>&1 || with_timeout 120 brew install cliclick >"$OUT/cliclick.log" 2>&1
+if command -v cliclick >/dev/null 2>&1; then
+  cliclick "m:${TX:-0},${TY:-0}" "c:${TX:-0},${TY:-0}" >"$OUT/tray-click.txt" 2>&1
+else
+  say "note: no cliclick: $(tail -n 2 "$OUT/cliclick.log" | tr '\n' ' ')"
+fi
 sleep 1.5
 pic app-tray-menu
 osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'get name of every menu item of menu 1 of menu bar item 1 of menu bar 2' -e 'end tell' 2>&1 | head -n 3 | tee "$OUT/tray-items.txt"
+if grep -q "Settings" "$OUT/tray-items.txt" 2>/dev/null; then ok "the tray menu opened: $(head -c 200 "$OUT/tray-items.txt")"; else say "note: the tray menu's items were not read ($(head -c 120 "$OUT/tray-items.txt")); the picture shows it if it opened"; fi
 press 53
 sleep 1
 GRAYLING_HOME="$HOMEB" "$DESK" --settings general >/dev/null 2>&1
