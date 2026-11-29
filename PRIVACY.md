@@ -12,8 +12,8 @@ computer (nothing you type), and where in the code to check it.
   when you leave the box, click, press an arrow key, paste, press Return or pause, and nothing is suggested from it before a word is
   typed from its first letter.
 - **No keyboard hook.** It does not watch the keyboard. It takes Tab, Esc and → (Ctrl+Space if you choose it), only while a suggestion
-  shows, as hotkeys. On Linux every key passes through the input method on to the program; it looks only at those keys and at dead keys
-  and Compose, and keeps none.
+  shows, as hotkeys. On Linux every key passes through the input method on to the program; it looks only at those keys, at dead keys and
+  Compose, and at the letters of a box whose program tells it no text (above), and keeps none.
 - Window titles are looked at only to notice private browser windows, and are never kept.
 
 It leaves alone, always: password boxes, password managers, system password prompts, the lock screen, and anything while the system says

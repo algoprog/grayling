@@ -91,8 +91,8 @@ Reading what people type, everywhere, is what a keylogger does, so the app is bu
   accessibility interface (macOS, Windows). The only keys it takes are Tab, Esc and → and only while a suggestion shows: they are
   registered as hotkeys when it appears (`RegisterEventHotKey`, `RegisterHotKey`) and released when it goes. On Linux it is the input
   method of the box, which is how Linux lets a program help with typing: every key passes through it and on to the program, and it
-  looks only at those same keys, and at dead keys and Compose, which an input method has to put together (´ and e make é). It keeps
-  none of them. It knows the text of the box you are in and nothing else: what the program tells it, or, from programs that tell it
+  looks only at those same keys, at dead keys and Compose, which an input method has to put together (´ and e make é), and at the
+  letters of a box whose program tells it no text. It keeps none of them. It knows the text of the box you are in and nothing else: what the program tells it, or, from programs that tell it
   no text (Chrome and what is built on it, Electron), the text it puts together from the letters that pass, starting from nothing
   when you enter the box. That text is in memory only, for that one box, at most 2,000 characters; it is dropped when you leave the
   box, at a click, an arrow key, a shortcut, a paste, Return or a pause, and the engine suggests nothing from it before a word is typed
