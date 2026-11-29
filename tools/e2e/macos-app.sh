@@ -377,9 +377,10 @@ CHROME="/Applications/Google Chrome.app"
 if [ -d "$CHROME" ]; then
   mkdir -p "$OUT/chrome-profile"
   M=$(mark)
-  "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "$URL/textarea.html" >"$OUT/chrome.log" 2>&1 &
-  CPID=$!
+  # Started in the background (`open -g`): it must not be the active program until the test says so.
+  with_timeout 30 open -g -n -a "Google Chrome" --args --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "$URL/textarea.html"
   sleep 6
+  CPID="$(pgrep -f "user-data-dir=$OUT/chrome-profile" | head -n 1)"
   eui() { osa -e "tell application \"System Events\" to get value of attribute \"AXEnhancedUserInterface\" of (first process whose unix id is $CPID)"; }
   # Not the active program yet (the test is): nothing is switched on.
   osa -e 'tell application "TextEdit" to activate' >/dev/null
