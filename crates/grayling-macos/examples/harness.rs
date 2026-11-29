@@ -429,17 +429,52 @@ mod real {
     /// `--dump-ax PID`: every attribute name and value of the focused element of the program (the test of what a page's marks reach), as one JSON line.
     fn dump_ax(pid: i32) {
         use grayling_macos::ax::{Element, names};
+        use objc2_core_foundation::{CFArray, CFType};
         let app = Element::application(pid);
-        match app.element(names::FOCUSED_UI_ELEMENT) {
-            Err(e) => out(json!({ "kind": "dump", "error": e.0, "error_name": e.name() })),
-            Ok(el) => {
-                let mut attrs = serde_json::Map::new();
-                for n in el.attribute_names().unwrap_or_default() {
-                    attrs.insert(n.clone(), el.attr(&n).map_or_else(|e| json!({ "error": e.0 }), |v| describe(&v)));
+        let el = match app.element(names::FOCUSED_UI_ELEMENT) {
+            Ok(e) => e,
+            Err(e) => {
+                out(json!({ "kind": "dump", "error": e.0, "error_name": e.name() }));
+                return;
+            }
+        };
+        let is_box = |e: &Element| matches!(e.string(names::ROLE).as_deref(), Ok("AXTextArea" | "AXTextField" | "AXComboBox"));
+        let mut found = if is_box(&el) { Some(el.clone()) } else { None };
+        let mut how = "focused";
+        if found.is_none() {
+            // The focus is on the window (a browser that has not said which element has it): the first text box below it.
+            how = "first text box below the focused element";
+            let mut queue = std::collections::VecDeque::from([el.clone()]);
+            let mut seen = 0;
+            while let Some(e) = queue.pop_front() {
+                seen += 1;
+                if seen > 4000 {
+                    break;
                 }
-                out(json!({ "kind": "dump", "attributes": attrs }));
+                if is_box(&e) {
+                    found = Some(e);
+                    break;
+                }
+                if let Ok(v) = e.attr("AXChildren")
+                    && let Some(a) = v.downcast_ref::<CFArray>()
+                {
+                    // SAFETY: the array holds accessibility elements.
+                    let a: &CFArray<CFType> = unsafe { a.cast_unchecked() };
+                    for c in a.iter() {
+                        if let Some(c) = c.downcast_ref::<objc2_application_services::AXUIElement>() {
+                            // SAFETY: the child is live for the call; `retained` keeps its own reference.
+                            queue.push_back(unsafe { Element::retained(std::ptr::NonNull::from(c)) });
+                        }
+                    }
+                }
             }
         }
+        let target = found.unwrap_or(el);
+        let mut attrs = serde_json::Map::new();
+        for n in target.attribute_names().unwrap_or_default() {
+            attrs.insert(n.clone(), target.attr(&n).map_or_else(|e| json!({ "error": e.0 }), |v| describe(&v)));
+        }
+        out(json!({ "kind": "dump", "how": how, "attributes": attrs }));
     }
 
     pub fn main() {
