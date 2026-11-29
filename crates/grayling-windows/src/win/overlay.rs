@@ -826,14 +826,20 @@ fn run(
         };
         let _ = ready.send(Ok(()));
         let mut m = MSG::default();
+        let mut last: Option<Frame> = None;
         while GetMessageW(&mut m, None, 0, 0).0 > 0 {
             if m.message == WM_FRAME {
                 // The newest frame wins; frames that were not drawn are dropped.
                 let frame = slot.lock().unwrap_or_else(|p| p.into_inner()).take();
+                // A frame that is the one on the screen is not drawn again (the loop says the same thing every 100 ms while a caret is
+                // watched): a draw is a Direct2D pass and an UpdateLayeredWindow.
                 if let Some(f) = frame
-                    && catch_unwind(AssertUnwindSafe(|| r.apply(&f))).is_err()
+                    && last.as_ref() != Some(&f)
                 {
-                    diag.fact("overlay drawing panicked (ignored)");
+                    if catch_unwind(AssertUnwindSafe(|| r.apply(&f))).is_err() {
+                        diag.fact("overlay drawing panicked (ignored)");
+                    }
+                    last = Some(f);
                 }
                 continue;
             }
