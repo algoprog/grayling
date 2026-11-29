@@ -1,0 +1,679 @@
+//! A blocking client of the engine host, for the command line and the desktop app: `Client::connect_or_start` finds the host
+//! or starts one (`grayling serve`, detached), says hello, and replaces a host that is older than the client's own program.
+//! Requests may be made from any thread; each is answered by its id. Events go to a callback, on the reader's thread.
+//!
+//! On Windows the pipe is opened by the `interprocess` crate, which uses overlapped I/O: the reader thread and the callers
+//! then do not block each other.
+
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+
+use crate::messages::*;
+use crate::paths::{Paths, Socket};
+
+#[derive(Debug)]
+pub enum ClientError {
+    Io(io::Error),
+    /// The host answered with an error.
+    Remote(WireError),
+    /// The connection ended.
+    Closed,
+    /// No answer in time.
+    Timeout,
+    /// The host could not be found or started.
+    Start(String),
+    /// The host said something that does not fit the protocol.
+    Protocol(String),
+}
+
+impl std::fmt::Display for ClientError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ClientError::Io(e) => write!(f, "{e}"),
+            ClientError::Remote(e) => write!(f, "{e}"),
+            ClientError::Closed => write!(f, "the engine host ended the connection"),
+            ClientError::Timeout => write!(f, "the engine host did not answer in time"),
+            ClientError::Start(s) | ClientError::Protocol(s) => write!(f, "{s}"),
+        }
+    }
+}
+
+impl std::error::Error for ClientError {}
+
+impl From<io::Error> for ClientError {
+    fn from(e: io::Error) -> Self {
+        ClientError::Io(e)
+    }
+}
+
+impl ClientError {
+    /// The code of an error the host answered with.
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            ClientError::Remote(e) => Some(&e.code),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Who this is: `hydor`, `desktop`, `cli`, or a name of one's own.
+    pub client: String,
+    /// Tells two copies of one client apart (empty for one).
+    pub instance: String,
+    /// The client's own version.
+    pub version: String,
+    /// The `grayling` program to start when nothing answers (and to replace an older host with). None: never start.
+    pub program: Option<PathBuf>,
+    /// The version of that program.
+    pub engine: String,
+    /// Where the socket is. None: by the rules, from the environment. Paths that the environment would not give are passed to the
+    /// program as `GRAYLING_HOME` (the data folder).
+    pub paths: Option<Paths>,
+    /// Environment for the program, besides the short list it is given (names beginning with `GRAYLING` are passed on).
+    pub env: Vec<(String, String)>,
+    /// Arguments after `serve` (for tests).
+    pub serve_args: Vec<String>,
+    /// How long to try to connect to a host that is starting: 15 s.
+    pub start_timeout: Duration,
+    /// How long to wait for an answer: 30 s.
+    pub request_timeout: Duration,
+}
+
+impl Options {
+    pub fn new(client: &str, version: &str) -> Options {
+        Options {
+            client: client.into(),
+            instance: String::new(),
+            version: version.into(),
+            program: None,
+            engine: version.into(),
+            paths: None,
+            env: Vec::new(),
+            serve_args: Vec::new(),
+            start_timeout: Duration::from_secs(15),
+            request_timeout: Duration::from_secs(30),
+        }
+    }
+}
+
+type Waiter = SyncSender<Result<Value, ClientError>>;
+type EventFn = Arc<dyn Fn(Event) + Send + Sync>;
+
+struct Shared {
+    writer: Mutex<Box<dyn Write + Send>>,
+    pending: Mutex<HashMap<String, Waiter>>,
+    next: AtomicU64,
+    closed: AtomicBool,
+    on_close: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    closer: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Shared {
+    fn close(&self) {
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        (self.closer)();
+        let pending: Vec<Waiter> = self.pending.lock().unwrap().drain().map(|(_, w)| w).collect();
+        for w in pending {
+            let _ = w.try_send(Err(ClientError::Closed));
+        }
+        let fs: Vec<_> = self.on_close.lock().unwrap().drain(..).collect();
+        for f in fs {
+            f();
+        }
+    }
+}
+
+/// What a reconnect puts back.
+#[derive(Default, Clone)]
+struct Restore {
+    watch: Option<Vec<String>>,
+    claim: Option<Vec<App>>,
+    provide: Option<Provide>,
+}
+
+pub struct Client {
+    shared: Arc<Shared>,
+    opts: Options,
+    on_event: EventFn,
+    hello: HelloAnswer,
+    restore: Mutex<Restore>,
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.shared.close();
+    }
+}
+
+// ---- the stream ---------------------------------------------------------------------------------------------------------
+
+struct Connection {
+    reader: Box<dyn Read + Send>,
+    writer: Box<dyn Write + Send>,
+    closer: Box<dyn Fn() + Send + Sync>,
+}
+
+#[cfg(unix)]
+fn connect_stream(socket: &Socket) -> io::Result<Connection> {
+    use std::os::unix::net::UnixStream;
+    let Socket::Unix(path) = socket else { return Err(io::Error::other("a pipe on Unix")) };
+    let s = UnixStream::connect(path)?;
+    let (r, w, c) = (s.try_clone()?, s.try_clone()?, s);
+    Ok(Connection { reader: Box::new(r), writer: Box::new(w), closer: Box::new(move || drop(c.shutdown(std::net::Shutdown::Both))) })
+}
+
+#[cfg(windows)]
+fn connect_stream(socket: &Socket) -> io::Result<Connection> {
+    use interprocess::local_socket::{GenericFilePath, Stream, ToFsName, prelude::*};
+    let Socket::Pipe(name) = socket else { return Err(io::Error::other("a socket file on Windows")) };
+    let stream = Stream::connect(name.as_str().to_fs_name::<GenericFilePath>()?)?;
+    // `&Stream` reads and writes (overlapped I/O: one thread reading does not stop another writing), so one stream is shared by
+    // the reader's thread and the writer. It closes when both are dropped; the reader's thread ends with the host's end of the pipe.
+    struct Half(std::sync::Arc<Stream>);
+    impl Read for Half {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            (&*self.0).read(buf)
+        }
+    }
+    impl Write for Half {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            (&*self.0).write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            (&*self.0).flush()
+        }
+    }
+    let s = std::sync::Arc::new(stream);
+    Ok(Connection { reader: Box::new(Half(s.clone())), writer: Box::new(Half(s)), closer: Box::new(|| {}) })
+}
+
+// ---- finding or starting the host ----------------------------------------------------------------------------------------
+
+const KEEP_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "XDG_RUNTIME_DIR",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "SYSTEMROOT",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "TEMP",
+    "TMP",
+    "HF_ENDPOINT",
+];
+
+struct Spawned {
+    exit: Arc<Mutex<Option<std::process::ExitStatus>>>,
+}
+
+/// Starts `grayling serve` detached from this process: its own process group (Windows: no console), no stdio, a short
+/// environment.
+fn spawn_host(opts: &Options) -> Result<Spawned, ClientError> {
+    let program = opts
+        .program
+        .as_ref()
+        .ok_or_else(|| ClientError::Start("the engine host is not running, and no program to start it was given".into()))?;
+    let mut cmd = Command::new(program);
+    cmd.arg("serve").args(&opts.serve_args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).env_clear();
+    for (k, v) in std::env::vars_os() {
+        let name = k.to_string_lossy();
+        if KEEP_ENV.iter().any(|x| name.eq_ignore_ascii_case(x)) || name.starts_with("GRAYLING") {
+            cmd.env(&k, v);
+        }
+    }
+    // A client given other paths than the environment's tells the program where its data is (the same folder: the rules then give the
+    // same socket), so that the host it starts is the one it connects to, never one in the person's own folder.
+    if let Some(p) = &opts.paths
+        && Paths::resolve().ok().as_ref() != Some(p)
+    {
+        cmd.env("GRAYLING_HOME", &p.data);
+    }
+    for (k, v) in &opts.env {
+        cmd.env(k, v);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+        cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
+    }
+    let mut child = cmd.spawn().map_err(|e| ClientError::Start(format!("cannot start {}: {e}", program.display())))?;
+    let exit = Arc::new(Mutex::new(None));
+    let e2 = exit.clone();
+    // Waited for, so that it does not stay a zombie when it ends while this process goes on.
+    std::thread::spawn(move || {
+        if let Ok(s) = child.wait() {
+            *e2.lock().unwrap() = Some(s);
+        }
+    });
+    Ok(Spawned { exit })
+}
+
+fn paths_of(opts: &Options) -> Result<Paths, ClientError> {
+    match &opts.paths {
+        Some(p) => Ok(p.clone()),
+        None => Paths::resolve().map_err(ClientError::Io),
+    }
+}
+
+/// Connects, starting the host when nothing answers, and trying again every 50 ms until `opts.start_timeout`.
+/// A `serve` that ends with code 0 or 3 found the lock held: another is starting, and it is waited for; one that ends with
+/// another code could not start, and that is the error. When the one started has ended and nothing answers yet (the host that
+/// held the lock was ending), another is started, at most twice a second.
+fn connect_starting(opts: &Options, paths: &Paths) -> Result<Connection, ClientError> {
+    match connect_stream(&paths.socket) {
+        Ok(c) => return Ok(c),
+        Err(_) if opts.program.is_none() => return Err(ClientError::Start("the engine host is not running".into())),
+        Err(_) => {}
+    }
+    let deadline = Instant::now() + opts.start_timeout;
+    let mut spawned = spawn_host(opts)?;
+    let mut last_spawn = Instant::now();
+    let mut last_err: String;
+    loop {
+        std::thread::sleep(Duration::from_millis(50));
+        match connect_stream(&paths.socket) {
+            Ok(c) => return Ok(c),
+            Err(e) => last_err = e.to_string(),
+        }
+        let ended = *spawned.exit.lock().unwrap();
+        if let Some(status) = ended {
+            match status.code() {
+                Some(0) | Some(3) => {
+                    if last_spawn.elapsed() >= Duration::from_millis(500) {
+                        spawned = spawn_host(opts)?;
+                        last_spawn = Instant::now();
+                    }
+                }
+                other => {
+                    // One more try: the socket may have come up as it ended.
+                    if let Ok(c) = connect_stream(&paths.socket) {
+                        return Ok(c);
+                    }
+                    return Err(ClientError::Start(format!(
+                        "the engine host could not start (exit {})",
+                        other.map_or("by a signal".into(), |c| c.to_string())
+                    )));
+                }
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(ClientError::Start(format!("the engine host did not answer in {} s ({last_err})", opts.start_timeout.as_secs())));
+        }
+    }
+}
+
+// ---- the client ----------------------------------------------------------------------------------------------------------
+
+fn read_line_limited<R: BufRead>(r: &mut R, buf: &mut String) -> io::Result<usize> {
+    buf.clear();
+    let mut limited = r.take(MAX_LINE as u64 + 2);
+    let n = limited.read_line(buf)?;
+    if n > MAX_LINE + 1 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "a line longer than the protocol allows"));
+    }
+    Ok(n)
+}
+
+impl Client {
+    /// Connects and says hello, on a connection that exists.
+    fn handshake(conn: Connection, opts: &Options, on_event: EventFn) -> Result<Client, ClientError> {
+        let shared = Arc::new(Shared {
+            writer: Mutex::new(conn.writer),
+            pending: Mutex::new(HashMap::new()),
+            next: AtomicU64::new(1),
+            closed: AtomicBool::new(false),
+            on_close: Mutex::new(Vec::new()),
+            closer: conn.closer,
+        });
+        let sh = shared.clone();
+        let ev = on_event.clone();
+        let mut reader = BufReader::new(conn.reader);
+        std::thread::Builder::new()
+            .name("grayling-client-reader".into())
+            .spawn(move || {
+                let mut line = String::new();
+                loop {
+                    match read_line_limited(&mut reader, &mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                    let Ok(v) = serde_json::from_str::<Value>(line.trim_end()) else { continue };
+                    if v.get("event").is_some() {
+                        if let Some(e) = Event::from_value(v) {
+                            ev(e);
+                        }
+                        continue;
+                    }
+                    let Some(id) = v.get("id") else { continue };
+                    let key = id_key(id);
+                    let waiter = sh.pending.lock().unwrap().remove(&key);
+                    if let Some(w) = waiter {
+                        let r = match v.get("error") {
+                            Some(e) => {
+                                let mut err: WireError =
+                                    serde_json::from_value(e.clone()).unwrap_or_else(|_| WireError::new(code::FAILED, e.to_string()));
+                                if err.code == code::PROTOCOL
+                                    && let Some(p) = v.get("protocols")
+                                {
+                                    err.message = format!("{} (the host speaks protocols {p})", err.message);
+                                }
+                                Err(ClientError::Remote(err))
+                            }
+                            None => Ok(v),
+                        };
+                        let _ = w.try_send(r);
+                    }
+                }
+                sh.close();
+            })
+            .map_err(ClientError::Io)?;
+        let hello = Hello {
+            protocol: PROTOCOL,
+            client: opts.client.clone(),
+            instance: opts.instance.clone(),
+            version: opts.version.clone(),
+            engine: opts.engine.clone(),
+        };
+        let mut client = Client {
+            shared,
+            opts: opts.clone(),
+            on_event,
+            hello: HelloAnswer { protocol: 0, engine: String::new(), pid: 0 },
+            restore: Mutex::new(Restore::default()),
+        };
+        let v = client.request_with("hello", serde_json::to_value(&hello).unwrap_or_default(), Duration::from_secs(10))?;
+        client.hello = serde_json::from_value(v).map_err(|e| ClientError::Protocol(format!("hello: {e}")))?;
+        Ok(client)
+    }
+
+    /// Connects to the host that is running; never starts one.
+    pub fn connect(opts: &Options, on_event: impl Fn(Event) + Send + Sync + 'static) -> Result<Client, ClientError> {
+        let paths = paths_of(opts)?;
+        let conn = connect_stream(&paths.socket).map_err(|e| ClientError::Start(format!("the engine host is not running ({e})")))?;
+        Client::handshake(conn, opts, Arc::new(on_event))
+    }
+
+    /// Connects to the host, starting `opts.program` when none answers. A host older than `opts.engine` is asked to hand over
+    /// (`replace`) and the client's own program is started in its place; one that was started less than 10 s ago refuses
+    /// (`busy`), and then the older host is used.
+    pub fn connect_or_start(opts: &Options, on_event: impl Fn(Event) + Send + Sync + 'static) -> Result<Client, ClientError> {
+        Client::connect_or_start_with(opts, Arc::new(on_event))
+    }
+
+    fn connect_or_start_with(opts: &Options, on_event: EventFn) -> Result<Client, ClientError> {
+        let paths = paths_of(opts)?;
+        let mut replaced = false;
+        for _ in 0..3 {
+            let conn = connect_starting(opts, &paths)?;
+            let client = Client::handshake(conn, opts, on_event.clone())?;
+            let older = version_cmp(&opts.engine, &client.hello.engine) == std::cmp::Ordering::Greater;
+            if !older || opts.program.is_none() || replaced {
+                return Ok(client);
+            }
+            match client.request("replace", json!({ "engine": opts.engine })) {
+                Ok(_) => {
+                    replaced = true;
+                    // The host lets go of the lock and then closes the connections: when this one closes, ours may start.
+                    let (tx, rx) = mpsc::channel();
+                    client.on_close(move || {
+                        let _ = tx.send(());
+                    });
+                    let _ = rx.recv_timeout(Duration::from_secs(10));
+                }
+                // Too young to hand over, or it will not: it serves this client, as an older host serves a newer client.
+                Err(_) => return Ok(client),
+            }
+        }
+        Err(ClientError::Start("the engine host did not hand over".into()))
+    }
+
+    /// Connects again, after the connection ended, and puts back what was watched, claimed and provided.
+    pub fn reconnect(&self) -> Result<Client, ClientError> {
+        let c = Client::connect_or_start_with(&self.opts, self.on_event.clone())?;
+        let r = self.restore.lock().unwrap().clone();
+        if let Some(w) = r.watch {
+            c.watch(&w.iter().map(String::as_str).collect::<Vec<_>>())?;
+        }
+        if let Some(a) = r.claim {
+            c.claim(&a)?;
+        }
+        if let Some(p) = r.provide {
+            c.provide(p.on, p.typed_at)?;
+        }
+        Ok(c)
+    }
+
+    /// What the host said in hello.
+    pub fn host(&self) -> &HelloAnswer {
+        &self.hello
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.shared.closed.load(Ordering::SeqCst)
+    }
+
+    /// Runs `f` (once, on some thread) when the connection ends; at once when it has.
+    pub fn on_close(&self, f: impl FnOnce() + Send + 'static) {
+        let mut g = self.shared.on_close.lock().unwrap();
+        if self.is_closed() {
+            drop(g);
+            f();
+        } else {
+            g.push(Box::new(f));
+        }
+    }
+
+    /// Ends the connection.
+    pub fn close(&self) {
+        self.shared.close();
+    }
+
+    /// A request and its answer (an object with the id): `fields` is an object, or null.
+    pub fn request(&self, op: &str, fields: Value) -> Result<Value, ClientError> {
+        self.request_with(op, fields, self.opts.request_timeout)
+    }
+
+    pub fn request_with(&self, op: &str, fields: Value, timeout: Duration) -> Result<Value, ClientError> {
+        if self.is_closed() {
+            return Err(ClientError::Closed);
+        }
+        let id = self.shared.next.fetch_add(1, Ordering::SeqCst);
+        let mut m = match fields {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        m.insert("id".into(), json!(id));
+        m.insert("op".into(), op.into());
+        let (tx, rx): (Waiter, Receiver<_>) = mpsc::sync_channel(1);
+        self.shared.pending.lock().unwrap().insert(id.to_string(), tx);
+        let mut line = Value::Object(m).to_string();
+        line.push('\n');
+        let written = {
+            let mut w = self.shared.writer.lock().unwrap();
+            w.write_all(line.as_bytes()).and_then(|_| w.flush())
+        };
+        if let Err(e) = written {
+            self.shared.pending.lock().unwrap().remove(&id.to_string());
+            self.shared.close();
+            return Err(ClientError::Io(e));
+        }
+        match rx.recv_timeout(timeout) {
+            Ok(r) => r,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                self.shared.pending.lock().unwrap().remove(&id.to_string());
+                Err(ClientError::Timeout)
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(ClientError::Closed),
+        }
+    }
+
+    /// The id the next request will have (to cancel it from another thread, ask first).
+    pub fn next_id(&self) -> u64 {
+        self.shared.next.load(Ordering::SeqCst)
+    }
+
+    fn typed<T: DeserializeOwned>(&self, op: &str, fields: Value) -> Result<T, ClientError> {
+        let v = self.request(op, fields)?;
+        serde_json::from_value(v).map_err(|e| ClientError::Protocol(format!("{op}: {e}")))
+    }
+
+    // ---- the requests, typed ----
+
+    pub fn warm(&self) -> Result<StateAnswer, ClientError> {
+        self.typed("warm", Value::Null)
+    }
+
+    pub fn state(&self) -> Result<StateAnswer, ClientError> {
+        self.typed("state", Value::Null)
+    }
+
+    /// Changes settings (a part of them); the state.
+    pub fn set(&self, settings: Value) -> Result<StateAnswer, ClientError> {
+        self.typed("set", json!({ "settings": settings }))
+    }
+
+    pub fn watch(&self, events: &[&str]) -> Result<(), ClientError> {
+        self.request("watch", json!({ "events": events }))?;
+        self.restore.lock().unwrap().watch = Some(events.iter().map(|s| s.to_string()).collect());
+        Ok(())
+    }
+
+    pub fn claim(&self, apps: &[App]) -> Result<(), ClientError> {
+        self.request("claim", json!({ "apps": apps }))?;
+        self.restore.lock().unwrap().claim = Some(apps.to_vec());
+        Ok(())
+    }
+
+    pub fn provide(&self, on: bool, typed_at: u64) -> Result<(), ClientError> {
+        self.request("provide", json!({ "on": on, "typed_at": typed_at }))?;
+        self.restore.lock().unwrap().provide = Some(Provide { on, typed_at });
+        Ok(())
+    }
+
+    pub fn session(&self, feed: &SessionFeed) -> Result<(), ClientError> {
+        self.request("session", serde_json::to_value(feed).unwrap_or_default()).map(drop)
+    }
+
+    pub fn suggest(&self, req: &SuggestRequest) -> Result<Suggestion, ClientError> {
+        let v = self.request("suggest", serde_json::to_value(req).unwrap_or_default())?;
+        Client::suggestion(v)
+    }
+
+    /// Starts a suggestion on another thread of the caller's choosing: sends it, and returns the id (to `cancel`) with the
+    /// receiver of the answer.
+    pub fn suggest_async(&self, req: &SuggestRequest) -> Result<(u64, Receiver<Result<Suggestion, ClientError>>), ClientError> {
+        if self.is_closed() {
+            return Err(ClientError::Closed);
+        }
+        let id = self.shared.next.fetch_add(1, Ordering::SeqCst);
+        let mut m = match serde_json::to_value(req).unwrap_or_default() {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        m.insert("id".into(), json!(id));
+        m.insert("op".into(), "suggest".into());
+        let (tx, rx): (Waiter, Receiver<_>) = mpsc::sync_channel(1);
+        self.shared.pending.lock().unwrap().insert(id.to_string(), tx);
+        let mut line = Value::Object(m).to_string();
+        line.push('\n');
+        {
+            let mut w = self.shared.writer.lock().unwrap();
+            if let Err(e) = w.write_all(line.as_bytes()).and_then(|_| w.flush()) {
+                self.shared.pending.lock().unwrap().remove(&id.to_string());
+                self.shared.close();
+                return Err(ClientError::Io(e));
+            }
+        }
+        let (otx, orx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let r = match rx.recv() {
+                Ok(Ok(v)) => Client::suggestion(v),
+                Ok(Err(e)) => Err(e),
+                Err(_) => Err(ClientError::Closed),
+            };
+            let _ = otx.send(r);
+        });
+        Ok((id, orx))
+    }
+
+    fn suggestion(v: Value) -> Result<Suggestion, ClientError> {
+        if let Some(why) = v.get("none").and_then(Value::as_str) {
+            return Ok(Suggestion::None(why.to_string()));
+        }
+        serde_json::from_value(v).map(|a| Suggestion::Answer(Box::new(a))).map_err(|e| ClientError::Protocol(format!("suggest: {e}")))
+    }
+
+    pub fn cancel(&self, target: u64) -> Result<(), ClientError> {
+        self.request("cancel", json!({ "target": target })).map(drop)
+    }
+
+    /// Adds counts (and judged guesses); this client's usage and thresholds.
+    pub fn usage(&self, counts: &Counts, judged: Option<&Judged>) -> Result<(Usage, Thresholds), ClientError> {
+        let mut f = json!({ "counts": counts });
+        if let Some(j) = judged {
+            f["judged"] = serde_json::to_value(j).unwrap_or_default();
+        }
+        let v = self.request("usage", f)?;
+        let u = serde_json::from_value(v.get("usage").cloned().unwrap_or_default())
+            .map_err(|e| ClientError::Protocol(format!("usage: {e}")))?;
+        let t = serde_json::from_value(v.get("thresholds").cloned().unwrap_or_default())
+            .map_err(|e| ClientError::Protocol(format!("usage: {e}")))?;
+        Ok((u, t))
+    }
+
+    pub fn keep(&self, word: &str) -> Result<u64, ClientError> {
+        let v = self.request("keep", json!({ "word": word }))?;
+        Ok(v.get("kept").and_then(Value::as_u64).unwrap_or(0))
+    }
+
+    pub fn learn(&self, action: LearnAction) -> Result<StateAnswer, ClientError> {
+        self.typed("learn", json!({ "action": action }))
+    }
+
+    pub fn info(&self) -> Result<Info, ClientError> {
+        self.typed("info", Value::Null)
+    }
+
+    /// Asks the host to end.
+    pub fn stop(&self) -> Result<(), ClientError> {
+        self.request("stop", Value::Null).map(drop)
+    }
+}
+
+fn id_key(id: &Value) -> String {
+    match id {
+        Value::Number(n) => n.to_string(),
+        other => other.to_string(),
+    }
+}
+
+#[allow(dead_code)]
+fn _assert_send_sync() {
+    fn is<T: Send + Sync>() {}
+    is::<Client>();
+}

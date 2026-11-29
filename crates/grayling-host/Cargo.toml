@@ -1,0 +1,51 @@
+[package]
+name = "grayling-host"
+description = "The Grayling engine host and command line: one engine per person and computer, on a local socket."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+default-run = "grayling"
+
+[[bin]]
+name = "grayling"
+path = "src/main.rs"
+
+[lib]
+name = "grayling_host"
+path = "src/lib.rs"
+
+[features]
+default = []
+# The real brain: the engine of crates/grayling behind the `Brain` trait. Off until that crate's `Engine` is written (it is a
+# stub now, so the wrapper in src/real.rs cannot compile against it yet).
+engine = ["dep:grayling"]
+
+[dependencies]
+grayling-protocol = { path = "../grayling-protocol" }
+grayling = { path = "../grayling", optional = true }
+serde.workspace = true
+serde_json.workspace = true
+fs4 = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "net", "sync", "time", "io-util", "process", "macros", "signal"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "net", "sync", "time", "io-util", "process", "macros", "test-util"] }

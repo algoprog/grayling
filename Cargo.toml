@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/grayling"]
+members = [
+    "crates/grayling",
+    "crates/grayling-protocol",
+    "crates/grayling-host",
+]
 
 [workspace.package]
 version = "0.1.0"
