@@ -70,6 +70,33 @@ pub fn chip_origin(anchor: &Rect, size: (f64, f64), work: &Rect) -> (f64, f64) {
     (x.round(), y.round())
 }
 
+/// Where a chip goes over a word or the caret: its left edge on the anchor's, above it when there is room in `work`, else under it;
+/// kept inside `work` sideways.
+pub fn chip_origin_over(anchor: &Rect, size: (f64, f64), work: &Rect) -> (f64, f64) {
+    let gap = 4.0;
+    let mut y = anchor.y - size.1 - gap;
+    if y < work.y {
+        y = bottom(anchor) + gap;
+    }
+    let max_x = (right(work) - size.0).max(work.x);
+    (anchor.x.clamp(work.x, max_x).round(), y.min(bottom(work) - size.1).max(work.y).round())
+}
+
+/// Where a chip goes when the program did not say where the caret is: just under the box's bottom-left corner, or above its top-left
+/// corner when there is no room under it, or (a box that fills the screen's height) inside it at the bottom; always inside `work`.
+pub fn chip_origin_box(bounds: &Rect, size: (f64, f64), work: &Rect) -> (f64, f64) {
+    let gap = 4.0;
+    let mut y = bottom(bounds) + gap;
+    if y + size.1 > bottom(work) {
+        y = bounds.y - size.1 - gap;
+        if y < work.y {
+            y = bottom(bounds) - size.1 - gap;
+        }
+    }
+    let max_x = (right(work) - size.0).max(work.x);
+    (bounds.x.clamp(work.x, max_x).round(), y.clamp(work.y, (bottom(work) - size.1).max(work.y)).round())
+}
+
 /// What is waiting to be told to the loop: events are merged until the flush, and one kind that is stronger than another drops it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Pending {
@@ -167,6 +194,35 @@ mod tests {
         assert_eq!(chip_origin(&top, (100.0, 30.0), &work), (0.0, 34.0));
         let edge = Rect::new(990.0, 400.0, 1.0, 20.0);
         assert_eq!(chip_origin(&edge, (100.0, 30.0), &work).0, 900.0);
+    }
+
+    #[test]
+    fn chips_over_a_word_stand_at_its_left_edge() {
+        let work = Rect::new(0.0, 0.0, 1000.0, 800.0);
+        let word = Rect::new(500.0, 400.0, 60.0, 20.0);
+        assert_eq!(chip_origin_over(&word, (100.0, 28.0), &work), (500.0, 368.0));
+        // no room above: under
+        let top = Rect::new(5.0, 10.0, 60.0, 20.0);
+        assert_eq!(chip_origin_over(&top, (100.0, 28.0), &work), (5.0, 34.0));
+        // at the right edge: kept inside
+        let edge = Rect::new(980.0, 400.0, 10.0, 20.0);
+        assert_eq!(chip_origin_over(&edge, (100.0, 28.0), &work).0, 900.0);
+    }
+
+    #[test]
+    fn chips_without_a_caret_go_under_the_box_else_above_it() {
+        let work = Rect::new(0.0, 0.0, 1000.0, 800.0);
+        let b = Rect::new(100.0, 200.0, 400.0, 100.0);
+        assert_eq!(chip_origin_box(&b, (120.0, 28.0), &work), (100.0, 304.0));
+        // the box ends at the bottom of the screen: above its top-left corner
+        let low = Rect::new(100.0, 700.0, 400.0, 95.0);
+        assert_eq!(chip_origin_box(&low, (120.0, 28.0), &work), (100.0, 668.0));
+        // a box as tall as the screen: inside it, at the bottom
+        let tall = Rect::new(100.0, 0.0, 400.0, 800.0);
+        assert_eq!(chip_origin_box(&tall, (120.0, 28.0), &work), (100.0, 768.0));
+        // a box partly off the screen on the left: the chip stays in the work area
+        let off = Rect::new(-50.0, 200.0, 400.0, 100.0);
+        assert_eq!(chip_origin_box(&off, (120.0, 28.0), &work).0, 0.0);
     }
 
     #[test]

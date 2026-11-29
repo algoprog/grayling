@@ -876,6 +876,53 @@ user_pref("accessibility.uia.enable", true);
         }
         try { Stop-Process -Id $wproc.Id -Force -ErrorAction SilentlyContinue } catch { }
     }
+
+    # ================= the chips, in both themes (states the loop does not make as well) =================
+    Say 'gallery'
+    $gnp = Start-Process notepad.exe -PassThru
+    $gw = Find-Window { param($w) $w.Title -match 'Notepad$' -or $w.Class -eq 'Notepad' } 30
+    if ($gw -eq $null) { Fail 'gallery: a Notepad window' 'none' } else {
+        [void](Focus-Program $gw '(?i)notepad' 0.5 0.5)
+        Send-Text 'I wanted to say hello to the world and recieve your answer. Teh'
+        Start-Sleep -Milliseconds 500
+        $gr = New-Object Win+RECT
+        [void][Win]::GetWindowRect($gw.Hwnd, [ref]$gr)
+        $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $gbox = "{0},{1},{2},{3}" -f ($gr.Left + 8), ($gr.Top + 70), ($gr.Right - $gr.Left - 16), 240
+        $glow = "{0},{1},{2},{3}" -f ($gr.Left + 8), ($work.Bottom - 90), ($gr.Right - $gr.Left - 16), 86
+        foreach ($light in @(1, 0)) {
+            Set-Theme $light
+            $label = $(if ($light -eq 1) { 'light' } else { 'dark' })
+            $saveLog = $script:LogPath; $saveEv = $script:Events; $savePos = $script:LogPos
+            $script:LogPath = Join-Path $Out "gallery-$label.log"; $script:Events = New-Object System.Collections.ArrayList; $script:LogPos = 0
+            $gdata = Join-Path $Out "gallery-$label"
+            New-Item -ItemType Directory -Force -Path $gdata | Out-Null
+            $gp = Start-Process -FilePath $Harness -ArgumentList @('--gallery', '--data', "`"$gdata`"", '--box', $gbox, '--low', $glow) -RedirectStandardOutput $script:LogPath -RedirectStandardError (Join-Path $Out "gallery-$label.err") -PassThru -WindowStyle Hidden
+            $gready = Wait-Ev { param($e) $e.ev -eq 'ready' } 0 15
+            if ($gready -eq $null) { Fail "gallery ($label): the harness starts" 'no ready' }
+            else {
+                $n = 0
+                for ($i = 0; $i -lt [int]$gready.gallery; $i++) {
+                    $g = Wait-Ev { param($e) $e.ev -eq 'gallery' } $n 10
+                    if ($g -eq $null) { Fail "gallery ($label): a state is drawn" 'no gallery line'; break }
+                    $n = $script:Events.IndexOf($g) + 1
+                    $c = $g.placed.chip
+                    Check "gallery ($label) $($g.name): the chip was placed" ($c -ne $null) 'no chip rectangle'
+                    Check "gallery ($label) $($g.name): its window is visible" ((Overlay-Visible) -ge 1) 'no overlay window'
+                    $rect = $null
+                    if ($c -ne $null) { $rect = @(([double]$c[0] - 120), ([double]$c[1] - 60), ([double]$c[2] + 240), ([double]$c[3] + 120)) }
+                    Shot "gallery-$label-$($g.name)" $rect
+                    New-Item -ItemType File -Force -Path (Join-Path $gdata 'next') | Out-Null
+                    Start-Sleep -Milliseconds 400
+                }
+                [void]$gp.WaitForExit(8000)
+            }
+            if (-not $gp.HasExited) { try { Stop-Process -Id $gp.Id -Force } catch { } }
+            $script:LogPath = $saveLog; $script:Events = $saveEv; $script:LogPos = $savePos
+        }
+        Set-Theme 1
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
 }
 catch {
     if ($_.ToString() -ne 'no harness') { Fail 'the script itself' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
