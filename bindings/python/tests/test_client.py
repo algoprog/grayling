@@ -128,13 +128,23 @@ class TestFakeHost:
         with pytest.raises(TypeError):
             Client.connect(start=False, client="has space")
 
-    def test_the_host_goes_away(self, host, home):
+    def test_the_host_goes_away_and_the_client_connects_again_by_itself(self, host, home):
+        # (Never twice: a client that lost its host is connected again to the one that is there, or to a new one.)
         with Client.connect(start=False) as c:
+            first = len(host.ops("hello"))
             host.drop()
+            deadline = time.time() + 5
+            while len(host.ops("hello")) == first and time.time() < deadline:
+                time.sleep(0.01)
+            assert len(host.ops("hello")) > first, "it said hello again"
+            assert c.state() is not None
+
+    def test_the_host_goes_away_for_good(self, host, home):
+        with Client.connect(start=False, request_timeout=1.0) as c:
+            host.stop()
             deadline = time.time() + 5
             while not c.closed and time.time() < deadline:
                 time.sleep(0.01)
-            assert c.closed
             with pytest.raises(HostUnavailable):
                 c.state()
 

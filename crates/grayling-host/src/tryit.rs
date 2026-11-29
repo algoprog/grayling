@@ -28,7 +28,7 @@ use crate::cli::options;
 
 /// Where the answers come from.
 enum Backend {
-    Host(Box<Client>),
+    Host(std::sync::Arc<grayling_protocol::Kept>),
     /// The fake brain's list, in this process.
     Fake,
 }
@@ -87,7 +87,7 @@ impl Backend {
     fn ask(&self, req: &Request, request_id: u64) -> Flight {
         let wire_req = to_wire(req);
         match self {
-            Backend::Host(c) => match c.suggest_async(&wire_req) {
+            Backend::Host(k) => match k.up(Duration::from_millis(300)).suggest_async(&wire_req) {
                 Ok((host_id, rx)) => Flight { request_id, host_id: Some(host_id), sent: Instant::now(), rx },
                 Err(e) => {
                     let (tx, rx) = channel();
@@ -104,8 +104,8 @@ impl Backend {
     }
 
     fn cancel(&self, f: &Flight) {
-        if let (Backend::Host(c), Some(id)) = (self, f.host_id) {
-            let _ = c.cancel(id);
+        if let (Backend::Host(k), Some(id)) = (self, f.host_id) {
+            let _ = k.current().cancel(id);
         }
     }
 }
@@ -254,7 +254,8 @@ pub fn run(rest: &[String]) -> ExitCode {
         eprintln!("grayling try needs a terminal");
         return ExitCode::from(1);
     }
-    let backend = if fake || crate::fake::wanted() {
+    // (`GRAYLING_FAKE=1` is the host's brain: this is still a client of it. `--fake` is the box's own.)
+    let backend = if fake {
         Backend::Fake
     } else {
         let c = match Client::connect_or_start(&options(), |_| {}) {
@@ -283,7 +284,7 @@ pub fn run(rest: &[String]) -> ExitCode {
             }
         }
         let _ = c.warm();
-        Backend::Host(Box::new(c))
+        Backend::Host(grayling_protocol::Kept::new(c))
     };
     match drive(&backend) {
         Ok(()) => ExitCode::SUCCESS,
@@ -464,12 +465,14 @@ fn drive(backend: &Backend) -> std::io::Result<()> {
         }
     }
     // What was counted, to the host (counts only, never any text), and the words kept.
-    if let Backend::Host(c) = backend {
+    if let Backend::Host(k) = backend {
+        let c = k.up(Duration::from_secs(1));
         let counts: wire::Counts = serde_json::from_value(serde_json::to_value(counts).unwrap_or_default()).unwrap_or_default();
         let _ = c.usage(&counts, None);
         for w in kept {
             let _ = c.keep(&w);
         }
+        k.close();
     }
     queue!(out, cursor::MoveDown(3), cursor::MoveToColumn(0), Print("\r\n"))?;
     out.flush()

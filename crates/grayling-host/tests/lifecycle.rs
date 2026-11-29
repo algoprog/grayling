@@ -475,3 +475,41 @@ fn many_requests_from_many_threads_are_each_answered_by_its_id() {
         t.join().unwrap();
     }
 }
+
+#[test]
+fn the_guard_ends_the_llama_server_when_the_host_has_gone_and_itself_when_the_llama_server_has() {
+    use std::process::{Command, Stdio};
+    let sleeper = |secs: &str| Command::new("sleep").arg(secs).stdin(Stdio::null()).spawn().unwrap();
+    let guard = |host: u32, llama: u32| {
+        Command::new(BIN)
+            .args(["__llama-guard", &host.to_string(), &llama.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    // The host goes: the llama-server is killed, and the guard ends.
+    let (mut host, mut llama) = (sleeper("300"), sleeper("301"));
+    let mut g = guard(host.id(), llama.id());
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(g.try_wait().unwrap().is_none(), "the guard waits while both run");
+    assert!(llama.try_wait().unwrap().is_none());
+    host.kill().unwrap();
+    host.wait().unwrap();
+    let t0 = Instant::now();
+    let st = wait_exit(&mut llama, SECS).expect("the llama-server was killed with the host");
+    assert!(!st.success());
+    assert!(t0.elapsed() < Duration::from_secs(4), "{:?}", t0.elapsed());
+    assert_eq!(wait_exit(&mut g, SECS).expect("the guard ended").code(), Some(0));
+    // The llama-server goes first (stopped by the host): the guard ends and the host is left alone.
+    let (mut host, mut llama) = (sleeper("302"), sleeper("303"));
+    let mut g = guard(host.id(), llama.id());
+    std::thread::sleep(Duration::from_millis(700));
+    llama.kill().unwrap();
+    llama.wait().unwrap();
+    assert_eq!(wait_exit(&mut g, SECS).expect("the guard ended").code(), Some(0));
+    assert!(host.try_wait().unwrap().is_none(), "the host was not touched");
+    host.kill().unwrap();
+    host.wait().unwrap();
+}

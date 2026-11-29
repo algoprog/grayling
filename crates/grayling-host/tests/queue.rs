@@ -145,10 +145,16 @@ fn elsewhere_is_for_the_desktop_app_only_and_only_for_the_same_text() {
     assert_eq!(none(desktop.suggest(&req(long)).unwrap()), "elsewhere");
     // Only the last 40 characters have to be the same.
     assert_eq!(none(desktop.suggest(&req(&format!("Something else entirely. {long}"))).unwrap()), "elsewhere");
-    // Another text, or one shorter than eight characters, is the desktop app's.
+    // Another text is the desktop app's.
     assert!(matches!(desktop.suggest(&req("Quite another sentence that I typed")).unwrap(), Suggestion::Answer(_)));
+    // A short text counts when it is the same one (the first letters of a box), and another short text does not.
     assert_eq!(word(hydor.suggest(&req("short")).unwrap()), "ans:short");
-    assert!(matches!(desktop.suggest(&req("short")).unwrap(), Suggestion::Answer(_)));
+    assert_eq!(none(desktop.suggest(&req("short")).unwrap()), "elsewhere");
+    assert!(matches!(desktop.suggest(&req("shirt")).unwrap(), Suggestion::Answer(_)));
+    // The input method hears of the text a key or two behind the box (or ahead of it): the same box.
+    assert_eq!(none(desktop.suggest(&req(&long[..long.len() - 2])).unwrap()), "elsewhere");
+    assert_eq!(none(desktop.suggest(&req(&format!("{long}ab"))).unwrap()), "elsewhere");
+    assert!(matches!(desktop.suggest(&req(&long[..long.len() - 9])).unwrap(), Suggestion::Answer(_)));
     // The same client never gets it, nor another that is not the desktop app.
     assert!(matches!(hydor.suggest(&req(long)).unwrap(), Suggestion::Answer(_)));
     let cli = client(&host.paths, "cli");
@@ -156,6 +162,38 @@ fn elsewhere_is_for_the_desktop_app_only_and_only_for_the_same_text() {
     // After the two seconds (here 0.7 s) it is the desktop app's again.
     std::thread::sleep(Duration::from_millis(900));
     assert!(matches!(desktop.suggest(&req(long)).unwrap(), Suggestion::Answer(_)));
+}
+
+#[test]
+fn the_desktop_apps_request_waits_for_a_box_in_use_to_ask_about_the_same_text() {
+    let h = home();
+    let fakes = Fakes::new();
+    let mut t = quiet();
+    t.elsewhere_wait = Duration::from_millis(400);
+    let host = start(h.path(), &fakes, t);
+    let desktop = client(&host.paths, "desktop");
+    wait_loaded(&desktop, &host);
+    let hydor = client(&host.paths, "hydor");
+    let text = "Dear Anna, I hope you are well";
+    // No box of another client is in use: the desktop app's request is answered at once.
+    let t0 = Instant::now();
+    assert!(matches!(desktop.suggest(&req(text)).unwrap(), Suggestion::Answer(_)));
+    assert!(t0.elapsed() < Duration::from_millis(300), "{:?}", t0.elapsed());
+    // A box is in use (it got the focus): the input method asks at the key, the page's box 60 ms later (its pause): the box is the page's.
+    hydor.warm().unwrap();
+    let text = "Dear Anna, I hope you are well and";
+    let (got, asked) = std::thread::scope(|s| {
+        let d = s.spawn(|| desktop.suggest(&req(text)).unwrap());
+        std::thread::sleep(Duration::from_millis(60));
+        let h = hydor.suggest(&req(text)).unwrap();
+        (d.join().unwrap(), h)
+    });
+    assert_eq!(none(got), "elsewhere");
+    assert_eq!(word(asked), format!("ans:{text}"));
+    // Nobody asks about it: the wait ends and the desktop app is answered, late by the wait.
+    let t0 = Instant::now();
+    assert!(matches!(desktop.suggest(&req("A text that no page asked about")).unwrap(), Suggestion::Answer(_)));
+    assert!(t0.elapsed() >= Duration::from_millis(350), "{:?}", t0.elapsed());
 }
 
 #[test]

@@ -269,7 +269,53 @@ impl Brain for ListBrain {
     fn unload(&mut self) {}
 }
 
-/// A set-up that is ready at once: nothing to download, no language model.
+/// The language model of the fake, when `GRAYLING_LLAMA_SERVER` and `GRAYLING_GGUF` name files: the host then starts that program as it
+/// starts llama-server (a copy of this program named `llama-server` is one: [`llama_standin`]), so that a test can count the processes
+/// the host keeps. The brain does not use it.
+fn llm_standin() -> Option<LlmFiles> {
+    let file = |k: &str| std::env::var_os(k).map(PathBuf::from).filter(|p| p.is_file());
+    Some(LlmFiles { binary: file("GRAYLING_LLAMA_SERVER")?, gguf: file("GRAYLING_GGUF")? })
+}
+
+/// Whether this program was started as `llama-server` (a copy of it under that name).
+pub fn is_llama_standin() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().eq_ignore_ascii_case("llama-server")))
+        .unwrap_or(false)
+}
+
+/// llama-server as the fake host's tests have it: answers `GET /health` with `{"status": "ok"}` on the port it is given (`--port`), and
+/// goes on until it is killed.
+pub fn llama_standin(args: Vec<String>) -> std::process::ExitCode {
+    use std::io::{Read, Write};
+    let port = args.iter().position(|a| a == "--port").and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<u16>().ok());
+    let Some(port) = port else {
+        eprintln!("llama-server (the stand-in): --port is needed");
+        return std::process::ExitCode::from(2);
+    };
+    let listener = match std::net::TcpListener::bind(("127.0.0.1", port)) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("llama-server (the stand-in): {e}");
+            return std::process::ExitCode::from(1);
+        }
+    };
+    for stream in listener.incoming() {
+        let Ok(mut s) = stream else { continue };
+        let mut buf = [0u8; 1024];
+        let _ = s.read(&mut buf);
+        let body = r#"{"status":"ok"}"#;
+        let _ = write!(
+            s,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+/// A set-up that is ready at once: nothing to download, no language model (but a stand-in's: [`llm_standin`]).
 pub struct ReadySetup {
     dir: PathBuf,
 }
@@ -287,13 +333,13 @@ impl Setup for ReadySetup {
         Ok(p)
     }
     fn llm_files(&self, _: Quant) -> Option<LlmFiles> {
-        None
+        llm_standin()
     }
     fn prepare(&self, _: Prepare, _: Progress) -> BoxFuture<Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
     fn llm_absent(&self) -> Option<String> {
-        Some("There is no language model with GRAYLING_FAKE".into())
+        llm_standin().is_none().then(|| "There is no language model with GRAYLING_FAKE".into())
     }
 }
 
