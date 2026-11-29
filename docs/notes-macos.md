@@ -1,8 +1,8 @@
 # Notes on the macOS system (`crates/grayling-macos`)
 
 Written on Linux against Apple's documented APIs (objc2 0.6, objc2-app-kit 0.3, objc2-application-services, objc2-core-graphics, Carbon through
-a small `extern "C"` block), and checked with `cargo clippy --target aarch64-apple-darwin` and `x86_64-apple-darwin`; **nothing here has run on
-a Mac yet**. This file says where Apple's API cannot do what docs/desktop.md asks and what was chosen instead, and what to look at first when
+a small `extern "C"` block), and checked with `cargo clippy --target aarch64-apple-darwin` and `x86_64-apple-darwin`. It has run end to end on
+GitHub's macOS 15.8 and 26.7 (arm64): see "What the real runs showed". This file says where Apple's API cannot do what docs/desktop.md asks and what was chosen instead, and what to look at first when
 `tools/e2e/macos.sh` runs on GitHub's Macs (`.github/workflows/e2e-macos.yml`). Open questions are at the end.
 
 ## How it is laid out
@@ -110,6 +110,54 @@ thread would otherwise deadlock: `MainThread::run` has a time limit, `post` does
   prints `skipped`.
 * The test texts may be printed (`GRAYLING_E2E=1`): "Please let me know if you have any ques…", "definately", "teh". Nothing else is.
 
+## What the real runs showed (GitHub macos-15 = 15.8.2 and macos-26 = 26.7.2, arm64; branch `mac-e2e`)
+
+All 50 checks pass on 15 and 48 on 26 (the two skipped ones are the baseline measure of Safari's page on 26, see below). Facts learned, in the
+order they were found:
+
+* **A system dialog took the focus** in the first run: *"hosted-compute-agent wants access to control TextEdit"* (role `AXWindow`, subrole
+  `AXSystemDialog`). The process macOS calls responsible for an Apple event was the runner's agent, not `osascript`. The script now grants
+  `kTCCServiceAppleEvents` (and Accessibility, PostEvent) for *every client the two databases already know*, to System Events, TextEdit,
+  Safari, Finder, Chrome, Notes and Terminal, in both databases, in one SQL file per database; and a background loop clicks *Allow* on any
+  `AXSystemDialog` window every 2 s (`dialogs.log` says if it ever did; the AppleScript must not use `whose` on macOS 26).
+* **`AXObserverAddNotification` right after activation answers `kAXErrorCannotComplete`** (the program is still starting), for the application's
+  focus notifications and for the focused element's; and Chrome's accessibility switches too. They are now *pending* and tried again four times
+  100 ms apart, then on every poll (350 ms), until they take (`observe`, `focus_observed` reports).
+* **Hotkeys.** `RegisterEventHotKey` accepted Tab, Right, Escape and Control+Space (with no modifiers, Control for the last) on both versions,
+  never refused (`armed` lines at start: `ctrl+space,escape,right,tab`). Tab fired as `hotkey` and was passed on correctly when nothing showed (a tab
+  character in TextEdit).
+* **Times** (the harness's log, `times` at the end of the script): one read takes a median of 1.5–1.8 ms, p95 7.6 ms (26) – 19.6 ms (15),
+  worst 139–232 ms (the first read of Chrome after its tree was built). From the Accessibility "value changed" event to the grey text being
+  handed to the overlay: median 3–5 ms, p95 98–148 ms (the 100 ms caret refresh and a slow first read). Hotkey to inserted text: 5–40 ms
+  (`insert`, `waited_ms`).
+* **The grey text is on the baseline**, measured on the pictures (`tools/e2e/baseline.py`: lowest row of the dark "es" before the caret against the
+  lowest row of the grey "ti" after it): 0 px difference in TextEdit (15 and 26), Safari (15), Notes (15 and 26), 1 px in Chrome (a thicker
+  anti-aliased row). Safari on 26: the page's own content is not in `screencapture` output in this VM (only the overlay and Safari's frame
+  are), so the measure is skipped there; the code path is the same as on 15.
+* **Dark appearance.** The first dark picture had the grey text and the chip's bold letters black on dark: `labelColor` had been resolved when the
+  attributed string was built, outside `drawRect:`. The overlay now keeps text, font and a `Paint` and builds the attributed string inside `drawRect:`
+  (`Op::Text`), so the dynamic colours follow the view's appearance. Light and dark pictures are in `pics/*-dark*`.
+* **Safari** refused `file://` pages outside its sandbox ("Confirm the file to load" sheet): the test pages are served by `python3 -m http.server`.
+  Its correction bubble ("sues" over "ques") is turned off with the `Web…Enabled` defaults. A password field is `AXTextField` with subrole
+  `AXSecureTextField` (also in Chrome); a contenteditable is `AXTextArea`; `AXDOMClassList` is read (`grayling-box` found).
+* **Chrome.** `AXEnhancedUserInterface` is in the application's attribute names and says it is settable, but setting it (as a boolean, and as the number
+  1) answers `kAXErrorNotImplemented` (-25208) and `AXManualAccessibility` `AttributeUnsupported` (-25205), on this Chrome, both macOS versions.
+  Without `--force-renderer-accessibility` Chrome's page content answers **zero rectangles** (`AXBoundsForRange` = `[x, y, 0, 0]` or `[0, 768, 0,
+  0]`, no text markers), so **no grey text shows in a Chrome that has not been told by a screen reader**; the harness says so (`Chrome WITHOUT
+  --force-renderer-accessibility: no grey text`). The same Chrome *with* the flag works: textarea (range path), contenteditable (the caret
+  rectangle by text markers, `marker-before`), password (secure), `grayling-box`. The system also switches the mode off and on again when a
+  Chromium browser gives no caret rectangle (`toggle_accessibility`, at most every 4 s): it did not help on this image. **To decide:** tell the person
+  once (in the app's settings) that Chrome needs *chrome://accessibility → Native accessibility API support*, or find what turns the mode on
+  (VoiceOver does it).
+* **Text markers** are answered by the public C functions on the marker range (`AXTextMarkerRangeCopyStartMarker`…) and the parameterized
+  attribute names *of the element or its web area*; Chrome's contenteditable has `AXSelectedTextMarkerRange` on the editable element itself
+  and gives the first only through the C functions (the parameterized `AXStartTextMarkerForTextMarkerRange` failed there).
+* **Notes** (a native rich text view, "On My Mac" without an account after *Continue* and *Cancel* of the iCloud sheet): grey text on the baseline, Tab
+  takes the word. The *Welcome* and *Turn On iCloud* sheets are clicked away by name (`click_named`).
+* **An empty TextEdit document** has no caret rectangle (`AXBoundsForRange` of the zero-length range is 14 pt above the box): there is nothing to
+  suggest in an empty box anyway.
+* **A hang of the whole step** was the dismisser loop holding the step's output open: its output goes to /dev/null and each step has a time limit.
+
 ## What to look at first on a real Mac
 
 1. `trusted: true` in the harness's first line; else the TCC rows.
@@ -124,7 +172,7 @@ thread would otherwise deadlock: `MainThread::run` has a time limit, `post` does
 ## Open questions
 
 1. **IME composing** (above): is `AXMarkedTextRange` ever there? Is the input-source proxy worth doing?
-2. **`AXSelectedTextRange` on Safari's contenteditable** is element-relative and fine in WebKit; on Chrome it is relative to the editable root. Both are
+2. (answered: both read by range) **`AXSelectedTextRange` on Safari's contenteditable** is element-relative and fine in WebKit; on Chrome it is relative to the editable root. Both are
    used the same way; the `read` lines will say if `path` falls to `value` or `markers`.
 3. **`AXStringForRange` on very long text** in NSTextView is cheap, in some Electron programs it is O(n): the `ms` field of `read` will show.
 4. **Sequoia and later: posting events to another pid** needs the PostEvent permission for the harness (granted in the script) and, in the app,
@@ -135,3 +183,8 @@ thread would otherwise deadlock: `MainThread::run` has a time limit, `post` does
    `MainThread::run` waits at most one second and the observers are registered when the loop gets to them (reported as
    `main_thread_answered: false`).
 7. **`x86_64`**: only checked (clippy); the e2e runs on arm64.
+8. **Chrome without the flag** shows nothing (above): how does the app get Chrome's complete accessibility mode on? (VoiceOver does; `AXEnhancedUserInterface`
+   answers NotImplemented here; a launch flag is not ours to set.)
+9. **Safari on macOS 26 in the VM** does not put web content in screenshots: a way to see it (`screencapture -l <window>` was not tried) would let the
+   baseline be measured there too.
+10. **The dark Chrome/Safari/Notes pictures** were not taken (TextEdit only).

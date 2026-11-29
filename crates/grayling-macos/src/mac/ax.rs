@@ -379,6 +379,18 @@ impl Element {
         Ok(a.iter().filter_map(|x| as_string(&x)).collect())
     }
 
+    /// The names of the element's attributes.
+    pub fn attribute_names(&self) -> Result<Vec<String>> {
+        let mut out: *const CFArray = ptr::null();
+        // SAFETY: `out` is a valid slot; on success it holds one retained array, taken once below.
+        let e = unsafe { self.0.copy_attribute_names(NonNull::from(&mut out)) };
+        check(e)?;
+        let out = NonNull::new(out as *mut CFArray).map(|p| unsafe { CFRetained::from_raw(p) }).ok_or(AxError::NO_VALUE)?;
+        // SAFETY: the array holds CFTypes.
+        let items: &CFArray<CFType> = unsafe { out.cast_unchecked() };
+        Ok(items.iter().filter_map(|v| as_string(&v)).collect())
+    }
+
     /// Several attributes in one call to the program; one that failed is `None`.
     pub fn multi(&self, names: &[&str]) -> Result<Vec<Option<Value>>> {
         let keys: Vec<CFRetained<CFString>> = names.iter().map(|n| CFString::from_str(n)).collect();
@@ -443,6 +455,10 @@ impl Element {
 
     pub fn set_bool(&self, name: &str, v: bool) -> Result<()> {
         self.set(name, CFBoolean::new(v))
+    }
+
+    pub fn set_i32(&self, name: &str, v: i32) -> Result<()> {
+        self.set(name, &CFNumber::new_i32(v))
     }
 
     pub fn set_range(&self, name: &str, r: CFRange) -> Result<()> {

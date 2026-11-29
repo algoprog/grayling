@@ -2,15 +2,14 @@
 # small harness, TextEdit and Safari driven with System Events, pictures taken with the grey text showing, the document read back.
 #
 # GitHub's macOS images have SIP off and passwordless sudo, which is how the script grants the harness Accessibility in the TCC database.
-# `macos-26` is run when the repository variable MACOS_26 is "true" (set it once the label exists for the account) or when asked for in
-# a manual run; `macos-15` always. Both are arm64.
+# Both `macos-15` and `macos-26` (arm64) run; the repository variable MACOS_26 = "false" leaves the second out.
 name: e2e-macos
 
 on:
   workflow_dispatch:
     inputs:
       macos_26:
-        description: "Also run on macos-26 (the label must exist)"
+        description: "Unused (macos-26 always runs); kept so that older dispatch calls still work"
         type: boolean
         default: false
   push:
@@ -36,10 +35,11 @@ jobs:
     steps:
       - id: m
         run: |
-          if [ "${{ inputs.macos_26 }}" = "true" ] || [ "${{ vars.MACOS_26 }}" = "true" ]; then
-            echo 'os=["macos-15","macos-26"]' >> "$GITHUB_OUTPUT"
-          else
+          # macos-26 exists for this account (it ran in the first real runs); set the repository variable MACOS_26 to "false" to leave it out.
+          if [ "${{ vars.MACOS_26 }}" = "false" ]; then
             echo 'os=["macos-15"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["macos-15","macos-26"]' >> "$GITHUB_OUTPUT"
           fi
 
   checks:
@@ -76,6 +76,7 @@ jobs:
           sudo -n true && echo "passwordless sudo"
           who
       - name: End-to-end
+        timeout-minutes: 28
         env:
           E2E_OUT: ${{ github.workspace }}/e2e-out
         run: tools/e2e/macos.sh
@@ -89,5 +90,6 @@ jobs:
             e2e-out/*.log
             e2e-out/*.err
             e2e-out/*.txt
+            e2e-out/*.json
             e2e-out/pages
           if-no-files-found: warn

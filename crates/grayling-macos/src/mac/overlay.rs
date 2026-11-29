@@ -76,9 +76,25 @@ enum Paint {
 
 #[derive(Clone)]
 enum Op {
-    Text { s: Retained<NSAttributedString>, at: (f64, f64) },
-    RoundRect { r: (f64, f64, f64, f64), radius: f64, fill: Option<Paint>, stroke: Option<(Paint, f64)> },
-    Line { from: (f64, f64), to: (f64, f64), paint: Paint, width: f64 },
+    /// Text is built when it is drawn: dynamic colours (`labelColor`…) then resolve under the view's own appearance, light or dark.
+    Text {
+        text: String,
+        font: Retained<NSFont>,
+        paint: Paint,
+        at: (f64, f64),
+    },
+    RoundRect {
+        r: (f64, f64, f64, f64),
+        radius: f64,
+        fill: Option<Paint>,
+        stroke: Option<(Paint, f64)>,
+    },
+    Line {
+        from: (f64, f64),
+        to: (f64, f64),
+        paint: Paint,
+        width: f64,
+    },
 }
 
 fn color(p: &Paint) -> Retained<NSColor> {
@@ -111,8 +127,8 @@ define_class!(
         fn draw_rect(&self, _dirty: NSRect) {
             for op in self.ivars().ops.borrow().iter() {
                 match op {
-                    Op::Text { s, at } => {
-                        s.drawAtPoint(NSPoint::new(at.0, at.1));
+                    Op::Text { text, font, paint, at } => {
+                        attributed(text, font, paint).drawAtPoint(NSPoint::new(at.0, at.1));
                     }
                     Op::RoundRect { r, radius, fill, stroke } => {
                         let rect = NSRect::new(NSPoint::new(r.0, r.1), NSSize::new(r.2, r.3));
@@ -375,8 +391,21 @@ impl Overlay {
         let frame = ns_rect(logic::to_appkit(Rect::new(x, top, w, line_h), ph));
         // Text is drawn from the bottom left of its line box: baseline at `desc` above it. Right to left: flush with the caret.
         let x0 = if spec.rtl { w - total } else { 0.0 };
-        let ops = vec![Op::Text { s: s1, at: (x0, 0.0) }, Op::Text { s: s2, at: (x0 + w1, 0.0) }];
+        let ops = vec![
+            Op::Text { text: g.word.clone(), font: font.clone(), paint: paint(op), at: (x0, 0.0) },
+            Op::Text { text: g.next.clone(), font: font.clone(), paint: paint(op * 0.6), at: (x0 + w1, 0.0) },
+        ];
         self.grey.put(frame, ops);
+        super::report::emit_with(|| {
+            super::report::Report::new("grey_frame")
+                .rect("frame", Some(Rect::new(x, top, w, line_h)))
+                .rect("caret", Some(caret))
+                .num("font_size", size)
+                .num("ascent", asc)
+                .flag("program_font", spec.font.as_ref().is_some_and(|f| f.family.is_some()))
+                .flag("program_color", base.is_some())
+                .flag("rtl", spec.rtl)
+        });
         true
     }
 
@@ -390,7 +419,9 @@ impl Overlay {
         let mut height = 0.0f64;
         // First pass: sizes.
         struct Laid {
-            s: Retained<NSAttributedString>,
+            text: String,
+            font: Retained<NSFont>,
+            paint: Paint,
             w: f64,
             h: f64,
             cap: bool,
@@ -403,15 +434,20 @@ impl Overlay {
                 ChipPart::Dim(t) => (&font, t.as_str(), Paint::SecondaryLabel),
                 ChipPart::Strong(t) => {
                     let bold = NSFont::boldSystemFontOfSize(12.0);
-                    let s = attributed(t, &bold, &Paint::Label(1.0));
-                    let sz = text_size(&s);
-                    laid.push(Laid { s, w: sz.width, h: sz.height, cap: false });
+                    let sz = text_size(&attributed(t, &bold, &Paint::Label(1.0)));
+                    laid.push(Laid { text: t.clone(), font: bold, paint: Paint::Label(1.0), w: sz.width, h: sz.height, cap: false });
                     continue;
                 }
             };
-            let s = attributed(text, f, &paint);
-            let sz = text_size(&s);
-            laid.push(Laid { s, w: sz.width, h: sz.height, cap: matches!(p, ChipPart::Cap(_)) });
+            let sz = text_size(&attributed(text, f, &paint));
+            laid.push(Laid {
+                text: text.to_string(),
+                font: f.clone(),
+                paint,
+                w: sz.width,
+                h: sz.height,
+                cap: matches!(p, ChipPart::Cap(_)),
+            });
         }
         for l in &laid {
             height = height.max(l.h);
@@ -427,10 +463,10 @@ impl Overlay {
                     fill: Some(Paint::Quaternary),
                     stroke: Some((Paint::Separator, 0.5)),
                 });
-                ops.push(Op::Text { s: l.s, at: (x + 4.0, (h - l.h) / 2.0) });
+                ops.push(Op::Text { text: l.text, font: l.font, paint: l.paint, at: (x + 4.0, (h - l.h) / 2.0) });
                 x += cw + gap;
             } else {
-                ops.push(Op::Text { s: l.s, at: (x, (h - l.h) / 2.0) });
+                ops.push(Op::Text { text: l.text, font: l.font, paint: l.paint, at: (x, (h - l.h) / 2.0) });
                 x += l.w;
             }
         }
@@ -455,6 +491,9 @@ impl Overlay {
         }
         let frame = NSRect::new(NSPoint::new(cx, cy), NSSize::new(w, h));
         self.chip.put(frame, ops);
+        super::report::emit_with(|| {
+            super::report::Report::new("chip_frame").rect("frame", Some(Rect::new(cx, ph - (cy + h), w, h))).rect("target", Some(target))
+        });
         true
     }
 

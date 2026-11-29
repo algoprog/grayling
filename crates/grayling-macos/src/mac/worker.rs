@@ -287,6 +287,10 @@ struct Focus {
     title: String,
     title_at: Option<Instant>,
     observed: bool,
+    /// Notifications of the element not yet registered (the program answered `CannotComplete`: it is still starting); tried again by `poll`.
+    pending: Vec<&'static str>,
+    /// The window's move/resize notifications are registered.
+    window_done: bool,
     /// Selection and length as the last read or poll saw them.
     sig: Option<(isize, isize, i64)>,
 }
@@ -311,6 +315,8 @@ struct Core {
     stopped: bool,
     info: AppInfo,
     app: Option<Element>,
+    /// Notifications of the application not yet registered, tried again by `poll`.
+    pending_app: Vec<&'static str>,
     window: Option<Element>,
     focus: Option<Focus>,
     next_id: u64,
@@ -318,6 +324,9 @@ struct Core {
     dedup: Dedup,
     typist: Option<Typist>,
     enabled: HashSet<i32>,
+    enable_tries: u32,
+    /// When Chromium's accessibility mode was last switched off and on again (see `read`).
+    last_toggle: Option<Instant>,
 }
 
 fn refcon(ctx: &Arc<CbCtx>) -> *mut c_void {
@@ -335,6 +344,7 @@ impl Core {
             stopped: false,
             info: AppInfo::default(),
             app: None,
+            pending_app: Vec::new(),
             window: None,
             focus: None,
             next_id: 0,
@@ -342,6 +352,8 @@ impl Core {
             dedup: Dedup::default(),
             typist: Typist::new(),
             enabled: HashSet::new(),
+            enable_tries: 0,
+            last_toggle: None,
         }
     }
 
@@ -421,19 +433,20 @@ impl Core {
             return;
         }
         let app = Element::application(info.pid);
-        self.enable_web(&app, &info);
         match Observer::new(info.pid, Some(observer_callback)) {
             Ok(obs) => {
-                for n in [names::N_FOCUSED_ELEMENT, names::N_FOCUSED_WINDOW, names::N_MAIN_WINDOW] {
-                    // SAFETY: the context outlives the observer (see `Core`).
-                    let r = unsafe { obs.add(&app, n, refcon(&self.ctx)) };
-                    if let Err(e) = r {
-                        report::emit_with(|| {
-                            Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
-                        });
+                self.observer = Some(obs);
+                self.pending_app = vec![names::N_FOCUSED_ELEMENT, names::N_FOCUSED_WINDOW, names::N_MAIN_WINDOW];
+                // A program that has only just started answers `CannotComplete`: a few tries a moment apart, and `poll` goes on trying.
+                for i in 0..4 {
+                    self.add_app_notes(&app);
+                    if self.pending_app.is_empty() {
+                        break;
+                    }
+                    if i < 3 {
+                        std::thread::sleep(Duration::from_millis(100));
                     }
                 }
-                self.observer = Some(obs);
             }
             Err(e) => {
                 report::emit_with(|| {
@@ -442,6 +455,15 @@ impl Core {
             }
         }
         self.app = Some(app);
+        for i in 0..4 {
+            if self.enable_web() {
+                break;
+            }
+            if i < 3 {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        self.enable_tries = 0;
         self.refocus(true);
         report::emit_with(|| {
             Report::new("activate")
@@ -452,15 +474,48 @@ impl Core {
     }
 
     /// Chromium browsers and Electron programs only build their accessibility tree when told a client wants it.
-    fn enable_web(&mut self, app: &Element, info: &AppInfo) {
-        if !self.enabled.insert(info.pid) {
-            return;
+    fn enable_web(&mut self) -> bool {
+        let Some(app) = self.app.clone() else { return true };
+        let info = self.info.clone();
+        if self.enabled.contains(&info.pid) {
+            return true;
         }
+        let mut ok = true;
         if info.bundle.as_deref().is_some_and(logic::is_chromium_browser) {
-            let r = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
-            report::emit_with(|| {
-                Report::new("enable").name("what", "AXEnhancedUserInterface").int("error", r.err().map_or(0, |e| e.0 as i64))
-            });
+            // Chromium honours both names; either taking is enough.
+            let mut a = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+            let b = app.set_bool(names::MANUAL_ACCESSIBILITY, true);
+            // Chrome has answered `NotImplemented` to a boolean while saying the attribute is settable: a number is the other way to say 1.
+            let n = if a.is_err() { Some(app.set_i32(names::ENHANCED_USER_INTERFACE, 1)) } else { None };
+            if let Some(Ok(())) = n {
+                a = Ok(());
+            }
+            ok = a.is_ok() || b.is_ok();
+            if let Some(n) = &n {
+                report::emit_with(|| Report::new("enable_number").int("error", n.err().map_or(0, |e| e.0 as i64)));
+            }
+            // Said on the first try, every twentieth and when it took, not on all sixty.
+            if self.enable_tries == 0 || ok || self.enable_tries.is_multiple_of(20) {
+                // What the application element says it has: the names of its attributes, and whether the two can be set.
+                let names_list = app.attribute_names().unwrap_or_default();
+                let has = |n: &str| names_list.iter().any(|x| x == n);
+                let settable = |n: &str| app.is_settable(n).map_or(-1, i64::from);
+                report::emit_with(|| {
+                    Report::new("enable_probe")
+                        .int("attributes", names_list.len() as i64)
+                        .flag("has_enhanced", has(names::ENHANCED_USER_INTERFACE))
+                        .flag("has_manual", has(names::MANUAL_ACCESSIBILITY))
+                        .int("settable_enhanced", settable(names::ENHANCED_USER_INTERFACE))
+                        .int("settable_manual", settable(names::MANUAL_ACCESSIBILITY))
+                });
+                report::emit_with(|| {
+                    Report::new("enable")
+                        .int("try", self.enable_tries as i64)
+                        .name("what", "AXEnhancedUserInterface+AXManualAccessibility")
+                        .int("error", a.err().map_or(0, |e| e.0 as i64))
+                        .int("error_manual", b.err().map_or(0, |e| e.0 as i64))
+                });
+            }
         }
         let electron = info.bundle_path.as_deref().is_some_and(|p| std::path::Path::new(p).join(logic::ELECTRON_FRAMEWORK).exists());
         if electron {
@@ -468,6 +523,75 @@ impl Core {
             report::emit_with(|| {
                 Report::new("enable").name("what", "AXManualAccessibility").int("error", r.err().map_or(0, |e| e.0 as i64))
             });
+            ok &= r.is_ok();
+        }
+        // A program that is still starting says `CannotComplete`: it is asked again (`poll`), not given up on.
+        if ok {
+            self.enabled.insert(info.pid);
+        }
+        ok
+    }
+
+    /// Registers the application's notifications still pending; one that the program is too busy for (`CannotComplete`) stays pending.
+    fn add_app_notes(&mut self, app: &Element) {
+        let Some(obs) = &self.observer else { return };
+        let ctx = refcon(&self.ctx);
+        let mut still = Vec::new();
+        for n in std::mem::take(&mut self.pending_app) {
+            // SAFETY: the context outlives the observer (see `Core`).
+            match unsafe { obs.add(app, n, ctx) } {
+                Ok(()) => report::emit_with(|| Report::new("observe").name("notification", n).int("error", 0)),
+                Err(e) => {
+                    report::emit_with(|| {
+                        Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
+                    });
+                    if e.is_hung() {
+                        still.push(n);
+                    }
+                }
+            }
+        }
+        self.pending_app = still;
+    }
+
+    /// Registers the focused element's notifications (and its window's) that are still pending.
+    fn observe_focus(&mut self) {
+        let Some(obs) = &self.observer else { return };
+        let ctx = refcon(&self.ctx);
+        let app = self.app.clone();
+        let Some(f) = &mut self.focus else { return };
+        if matches!(f.kind, BoxKind::Other) {
+            return;
+        }
+        let mut still = Vec::new();
+        for n in std::mem::take(&mut f.pending) {
+            // SAFETY: as above.
+            match unsafe { obs.add(&f.el, n, ctx) } {
+                Ok(()) => f.observed = true,
+                Err(e) => {
+                    report::emit_with(|| {
+                        Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
+                    });
+                    if e.is_hung() {
+                        still.push(n);
+                    }
+                }
+            }
+        }
+        f.pending = still;
+        if !f.window_done
+            && let Some(app) = app
+            && let Ok(w) = app.element(names::FOCUSED_WINDOW)
+        {
+            let mut all = true;
+            for n in [names::N_WINDOW_MOVED, names::N_WINDOW_RESIZED] {
+                // SAFETY: as above.
+                if unsafe { obs.add(&w, n, ctx) }.is_err() {
+                    all = false;
+                }
+            }
+            f.window_done = all;
+            self.window = Some(w);
         }
     }
 
@@ -517,7 +641,7 @@ impl Core {
             self.next_id += 1;
             let probe = reader::probe(&el).unwrap_or_default();
             let kind = logic::classify(&probe);
-            let mut f = Focus {
+            let f = Focus {
                 el: el.clone(),
                 probe: probe.clone(),
                 kind,
@@ -527,28 +651,10 @@ impl Core {
                 title: String::new(),
                 title_at: None,
                 observed: false,
+                pending: vec![names::N_VALUE, names::N_SELECTED_TEXT, names::N_DESTROYED],
+                window_done: false,
                 sig: None,
             };
-            if !matches!(kind, BoxKind::Other)
-                && let Some(obs) = &self.observer
-            {
-                for n in [names::N_VALUE, names::N_SELECTED_TEXT, names::N_DESTROYED] {
-                    // SAFETY: the context outlives the observer.
-                    match unsafe { obs.add(&el, n, refcon(&self.ctx)) } {
-                        Ok(()) => f.observed = true,
-                        Err(e) => report::emit_with(|| {
-                            Report::new("observe").name("notification", n).int("error", e.0 as i64).name("error_name", e.name())
-                        }),
-                    }
-                }
-                if let Ok(w) = app.element(names::FOCUSED_WINDOW) {
-                    for n in [names::N_WINDOW_MOVED, names::N_WINDOW_RESIZED] {
-                        // SAFETY: as above.
-                        let _ = unsafe { obs.add(&w, n, refcon(&self.ctx)) };
-                    }
-                    self.window = Some(w);
-                }
-            }
             report::emit_with(|| {
                 let k = match kind {
                     BoxKind::Text { .. } => "text",
@@ -564,9 +670,12 @@ impl Core {
                     .flag("range_settable", probe.range_settable)
                     .flag("marker_range_settable", probe.marker_range_settable)
                     .flag("editable_ancestor", probe.editable_ancestor)
-                    .flag("observed", f.observed)
             });
             self.focus = Some(f);
+            self.observe_focus();
+            if let Some(f) = &self.focus {
+                report::emit_with(|| Report::new("focus_observed").flag("observed", f.observed).int("pending", f.pending.len() as i64));
+            }
         }
         if announce {
             if self.is_text_box() {
@@ -620,8 +729,24 @@ impl Core {
         if self.app.is_none() || !ax::trusted() {
             return;
         }
+        if !self.enabled.contains(&self.info.pid) && self.enable_tries < 60 {
+            self.enable_tries += 1;
+            if self.enable_web() {
+                // The tree of the page exists now: look at what has the focus again.
+                self.focus = None;
+                self.refocus(true);
+            }
+        }
+        if let Some(app) = self.app.clone()
+            && !self.pending_app.is_empty()
+        {
+            self.add_app_notes(&app);
+        }
         if self.refocus(true) {
             return;
+        }
+        if self.focus.as_ref().is_some_and(|f| !f.pending.is_empty() || !f.window_done) {
+            self.observe_focus();
         }
         let Some(f) = &self.focus else { return };
         if !matches!(f.kind, BoxKind::Text { .. }) {
@@ -744,6 +869,22 @@ impl Core {
                 .rect("bounds", b.bounds)
                 .num("ms", started.elapsed().as_secs_f64() * 1000.0)
         });
+        // Chromium has the rectangles of text only in its complete accessibility mode (with inline text boxes); a page that was loaded in a lesser
+        // mode answers zero rectangles. Switching the mode off and on again (at most every 4 s) makes it build them for the pages open.
+        if b.caret.is_none()
+            && self.info.bundle.as_deref().is_some_and(logic::is_chromium_browser)
+            && self.last_toggle.is_none_or(|t| t.elapsed() > Duration::from_secs(4))
+            && let Some(app) = &self.app
+        {
+            self.last_toggle = Some(Instant::now());
+            let off = app.set_bool(names::ENHANCED_USER_INTERFACE, false);
+            let on = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
+            report::emit_with(|| {
+                Report::new("toggle_accessibility")
+                    .int("error_off", off.err().map_or(0, |e| e.0 as i64))
+                    .int("error_on", on.err().map_or(0, |e| e.0 as i64))
+            });
+        }
         self.last = Some(Last { id, map: text.map, caret: text.caret, total: text.total, path: text.path, sel_len: text.sel_len });
         Some(b)
     }

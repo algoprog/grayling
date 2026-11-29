@@ -12,6 +12,7 @@
 //! Coordinates are Accessibility's: points, origin at the top left of the main screen (the overlay flips them).
 
 use super::ax::{self, AxError, Element, Value, names};
+use super::report::{self, Report};
 use crate::logic::{self, Probe, TextMap, Texts};
 use grayling_app::system::{Font, Rect};
 use objc2_core_foundation::{CFArray, CFAttributedString, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType};
@@ -284,53 +285,92 @@ pub fn caret_rect(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<Rect
     if t.markers.is_some() {
         return caret_rect_markers(el, t, bounds);
     }
+    // What each step found, for the harness when nothing was believable (codes and shapes, never text).
+    let mut why = String::new();
+    let mut note = |step: &str, r: &Result<Rect, AxError>, ok: Option<bool>| {
+        use std::fmt::Write;
+        match r {
+            Ok(r) => {
+                let _ =
+                    write!(why, "{step}:[{:.0},{:.0},{:.0},{:.0}]{} ", r.x, r.y, r.w, r.h, if ok == Some(true) { "" } else { " rejected" });
+            }
+            Err(e) => {
+                let _ = write!(why, "{step}:{} ", e.0);
+            }
+        }
+    };
     let caret = t.caret;
     let line_break = |c: char| c == '\n' || c == '\r' || c == '\u{2028}' || c == '\u{2029}';
     // The character after the caret (at the start of the selection, if there is one).
     let next = if t.sel_len == 0 { t.texts.after.chars().next() } else { t.texts.picked.chars().next() };
     if let Some(c) = next
         && !line_break(c)
-        && let Ok(r) = el.bounds_for_range(caret, c.len_utf16())
     {
-        let r = Rect { w: 0.0, ..r };
-        if logic::caret_ok(&r, bounds) {
-            return (Some(r), "after");
+        let r = el.bounds_for_range(caret, c.len_utf16());
+        let ok = r.as_ref().ok().map(|r| logic::caret_ok(&Rect { w: 0.0, ..*r }, bounds));
+        note("after", &r, ok);
+        if let (Ok(r), Some(true)) = (r, ok) {
+            return (Some(Rect { w: 0.0, ..r }), "after");
         }
     }
     if let Some((n, c)) = first_char_len(&t.texts.before, true)
         && !line_break(c)
         && caret >= n
-        && let Ok(r) = el.bounds_for_range(caret - n, n)
     {
-        let r = Rect { x: r.x + r.w, w: 0.0, ..r };
-        if logic::caret_ok(&r, bounds) {
-            return (Some(r), "before");
+        let r = el.bounds_for_range(caret - n, n);
+        let ok = r.as_ref().ok().map(|r| logic::caret_ok(&Rect { x: r.x + r.w, w: 0.0, ..*r }, bounds));
+        note("before", &r, ok);
+        if let (Ok(r), Some(true)) = (r, ok) {
+            return (Some(Rect { x: r.x + r.w, w: 0.0, ..r }), "before");
         }
     }
     // An empty line, or the start of one: the insertion point itself, then the line's frame.
-    if let Ok(r) = el.bounds_for_range(caret, 0) {
-        let r = Rect { w: 0.0, ..r };
-        if logic::caret_ok(&r, bounds) {
-            return (Some(r), "point");
-        }
+    let r = el.bounds_for_range(caret, 0);
+    let ok = r.as_ref().ok().map(|r| logic::caret_ok(&Rect { w: 0.0, ..*r }, bounds));
+    note("point", &r, ok);
+    if let (Ok(r), Some(true)) = (r, ok) {
+        return (Some(Rect { w: 0.0, ..r }), "point");
     }
-    if let Ok(line) = el.int(names::INSERTION_POINT_LINE) {
-        let n = CFNumber::new_i64(line);
-        // SAFETY: the number is read as the CFType the API takes.
-        let arg: &CFType = n.as_ref();
-        if let Ok(v) = el.param(names::RANGE_FOR_LINE, arg)
-            && let Some(lr) = ax::as_range(&v)
-            && lr.length >= 0
-            && let Ok(r) = el.bounds_for_range(lr.location.max(0) as usize, lr.length as usize)
-        {
-            // The line's frame: the caret stands at its left edge unless the line has text before the caret (then the frame is the
-            // line's, and the caret is at the right edge of the text before it, which `before` took care of above).
-            let r = Rect { w: 0.0, ..r };
-            if logic::caret_ok(&r, bounds) {
-                return (Some(r), "line");
+    match el.int(names::INSERTION_POINT_LINE) {
+        Ok(line) => {
+            let n = CFNumber::new_i64(line);
+            let arg: &CFType = n.as_ref();
+            match el.param(names::RANGE_FOR_LINE, arg) {
+                Ok(v) => match ax::as_range(&v) {
+                    Some(lr) if lr.length >= 0 => {
+                        let r = el.bounds_for_range(lr.location.max(0) as usize, lr.length as usize);
+                        let ok = r.as_ref().ok().map(|r| logic::caret_ok(&Rect { w: 0.0, ..*r }, bounds));
+                        note("line", &r, ok);
+                        // The line's frame: the caret stands at its left edge.
+                        if let (Ok(r), Some(true)) = (r, ok) {
+                            return (Some(Rect { w: 0.0, ..r }), "line");
+                        }
+                    }
+                    _ => why.push_str("line:no-range "),
+                },
+                Err(e) => {
+                    use std::fmt::Write;
+                    let _ = write!(why, "rangeforline:{} ", e.0);
+                }
             }
         }
+        Err(e) => {
+            use std::fmt::Write;
+            let _ = write!(why, "linenumber:{} ", e.0);
+        }
     }
+    // Web content whose ranges have no rectangles (Chrome's contenteditable answers a zero rectangle) may have them for text markers.
+    if let Some((owner, m)) = fetch_markers(el) {
+        let (r, how) = caret_by_markers(&owner, &m, bounds);
+        if r.is_some() {
+            return (r, how);
+        }
+        why.push_str("markers:none ");
+    } else {
+        why.push_str("markers:absent ");
+        why.push_str(&markers_probe(el));
+    }
+    report::emit_with(|| Report::new("caret_none").name("why", why.trim()).rect("bounds", bounds.copied()));
     (None, "none")
 }
 
@@ -341,8 +381,67 @@ fn marker_bounds(el: &Element, a: &Value, b: &Value) -> Option<Rect> {
     ax::as_rect(&v).map(ax::rect_of)
 }
 
-fn caret_rect_markers(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<Rect>, &'static str) {
-    let Some(m) = &t.markers else { return (None, "none") };
+/// What the element and its ancestors answer about text markers, for the harness when no caret rectangle is found: role and the error code (0:
+/// the attribute is there) of `AXSelectedTextMarkerRange`, from the element up.
+fn markers_probe(el: &Element) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let mut cur = el.clone();
+    for _ in 0..10 {
+        let role = cur.string(names::ROLE).unwrap_or_default();
+        let sel = cur.attr(names::SELECTED_TEXT_MARKER_RANGE);
+        let e = sel.as_ref().err().map_or(0, |e| e.0);
+        let start = sel.as_ref().ok().map(|s| cur.param(names::START_MARKER_FOR_RANGE, s).err().map_or(0, |e| e.0));
+        let is_range = sel.as_ref().ok().is_some_and(|s| s.downcast_ref::<objc2_application_services::AXTextMarkerRange>().is_some());
+        let _ = write!(out, "{role}:{e}/start={start:?}/range_type={is_range} ");
+        match cur.element(names::PARENT) {
+            Ok(p) => cur = p,
+            Err(_) => break,
+        }
+    }
+    out
+}
+
+/// The web area (`AXWebArea`) above an element: text markers belong to it in WebKit and Chromium.
+fn web_area(el: &Element) -> Option<Element> {
+    let mut cur = el.clone();
+    for _ in 0..12 {
+        cur = cur.element(names::PARENT).ok()?;
+        if cur.string(names::ROLE).is_ok_and(|r| r == "AXWebArea") {
+            return Some(cur);
+        }
+    }
+    None
+}
+
+fn markers_of(el: &Element) -> Option<Markers> {
+    let selection = el.attr(names::SELECTED_TEXT_MARKER_RANGE).ok()?;
+    let by_name = el.param(names::START_MARKER_FOR_RANGE, &selection).ok().zip(el.param(names::END_MARKER_FOR_RANGE, &selection).ok());
+    let (start, end) = match by_name {
+        Some(p) => p,
+        // The public C functions on the marker range (Chromium does not answer the parameterized attributes for them).
+        None => {
+            let r = selection.downcast_ref::<objc2_application_services::AXTextMarkerRange>()?;
+            // SAFETY: plain accessors of a live marker range; each returns a retained marker.
+            let (a, z) = unsafe { (r.start_marker(), r.end_marker()) };
+            // SAFETY: an `AXTextMarker` is a CF object, read as the generic CF type the API passes around.
+            unsafe { (CFRetained::cast_unchecked::<CFType>(a), CFRetained::cast_unchecked::<CFType>(z)) }
+        }
+    };
+    Some(Markers { selection, start, end })
+}
+
+/// The selection as markers, and the element that answers for them: the element itself, else its web area.
+fn fetch_markers(el: &Element) -> Option<(Element, Markers)> {
+    if let Some(m) = markers_of(el) {
+        return Some((el.clone(), m));
+    }
+    let w = web_area(el)?;
+    markers_of(&w).map(|m| (w, m))
+}
+
+/// The caret by text markers: the character after it (left edge), else the one before (right edge).
+fn caret_by_markers(el: &Element, m: &Markers, bounds: Option<&Rect>) -> (Option<Rect>, &'static str) {
     let next = el.param(names::NEXT_MARKER, &m.start).ok();
     if let Some(n) = &next
         && let Some(r) = marker_bounds(el, &m.start, n)
@@ -362,6 +461,13 @@ fn caret_rect_markers(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<
         }
     }
     (None, "none")
+}
+
+fn caret_rect_markers(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<Rect>, &'static str) {
+    match &t.markers {
+        Some(m) => caret_by_markers(el, m, bounds),
+        None => (None, "none"),
+    }
 }
 
 // ---- how the text looks

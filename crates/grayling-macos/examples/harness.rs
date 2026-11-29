@@ -59,14 +59,28 @@ mod real {
     fn brain(req: &Request) -> Reply {
         let t = req.text.as_str();
         if t.ends_with(' ') {
-            let w = trailing_word(t.trim_end());
-            if let Some((_, right)) = TYPOS.iter().find(|(wrong, _)| wrong.eq_ignore_ascii_case(w)) {
-                let back = (w.encode_utf16().count() + 1) as i64;
-                return Reply::Answer(Box::new(Answer {
-                    show: false,
-                    fix: Some(Fix { back, typed: w.to_string(), word: (*right).to_string(), conf: 0.99, open: false }),
-                    ..answer("", "")
-                }));
+            // A word typed wrong among the last three words, the caret after the space that follows the last: `back` counts the units from
+            // the caret to the start of the wrong word.
+            let words: Vec<(usize, &str)> = {
+                let mut v = Vec::new();
+                let mut i = 0;
+                for part in t.split(' ') {
+                    if !part.is_empty() {
+                        v.push((i, part));
+                    }
+                    i += part.len() + 1;
+                }
+                v
+            };
+            for (start, w) in words.iter().rev().take(3) {
+                if let Some((_, right)) = TYPOS.iter().find(|(wrong, _)| wrong.eq_ignore_ascii_case(w)) {
+                    let back = t[*start..].encode_utf16().count() as i64;
+                    return Reply::Answer(Box::new(Answer {
+                        show: false,
+                        fix: Some(Fix { back, typed: w.to_string(), word: (*right).to_string(), conf: 0.99, open: false }),
+                        ..answer("", "")
+                    }));
+                }
             }
             return Reply::None(NoAnswer::Dropped);
         }
@@ -228,10 +242,17 @@ mod real {
         let app = NSApplication::sharedApplication(mtm);
         app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
+        let (sw, sh, scale) = objc2_app_kit::NSScreen::mainScreen(mtm)
+            .map_or((0.0, 0.0, 1.0), |s| (s.frame().size.width, s.frame().size.height, s.backingScaleFactor()));
         let trusted = grayling_macos::ax::trusted();
         out(
-            json!({ "kind": "harness", "pid": std::process::id(), "trusted": trusted, "e2e": e2e, "seconds": seconds, "os": std::env::consts::ARCH }),
+            json!({ "kind": "harness", "pid": std::process::id(), "trusted": trusted, "e2e": e2e, "seconds": seconds, "os": std::env::consts::ARCH, "screen": [sw, sh], "scale": scale }),
         );
+
+        // Does RegisterEventHotKey take Tab, Right, Escape and Ctrl+Space without modifiers (and Control for the last)? Said as `armed`
+        // (the keys held) and `hotkey_refused` (with the OSStatus), then everything is let go again.
+        grayling_macos::hotkeys::arm(&[Key::Tab, Key::Right, Key::Escape, Key::CtrlSpace]);
+        grayling_macos::hotkeys::release_all();
 
         let clock: Arc<dyn grayling_app::Clock> = Arc::new(SystemClock::new());
         let link = FakeLink::new();
