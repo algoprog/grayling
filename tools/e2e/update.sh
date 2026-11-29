@@ -190,7 +190,7 @@ install_hash() {
 
 # Files made since the start that look like ours (by their own names): temporary folders, leftovers of an installation.
 LEFT_RE='grayling|tauri|updat|\.old$|\.part$|\.tmp$|backup|appimage'
-looks_ours() { while read -r f; do [ -n "$f" ] || continue; b="${f##*/}"; echo "$b" | grep -qiE "$LEFT_RE" && echo "$f"; done; }
+looks_ours() { while read -r f; do [ -n "$f" ] || continue; case "$f" in *com.apple.*) continue ;; esac; b="${f##*/}"; echo "$b" | grep -qiE "$LEFT_RE" && echo "$f"; done; }
 leftovers() {
   {
     find "$TMP_ROOT" -mindepth 1 -maxdepth 2 -newer "$W/t0" 2>/dev/null | grep -v "^$W" | grep -v '\.mount_' | grep -v 'appimage_extracted' | looks_ours
@@ -382,10 +382,10 @@ case "$os" in
 esac
 no_leftovers "the update"
 # The app is back (in the tray): its single instance answers a second start, which ends by itself.
-second_began="$(now)"
-timeout 30 "$APP" --settings >/dev/null 2>&1
-second_exit=$?
-check "a second start is answered by the running app (exit 0, in time)" test "$second_exit" = 0 -a $(( $(now) - second_began )) -le 20
+"$APP" --settings >/dev/null 2>&1 &
+second=$!
+if wait_for 20 not_alive "$second"; then wait "$second"; second_exit=$?; else kill "$second" 2>/dev/null; second_exit=timeout; fi
+check "a second start is answered by the running app (it ends by itself, exit 0, in time)" test "$second_exit" = 0
 sleep 2
 check "...and no second app is running" test "$(count_of app)" = 1
 check "the log of the new app has no panic" sh -c "! grep -q panic '$HOME_DIR/app.log'"

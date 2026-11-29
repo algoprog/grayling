@@ -126,6 +126,10 @@ request). A second client (`tools/e2e/update-holder.mjs`, the Node client as `ot
   by the updater in `%TEMP%\Grayling-<version>-updater-<random>` and nobody removes it (the process that downloaded it has ended): the new app removes such folders
   at its start (`updates::clean_leftovers`, a minute of tries). `windows/hooks.nsh` (win-e2e) stops the engine host before files are replaced; nothing more was
   needed for the passive update. The `.exe` of the NSIS folder of the build before is still there when the next version is built: take the one of the version.
+* **`bye`** (protocol): a client that is done says so (`Client::close`, and on drop), and the host forgets it at once. Without it a client on Windows keeps its named pipe
+  open until its process ends (`close` cannot cancel the thread that waits for a line), the host counted it, and `stop` with `if_alone` found the app not alone.
+* **What the macOS run taught the script**: macOS has no `timeout`; a `ps | awk` whose command line holds the name it looks for finds itself (the marks go in through the
+  environment); `com.apple.*` folders in the temporary folder are the system's. The runs on Linux and Windows are the same script's.
 * **The AppImage's launcher** (AppRun) starts the program as `grayling-desktop --settings`, so `Grayling.AppImage --hidden` arrives as `--settings --hidden`:
   `--hidden` wins when no page is named (`Args::settings_window`).
 * **"Leave out …"** in the tray names the program in front of Grayling's own menu, and never a system dialog: Windows, not programs under `%WINDIR%` but Notepad and
