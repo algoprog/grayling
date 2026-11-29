@@ -445,4 +445,15 @@ impl Core {
         self.host.shutdown();
         self.notify();
     }
+
+    /// The person quits: as [`Core::shutdown`], and the engine host ends too when nobody else uses it (protocol `stop` with `if_alone`).
+    pub fn quit(&self) {
+        if self.quitting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // The loop first: its connection is one of those the host counts.
+        self.engine.stop();
+        self.host.stop_engine_if_alone();
+        self.notify();
+    }
 }

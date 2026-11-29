@@ -124,6 +124,80 @@ pub const CHECK_EVERY_SECS: u64 = 24 * 3600;
 const CHECK_LIMIT: Duration = Duration::from_secs(60);
 const STALL_LIMIT: Duration = Duration::from_secs(180);
 
+/// The tests of the update (tools/e2e/update.sh and update.ps1) set these variables; they are honoured **only together with
+/// `GRAYLING_FAKE=1`**, which is the engine host's fake brain and is never set by a person.
+fn fake() -> bool {
+    std::env::var("GRAYLING_FAKE").is_ok_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no"))
+}
+
+/// How long a download may stand still: shorter when a test says so (`GRAYLING_TEST_UPDATE_STALL`, seconds).
+fn stall_limit() -> Duration {
+    if fake()
+        && let Some(s) = std::env::var("GRAYLING_TEST_UPDATE_STALL").ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|s| *s > 0)
+    {
+        return Duration::from_secs(s);
+    }
+    STALL_LIMIT
+}
+
+/// Whether a name in the temporary folder is what the updater's process leaves after an installation: Windows keeps the setup program it
+/// downloaded in a folder `Grayling-<version>-updater-<random>` (the setup program runs after the process that made it has ended, so
+/// nobody is left to remove it).
+pub fn is_updater_leftover(name: &str) -> bool {
+    name.starts_with("Grayling-") && name.contains("-updater-")
+}
+
+/// Removes those folders: after an update the new copy tries for a minute (the setup program may still be ending). Only the temporary folder
+/// is looked at, and only for folders of that name.
+pub fn clean_leftovers() {
+    let _ = std::thread::Builder::new().name("grayling-update-clean".into()).spawn(|| {
+        for _ in 0..12 {
+            let mut left = 0;
+            if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
+                for e in rd.flatten() {
+                    if is_updater_leftover(&e.file_name().to_string_lossy())
+                        && e.path().is_dir()
+                        && std::fs::remove_dir_all(e.path()).is_err()
+                    {
+                        left += 1;
+                    }
+                }
+            }
+            if left == 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    });
+}
+
+/// `GRAYLING_TEST_UPDATE=install` (with `GRAYLING_FAKE=1`): the app looks for a newer version and installs it three seconds after its
+/// start, as a person's click on "Check for updates" and "Install" would. What happens is told to `<data>/app.log` as technical lines
+/// (`update-test …`), with the words the page would show for a failure.
+pub fn test_hook(app: &AppHandle, core: &Arc<Core>) {
+    if !fake() || std::env::var("GRAYLING_TEST_UPDATE").ok().as_deref() != Some("install") {
+        return;
+    }
+    let (app, core) = (app.clone(), core.clone());
+    let _ = std::thread::Builder::new().name("grayling-update-test".into()).spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        if !core.updater_on.load(Ordering::SeqCst) {
+            crate::crashlog::line("update-test", "the updater is off in this copy");
+            return;
+        }
+        crate::crashlog::line("update-test", "looking");
+        if let Err(e) = check(&core) {
+            return crate::crashlog::line("update-test", &format!("check failed: {e}"));
+        }
+        let Some(found) = core.update.out() else { return crate::crashlog::line("update-test", "newest") };
+        crate::crashlog::line("update-test", &format!("found {}", found.version));
+        match install(&app, &core) {
+            Err(e) => crate::crashlog::line("update-test", &format!("install failed: {e}")),
+            Ok(()) => crate::crashlog::line("update-test", "install ended"),
+        }
+    });
+}
+
 /// The updater's process for a job (`check`, `install`).
 fn updater_process(job: &str) -> std::io::Result<Command> {
     let mut c = Command::new(std::env::current_exe()?);
@@ -219,7 +293,7 @@ pub fn install(app: &AppHandle, core: &Arc<Core>) -> Result<(), String> {
     let c = core.clone();
     let (stop, seen) = (core.clone(), core.clone());
     let mut last = 0.0;
-    let end = listen(process, STALL_LIMIT, &move || stop.quitting.load(Ordering::SeqCst), move |said| match said {
+    let end = listen(process, stall_limit(), &move || stop.quitting.load(Ordering::SeqCst), move |said| match said {
         // (Told on every hundredth, not on every piece of the download.)
         Said::Progress(p) if p - last >= 0.01 => {
             last = *p;
@@ -361,6 +435,14 @@ mod tests {
         }
         assert_eq!(serde_json::to_string(&Said::Newest).unwrap(), "\"newest\"");
         assert_eq!(serde_json::to_string(&Said::Progress(0.5)).unwrap(), "{\"progress\":0.5}");
+    }
+
+    #[test]
+    fn what_the_updater_leaves_behind_is_known_by_its_name() {
+        assert!(is_updater_leftover("Grayling-0.1.1-updater-Mk801n"));
+        assert!(!is_updater_leftover("Grayling"));
+        assert!(!is_updater_leftover("Grayling-notes"));
+        assert!(!is_updater_leftover("Other-0.1.1-updater-x"));
     }
 
     #[cfg(unix)]

@@ -1221,9 +1221,16 @@ impl Service {
                 }
             }
             Request::Info => Reply::ok(self.info()),
-            Request::Stop => {
+            Request::Stop { if_alone } => {
+                // `if_alone`: only when no other connection is open (the app that quits asks so: it must not end an engine that Hydor or
+                // the command line is using). The host decides, so that two clients that ask at once cannot each think the other is there.
+                if if_alone && self.lock().conns.len() > 1 {
+                    log::line("stop asked, not alone");
+                    return Reply::ok(json!({ "ok": true, "stopping": false }));
+                }
                 log::line("stop asked");
-                Reply { body: Ok(json!({ "ok": true })), end: Some(End::Stop) }
+                let body = if if_alone { json!({ "ok": true, "stopping": true }) } else { json!({ "ok": true }) };
+                Reply { body: Ok(body), end: Some(End::Stop) }
             }
             Request::Replace { engine } => self.replace(&engine),
         }

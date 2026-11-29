@@ -1,0 +1,216 @@
+name: e2e-update
+
+# The app updates itself: proof on Windows (2025, x64, the setup program), Linux (the AppImage) and macOS (15, arm64, the .app from the .dmg).
+#
+# The app is built twice, as 0.1.0 and as 0.1.1 (the version in the Cargo.toml files changed between the builds, so the engine host says it too),
+# unsigned, with the real pages, a throwaway updater key made here, and an overlay for the updater: that key, http://127.0.0.1:8899/latest.json, and the
+# setting that allows a server without TLS (`dangerousInsecureTransportProtocol`). latest.json is made by tools/release/latest-json.mjs and served by
+# tools/e2e/update-server.mjs. The 0.1.0 app is installed as a person does it and is updated through the app itself (GRAYLING_TEST_UPDATE=install, which
+# is honoured only with GRAYLING_FAKE=1). tools/e2e/update.sh and update.ps1 say what they check; their output is the proof.
+#
+# macOS runs only when Linux and Windows have passed (those runners are scarce).
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "all, or macos: to run only the macOS job again (after Linux and Windows have passed)"
+        default: all
+  push:
+    branches: [e2e-update]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  TAURI_CLI: "2.13.0"
+
+jobs:
+  linux:
+    name: update on Linux (AppImage)
+    if: ${{ inputs.only != 'macos' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
+            patchelf xvfb dbus-x11 fuse libfuse2 iproute2 file
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+          key: e2e-update-linux
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The pages and the Node client
+        run: |
+          (cd apps/desktop/ui && npm ci && npm run build)
+          (cd packages/grayling && npm ci && npm run build)
+      - name: The throwaway updater key and the overlay
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/e2e"
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" signer generate --ci -p e2e-test -w "$RUNNER_TEMP/e2e/key"
+          node -e 'const fs=require("fs");const pub=fs.readFileSync(process.env.RUNNER_TEMP+"/e2e/key.pub","utf8").trim();fs.writeFileSync(process.env.RUNNER_TEMP+"/e2e/overlay.json",JSON.stringify({plugins:{updater:{pubkey:pub,endpoints:["http://127.0.0.1:8899/latest.json"],dangerousInsecureTransportProtocol:true}}}))'
+      - name: Build 0.1.0 and 0.1.1
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          set -eu
+          tools/e2e/update-build.sh 0.1.0 "$RUNNER_TEMP/e2e/v1" "$RUNNER_TEMP/e2e/overlay.json"
+          tools/e2e/update-build.sh 0.1.1 "$RUNNER_TEMP/e2e/v2" "$RUNNER_TEMP/e2e/overlay.json"
+      - name: Sign the update, and something else for the wrong signature
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/e2e"
+          cp v2/Grayling.AppImage v2/Grayling-linux-x64.AppImage
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign -f key -p e2e-test v2/Grayling-linux-x64.AppImage
+          echo "some other bytes" > other.bin
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign -f key -p e2e-test other.bin
+          cp other.bin.sig badsig.txt
+      - name: The update test
+        run: |
+          xvfb-run -a dbus-run-session -- tools/e2e/update.sh --os linux --old "$RUNNER_TEMP/e2e/v1/Grayling.AppImage" \
+            --new "$RUNNER_TEMP/e2e/v2/Grayling-linux-x64.AppImage" --badsig "$RUNNER_TEMP/e2e/badsig.txt" --work "$RUNNER_TEMP/e2e/work" 2>&1 | tee "$RUNNER_TEMP/e2e/result.txt"
+          test "${PIPESTATUS[0]}" = 0
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-update-linux
+          path: |
+            ${{ runner.temp }}/e2e/result.txt
+            ${{ runner.temp }}/e2e/work/*.log
+            ${{ runner.temp }}/e2e/work/app.out
+            ${{ runner.temp }}/e2e/work/mode
+            ${{ runner.temp }}/e2e/work/home/*.log
+            ${{ runner.temp }}/e2e/work/home/desktop.json
+          if-no-files-found: ignore
+
+  windows:
+    name: update on Windows (setup program)
+    if: ${{ inputs.only != 'macos' }}
+    runs-on: windows-2025
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+          key: e2e-update-windows
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The pages and the Node client
+        run: |
+          Push-Location apps/desktop/ui; npm ci; npm run build; Pop-Location
+          Push-Location packages/grayling; npm ci; npm run build; Pop-Location
+      - name: The throwaway updater key and the overlay
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/e2e" | Out-Null
+          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" signer generate --ci -p e2e-test -w "$env:RUNNER_TEMP/e2e/key"
+          node -e 'const fs=require("fs");const d=process.env.RUNNER_TEMP+"/e2e/";const pub=fs.readFileSync(d+"key.pub","utf8").trim();fs.writeFileSync(d+"overlay.json",JSON.stringify({plugins:{updater:{pubkey:pub,endpoints:["http://127.0.0.1:8899/latest.json"],dangerousInsecureTransportProtocol:true}}}))'
+      - name: Build 0.1.0 and 0.1.1
+        run: |
+          tools/e2e/update-build.ps1 -Version 0.1.0 -Out "$env:RUNNER_TEMP/e2e/v1" -Overlay "$env:RUNNER_TEMP/e2e/overlay.json"
+          tools/e2e/update-build.ps1 -Version 0.1.1 -Out "$env:RUNNER_TEMP/e2e/v2" -Overlay "$env:RUNNER_TEMP/e2e/overlay.json"
+      - name: Sign the update, and something else for the wrong signature
+        run: |
+          Set-Location "$env:RUNNER_TEMP/e2e"
+          Copy-Item v2/Grayling-setup.exe v2/Grayling-windows-x64-setup.exe
+          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" signer sign -f key -p e2e-test v2/Grayling-windows-x64-setup.exe
+          Set-Content -Path other.bin -Value 'some other bytes'
+          npx --yes "@tauri-apps/cli@$env:TAURI_CLI" signer sign -f key -p e2e-test other.bin
+          Copy-Item other.bin.sig badsig.txt
+          Get-ChildItem v2, badsig.txt
+      - name: The update test
+        run: |
+          tools/e2e/update.ps1 -Old "$env:RUNNER_TEMP/e2e/v1/Grayling-setup.exe" -New "$env:RUNNER_TEMP/e2e/v2/Grayling-windows-x64-setup.exe" `
+            -BadSig "$env:RUNNER_TEMP/e2e/badsig.txt" -Work "$env:RUNNER_TEMP/e2e/work" *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/e2e/result.txt"
+          # The script's last line says how it went.
+          if (-not (Select-String -Path "$env:RUNNER_TEMP/e2e/result.txt" -Pattern '^update test: \d+ passed, 0 failed' -Quiet)) { exit 1 }
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-update-windows
+          path: |
+            ${{ runner.temp }}/e2e/result.txt
+            ${{ runner.temp }}/e2e/work/*.log
+            ${{ runner.temp }}/e2e/work/mode
+            ${{ runner.temp }}/e2e/work/home/*.log
+            ${{ runner.temp }}/e2e/work/home/desktop.json
+          if-no-files-found: ignore
+
+  macos:
+    name: update on macOS (.app from the .dmg)
+    needs: [linux, windows]
+    # After Linux and Windows have passed (or were left out on purpose).
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+          key: e2e-update-macos
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The pages and the Node client
+        run: |
+          (cd apps/desktop/ui && npm ci && npm run build)
+          (cd packages/grayling && npm ci && npm run build)
+      - name: The throwaway updater key and the overlay
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/e2e"
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" signer generate --ci -p e2e-test -w "$RUNNER_TEMP/e2e/key"
+          node -e 'const fs=require("fs");const pub=fs.readFileSync(process.env.RUNNER_TEMP+"/e2e/key.pub","utf8").trim();fs.writeFileSync(process.env.RUNNER_TEMP+"/e2e/overlay.json",JSON.stringify({plugins:{updater:{pubkey:pub,endpoints:["http://127.0.0.1:8899/latest.json"],dangerousInsecureTransportProtocol:true}}}))'
+      - name: Build 0.1.0 and 0.1.1
+        run: |
+          set -eu
+          tools/e2e/update-build.sh 0.1.0 "$RUNNER_TEMP/e2e/v1" "$RUNNER_TEMP/e2e/overlay.json"
+          tools/e2e/update-build.sh 0.1.1 "$RUNNER_TEMP/e2e/v2" "$RUNNER_TEMP/e2e/overlay.json"
+      - name: Sign the update, and something else for the wrong signature
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/e2e"
+          cp v2/Grayling.app.tar.gz v2/Grayling-macos-arm64.app.tar.gz
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign -f key -p e2e-test v2/Grayling-macos-arm64.app.tar.gz
+          echo "some other bytes" > other.bin
+          npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign -f key -p e2e-test other.bin
+          cp other.bin.sig badsig.txt
+      - name: The update test
+        run: |
+          set -o pipefail
+          tools/e2e/update.sh --os macos --old "$RUNNER_TEMP/e2e/v1/Grayling.dmg" --new "$RUNNER_TEMP/e2e/v2/Grayling-macos-arm64.app.tar.gz" \
+            --badsig "$RUNNER_TEMP/e2e/badsig.txt" --work "$RUNNER_TEMP/e2e/work" 2>&1 | tee "$RUNNER_TEMP/e2e/result.txt"
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-update-macos
+          path: |
+            ${{ runner.temp }}/e2e/result.txt
+            ${{ runner.temp }}/e2e/work/*.log
+            ${{ runner.temp }}/e2e/work/app.out
+            ${{ runner.temp }}/e2e/work/mode
+            ${{ runner.temp }}/e2e/work/home/*.log
+            ${{ runner.temp }}/e2e/work/home/desktop.json
+          if-no-files-found: ignore

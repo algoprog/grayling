@@ -189,8 +189,9 @@ export class FakeHost {
           clients: [...this.conns].map(() => ({ client: 'x', instance: '', version: '1', since: 1 })),
         };
       case 'stop':
+        if (f.if_alone && this.conns.size > 1) return { ok: true, stopping: false };
         setTimeout(() => void this.stop().then(() => this.onEnd?.()), 10);
-        return { ok: true };
+        return f.if_alone ? { ok: true, stopping: true } : { ok: true };
       case 'replace':
         if (this.o.replaceable) {
           setTimeout(() => void this.stop().then(() => this.onEnd?.()), 30);
