@@ -139,7 +139,7 @@ jobs:
           Get-Service WinDefend -ErrorAction SilentlyContinue | Format-List Status, StartType
           & $mp -GetFiles 2>&1 | Select-Object -First 3
           $bad = 0
-          foreach ($f in @("target\release\examples\harness.exe", "target\release\grayling.exe", "apps\desktop\src-tauri\target\release\grayling-desktop.exe")) {
+          foreach ($f in @("target\release\examples\harness.exe", "apps\desktop\src-tauri\binaries\grayling-x86_64-pc-windows-msvc.exe", "apps\desktop\src-tauri\target\release\grayling-desktop.exe")) {
             if (-not (Test-Path $f)) { Write-Host "missing: $f"; $bad = 1; continue }
             $full = (Resolve-Path $f).Path
             Write-Host "== scanning $full ($([math]::Round((Get-Item $full).Length / 1MB, 1)) MB)"
