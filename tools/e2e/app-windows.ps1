@@ -141,11 +141,25 @@ function Start-App([string]$extra = '--hidden') {
     Start-Sleep -Milliseconds 500
 }
 
-function Quit-App {
-    & $app --quit 2>&1 | Out-Null
+# `--quit`: the app and its web view go; the engine host stays by design (one engine per person, it ends after ten idle minutes).
+function Quit-App([string]$exe = '') {
+    if ($exe -eq '') { $exe = $app }
+    & $exe --quit 2>&1 | Out-Null
     $t0 = Get-Date
     while (((Get-Date) - $t0).TotalSeconds -lt 20) {
-        if (@(Get-Process -Name grayling-desktop, grayling -ErrorAction SilentlyContinue).Count -eq 0) { return $true }
+        if (@(App-Procs | Where-Object { $_.ProcessName -ne 'grayling' }).Count -eq 0) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+
+# The engine host ends when asked (the app's own installer asks it before it replaces or removes the program).
+function Stop-Host([string]$exe = '') {
+    if ($exe -eq '') { $exe = $host_ }
+    if (Test-Path $exe) { & $exe stop 2>&1 | Out-Null }
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt 15) {
+        if (@(Get-Process -Name grayling -ErrorAction SilentlyContinue).Count -eq 0) { return $true }
         Start-Sleep -Milliseconds 300
     }
     return $false
@@ -171,7 +185,7 @@ function Tray-Menu-Shot([string]$name) {
         $root = [System.Windows.Automation.AutomationElement]::RootElement
         $nameCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Grayling')
         $find = {
-            foreach ($cls in @('Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland')) {
+            foreach ($cls in @('TrayNotifyWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland')) {
                 $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, $cls)
                 $tw = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $c)
                 if ($tw -ne $null) {
@@ -194,7 +208,11 @@ function Tray-Menu-Shot([string]$name) {
                 $icon = & $find
             }
         }
-        if ($icon -eq $null) { Skip "tray menu picture ($name)" 'the tray icon was not found with UI Automation (names in the taskbar listed in the log)'; return }
+        if ($icon -eq $null) {
+            $names = @(); $tray2 = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')))
+            if ($tray2 -ne $null) { foreach ($e in $tray2.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name) { $names += $e.Current.Name } } }
+            Skip "tray menu picture ($name)" ('the tray icon was not found with UI Automation; names in the taskbar: ' + (($names | Select-Object -First 25) -join ' | ')); return
+        }
         $b = $icon.Current.BoundingRectangle
         [Win]::RightClick([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
         Start-Sleep -Milliseconds 900
@@ -250,12 +268,13 @@ try {
     while (((Get-Date) - $t0).TotalSeconds -lt (30 * $Patience) -and $ws.Count -eq 0) { Start-Sleep -Milliseconds 500; $ws = @(App-Windows) }
     Check 'the welcome window shows when the app starts for the first time' ($ws.Count -ge 1) 'no window of the app'
     foreach ($w in $ws) { Say "app window: '$($w.Title)' class $($w.Class)" }
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds 9
     $ws = @(App-Windows)
     if ($ws.Count -gt 0) { Shot-Window $ws[0] 'welcome-window' } else { Shot 'welcome-window-none' }
     Check 'the welcome window is in WebView2' (@(App-Procs | Where-Object { $_.ProcessName -eq 'msedgewebview2' }).Count -ge 1) 'no msedgewebview2 process of the app'
     Tray-Menu-Shot 'tray-menu-welcome'
-    Check 'the app quits' (Quit-App) 'something is still running'
+    Check 'the app quits (no process of the app or its web view is left)' (Quit-App) 'still running'
+    [void](Stop-Host)
 
     } catch { Fail 'section: the welcome window (not welcomed yet)' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
     try {
@@ -440,7 +459,9 @@ try {
     if ($armed) {
         Check 'while a suggestion shows, Tab is held by the app' ([Win]::HotkeyFree(0, 0x09) -ne 0) 'Tab could be registered by another program: the app does not hold it'
     }
-    Check 'the app quits and nothing is left running' (Quit-App) ("still running: " + ((Get-Process -Name grayling-desktop, grayling, msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '))
+    Check 'the app quits: no process of the app or its web view is left' (Quit-App) ("still running: " + ((Get-Process -Name grayling-desktop, msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '))
+    Number ("after the quit the engine host is " + $(if (Get-Process -Name grayling -ErrorAction SilentlyContinue) { 'still running (by design: one engine per person and computer; it ends by itself after ten idle minutes)' } else { 'gone' }))
+    Check 'the engine host ends when asked (grayling stop)' (Stop-Host) 'grayling.exe is still running'
     Start-Sleep -Seconds 2
     Check 'no overlay window is left' ((Overlay-Visible) -eq 0) 'an overlay window is visible'
     foreach ($k in @(@('Tab', 0, 0x09), @('Right', 0, 0x27), @('Escape', 0, 0x1B), @('Ctrl+Space', 2, 0x20))) {
@@ -453,6 +474,10 @@ try {
     try {
     # ================= uninstall =================
     Say 'uninstall'
+    # The engine host is running when the person uninstalls (another program started it, or the app was quit a moment ago): the uninstaller must stop it.
+    [void](Start-Process -FilePath $host_ -ArgumentList 'serve' -WindowStyle Hidden)
+    Start-Sleep -Seconds 3
+    Check 'the engine host runs before the uninstall' (@(Get-Process -Name grayling -ErrorAction SilentlyContinue).Count -ge 1) 'grayling serve did not stay up'
     $before = @(Get-ChildItem $installDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) })
     Say ("data files before: " + (($before | Where-Object { $_ -notmatch '\.(exe|dll|ico)$' -and $_ -notmatch 'uninstall' } | Select-Object -First 12) -join ', '))
     $un = Join-Path $installDir 'uninstall.exe'
@@ -461,7 +486,7 @@ try {
         Start-Process -FilePath $un -ArgumentList '/S' -Wait
         for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }
         Check 'the program is removed' (-not (Test-Path $app)) 'grayling-desktop.exe is still there'
-        Check 'the engine host is removed' (-not (Test-Path $host_)) 'grayling.exe is still there'
+        Check 'the engine host was stopped and is removed by the uninstaller' ((-not (Test-Path $host_)) -and @(Get-Process -Name grayling -ErrorAction SilentlyContinue).Count -eq 0) 'grayling.exe is still there or running'
         $after = @(Get-ChildItem $installDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) })
         Number ("after the uninstall the data folder holds: " + $(if ($after.Count) { ($after | Select-Object -First 12) -join ', ' } else { 'nothing (the folder is removed)' }) + " (the silent uninstaller keeps the person's data: settings, bags, the host's files)")
         Check 'the person''s settings are kept by the silent uninstall' ($after -contains 'desktop.json') 'desktop.json is gone'
@@ -469,6 +494,8 @@ try {
         Check 'no autostart entry is left in the Run key' (-not ($leftRun.PSObject.Properties | Where-Object { $_.Name -match 'Grayling' })) 'a Run entry is left'
     }
     # the data stays unless the person wants it gone: this test removes it itself
+    Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
     Remove-Item -Recurse -Force $installDir -ErrorAction SilentlyContinue
 
     } catch { Fail 'section: uninstall' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
@@ -498,6 +525,7 @@ try {
                 Check 'msix: the package is installed' ($pkg -ne $null) 'Get-AppxPackage finds nothing'
                 if ($pkg) {
                     $msixPfn = $pkg.PackageFamilyName
+                    Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                     Say "package: $($pkg.PackageFullName) at $($pkg.InstallLocation)"
                     # the settings: where the app looks. A packaged app's writes to its AppData are redirected; reads fall through to the real folder.
                     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
@@ -550,7 +578,8 @@ try {
                         }
                         $mw = @(App-Windows)
                         Say ("msix: windows of the app: " + (($mw | ForEach-Object { $_.Title }) -join ', '))
-                        Check 'msix: the app quits and nothing is left' (Quit-App) 'something is still running'
+                        Check 'msix: the app quits (no process of the app or its web view is left)' (Quit-App $path) 'still running'
+                        Check 'msix: the engine host ends when asked' (Stop-Host $hp.Path) 'grayling.exe is still running'
                     }
                 }
             } catch { Fail 'msix: installing' $_.Exception.Message }

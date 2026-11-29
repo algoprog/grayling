@@ -137,6 +137,7 @@ pub struct Worker {
     pub ctx: Option<crate::win::read::Ctx>,
     pub last_exe: Arc<Mutex<String>>,
     pub last_fact: Option<String>,
+    pub cls_cache: Option<crate::win::read::ClsCache>,
     /// When the command being done must be done: a replacement that is late is not typed (the loop has been told it failed).
     pub deadline: Option<Instant>,
 }
@@ -247,6 +248,7 @@ fn thread_main(args: ThreadArgs) {
         ctx: None,
         last_exe,
         last_fact: None,
+        cls_cache: None,
         deadline: None,
     };
     drop(tx);
