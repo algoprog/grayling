@@ -89,6 +89,8 @@ d('every screen, in both themes, is accessible (axe) and quiet (no console error
       { name: `welcome 2 ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => void (await next(p)) },
       { name: `welcome 2 open ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => (await next(p), void (await p.getByText('What exactly is kept').click())) },
       { name: `welcome 3 mac ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => (await next(p), void (await next(p))) },
+      { name: `welcome 3 mac predictions off ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => (await next(p), await next(p), void (await p.getByRole('button', { name: 'Turn macOS’s off' }).click())) },
+      { name: `settings programs macos ${theme}`, o: { scenario: 'ready', platform: 'macos', page: 'programs', theme } },
       { name: `welcome 3 linux ${theme}`, o: { window: 'welcome', scenario: 'first-linux', theme }, steps: async (p) => (await next(p), void (await next(p))) },
       { name: `welcome 4 download ${theme}`, o: { window: 'welcome', scenario: 'first-windows', theme }, steps: async (p) => (await next(p), void (await next(p))) },
       { name: `welcome 4 setting-up ${theme}`, o: { window: 'welcome', scenario: 'first-windows', status: 'setting-up', theme }, steps: async (p) => (await next(p), void (await next(p))) },
@@ -323,6 +325,40 @@ d('settings: what each control does', () => {
       await context.close();
     }
   });
+  it('says why a program with grey words of its own is off, with Edge’s place in words, and lets it in', async () => {
+    const { page, context } = await open({ scenario: 'ready', page: 'programs' });
+    try {
+      const edge = sw(page, 'Microsoft Edge');
+      await ex(edge).attr('aria-checked', 'false');
+      await ex(page.getByText('Has grey words of its own')).visible();
+      await ex(page.getByText('It has grey words of its own. Turn them off there before you let Grayling in.')).visible();
+      await ex(page.getByText('In Edge: Settings → Languages → Use text prediction.')).visible();
+      // A spreadsheet says why, and has no line about turning anything off.
+      await ex(sw(page, 'Microsoft Excel')).attr('aria-checked', 'false');
+      await ex(page.getByText('Tab moves to the next cell in spreadsheets')).visible();
+      expect(await page.getByText('It has grey words of its own.').count()).toBe(1);
+      await edge.click();
+      await ex(edge).attr('aria-checked', 'true');
+      await ex(page.getByText('In Edge: Settings → Languages → Use text prediction.')).count(0);
+    } finally {
+      await context.close();
+    }
+    // Another program of the kind has the line, without Edge's place.
+    const w = await open({ scenario: 'ready', platform: 'windows', page: 'programs' });
+    try {
+      await ex(w.page.getByText('In Edge: Settings → Languages → Use text prediction.')).visible();
+      await ex(w.page.getByText('It has grey words of its own. Turn them off there before you let Grayling in.')).count(3);
+    } finally {
+      await w.context.close();
+    }
+    const de = await open({ scenario: 'ready', page: 'programs', lang: 'de' });
+    try {
+      await ex(de.page.getByText('In Edge: Einstellungen → Sprachen → Textvorhersage verwenden.')).visible();
+      await ex(de.page.getByText('In Tabellenkalkulationen springt Tab zur nächsten Zelle')).visible();
+    } finally {
+      await de.context.close();
+    }
+  });
   it('shows the sentences, searches, deletes one, a month and all', async () => {
     const { page, context } = await open({ scenario: 'bag', page: 'learning' });
     try {
@@ -537,6 +573,75 @@ d('welcome: the four steps', () => {
       await ex(page.getByRole('button', { name: 'Allow…' })).disabled();
     } finally {
       await context.close();
+    }
+  });
+  it('asks once about macOS’s own grey words, and says what it did', async () => {
+    const { page, context } = await open({ window: 'welcome', scenario: 'first-mac' });
+    try {
+      await next(page);
+      await next(page);
+      await ex(page.getByText('macOS shows grey words of its own. Two sets get in each other’s way.')).visible();
+      await page.getByRole('button', { name: 'Turn macOS’s off' }).click();
+      await ex(page.getByText('Off. Programs that are open follow when you start them again.')).visible();
+      await ex(page.getByRole('button', { name: 'Keep both' })).count(0);
+      const state = await page.evaluate(() => (globalThis as any).__graylingMock.state?.());
+      if (state) expect(state.system_predictions).toBe(false);
+    } finally {
+      await context.close();
+    }
+    const keep = await open({ window: 'welcome', scenario: 'first-mac' });
+    try {
+      await next(keep.page);
+      await next(keep.page);
+      await keep.page.getByRole('button', { name: 'Keep both' }).click();
+      await ex(keep.page.getByText('macOS shows grey words of its own.', { exact: false })).count(0);
+    } finally {
+      await keep.context.close();
+    }
+    // Where macOS has none to turn off (Linux, Windows), nothing is asked.
+    const lin = await open({ window: 'welcome', scenario: 'first-linux' });
+    try {
+      await next(lin.page);
+      await next(lin.page);
+      await ex(lin.page.getByText('macOS shows grey words of its own.', { exact: false })).count(0);
+    } finally {
+      await lin.context.close();
+    }
+    // Said in the language of the window.
+    const de = await open({ window: 'welcome', scenario: 'first-mac', lang: 'de' });
+    try {
+      await next(de.page);
+      await next(de.page);
+      await ex(de.page.getByRole('button', { name: 'Die von macOS ausschalten' })).visible();
+    } finally {
+      await de.context.close();
+    }
+  });
+  it('has a switch for macOS’s own grey words in General, only where macOS has them', async () => {
+    const { page, context } = await open({ scenario: 'ready', platform: 'macos' });
+    try {
+      const row = sw(page, 'macOS’s own grey words');
+      await ex(row).attr('aria-checked', 'true');
+      await ex(page.getByText('In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.', { exact: false })).visible();
+      await row.click();
+      await ex(row).attr('aria-checked', 'false');
+      await row.click();
+      await ex(row).attr('aria-checked', 'true');
+    } finally {
+      await context.close();
+    }
+    const w = await open({ scenario: 'ready', platform: 'windows' });
+    try {
+      await ex(sw(w.page, 'Start when I sign in')).visible();
+      await ex(sw(w.page, 'macOS’s own grey words')).count(0);
+    } finally {
+      await w.context.close();
+    }
+    const ja = await open({ scenario: 'ready', platform: 'macos', lang: 'ja' });
+    try {
+      await ex(ja.page.getByText('インライン予測テキストを表示', { exact: false })).visible();
+    } finally {
+      await ja.context.close();
     }
   });
   it('adds the input source on Linux, and notices when it is on', async () => {

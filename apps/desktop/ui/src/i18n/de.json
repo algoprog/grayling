@@ -341,5 +341,16 @@
  "Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.": "Jedes Wort wird einmal vorgelesen, nach dem, was der Screenreader gerade sagt. Aus: Grayling bleibt still und jede Taste gehört dir.",
  "Quiet while a screen reader is on": "Leise, solange ein Screenreader läuft",
  "Nothing is shown and nothing is read, and every key goes to your program.": "Nichts wird angezeigt oder gelesen, und jede Taste geht an dein Programm.",
- "Open the switch": "Schalter öffnen"
+ "Open the switch": "Schalter öffnen",
+ "Has grey words of its own": "Hat eigene graue Wörter",
+ "Tab moves to the next cell in spreadsheets": "In Tabellenkalkulationen springt Tab zur nächsten Zelle",
+ "It has grey words of its own. Turn them off there before you let Grayling in.": "Es hat eigene graue Wörter. Schalte sie dort aus, bevor du Grayling zulässt.",
+ "In Edge: Settings → Languages → Use text prediction.": "In Edge: Einstellungen → Sprachen → Textvorhersage verwenden.",
+ "macOS shows grey words of its own. Two sets get in each other’s way.": "macOS zeigt eigene graue Wörter. Zwei Vorschlagsquellen kommen sich in die Quere.",
+ "Turn macOS’s off": "Die von macOS ausschalten",
+ "Keep both": "Beide behalten",
+ "Off. Programs that are open follow when you start them again.": "Aus. Geöffnete Programme übernehmen das, sobald du sie neu startest.",
+ "macOS’s own grey words": "Eigene graue Wörter von macOS",
+ "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "Zwei Vorschlagsquellen kommen sich in die Quere. Unter Systemeinstellungen → Tastatur → Texteingabe → Bearbeiten: „Inline-Textvorschläge einblenden“.",
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Programme und Webseiten mit eigenen grauen Wörtern, etwa Edge, Word, Outlook und Google Docs, sowie Tabellenkalkulationen, in denen Tab zur nächsten Zelle springt."
 }

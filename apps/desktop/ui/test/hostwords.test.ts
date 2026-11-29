@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { demoFrame, demoParts, demoPresses } from '../src/demo';
-import { downloading, plain, problemText, visibleProblems, whyOff } from '../src/hostwords';
+import { downloading, isEdge, plain, problemText, turnOffThere, visibleProblems, whyOff } from '../src/hostwords';
 import { LANGUAGES, setLanguage } from '../src/i18n';
 
 describe('what the host says, in the window’s language', () => {
@@ -25,7 +25,7 @@ describe('what the host says, in the window’s language', () => {
     setLanguage('en');
   });
   it('says every reason, problem and download in every language', () => {
-    const whys = ['terminal', 'editor', 'remote', 'vm', 'passwords', 'prompt', 'lock', 'claimed', 'left_out', 'own'];
+    const whys = ['terminal', 'editor', 'remote', 'vm', 'passwords', 'prompt', 'lock', 'own_suggestions', 'spreadsheet', 'claimed', 'left_out', 'own'];
     const kinds = ['hotkey', 'elevated', 'secure-desktop', 'accessibility', 'hung', 'overlay', 'loop', 'autostart'];
     for (const l of LANGUAGES) {
       setLanguage(l);
@@ -39,6 +39,33 @@ describe('what the host says, in the window’s language', () => {
     }
     setLanguage('en');
     expect(whyOff('terminal')).toBe('Terminals are left alone');
+    expect(whyOff('own_suggestions')).toBe('Has grey words of its own');
+    expect(whyOff('spreadsheet')).toBe('Tab moves to the next cell in spreadsheets');
+  });
+  it('says what to do about a program with grey words of its own, and for Edge where, in each language', () => {
+    for (const id of ['com.microsoft.edgemac', 'com.microsoft.edgemac.Beta', 'msedge', 'MSEdge', 'microsoft-edge', 'microsoft-edge-stable']) expect(isEdge(id), id).toBe(true);
+    for (const id of ['com.microsoft.Word', 'WINWORD', 'OUTLOOK', 'com.google.Chrome', 'firefox']) expect(isEdge(id), id).toBe(false);
+    setLanguage('en');
+    expect(turnOffThere('WINWORD')).toEqual(['It has grey words of its own. Turn them off there before you let Grayling in.']);
+    expect(turnOffThere('msedge')).toEqual(['It has grey words of its own. Turn them off there before you let Grayling in.', 'In Edge: Settings → Languages → Use text prediction.']);
+    // Edge's own names of its menus, as Microsoft's pages write them.
+    const menus: Record<string, string[]> = {
+      de: ['Einstellungen', 'Sprachen', 'Textvorhersage verwenden'],
+      es: ['Configuración', 'Idiomas', 'Usar predicción de texto'],
+      fr: ['Paramètres', 'Langues', 'Utiliser la prédiction de texte'],
+      pt: ['Configurações', 'Idiomas', 'Usar previsão de texto'],
+      el: ['Ρυθμίσεις', 'Γλώσσες', 'Χρήση πρόβλεψης κειμένου'],
+      ja: ['設定', '言語', 'テキスト予測の使用'],
+      zh: ['设置', '语言', '使用文本预测'],
+    };
+    for (const l of LANGUAGES.filter((l) => l !== 'en')) {
+      setLanguage(l);
+      const lines = turnOffThere('com.microsoft.edgemac');
+      expect(lines, l).toHaveLength(2);
+      for (const name of menus[l]) expect(lines[1], `${l} ${name}`).toContain(name);
+      expect(turnOffThere('WINWORD'), l).toHaveLength(1);
+    }
+    setLanguage('en');
   });
   it('lists the problems to show: not what has a banner, nor what is by design', () => {
     const list = [{ kind: 'permission', text: '' }, { kind: 'input', text: '' }, { kind: 'host', text: '' }, { kind: 'secure-desktop', text: '' }, { kind: 'hung', text: '' }, { kind: 'hotkey', name: 'Tab', text: '' }];

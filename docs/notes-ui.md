@@ -61,6 +61,42 @@ What was decided while the pages were built, and what is open. The contract is [
 7. **`vm`** is a code of `why` that the app does not send yet (the policy has one kind for remote desktops and virtual machines); the pages have its words.
 8. **Right to left** is handled (logical properties, mirrored arrows, `dir` from the language) but none of the eight languages needs it, so it is only tested by reading.
 
+## Never twice in a box: what was decided, and what is open
+
+Decided (policy.rs, `grayling/web`, the pages):
+
+- **Titles of web apps** are matched as a part of the title between separators (` - `, ` – `, ` — `, ` | `, ` · `, ` • `), folded and without spaces: the app's name must be
+  the last part before the browser's own (a part with a browser's name in it: Chrome, Firefox, Edge, Safari…) or the last part. "How to use Google Docs - Wikipedia -
+  Firefox" and "Google Docs - Wikipedia" are not left alone. The names are Google's own as its help pages write them in each language (checked on the web: German
+  "Google Tabellen", "Google Präsentationen"; Spanish "Documentos/Hojas de cálculo/Presentaciones de Google"; Portuguese "Documentos/Planilhas/Apresentações Google";
+  Greek "Έγγραφα/Υπολογιστικά φύλλα/Παρουσιάσεις Google"; Japanese "Google ドキュメント/スプレッドシート/スライド"; Chinese "Google 文档/表格/幻灯片", traditional
+  "Google 文件/試算表/簡報"; French and English keep "Google Docs/Sheets/Slides").
+- **The person lets the browser in** to let Google Docs, Sheets and Slides in (`let_in` of the browser's id works for the title kinds too, as they can be let in).
+- **A box under 40 × 10, or outside every screen** (`is_hidden`, `Policy::set_screens`, `System::screens`): the loop asks the system for the screens when the focus
+  moves to another box (`run.rs`, `prepare`, one line). No system gives the screens yet, so only the size rule is in force until one does.
+- **`aria-autocomplete`** on the box (`keepBoxClass`): `inline` when the page gave none or `none`, `both` for `list`, the page's own `inline` and `both` left as they are;
+  what the page set is put back when suggestions are off, and a page that changes the attribute meanwhile is followed (one `MutationObserver` for the class and the attribute).
+- **macOS' own grey words**: the welcome's Allow card stays while it shows its answer ("Off. …") although the state turned false; "Keep both" dismisses the card (General has
+  the switch). `set_system_predictions` on a system with none (`null`) does nothing.
+
+Open:
+
+1. **Excel on the web's title** could not be looked at (it needs a Microsoft sign-in). The list has "Excel", "Excel Online", "Microsoft Excel Online" and "Excel for the web" as a
+   part of the title (so "Book1 - Excel" and "Book1.xlsx - Excel Online - Mozilla Firefox" are left alone); the first start with Excel on the web is the test.
+2. **Portuguese of Portugal** names Sheets "Folhas de cálculo Google" (listed, but not checked against a page), the other two as in Brazil.
+3. **Edge's menu names** in the page text are the ones Microsoft's own support pages use for the setting in each language (Settings → Languages → Use text prediction: "Einstellungen →
+   Sprachen → Textvorhersage verwenden", "Configuración → Idiomas → Usar predicción de texto", "Paramètres → Langues → Utiliser la prédiction de texte", "Configurações → Idiomas →
+   Usar previsão de texto", "Ρυθμίσεις → Γλώσσες → Χρήση πρόβλεψης κειμένου", "設定 → 言語 → テキスト予測の使用", "设置 → 语言 → 使用文本预测"); the words of "Settings" and "Languages" are
+   Edge's own as far as the support pages show them, not seen in a running Edge.
+4. **macOS' name of the setting** is taken from Apple's Mac User Guide (macOS 27 pages; System Settings → Keyboard → Text Input → Edit): "Show inline predictive text" / "Inline-Textvorschläge
+   einblenden" / "Mostrar texto predictivo integrado" (Spain; Latin America has "Mostrar texto predictivo entre líneas" and "Configuración del Sistema") / "Afficher les prédictions
+   incorporées" / "Exibir texto preditivo" / "Εμφάνιση εμβόλιμου προβλεπτικού κειμένου" / 「インライン予測テキストを表示」/ “显示文内预测文本”. The brief said "Input Sources → Edit"; the guide says Text Input.
+   Not checked on a Mac.
+5. **`words.rs`** has nothing new: the codes are said by the pages (`hostwords.ts`); the tray says nothing about them.
+6. **The welcome's Allow page** scrolls on macOS while macOS' own grey words are on (the card is under the fold of the 720 × 560 window; `docs/shots/welcome-3-allow-mac-dark~more.png`).
+7. **`predictions.rs`** answers `None` and `false` until `grayling_macos::predictions::{state, set}` exists; then only that file changes.
+8. **The loop's use of `own_suggestions`**: no system fills it yet (the Mac, Windows and the Linux input method do, as the brief says), so only the web package and the policy's tests exercise it.
+
 ## How it is checked
 
 `npm test` (vitest): logic, words (`npm run i18n` lists what is missing or unused), the mock of the contract, the IPC wrappers, and 110 tests in a

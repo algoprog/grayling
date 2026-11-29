@@ -361,6 +361,7 @@ mod tests {
             autostart: true,
             update_by: "app",
             screen_reader: crate::core::ScreenReaderOut::default(),
+            system_predictions: None,
         }
     }
 

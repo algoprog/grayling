@@ -219,6 +219,14 @@ export function General() {
         <Row label={t('Start when I sign in')}>
           <Switch on={s.autostart} onChange={(on) => void quietly(ipc.setAutostart(on))} />
         </Row>
+        {s.system_predictions !== null && s.system_predictions !== undefined && (
+          <Row
+            label={t('macOS’s own grey words')}
+            hint={t('Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.')}
+          >
+            <Switch on={s.system_predictions} onChange={(on) => void quietly(ipc.setSystemPredictions(on))} />
+          </Row>
+        )}
       </Group>
       <Today s={s} />
       <Group title={t('Updates')}>

@@ -2,7 +2,7 @@ import { useEffect } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { Icon } from '../components/icons';
 import { Button, Disclosure, Group, PageTitle, Row, Switch } from '../components/ui';
-import { whyOff } from '../hostwords';
+import { turnOffThere, whyOff } from '../hostwords';
 import { t } from '../i18n';
 import { appState, ipc } from '../ipc';
 import { programPatch } from '../logic';
@@ -24,7 +24,19 @@ function ProgramRow({ p }: { p: Program }) {
     <Row
       lead={<Avatar name={p.name} />}
       label={p.name}
-      hint={p.state !== 'on' && p.why ? whyOff(p.why) : undefined}
+      hint={
+        p.state !== 'on' && p.why ? (
+          <>
+            {whyOff(p.why)}
+            {p.why === 'own_suggestions' &&
+              turnOffThere(p.id).map((line) => (
+                <span class="row-hint-more" key={line}>
+                  {line}
+                </span>
+              ))}
+          </>
+        ) : undefined
+      }
     >
       {never ? (
         <span class="locked">
@@ -97,6 +109,7 @@ export function Programs() {
           <li>{t('Password managers, the lock screen and the system’s password prompts.')}</li>
           <li>{t('Programs that show suggestions of their own, such as Hydor.')}</li>
           <li>{t('Terminals, remote desktops, virtual machines and code editors, unless you switch them on above.')}</li>
+          <li>{t('Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.')}</li>
           <li>{t('Private browser windows keep nothing: suggestions work there, but nothing you type is learned from.')}</li>
         </ul>
       </Disclosure>

@@ -88,6 +88,10 @@ export function whyOff(why: Why | string | undefined): string | undefined {
       return t('Password prompts are always left alone');
     case 'lock':
       return t('The lock screen is always left alone');
+    case 'own_suggestions':
+      return t('Has grey words of its own');
+    case 'spreadsheet':
+      return t('Tab moves to the next cell in spreadsheets');
     case 'claimed':
       return t('Shows suggestions of its own');
     case 'left_out':
@@ -97,6 +101,16 @@ export function whyOff(why: Why | string | undefined): string | undefined {
     default:
       return why; // a reason the pages do not know: as the app says it
   }
+}
+
+/** Whether a program (its id) is Microsoft Edge: the one with grey words of its own whose switch is told in words. */
+export const isEdge = (id: string) => /^(com\.microsoft\.edgemac|msedge|microsoft-edge)/i.test(id);
+
+/** What to do about a program that has grey words of its own: turn them off there; for Edge, where (its own names of its menus). */
+export function turnOffThere(id: string): string[] {
+  const lines = [t('It has grey words of its own. Turn them off there before you let Grayling in.')];
+  if (isEdge(id)) lines.push(t('In Edge: Settings → Languages → Use text prediction.'));
+  return lines;
 }
 
 /** A problem the app found, in words: by its kind, with what it is about; the app's own sentence for a kind not known here. */

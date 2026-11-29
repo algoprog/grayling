@@ -341,5 +341,16 @@
  "Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.": "Cada palabra se dice una vez, después de lo que esté diciendo el lector de pantalla. Desactivado: Grayling se queda en silencio y todas las teclas son tuyas.",
  "Quiet while a screen reader is on": "En silencio mientras hay un lector de pantalla activo",
  "Nothing is shown and nothing is read, and every key goes to your program.": "No se muestra ni se lee nada, y todas las teclas van a tu programa.",
- "Open the switch": "Abrir el interruptor"
+ "Open the switch": "Abrir el interruptor",
+ "Has grey words of its own": "Tiene sus propias palabras grises",
+ "Tab moves to the next cell in spreadsheets": "En las hojas de cálculo, Tab pasa a la celda siguiente",
+ "It has grey words of its own. Turn them off there before you let Grayling in.": "Tiene sus propias palabras grises. Desactívalas allí antes de dejar entrar a Grayling.",
+ "In Edge: Settings → Languages → Use text prediction.": "En Edge: Configuración → Idiomas → Usar predicción de texto.",
+ "macOS shows grey words of its own. Two sets get in each other’s way.": "macOS muestra sus propias palabras grises. Si hay dos a la vez, se estorban.",
+ "Turn macOS’s off": "Desactivar las de macOS",
+ "Keep both": "Mantener ambas",
+ "Off. Programs that are open follow when you start them again.": "Desactivadas. Los programas abiertos lo aplican cuando los vuelvas a abrir.",
+ "macOS’s own grey words": "Palabras grises propias de macOS",
+ "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "Dos juegos de palabras grises se estorban. En Ajustes del Sistema → Teclado → Introducción de texto → Editar: «Mostrar texto predictivo integrado».",
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Programas y páginas web con palabras grises propias, como Edge, Word, Outlook y Google Docs, y las hojas de cálculo, donde Tab pasa a la celda siguiente."
 }

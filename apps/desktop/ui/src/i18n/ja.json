@@ -341,5 +341,16 @@
  "Each word is spoken once, after what the screen reader is saying. Off: Grayling stays quiet and every key is yours.": "候補の単語は、スクリーンリーダーの読み上げの後に1回だけ読み上げられます。オフのときは、Graylingは静かにしていて、キーはすべてそのまま使えます。",
  "Quiet while a screen reader is on": "スクリーンリーダーの使用中は静かにしています",
  "Nothing is shown and nothing is read, and every key goes to your program.": "何も表示せず、何も読み取らず、キーはすべてそのままお使いのプログラムに届きます。",
- "Open the switch": "スイッチを開く"
+ "Open the switch": "スイッチを開く",
+ "Has grey words of its own": "独自のグレーの単語があります",
+ "Tab moves to the next cell in spreadsheets": "スプレッドシートでは Tab で次のセルに移動します",
+ "It has grey words of its own. Turn them off there before you let Grayling in.": "独自のグレーの単語があります。Grayling を許可する前に、そちらでオフにしてください。",
+ "In Edge: Settings → Languages → Use text prediction.": "Edge では「設定」→「言語」→「テキスト予測の使用」です。",
+ "macOS shows grey words of its own. Two sets get in each other’s way.": "macOS には独自のグレーの単語があります。2 つが同時に出ると、お互いに邪魔をします。",
+ "Turn macOS’s off": "macOS のものをオフにする",
+ "Keep both": "両方そのままにする",
+ "Off. Programs that are open follow when you start them again.": "オフにしました。開いているプログラムは、次に起動したときに反映されます。",
+ "macOS’s own grey words": "macOS 独自のグレーの単語",
+ "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "2 つが同時に出ると邪魔をし合います。システム設定 → キーボード → テキスト入力 → 編集 →「インライン予測テキストを表示」で切り替えます。",
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Edge、Word、Outlook、Google ドキュメントなど、独自のグレーの単語があるプログラムやウェブページ。Tab で次のセルに移動するスプレッドシートも含みます。"
 }
