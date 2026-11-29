@@ -106,9 +106,9 @@ export function whyOff(why: Why | string | undefined): string | undefined {
 /** Whether a program (its id) is Microsoft Edge: the one with grey words of its own whose switch is told in words. */
 export const isEdge = (id: string) => /^(com\.microsoft\.edgemac|msedge|microsoft-edge)/i.test(id);
 
-/** What to do about a program that has grey words of its own: turn them off there; for Edge, where (its own names of its menus). */
+/** What to do about a program that has grey words of its own (the line above it says so): turn them off there; for Edge, where (its own names of its menus). */
 export function turnOffThere(id: string): string[] {
-  const lines = [t('It has grey words of its own. Turn them off there before you let Grayling in.')];
+  const lines = [t('Turn them off there before you let Grayling in.')];
   if (isEdge(id)) lines.push(t('In Edge: Settings → Languages → Use text prediction.'));
   return lines;
 }

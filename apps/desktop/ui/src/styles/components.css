@@ -654,11 +654,11 @@
 
 /* macOS' own grey words: the card of the welcome's Allow step. */
 .predictions {
-  margin-top: 1rem;
-  padding: 0.9rem 1rem;
+  margin-top: 0.7rem;
+  padding: 0.7rem 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.5rem;
 }
 .predictions-text {
   margin: 0;

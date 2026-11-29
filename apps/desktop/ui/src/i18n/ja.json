@@ -344,7 +344,7 @@
  "Open the switch": "スイッチを開く",
  "Has grey words of its own": "独自のグレーの単語があります",
  "Tab moves to the next cell in spreadsheets": "スプレッドシートでは Tab で次のセルに移動します",
- "It has grey words of its own. Turn them off there before you let Grayling in.": "独自のグレーの単語があります。Grayling を許可する前に、そちらでオフにしてください。",
+ "Turn them off there before you let Grayling in.": "Grayling を許可する前に、そちらでオフにしてください。",
  "In Edge: Settings → Languages → Use text prediction.": "Edge では「設定」→「言語」→「テキスト予測の使用」です。",
  "macOS shows grey words of its own. Two sets get in each other’s way.": "macOS には独自のグレーの単語があります。2 つが同時に出ると、お互いに邪魔をします。",
  "Turn macOS’s off": "macOS のものをオフにする",

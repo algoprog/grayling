@@ -29,12 +29,13 @@ function SwitchPicture({ on }: { on: boolean }) {
 
 /**
  * macOS shows grey words of its own (docs/desktop-ui.md, `system_predictions`): two sets in one box get in each other's way, so the person is
- * asked once. Shown only while macOS' are on; after the choice the card says what was done (it stays, though the state changed).
+ * asked once. Shown only once the permission is given (the page is then short: the steps and the buttons are gone) and while macOS' are on;
+ * after the choice the card says what was done (it stays, though the state changed).
  */
 function SystemPredictions() {
   const s = appState.value!;
   const chose = useSignal<'off' | 'both' | null>(null);
-  if (chose.value === 'both') return null;
+  if (chose.value === 'both' || !s.permission.granted) return null;
   if (chose.value === null && s.system_predictions !== true) return null;
   const turnOff = async () => {
     const done = await quietly(ipc.setSystemPredictions(false));
@@ -72,18 +73,20 @@ export function Allow() {
         </h1>
         <p class="step-lead">{t('To show a word after your cursor, Grayling has to read the text box you are in. macOS calls that Accessibility, and asks you once.')}</p>
         <SwitchPicture on={granted} />
-        <ol class="how">
-          <li>{t('Press Allow, then Open System Settings.')}</li>
-          <li>{t('Under Privacy & Security → Accessibility, switch Grayling on.')}</li>
-        </ol>
-        <div class="allow-actions">
-          <Button kind="primary" disabled={granted} onClick={() => void quietly(ipc.askPermission())}>
-            {t('Allow…')}
-          </Button>
-          <Button disabled={granted} onClick={() => void quietly(ipc.openPermissionSettings())}>
-            {t('Open System Settings')}
-          </Button>
-        </div>
+        {!granted && (
+          <>
+            <ol class="how">
+              <li>{t('Press Allow, then Open System Settings.')}</li>
+              <li>{t('Under Privacy & Security → Accessibility, switch Grayling on.')}</li>
+            </ol>
+            <div class="allow-actions">
+              <Button kind="primary" onClick={() => void quietly(ipc.askPermission())}>
+                {t('Allow…')}
+              </Button>
+              <Button onClick={() => void quietly(ipc.openPermissionSettings())}>{t('Open System Settings')}</Button>
+            </div>
+          </>
+        )}
         <div class="allow-state" role="status">
           {granted ? (
             <>

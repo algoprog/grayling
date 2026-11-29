@@ -344,7 +344,7 @@
  "Open the switch": "打开开关",
  "Has grey words of its own": "自带灰色文字",
  "Tab moves to the next cell in spreadsheets": "在电子表格中，Tab 键会移到下一个单元格",
- "It has grey words of its own. Turn them off there before you let Grayling in.": "它自带灰色文字。请先在那里关闭，再让 Grayling 进入。",
+ "Turn them off there before you let Grayling in.": "请先在那里关闭，再让 Grayling 进入。",
  "In Edge: Settings → Languages → Use text prediction.": "在 Edge 中：设置 → 语言 → 使用文本预测。",
  "macOS shows grey words of its own. Two sets get in each other’s way.": "macOS 会显示自己的灰色文字。两套同时出现会互相干扰。",
  "Turn macOS’s off": "关闭 macOS 的",

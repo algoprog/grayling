@@ -40,11 +40,11 @@ Events: `state` (an `AppState`, at most every 150 ms), `show` (`{ page }`: the t
 
 **Grey words of other programs, and of macOS.** Never twice in a box (docs/design.md, "Shown once"). A program that has predictions of its own
 (Edge, Word, Outlook: `own_suggestions`) or is a spreadsheet (Excel, Numbers, Gnumeric, LibreOffice Calc: `spreadsheet`, where Tab moves to the next cell) is
-left alone, and the person may let it in (its switch on Programs). Under an `own_suggestions` program the page says "It has grey words of its own. Turn them
+left alone, and the person may let it in (its switch on Programs). Under an `own_suggestions` program the page says "Has grey words of its own" and, under it, "Turn them
 off there before you let Grayling in.", and for Edge where: Settings → Languages → Use text prediction, in Edge's own names of those menus in each language
 (`ui/src/hostwords.ts`, `turnOffThere`). macOS (14 and later) shows grey words of its own, on unless `NSAutomaticInlinePredictionEnabled` says otherwise:
 `system_predictions` says so (`predictions::state()`, `null` where there are none) and `set_system_predictions({ on })` changes it (`predictions::set`);
-programs that are open follow when they are started again. The welcome's "Allow" step (macOS only, and only while `system_predictions` is true) asks once:
+programs that are open follow when they are started again. The welcome's "Allow" step (macOS only, only once the permission is given, and only while `system_predictions` is true; the numbered steps and the two buttons are gone by then, so that the page fits the 720 × 560 window in every language: a test measures it) asks once:
 "macOS shows grey words of its own. Two sets get in each other's way." with [Turn macOS's off] and [Keep both] (after the first it says "Off. Programs
 that are open follow when you start them again."); General has a row with a switch for it where the state is not null. The mock has `system_predictions: true`
 on macOS and `null` elsewhere. Both functions of `predictions.rs` answer `None` and `false` until the Mac's crate has the real ones.

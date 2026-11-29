@@ -76,7 +76,7 @@ Decided (policy.rs, `grayling/web`, the pages):
   moves to another box (`run.rs`, `prepare`, one line). No system gives the screens yet, so only the size rule is in force until one does.
 - **`aria-autocomplete`** on the box (`keepBoxClass`): `inline` when the page gave none or `none`, `both` for `list`, the page's own `inline` and `both` left as they are;
   what the page set is put back when suggestions are off, and a page that changes the attribute meanwhile is followed (one `MutationObserver` for the class and the attribute).
-- **macOS' own grey words**: the welcome's Allow card stays while it shows its answer ("Off. …") although the state turned false; "Keep both" dismisses the card (General has
+- **macOS' own grey words**: the welcome's Allow card (after the permission) stays while it shows its answer ("Off. …") although the state turned false; "Keep both" dismisses the card (General has
   the switch). `set_system_predictions` on a system with none (`null`) does nothing.
 
 Open:
@@ -93,7 +93,7 @@ Open:
    incorporées" / "Exibir texto preditivo" / "Εμφάνιση εμβόλιμου προβλεπτικού κειμένου" / 「インライン予測テキストを表示」/ “显示文内预测文本”. The brief said "Input Sources → Edit"; the guide says Text Input.
    Not checked on a Mac.
 5. **`words.rs`** has nothing new: the codes are said by the pages (`hostwords.ts`); the tray says nothing about them.
-6. **The welcome's Allow page** scrolls on macOS while macOS' own grey words are on (the card is under the fold of the 720 × 560 window; `docs/shots/welcome-3-allow-mac-dark~more.png`).
+6. **The welcome's Allow page** shows the question about macOS' own grey words only once the permission is given; the steps and the two buttons are gone then (picture with the switch on, "Allowed. Thank you.", the note and the card stay), and its spacing is tighter (`welcome.css`, `.step-allow`) so that neither state scrolls in the eight languages (browser test; Greek was 23 px too tall before the spacing).
 7. **`predictions.rs`** answers `None` and `false` until `grayling_macos::predictions::{state, set}` exists; then only that file changes.
 8. **The loop's use of `own_suggestions`**: no system fills it yet (the Mac, Windows and the Linux input method do, as the brief says), so only the web package and the policy's tests exercise it.
 

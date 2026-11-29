@@ -89,7 +89,8 @@ d('every screen, in both themes, is accessible (axe) and quiet (no console error
       { name: `welcome 2 ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => void (await next(p)) },
       { name: `welcome 2 open ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => (await next(p), void (await p.getByText('What exactly is kept').click())) },
       { name: `welcome 3 mac ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => (await next(p), void (await next(p))) },
-      { name: `welcome 3 mac predictions off ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => (await next(p), await next(p), void (await p.getByRole('button', { name: 'Turn macOS’s off' }).click())) },
+      { name: `welcome 3 mac predictions off ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => (await next(p), await next(p), await p.locator('.allow-actions .btn').first().click(), void (await p.getByRole('button', { name: 'Turn macOS’s off' }).click())) },
+      { name: `welcome 3 mac given ${theme}`, o: { window: 'welcome', scenario: 'first-mac', theme }, steps: async (p) => (await next(p), await next(p), void (await p.locator('.allow-actions .btn').first().click())) },
       { name: `settings programs macos ${theme}`, o: { scenario: 'ready', platform: 'macos', page: 'programs', theme } },
       { name: `welcome 3 linux ${theme}`, o: { window: 'welcome', scenario: 'first-linux', theme }, steps: async (p) => (await next(p), void (await next(p))) },
       { name: `welcome 4 download ${theme}`, o: { window: 'welcome', scenario: 'first-windows', theme }, steps: async (p) => (await next(p), void (await next(p))) },
@@ -331,12 +332,13 @@ d('settings: what each control does', () => {
       const edge = sw(page, 'Microsoft Edge');
       await ex(edge).attr('aria-checked', 'false');
       await ex(page.getByText('Has grey words of its own')).visible();
-      await ex(page.getByText('It has grey words of its own. Turn them off there before you let Grayling in.')).visible();
+      await ex(page.getByText('Turn them off there before you let Grayling in.')).visible();
       await ex(page.getByText('In Edge: Settings → Languages → Use text prediction.')).visible();
       // A spreadsheet says why, and has no line about turning anything off.
       await ex(sw(page, 'Microsoft Excel')).attr('aria-checked', 'false');
       await ex(page.getByText('Tab moves to the next cell in spreadsheets')).visible();
-      expect(await page.getByText('It has grey words of its own.').count()).toBe(1);
+      expect(await page.getByText('Turn them off there before you let Grayling in.').count()).toBe(1);
+      expect(await page.getByText('Has grey words of its own').count()).toBe(1); // said once, not twice
       await edge.click();
       await ex(edge).attr('aria-checked', 'true');
       await ex(page.getByText('In Edge: Settings → Languages → Use text prediction.')).count(0);
@@ -347,7 +349,7 @@ d('settings: what each control does', () => {
     const w = await open({ scenario: 'ready', platform: 'windows', page: 'programs' });
     try {
       await ex(w.page.getByText('In Edge: Settings → Languages → Use text prediction.')).visible();
-      await ex(w.page.getByText('It has grey words of its own. Turn them off there before you let Grayling in.')).count(3);
+      await ex(w.page.getByText('Turn them off there before you let Grayling in.')).count(3);
     } finally {
       await w.context.close();
     }
@@ -570,9 +572,46 @@ d('welcome: the four steps', () => {
       await page.getByRole('button', { name: 'Allow…' }).click();
       await ex(page.getByText('Allowed. Thank you.')).visible();
       await ex(page.locator('.welcome-foot .btn').last()).text('Next');
-      await ex(page.getByRole('button', { name: 'Allow…' })).disabled();
+      // The steps and the buttons are gone once it is given.
+      await ex(page.getByRole('button', { name: 'Allow…' })).count(0);
+      await ex(page.getByRole('button', { name: 'Open System Settings' })).count(0);
+      await ex(page.locator('.how')).count(0);
     } finally {
       await context.close();
+    }
+  });
+  it('the Allow step on macOS fits the 720 × 560 window in every language and every state, and the dots never touch the step', async () => {
+    const fits = (page: Page) =>
+      page.evaluate(() => {
+        const main = document.querySelector('.welcome-main') as HTMLElement;
+        const dots = document.querySelector('.dots')!.getBoundingClientRect();
+        const h1 = document.querySelector('.welcome-main h1')!.getBoundingClientRect();
+        const foot = document.querySelector('.welcome-foot')!.getBoundingClientRect();
+        const inner = document.querySelector('.welcome-inner')!.getBoundingClientRect();
+        return { scroll: main.scrollHeight - main.clientHeight, gap: h1.top - dots.bottom, h1: h1.top, inner: inner.bottom, foot: foot.top };
+      });
+    for (const lang of ['en', 'de', 'es', 'fr', 'pt', 'el', 'ja', 'zh']) {
+      const { page, context } = await open({ window: 'welcome', scenario: 'first-mac', lang });
+      try {
+        await next(page);
+        await next(page);
+        const states: [string, Awaited<ReturnType<typeof fits>>][] = [];
+        await ex(page.locator('.how')).visible();
+        states.push(['before it is given', await fits(page)]);
+        await page.locator('.allow-actions .btn').first().click();
+        await ex(page.locator('.predictions .allow-actions .btn').first()).visible();
+        states.push(['given, with the question', await fits(page)]);
+        await page.locator('.predictions .allow-actions .btn').first().click();
+        await ex(page.locator('.predictions .ok')).visible();
+        states.push(['given, answered', await fits(page)]);
+        for (const [what, m] of states) {
+          expect(m.scroll, `${lang}, ${what}: the step scrolls`).toBeLessThanOrEqual(0);
+          expect(m.gap, `${lang}, ${what}: the dots touch the step`).toBeGreaterThanOrEqual(8);
+          expect(m.inner, `${lang}, ${what}: the step reaches the buttons`).toBeLessThanOrEqual(m.foot);
+        }
+      } finally {
+        await context.close();
+      }
     }
   });
   it('asks once about macOS’s own grey words, and says what it did', async () => {
@@ -580,6 +619,9 @@ d('welcome: the four steps', () => {
     try {
       await next(page);
       await next(page);
+      // Not asked before the permission is given: the page is short then.
+      await ex(page.getByText('macOS shows grey words of its own.', { exact: false })).count(0);
+      await page.getByRole('button', { name: 'Allow…' }).click();
       await ex(page.getByText('macOS shows grey words of its own. Two sets get in each other’s way.')).visible();
       await page.getByRole('button', { name: 'Turn macOS’s off' }).click();
       await ex(page.getByText('Off. Programs that are open follow when you start them again.')).visible();
@@ -593,6 +635,7 @@ d('welcome: the four steps', () => {
     try {
       await next(keep.page);
       await next(keep.page);
+      await keep.page.getByRole('button', { name: 'Allow…' }).click();
       await keep.page.getByRole('button', { name: 'Keep both' }).click();
       await ex(keep.page.getByText('macOS shows grey words of its own.', { exact: false })).count(0);
     } finally {
@@ -612,6 +655,7 @@ d('welcome: the four steps', () => {
     try {
       await next(de.page);
       await next(de.page);
+      await de.page.locator('.allow-actions .btn').first().click();
       await ex(de.page.getByRole('button', { name: 'Die von macOS ausschalten' })).visible();
     } finally {
       await de.context.close();

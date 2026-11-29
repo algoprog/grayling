@@ -46,8 +46,8 @@ describe('what the host says, in the window’s language', () => {
     for (const id of ['com.microsoft.edgemac', 'com.microsoft.edgemac.Beta', 'msedge', 'MSEdge', 'microsoft-edge', 'microsoft-edge-stable']) expect(isEdge(id), id).toBe(true);
     for (const id of ['com.microsoft.Word', 'WINWORD', 'OUTLOOK', 'com.google.Chrome', 'firefox']) expect(isEdge(id), id).toBe(false);
     setLanguage('en');
-    expect(turnOffThere('WINWORD')).toEqual(['It has grey words of its own. Turn them off there before you let Grayling in.']);
-    expect(turnOffThere('msedge')).toEqual(['It has grey words of its own. Turn them off there before you let Grayling in.', 'In Edge: Settings → Languages → Use text prediction.']);
+    expect(turnOffThere('WINWORD')).toEqual(['Turn them off there before you let Grayling in.']);
+    expect(turnOffThere('msedge')).toEqual(['Turn them off there before you let Grayling in.', 'In Edge: Settings → Languages → Use text prediction.']);
     // Edge's own names of its menus, as Microsoft's pages write them.
     const menus: Record<string, string[]> = {
       de: ['Einstellungen', 'Sprachen', 'Textvorhersage verwenden'],

@@ -16,12 +16,12 @@
   "narrow-settings-learning-dark",
   "lang-ja-welcome-hello",
   "welcome-3-allow-mac-light",
+  "welcome-3-allow-mac-given-dark",
+  "welcome-3-allow-mac-given-light",
   "welcome-3-allow-mac-predictions-off-dark",
   "welcome-3-allow-mac-predictions-off-light",
   "settings-general-mac-predictions-dark",
   "settings-general-mac-predictions-light",
   "settings-programs-own-suggestions-dark",
-  "settings-programs-own-suggestions-light",
-  "welcome-3-allow-mac-dark~more",
-  "welcome-3-allow-mac-light~more"
+  "settings-programs-own-suggestions-light"
 ]
