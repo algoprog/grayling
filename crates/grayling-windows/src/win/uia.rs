@@ -216,6 +216,7 @@ struct ThreadArgs {
 
 fn thread_main(args: ThreadArgs) {
     let ThreadArgs { my_gen, current, rx, tx, busy, alive, diag, emitter, last_exe } = args;
+    crate::win::perf::register("uia");
     let _com = ComGuard::mta();
     // SAFETY: sets this thread's DPI awareness; no pointers.
     unsafe {

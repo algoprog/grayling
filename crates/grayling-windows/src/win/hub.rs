@@ -86,6 +86,7 @@ impl Hub {
         let join = std::thread::Builder::new()
             .name("grayling-hub".into())
             .spawn(move || {
+                crate::win::perf::register("hub");
                 let r = catch_unwind(AssertUnwindSafe(|| run(emitter, diag, q2, t2, h2, ready_tx.clone())));
                 if r.is_err() {
                     let _ = ready_tx.send(Err("the hub thread panicked".into()));

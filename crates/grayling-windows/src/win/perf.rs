@@ -5,6 +5,10 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{FILETIME, HANDLE};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentThreadId, GetProcessTimes, GetThreadTimes, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
+};
 
 /// A count and the time spent, in microseconds.
 pub struct Counter {
@@ -90,6 +94,41 @@ const ALL: [&Counter; N] = [
 struct Last {
     at: Instant,
     seen: [(u64, u64); N],
+    cpu: Vec<u64>,
+    process_cpu: u64,
+}
+
+/// The threads whose processor time is told (name, a handle to read its times with), and the names already told of.
+static THREADS: Mutex<Vec<(&'static str, isize, u32)>> = Mutex::new(Vec::new());
+
+/// Has the report tell of this thread's processor time (called on the thread itself, once).
+pub fn register(name: &'static str) {
+    // SAFETY: a plain query of this thread's own id.
+    let id = unsafe { GetCurrentThreadId() };
+    let mut t = THREADS.lock().unwrap_or_else(|p| p.into_inner());
+    if t.iter().any(|(_, _, i)| *i == id) {
+        return;
+    }
+    // SAFETY: OpenThread on this thread's own id; the handle is kept (a few of them, for the life of the process).
+    let Ok(h) = (unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, id) }) else { return };
+    t.push((name, h.0 as isize, id));
+}
+
+fn ft(f: FILETIME) -> u64 {
+    (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)
+}
+
+/// A thread's processor time (kernel and user), in 100 ns.
+fn thread_cpu(h: isize) -> u64 {
+    let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    // SAFETY: GetThreadTimes with a handle we hold and four out-structures on the stack.
+    unsafe { if GetThreadTimes(HANDLE(h as *mut _), &mut c, &mut e, &mut k, &mut u).is_ok() { ft(k) + ft(u) } else { 0 } }
+}
+
+fn process_cpu() -> u64 {
+    let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    // SAFETY: GetProcessTimes with the pseudo-handle of this process and four out-structures on the stack.
+    unsafe { if GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u).is_ok() { ft(k) + ft(u) } else { 0 } }
 }
 
 static LAST: Mutex<Option<Last>> = Mutex::new(None);
@@ -105,7 +144,8 @@ fn avg(d: (u64, u64)) -> f64 {
 pub fn report() -> Option<String> {
     let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
     let now = Instant::now();
-    let l = last.get_or_insert_with(|| Last { at: now, seen: ALL.map(|c| c.get()) });
+    register("loop"); // the loop's thread is the one that reads, and reports
+    let l = last.get_or_insert_with(|| Last { at: now, seen: ALL.map(|c| c.get()), cpu: Vec::new(), process_cpu: process_cpu() });
     if now.duration_since(l.at) < EVERY {
         return None;
     }
@@ -115,6 +155,17 @@ pub fn report() -> Option<String> {
         d[i] = (cur[i].0 - l.seen[i].0, cur[i].1.saturating_sub(l.seen[i].1));
     }
     let secs = now.duration_since(l.at).as_secs_f64();
+    let threads: Vec<(&'static str, isize)> = THREADS.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(n, h, _)| (*n, *h)).collect();
+    let cpu_now: Vec<u64> = threads.iter().map(|(_, h)| thread_cpu(*h)).collect();
+    let per_thread: Vec<String> = threads
+        .iter()
+        .enumerate()
+        .map(|(i, (n, _))| format!("{n} {:.0}", cpu_now[i].saturating_sub(l.cpu.get(i).copied().unwrap_or(cpu_now[i])) as f64 / 10_000.0))
+        .collect();
+    let proc_now = process_cpu();
+    let proc_ms = proc_now.saturating_sub(l.process_cpu) as f64 / 10_000.0;
+    l.cpu = cpu_now;
+    l.process_cpu = proc_now;
     l.at = now;
     l.seen = cur;
     if d[0].0 + d[1].0 + d[3].0 == 0 {
@@ -122,7 +173,7 @@ pub fn report() -> Option<String> {
     }
     let ms = |x: (u64, u64)| x.1 as f64 / 1000.0;
     Some(format!(
-        "perf over {secs:.1} s: reads {} ({:.2} ms each, {:.0} ms in all); events {}; winevents {}; frames {}; draws {} ({:.2} ms each, {:.0} ms in all: layout {:.2}, paint {:.2}, present {:.2} ms each); a read's parts, ms each: focus {:.2} (element {:.2}, its properties {:.2}, class {:.2}), text {:.2}, bounds {:.2}, caret {:.2}, font {:.2}, composing {:.2}",
+        "perf over {secs:.1} s: reads {} ({:.2} ms each, {:.0} ms in all); events {}; winevents {}; frames {}; draws {} ({:.2} ms each, {:.0} ms in all: layout {:.2}, paint {:.2}, present {:.2} ms each); a read's parts, ms each: focus {:.2} (element {:.2}, its properties {:.2}, class {:.2}), text {:.2}, bounds {:.2}, caret {:.2}, font {:.2}, composing {:.2}; processor time in the period, ms: the process {proc_ms:.0}, of it threads: {}",
         d[0].0,
         avg(d[0]),
         ms(d[0]),
@@ -144,5 +195,6 @@ pub fn report() -> Option<String> {
         avg(d[11]),
         avg(d[12]),
         avg(d[13]),
+        per_thread.join(", "),
     ))
 }

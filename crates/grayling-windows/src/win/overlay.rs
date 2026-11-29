@@ -159,6 +159,7 @@ impl Overlay {
         let join = std::thread::Builder::new()
             .name("grayling-overlay".into())
             .spawn(move || {
+                perf::register("overlay");
                 if catch_unwind(AssertUnwindSafe(|| run(diag, s2, t2, p2, v2, rtx.clone()))).is_err() {
                     let _ = rtx.send(Err("the overlay thread panicked".into()));
                 }

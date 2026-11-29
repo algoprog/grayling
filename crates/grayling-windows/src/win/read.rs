@@ -442,7 +442,7 @@ impl Worker {
             _ => LookCache { id, at: now, line, font: b.font.clone(), bounds: b.bounds, bounds_at: now },
         });
         b.classes = classes;
-        b.composing = crate::win::perf::R_COMPOSING.time(|| self.composing(&el, gti.as_ref()));
+        b.composing = crate::win::perf::R_COMPOSING.time(|| self.composing(&el, gti.as_ref(), got.path == Path::Classic));
         // One line for each change of what is read and how, not for each letter typed: the counts go in the line, not in its key.
         let key = format!("focus {kind} path={} caret={how} editable={} font={}", got.path.name(), cls.editable, b.font.is_some());
         let line =
@@ -705,10 +705,12 @@ impl Worker {
         out
     }
 
-    fn composing(&self, el: &IUIAutomationElement, gti: Option<&GUITHREADINFO>) -> bool {
+    fn composing(&self, el: &IUIAutomationElement, gti: Option<&GUITHREADINFO>, classic: bool) -> bool {
         // SAFETY: COM calls on a pattern and a range we hold; the IMM calls take the window that has the focus and release the context.
         unsafe {
-            if let Ok(te) = el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId)
+            // (A classic control has no active composition to ask UI Automation for: the input method's own is looked at below.)
+            if !classic
+                && let Ok(te) = el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId)
                 && let Ok(r) = te.GetActiveComposition()
                 && text_of(&r, 2).is_some_and(|t| !t.is_empty())
             {
