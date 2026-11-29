@@ -434,6 +434,13 @@ pub fn grey_top(caret: &Rect, ascent: f64, line_h: f64) -> f64 {
     baseline - ascent
 }
 
+/// The letters of the word being typed: the end of `before` back to the last character that is not part of a word (at most 40).
+pub fn typed_tail(before: &str) -> String {
+    let tail: Vec<char> =
+        before.chars().rev().take_while(|c| c.is_alphanumeric() || *c == '\'' || *c == '’' || *c == '-').take(40).collect();
+    tail.into_iter().rev().collect()
+}
+
 /// Whether the text ends in a right-to-left script (the last letter says).
 pub fn is_rtl(text: &str) -> bool {
     // The last letter says: a text that ends in Hebrew or Arabic letters runs right to left at its end.
@@ -784,6 +791,14 @@ mod tests {
         let c = Rect::new(0.0, 100.0, 0.0, 20.0);
         // A font whose ascent is 80% of its line: the same baseline for any line height.
         assert!((grey_top(&c, 12.0, 15.0) - (100.0 + 16.0 - 12.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_typed_word_is_the_tail_of_the_text() {
+        assert_eq!(typed_tail("any ques"), "ques");
+        assert_eq!(typed_tail("any "), "");
+        assert_eq!(typed_tail("don't"), "don't");
+        assert_eq!(typed_tail(""), "");
     }
 
     #[test]

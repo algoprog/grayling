@@ -631,8 +631,8 @@ impl Looper {
         };
         // The caret is read again while there is anything to show, also when it cannot be drawn just now.
         self.caret_due = (!shown.is_empty()).then(|| self.last_read.unwrap_or_else(|| self.clock.mono()) + CARET_EVERY_MS);
-        // When the caret's place cannot be read, there is nowhere to draw: nothing shows.
-        if b.caret.is_none() {
+        // When the caret's place cannot be read there is nowhere to draw: nothing shows, unless the system can anchor a chip at the box.
+        if b.caret.is_none() && !(b.bounds.is_some() && self.sys.draws_without_caret()) {
             shown = Shown::default();
         }
         self.draw(shown);

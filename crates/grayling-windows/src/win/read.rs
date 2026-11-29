@@ -203,6 +203,9 @@ fn gui_thread_info() -> Option<GUITHREADINFO> {
     Some(gti)
 }
 
+/// What is asked of a box once and kept for a second: its control type, class, patterns and the classes round it (about twenty calls into
+/// the program that the next read, a few milliseconds later, need not make again).
+#[derive(Clone)]
 struct Cls {
     ct: i32,
     class: String,
@@ -248,6 +251,16 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let text_box = enabled && (by_type || doc_like) && has_source && ct != UIA_WindowControlTypeId.0;
         Cls { ct, class, framework, password, tp, vp, editable: editable && enabled, text_box }
     }
+}
+
+/// How long a box's `Cls` is kept.
+const CLS_TTL: std::time::Duration = std::time::Duration::from_millis(1000);
+
+pub struct ClsCache {
+    id: u64,
+    at: std::time::Instant,
+    cls: Cls,
+    classes: Vec<String>,
 }
 
 struct Got {
@@ -300,7 +313,15 @@ impl Worker {
         if let Ok(mut e) = self.last_exe.lock() {
             e.clone_from(&app.name);
         }
-        let cls = classify(&el, native);
+        let (cls, classes) = match self.cls_cache.as_ref().filter(|c| c.id == id && c.at.elapsed() < CLS_TTL) {
+            Some(c) => (c.cls.clone(), c.classes.clone()),
+            None => {
+                let cls = classify(&el, native);
+                let classes = if cls.text_box { self.class_list(&el, &cls.class) } else { Vec::new() };
+                self.cls_cache = Some(ClsCache { id, at: std::time::Instant::now(), cls: cls.clone(), classes: classes.clone() });
+                (cls, classes)
+            }
+        };
         let gti = gui_thread_info();
         let focus_hwnd = native.or_else(|| gti.as_ref().map(|g| g.hwndFocus).filter(|h| !h.is_invalid()));
         let kind = format!("exe={} ct={} class={} framework={}", app.name, cls.ct, cls.class, cls.framework);
@@ -340,7 +361,7 @@ impl Worker {
         // The font, the classes, the composition.
         let dpi = if fg.is_invalid() { 96 } else { unsafe { GetDpiForWindow(fg) }.max(96) };
         b.font = got.anchor.as_ref().and_then(|a| font_of(a, w, dpi));
-        b.classes = self.class_list(&el, &cls.class);
+        b.classes = classes;
         b.composing = self.composing(&el, gti.as_ref());
         // One line for each change of what is read and how, not for each letter typed: the counts go in the line, not in its key.
         let key = format!("focus {kind} path={} caret={how} editable={} font={}", got.path.name(), cls.editable, b.font.is_some());

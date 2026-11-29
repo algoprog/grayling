@@ -625,6 +625,23 @@ fn the_keys_follow_what_the_suggester_takes() {
 }
 
 #[test]
+fn a_system_that_anchors_at_the_box_gets_the_suggestion_without_a_caret_and_keys_are_held() {
+    let (mut r, _d) = rig();
+    r.sys.set_anchors_at_box(true);
+    hello(&mut r);
+    r.answer_last("orld", "");
+    r.sys.set_caret_unreadable(true);
+    r.advance(150);
+    let s = r.sys.shown();
+    assert!(s.grey.is_some(), "the grey word is handed over");
+    assert!(s.caret.is_none() && s.bounds.is_some(), "with the box and no caret");
+    assert!(!r.sys.armed().is_empty(), "keys are held while it shows");
+    // Tab still takes it.
+    r.press(Key::Tab);
+    assert!(r.sys.text().ends_with("world"));
+}
+
+#[test]
 fn when_the_caret_cannot_be_read_nothing_shows_and_no_key_is_held() {
     let (mut r, _d) = rig();
     hello(&mut r);
