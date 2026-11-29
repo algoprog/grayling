@@ -262,6 +262,8 @@ function Find-Window([scriptblock]$Pred, [double]$Sec = 20) {
 function Clear-Desktop([bool]$All = $false) {
     # Windows 11 asks Notepad's user to sign in with a Microsoft account (a WWAHost window that takes the focus): it is closed.
     Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    # ... and Search and the start menu, which open by themselves on a fresh Windows 11 and take the focus.
+    Get-Process SearchHost, StartMenuExperienceHost, SearchApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     if ($All) { try { (New-Object -ComObject Shell.Application).MinimizeAll() } catch { } }
     foreach ($w in [Win]::Windows()) {
         $p = $w.Split('|', 4)
