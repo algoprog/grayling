@@ -362,8 +362,11 @@ else
   press 53
   rm -f "$OUT/data/desktop.json"
 fi
+M=$(mark)
 defaults delete com.apple.universalaccess voiceOverOnOffKey >/dev/null 2>&1
-sleep 1.5
+# The sign is looked at once a second and the loop asks every 2 s: wait until the app saw it go, and a little more.
+wait_for "$M" '.kind=="voice_over" and .running==false' 8 >/dev/null 2>&1
+sleep 4
 osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
 
 # ---------------------------------------------------------------------------------------------------------------------------------

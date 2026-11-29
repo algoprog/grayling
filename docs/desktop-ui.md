@@ -16,6 +16,7 @@ interface AppState {
   update: { version: string; notes?: string; progress?: number } | null;
   autostart: boolean;
   update_by: 'app' | 'store' | 'package' | 'none';  // who brings new versions: the app itself, the Microsoft Store, a package manager, or nobody (no updater key)
+  screen_reader: { running: boolean; quiet: boolean };  // a screen reader runs; quiet: it runs and settings.with_screen_reader is off (the app shows and reads nothing)
 }
 app_state()                                  set_settings({ patch })            set_host_settings({ patch })
 pause({ minutes })            // 0 goes on, -1 until turned on again, -2 until tomorrow morning (6 o'clock: the one function the tray uses too)
@@ -30,6 +31,8 @@ pick_program() -> { id, name } | null        check_update()   install_update()
 open_url({ url })             finish_welcome()                quit()
 try_suggest({ request }) -> SuggestResponse | null    // not an AppState: the try-it box of the welcome (see below)
 ```
+**Screen reader.** `screen_reader.running` comes from the loop (macOS, Windows: `Handle::screen_reader()`) or from `grayling-ibus status --json` (Linux: looked at every 30 s, every 3 s while a window is open); `quiet` is
+`running && !settings.with_screen_reader`. The words a screen reader is told (`words.rs`: "questions, Tab") are made by the app in the language of the windows and given to the loop (`Config::speech`).
 Events: `state` (an `AppState`, at most every 150 ms), `show` (`{ page }`: the tray asks the settings for a page: `general`, `suggestions`,
 `programs`, `learning`, `model` or `about`).
 
@@ -63,7 +66,7 @@ person's own "Check for updates" works either way.
 The tray's "Keystrokes saved today" is the same sum.
 
 **The mock.** Outside the app (a browser, a test) the pages talk to a mock of everything above: `?mock=<scenario>` with `first-mac`, `first-windows`,
-`first-linux`, `setting-up`, `ready`, `paused`, `learning`, `failed`, `host-gone`, `no-llm`, `bag`, `update`, `problem`; `&platform=macos|windows|linux`,
+`first-linux`, `setting-up`, `ready`, `paused`, `learning`, `failed`, `host-gone`, `no-llm`, `bag`, `update`, `problem`, `screen-reader`; `&platform=macos|windows|linux`,
 `&theme=dark|light`, `&lang=de`, `&scale=2` (text size), `&status=setting-up|ready|failed`, `&live=1` (set-up and learning move on by themselves).
 `npm run dev` in `apps/desktop/ui` and open `http://localhost:5173/?mock=ready`.
 
@@ -71,7 +74,7 @@ The tray's "Keystrokes saved today" is the same sum.
 
 The fish; hollow while paused or off, with a dot while setting up or learning. Menu: what it is doing now (one line, not clickable) ·
 Suggestions on · Pause for an hour / until tomorrow (6 in the morning) · Leave out <the program in front> · Keystrokes saved today · Settings… · Quit Grayling.
-A left click opens Settings on Windows and Linux, the menu on macOS.
+A left click opens Settings on Windows and Linux, the menu on macOS. While `screen_reader.quiet` the fish is hollow (as paused) and the line says "Quiet while a screen reader is on".
 
 ## Welcome (first start; a window of 720 × 560)
 
@@ -88,10 +91,10 @@ A left click opens Settings on Windows and Linux, the menu on macOS.
 
 ## Settings (a window of 860 × 640; a list of pages at the left, narrow: at the top)
 
-- **General**: on/off; paused; start when I sign in; the state (one line and a bar while something is under way); today's numbers (words taken,
+- **General**: on/off; paused; start when I sign in; the state (one line and a bar while something is under way; "Quiet while a screen reader is on" with a button that opens the switch on Suggestions and focuses it); today's numbers (words taken,
   keystrokes saved, right of shown); updates.
 - **Suggestions**: how sure before showing (More · Balanced · Surer, with a line on what each means); the next word; inside a text; words
-  typed wrong; the key that takes a word (Tab · → · Ctrl+Space); size and opacity of the grey words with a live preview; words I kept
+  typed wrong; the key that takes a word (Tab · → · Ctrl+Space); **Screen reader**: the switch "Suggest while a screen reader is on" (`with_screen_reader`, off) with its one line; size and opacity of the grey words with a live preview; words I kept
   (how many, Forget).
 - **Programs**: the programs running and those left out, each with a switch and why it is off; Add a program…; what is always left alone.
 - **Learning**: the switch; what is kept (how many sentences, where the key is), **Show the sentences** (a list with search and delete, by
