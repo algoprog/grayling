@@ -422,8 +422,20 @@ impl Worker {
             anchor.MoveEndpointByRange(TextPatternRangeEndpoint_End, &sel, TextPatternRangeEndpoint_Start).ok()?;
             // The text before it.
             let rb = anchor.Clone().ok()?;
-            let moved = rb.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, CHARACTER, -(BEFORE_MAX as i32)).ok()?;
+            let mut moved = rb.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, CHARACTER, -(BEFORE_MAX as i32)).ok()?;
+            // Chromium's ranges run on into the rest of the page: the box's text ends where the box's own document range does.
+            let doc = tp.DocumentRange().ok();
+            let mut clamped = false;
+            if let Some(d) = &doc
+                && rb.CompareEndpoints(TextPatternRangeEndpoint_Start, d, TextPatternRangeEndpoint_Start).unwrap_or(0) < 0
+            {
+                rb.MoveEndpointByRange(TextPatternRangeEndpoint_Start, d, TextPatternRangeEndpoint_Start).ok()?;
+                clamped = true;
+            }
             let before = text_of(&rb, (BEFORE_MAX * 2 + 64) as i32)?;
+            if clamped {
+                moved = -(before.len() as i32);
+            }
             // What is selected.
             let (picked, cut) = if collapsed {
                 (Vec::new(), false)
@@ -436,6 +448,11 @@ impl Worker {
             let ra = sel.Clone().ok()?;
             ra.MoveEndpointByRange(TextPatternRangeEndpoint_Start, &sel, TextPatternRangeEndpoint_End).ok()?;
             ra.MoveEndpointByUnit(TextPatternRangeEndpoint_End, CHARACTER, AFTER_MAX as i32).ok()?;
+            if let Some(d) = &doc
+                && ra.CompareEndpoints(TextPatternRangeEndpoint_End, d, TextPatternRangeEndpoint_End).unwrap_or(0) > 0
+            {
+                ra.MoveEndpointByRange(TextPatternRangeEndpoint_End, d, TextPatternRangeEndpoint_End).ok()?;
+            }
             let after = text_of(&ra, (AFTER_MAX * 2 + 64) as i32).unwrap_or_default();
             let mode = StepMode::detect(&before, -moved);
             let window = Window {

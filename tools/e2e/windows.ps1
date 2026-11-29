@@ -130,6 +130,22 @@ public static class Win {
         return GetForegroundWindow() == h;
     }
 
+    [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Explicit)] public struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+    [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public INPUTUNION u; }
+    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+
+    /// Types text as Unicode packets, as the harness does: used to tell whether packets reach a program at all on this computer.
+    public static uint SendUnicode(string s) {
+        INPUT[] a = new INPUT[s.Length * 2];
+        for (int i = 0; i < s.Length; i++) {
+            a[2 * i].type = 1; a[2 * i].u.ki.wScan = s[i]; a[2 * i].u.ki.dwFlags = 4;
+            a[2 * i + 1].type = 1; a[2 * i + 1].u.ki.wScan = s[i]; a[2 * i + 1].u.ki.dwFlags = 4 | 2;
+        }
+        return SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT)));
+    }
+
     public static void Click(int x, int y) {
         SetCursorPos(x, y);
         mouse_event(0x2, 0, 0, 0, UIntPtr.Zero);  // left down
@@ -141,6 +157,7 @@ public static class Win {
 # The pictures need real pixels.
 [Win]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 
+
 # ---- reporting ----------------------------------------------------------------------------------
 
 function Say([string]$m) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
@@ -149,7 +166,8 @@ function Fail([string]$name, [string]$why) { [void]$script:Failed.Add($name); Wr
 function Skip([string]$name, [string]$why) { $script:Skipped++; Write-Host "skipped: $name -- $why" }
 function Check([string]$name, $cond, [string]$why) { if ($cond) { Ok $name } else { Fail $name $why } }
 
-function Shot([string]$name) {
+# A picture of the whole screen; with $rect (x, y, w, h) also a crop of it, three times as large (for looking at the grey text closely).
+function Shot([string]$name, $rect = $null) {
     try {
         $script:Shots++
         $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -159,8 +177,41 @@ function Shot([string]$name) {
         $g.Dispose()
         $path = Join-Path $Out ("{0:00}-{1}.png" -f $script:Shots, $name)
         $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+        if ($rect -ne $null) {
+            $x = [Math]::Max(0, [int]$rect[0] - $b.Left); $y = [Math]::Max(0, [int]$rect[1] - $b.Top)
+            $w = [Math]::Min([int]$rect[2], $b.Width - $x); $h = [Math]::Min([int]$rect[3], $b.Height - $y)
+            if ($w -gt 4 -and $h -gt 4) {
+                $crop = $bmp.Clone((New-Object System.Drawing.Rectangle($x, $y, $w, $h)), $bmp.PixelFormat)
+                $big = New-Object System.Drawing.Bitmap(($w * 3), ($h * 3))
+                $g2 = [System.Drawing.Graphics]::FromImage($big)
+                $g2.InterpolationMode = 'NearestNeighbor'
+                $g2.DrawImage($crop, 0, 0, ($w * 3), ($h * 3))
+                $g2.Dispose()
+                $big.Save((Join-Path $Out ("{0:00}-{1}-zoom.png" -f $script:Shots, $name)), [System.Drawing.Imaging.ImageFormat]::Png)
+                $big.Dispose(); $crop.Dispose()
+            }
+        }
         $bmp.Dispose()
     } catch { Say "screenshot failed: $($_.Exception.Message)" }
+}
+
+# A picture, with a crop around what the overlay last put on the screen.
+function Shot-Placed([string]$name) {
+    Pump-Log
+    $p = $null
+    for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { if ($script:Events[$i].ev -eq 'placed') { $p = $script:Events[$i]; break } }
+    $rect = $null
+    if ($p -ne $null) {
+        $all = @($p.grey, $p.chip, $p.marks) | Where-Object { $_ -ne $null }
+        if ($all.Count -gt 0) {
+            $x0 = ($all | ForEach-Object { $_[0] } | Measure-Object -Minimum).Minimum
+            $y0 = ($all | ForEach-Object { $_[1] } | Measure-Object -Minimum).Minimum
+            $x1 = ($all | ForEach-Object { $_[0] + $_[2] } | Measure-Object -Maximum).Maximum
+            $y1 = ($all | ForEach-Object { $_[1] + $_[3] } | Measure-Object -Maximum).Maximum
+            $rect = @(($x0 - 160), ($y0 - 50), (($x1 - $x0) + 220), (($y1 - $y0) + 100))
+        }
+    }
+    Shot $name $rect
 }
 
 # ---- the harness's log ----------------------------------------------------------------------------
@@ -201,7 +252,7 @@ function Wait-Ev([scriptblock]$Pred, [int]$From, [double]$Sec = 10) {
             if (& $Pred $script:Events[$i]) { return $script:Events[$i] }
         }
         $seen = $script:Events.Count
-        Start-Sleep -Milliseconds 60
+        Start-Sleep -Milliseconds 40
     }
     return $null
 }
@@ -218,9 +269,9 @@ function Ev-ChipIs($e, [string]$typed, [string]$word) { return ($e.ev -eq 'show'
 function Ev-Armed($e, [string]$key) { return ($e.ev -eq 'arm' -and ($e.keys -contains $key)) }
 function Ev-Disarmed($e) { return ($e.ev -eq 'arm' -and (@($e.keys)).Count -eq 0) }
 
-function Last-Read([string]$exe) {
+function Last-Read([string]$exeRx) {
     Pump-Log
-    for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { $e = $script:Events[$i]; if ($e.ev -eq 'read' -and $e.exe -ne $null -and ($exe -eq '' -or $e.exe -eq $exe)) { return $e } }
+    for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { $e = $script:Events[$i]; if ($e.ev -eq 'read' -and $e.exe -ne $null -and ($exeRx -eq '' -or $e.exe -match $exeRx)) { return $e } }
     return $null
 }
 
@@ -250,12 +301,24 @@ function Find-Window([scriptblock]$Pred, [double]$Sec = 20) {
     return $null
 }
 
+# The runner's own console (the terminal this script runs in) must not hold the focus: everything is minimised first, and again before
+# a program is brought to the front.
+function Clear-Desktop {
+    try { (New-Object -ComObject Shell.Application).MinimizeAll() } catch { }
+    foreach ($w in [Win]::Windows()) {
+        $p = $w.Split('|', 4)
+        if ($p[2] -in @('CASCADIA_HOSTING_WINDOW_CLASS', 'ConsoleWindowClass', 'PseudoConsoleWindow')) { [void][Win]::ShowWindow([IntPtr][int64]$p[0], 6) }
+    }
+    Start-Sleep -Milliseconds 400
+}
+
 function Bring-To-Front($win) {
-    for ($i = 0; $i -lt 10; $i++) {
-        if ([Win]::Force($win.Hwnd)) { Start-Sleep -Milliseconds 300; return $true }
+    for ($i = 0; $i -lt 12; $i++) {
+        if ([Win]::Force($win.Hwnd)) { Start-Sleep -Milliseconds 300; if ([Win]::GetForegroundWindow() -eq $win.Hwnd) { return $true } }
+        if ($i -eq 3 -or $i -eq 7) { Clear-Desktop }
         Start-Sleep -Milliseconds 250
     }
-    Say "could not bring $($win.Class) to the front; foreground is: $([Win]::Title([Win]::GetForegroundWindow()))"
+    Say "could not bring '$($win.Title)' to the front; foreground is: '$([Win]::Title([Win]::GetForegroundWindow()))' class $([Win]::Class([Win]::GetForegroundWindow()))"
     return $false
 }
 
@@ -264,6 +327,17 @@ function Click-In($win, [double]$fx = 0.5, [double]$fy = 0.5) {
     [void][Win]::GetWindowRect($win.Hwnd, [ref]$r)
     [Win]::Click([int]($r.Left + ($r.Right - $r.Left) * $fx), [int]($r.Top + ($r.Bottom - $r.Top) * $fy))
     Start-Sleep -Milliseconds 300
+}
+
+# Front, clicked in, and read by the harness as a box of the program $exeRx: true when it is.
+function Focus-Program($win, [string]$exeRx, [double]$fx = 0.5, [double]$fy = 0.5) {
+    $m = Mark
+    Clear-Desktop
+    $front = Bring-To-Front $win
+    Click-In $win $fx $fy
+    $r = Wait-Ev { param($e) $e.ev -eq 'read' -and $e.exe -ne $null -and $e.exe -match $exeRx -and $e.editable -eq $true } $m 12
+    if ($r -eq $null) { $r = Last-Read $exeRx }
+    return ($front -and $r -ne $null)
 }
 
 function Get-FocusedText {
@@ -287,10 +361,11 @@ function Wait-Text([scriptblock]$Pred, [double]$Sec = 6) {
     return $t
 }
 
+# Programs that put their text in their title ("T|<id>|<text>"): the test page, the WPF and the Win32 boxes.
 function Page-Text($win, [string]$id) {
     $t = [Win]::Title($win.Hwnd)
-    $p = $t.Split('|', 3)
-    if ($p.Count -ge 3 -and $p[1] -eq $id) { return $p[2].Replace('\n', "`n") }
+    $t = $t -replace ' [—-] (Mozilla Firefox|Google Chrome|Microsoft.? Edge)$', ''
+    if ($t.StartsWith('T|' + $id + '|')) { return $t.Substring(('T|' + $id + '|').Length).Replace('\n', "`n") }
     return $null
 }
 
@@ -307,28 +382,52 @@ function Wait-Page([scriptblock]$Pred, $win, [string]$id, [double]$Sec = 6) {
 
 function Overlay-Visible { return [Win]::CountVisible('GraylingOverlay') }
 
-# What every program is asked: a completion taken with Tab.
-function Test-Completion([string]$name, $win, [scriptblock]$ReadText, [string]$exe) {
+function Set-Theme([int]$light) {
+    $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
+    Set-ItemProperty -Path $k -Name AppsUseLightTheme -Value $light -Type DWord
+    Set-ItemProperty -Path $k -Name SystemUsesLightTheme -Value $light -Type DWord
+    Start-Sleep -Milliseconds 2600   # the system reads the setting every 2 s
+}
+
+# $c: a program under test: Name, Win, Exe (a regex for the harness's `exe`), Read (a scriptblock: waits for a text condition and gives the text).
+function Clear-Box($c) { Send-Keys '^a'; Send-Keys '{DEL}'; Start-Sleep -Milliseconds 300 }
+
+# A completion taken with Tab; with $Shorten, letters of the grey text are typed first and it must shorten.
+function Test-Completion($c, [bool]$Shorten = $false) {
+    $name = $c.Name
     $m = Mark
     Send-Text 'Please let me know if you have any ques'
     $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 15
     if ($e -eq $null) {
-        $r = Last-Read $exe
-        Fail "${name}: grey text shows" ("no show of 'tions'; last read: " + ($(if ($r) { $r | ConvertTo-Json -Compress } else { 'none' })))
+        $r = Last-Read $c.Exe
+        Fail "${name}: grey text shows" ("no show of 'tions'; last read: " + $(if ($r) { $r | ConvertTo-Json -Compress } else { 'none' }))
         Shot "$name-nogrey"
         return $false
     }
     Ok "${name}: grey text shows"
+    if ($e.since_change_ms -ne $null) { [void]$script:Latency.Add([double]$e.since_change_ms) }
     $p = Wait-Ev { param($e) $e.ev -eq 'placed' -and $e.grey -ne $null } $m 5
     Check "${name}: the overlay was placed" ($p -ne $null) 'no placed rectangle for the grey text'
     Check "${name}: an overlay window is visible" ((Overlay-Visible) -ge 1) 'no visible GraylingOverlay window'
     $armed = Wait-Ev { param($e) Ev-Armed $e 'Tab' } $m 5
     Check "${name}: Tab is armed" ($armed -ne $null) 'Tab was never armed'
     Start-Sleep -Milliseconds 400
-    Shot "$name-grey"
+    Shot-Placed "$name-grey"
+    if ($Shorten) {
+        $m1 = Mark
+        Send-Text 't'
+        $e1 = Wait-Ev { param($e) Ev-GreyIs $e 'ions' } $m1 5
+        Check "${name}: typing 't' shortens the grey text to 'ions'" ($e1 -ne $null) 'no show of ions'
+        Send-Text 'io'
+        $e2 = Wait-Ev { param($e) Ev-GreyIs $e 'ns' } $m1 5
+        Check "${name}: typing 'io' shortens it to 'ns'" ($e2 -ne $null) 'no show of ns'
+        Start-Sleep -Milliseconds 300
+        Shot-Placed "$name-shortened"
+    }
     $m2 = Mark
     Send-Keys '{TAB}'
-    $t = & $ReadText { param($x) $x.TrimEnd().EndsWith('any questions') }
+    $t = & $c.Read { param($x) $x.TrimEnd().EndsWith('any questions') }
     Check "${name}: Tab takes the word ('any questions')" ($t -ne $null -and $t.TrimEnd().EndsWith('any questions')) ("text ends: '" + $(if ($t) { $t.Substring([Math]::Max(0, $t.Length - 30)) } else { '(unreadable)' }) + "'")
     $ins = Wait-Ev { param($e) $e.ev -eq 'insert' } $m2 5
     Check "${name}: the harness inserted" ($ins -ne $null -and $ins.ok -eq $true) 'no successful insert'
@@ -337,8 +436,152 @@ function Test-Completion([string]$name, $win, [scriptblock]$ReadText, [string]$e
     return $true
 }
 
+# A word typed wrong before the caret: the chip, the underline, Tab puts the right word in; then Esc keeps the typo.
+function Test-Typo($c, [bool]$Esc = $true) {
+    $name = $c.Name
+    Clear-Box $c
+    $m = Mark
+    Send-Text 'I definately '
+    $e = Wait-Ev { param($e) Ev-ChipIs $e 'definately' 'definitely' } $m 15
+    Check "${name}: the chip for a typo shows" ($e -ne $null) 'no chip of definately -> definitely'
+    if ($e -ne $null) {
+        if ($e.since_change_ms -ne $null) { [void]$script:Latency.Add([double]$e.since_change_ms) }
+        $p = Wait-Ev { param($e) $e.ev -eq 'placed' -and $e.chip -ne $null } $m 5
+        Check "${name}: the chip was placed" ($p -ne $null) 'no placed chip'
+        Check "${name}: the underline was placed" (@(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null }).Count -ge 1) 'no placed underline (the span rectangles were not found)'
+        Start-Sleep -Milliseconds 400
+        Shot-Placed "$name-chip"
+        $m2 = Mark
+        Send-Keys '{TAB}'
+        $t = & $c.Read { param($x) $x -match 'definitely' }
+        Check "${name}: Tab puts the right word in" ($t -ne $null -and $t -match 'I definitely\s*$') ("text: '" + $t + "'")
+        $rep = Wait-Ev { param($e) $e.ev -eq 'replace' } $m2 5
+        Check "${name}: the harness replaced" ($rep -ne $null -and $rep.ok -eq $true) 'no successful replace'
+    }
+    if ($Esc) {
+        Clear-Box $c
+        $m = Mark
+        Send-Text 'I definately '
+        $e = Wait-Ev { param($e) Ev-ChipIs $e 'definately' 'definitely' } $m 15
+        if ($e -eq $null) { Fail "${name}: Esc: the chip shows" 'no chip' } else {
+            $m2 = Mark
+            Send-Keys '{ESC}'
+            $d = Wait-Ev { param($e) Ev-Disarmed $e } $m2 5
+            Check "${name}: Esc releases the keys" ($d -ne $null) 'keys still armed'
+            $t = & $c.Read { param($x) $x -match 'definately' }
+            Check "${name}: Esc keeps the typo" ($t -ne $null -and $t -match 'definately') ("text: '" + $t + "'")
+            Start-Sleep -Milliseconds 300
+            Check "${name}: nothing shows after Esc" ((Overlay-Visible) -eq 0) 'an overlay window is still visible'
+        }
+    }
+}
+
+# Nothing is showing: Tab goes to the program (a tab character, or the next field).
+function Test-TabPasses($c) {
+    $name = $c.Name
+    Clear-Box $c
+    $m = Mark
+    Send-Text 'xyz '
+    Start-Sleep -Milliseconds 1200
+    $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+    Check "${name}: nothing shows for an unknown word" ($shown.Count -eq 0) 'something showed'
+    $armedNow = @(Events-Since $m { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
+    Check "${name}: no key is held then" ($armedNow.Count -eq 0) 'keys were armed with nothing showing'
+    Send-Keys '{TAB}'
+    $t = & $c.Read { param($x) $x.Contains("`t") }
+    Check "${name}: Tab with nothing showing goes to the program" ($t -ne $null -and $t.Contains("`t")) ("text: '" + $t + "'")
+}
+
+# The grey text and a chip under the other theme (the apps theme setting decides the chip's colours and the grey text's default).
+function Test-Theme($c, [int]$light) {
+    $name = $c.Name
+    Set-Theme $light
+    $label = $(if ($light -eq 1) { 'light' } else { 'dark' })
+    Clear-Box $c
+    $m = Mark
+    Send-Text 'Please let me know if you have any ques'
+    $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 15
+    Check "${name}: grey text shows ($label apps)" ($e -ne $null) 'no grey text'
+    Start-Sleep -Milliseconds 500
+    Shot-Placed "$name-$label-grey"
+    Send-Keys '{ESC}'
+    Clear-Box $c
+    $m = Mark
+    Send-Text 'I definately '
+    $e = Wait-Ev { param($e) Ev-ChipIs $e 'definately' 'definitely' } $m 15
+    Check "${name}: the chip shows ($label apps)" ($e -ne $null) 'no chip'
+    Start-Sleep -Milliseconds 500
+    Shot-Placed "$name-$label-chip"
+    Send-Keys '{ESC}'
+}
+
+# ---- programs made here ----------------------------------------------------------------------------
+
+$script:WpfSrc = @'
+using System;
+using System.Windows;
+using System.Windows.Controls;
+public static class WpfBox {
+    [STAThread] public static void Main() {
+        Window w = new Window();
+        w.Title = "T|wpf|"; w.Width = 760; w.Height = 220; w.Left = 60; w.Top = 60; w.Topmost = true;
+        TextBox tb = new TextBox();
+        tb.FontSize = 22; tb.AcceptsReturn = true; tb.AcceptsTab = false; tb.TextWrapping = TextWrapping.Wrap;
+        w.Content = tb;
+        tb.TextChanged += delegate { w.Title = "T|wpf|" + tb.Text; };
+        w.Loaded += delegate { tb.Focus(); };
+        new Application().Run(w);
+    }
+}
+'@
+
+# Two real Win32 Edit controls (class "Edit"): a plain one and one with ES_PASSWORD. F9 moves between them. The window's title mirrors
+# the focused one's text, polled with WM_GETTEXT.
+$script:WinSrc = @'
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+public class RawEdit : Control {
+    int style;
+    public RawEdit(int style) { this.style = style; }
+    protected override CreateParams CreateParams {
+        get { CreateParams cp = base.CreateParams; cp.ClassName = "EDIT"; cp.Style |= style; return cp; }
+    }
+}
+public static class WinBox {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    static string TextOf(Control c) { StringBuilder sb = new StringBuilder(4096); GetWindowText(c.Handle, sb, sb.Capacity); return sb.ToString(); }
+    [STAThread] public static void Main() {
+        Form f = new Form();
+        f.Text = "T|win|"; f.Width = 760; f.Height = 320; f.StartPosition = FormStartPosition.Manual; f.Location = new Point(60, 60); f.TopMost = true;
+        f.KeyPreview = true;
+        // ES_MULTILINE 0x4, ES_AUTOVSCROLL 0x40, ES_AUTOHSCROLL 0x80, ES_PASSWORD 0x20; WS_TABSTOP 0x10000
+        RawEdit plain = new RawEdit(0x4 | 0x40 | 0x10000); plain.Font = new Font("Segoe UI", 16); plain.Bounds = new Rectangle(10, 10, 720, 120);
+        RawEdit pw = new RawEdit(0x20 | 0x80 | 0x10000); pw.Font = new Font("Segoe UI", 16); pw.Bounds = new Rectangle(10, 150, 720, 40);
+        f.Controls.Add(plain); f.Controls.Add(pw);
+        Timer t = new Timer(); t.Interval = 100;
+        t.Tick += delegate { f.Text = (pw.Focused ? "T|winpw|" : "T|win|") + TextOf(pw.Focused ? pw : plain).Replace("\r\n", "\\n"); };
+        t.Start();
+        f.KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.F9) { e.Handled = true; if (pw.Focused) { plain.Focus(); } else { pw.Focus(); } } };
+        f.Shown += delegate { plain.Focus(); };
+        Application.Run(f);
+    }
+}
+'@
+
+function Build-Exe([string]$name, [string]$src, [string[]]$refs) {
+    $exe = Join-Path $Out "$name.exe"
+    try {
+        Add-Type -TypeDefinition $src -ReferencedAssemblies $refs -OutputAssembly $exe -OutputType WindowsApplication -ErrorAction Stop
+        return $exe
+    } catch { Say "building $name failed: $($_.Exception.Message)"; return $null }
+}
+
 # ---- start -------------------------------------------------------------------------------------
 
+$script:Latency = New-Object System.Collections.ArrayList
 Say "OS: $([Environment]::OSVersion.VersionString); PowerShell $($PSVersionTable.PSVersion); screen $([System.Windows.Forms.SystemInformation]::VirtualScreen)"
 if (-not (Test-Path $Harness)) { Write-Host "failed: the harness is not at $Harness"; exit 1 }
 $Harness = [System.IO.Path]::GetFullPath($Harness)
@@ -348,6 +591,25 @@ $env:GRAYLING_E2E = '1'
 $hp = $null
 
 try {
+    Clear-Desktop
+
+    # ================= the hotkeys: Tab, Right, Escape, Ctrl+Space can all be taken =================
+    Say 'hotkeys'
+    $probeLog = Join-Path $Out 'probe-keys.log'
+    $pp = Start-Process -FilePath $Harness -ArgumentList @('--probe-keys', '--seconds', '25') -RedirectStandardOutput $probeLog -RedirectStandardError (Join-Path $Out 'probe-keys.err') -PassThru -WindowStyle Hidden
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt 15 -and -not ((Test-Path $probeLog) -and ((Get-Content $probeLog -Raw -ErrorAction SilentlyContinue) -match '"ev":"ready"'))) { Start-Sleep -Milliseconds 100 }
+    Start-Sleep -Milliseconds 500
+    Send-Keys '{TAB}'; Send-Keys '{RIGHT}'; Send-Keys '{ESC}'; Send-Keys '^( )'
+    Start-Sleep -Milliseconds 800
+    $pl = Get-Content $probeLog -Raw -ErrorAction SilentlyContinue
+    foreach ($k in @('Tab', 'Right', 'Escape', 'CtrlSpace')) {
+        Check "hotkey ${k}: registered and pressed" ($pl -match ('"key":"' + $k + '"')) ("no press of $k seen; the log: " + ($pl -replace "`n", ' // '))
+    }
+    Check 'hotkeys: none was refused' (-not ($pl -match '"ev":"problem"')) ("a problem: " + ($pl -replace "`n", ' // '))
+    try { Stop-Process -Id $pp.Id -Force -ErrorAction SilentlyContinue } catch { }
+
+    # ================= the harness =================
     $hp = Start-Process -FilePath $Harness -ArgumentList @('--seconds', $HarnessSeconds, '--data', "`"$data`"") -RedirectStandardOutput $script:LogPath -RedirectStandardError $script:ErrPath -PassThru -WindowStyle Hidden
     $ready = Wait-Ev { param($e) $e.ev -eq 'ready' } 0 20
     if ($ready -eq $null) {
@@ -355,8 +617,7 @@ try {
         throw 'no harness'
     }
     Ok 'the harness starts'
-    $probs = @(Events-Since 0 { param($e) $e.ev -eq 'problem' })
-    foreach ($p in $probs) { Say "problem at start: $($p.msg)" }
+    foreach ($p in @(Events-Since 0 { param($e) $e.ev -eq 'problem' })) { Say "problem at start: $($p.msg)" }
 
     # ================= Notepad =================
     Say 'Notepad'
@@ -365,92 +626,24 @@ try {
     if ($nw -eq $null) {
         Fail 'notepad: a window' 'no Notepad window'
     } else {
-        [void]$script:Procs.Add($nw.Pid)
-        $front = Bring-To-Front $nw
-        Check 'notepad: in front' $front 'SetForegroundWindow was not allowed'
-        Click-In $nw 0.5 0.5
-        $m = Mark
-        $r = Wait-Ev { param($e) $e.ev -eq 'read' -and $e.exe -ne $null -and $e.exe -match '(?i)notepad' -and $e.editable -eq $true } $m 15
-        if ($r -eq $null) {
-            $facts = @(Events-Since 0 { param($e) $e.ev -eq 'fact' -and $e.msg -match 'focus ' })
-            Fail 'notepad: the harness reads the box' ("no editable read of notepad; focus facts: " + (($facts | Select-Object -Last 4 | ForEach-Object { $_.msg }) -join ' // '))
-        } else {
-            Ok 'notepad: the harness reads the box'
+        $ok = Focus-Program $nw '(?i)notepad' 0.5 0.5
+        Check 'notepad: in front and read by the harness' $ok ("foreground: '" + [Win]::Title([Win]::GetForegroundWindow()) + "'; last read: " + (Last-Read '' | ConvertTo-Json -Compress))
+        if ($ok) {
+            $r = Last-Read '(?i)notepad'
             Say ("notepad read: caret=" + ($r.caret -join ',') + " bounds=" + ($r.bounds -join ',') + " font=" + ($r.font | ConvertTo-Json -Compress))
-            Check 'notepad: a caret rectangle' ($r.caret -ne $null) 'caret is null'
-            $fact = @(Events-Since 0 { param($e) $e.ev -eq 'fact' -and $e.msg -match 'focus exe=\S*notepad' }) | Select-Object -Last 1
-            if ($fact) { Say "notepad fact: $($fact.msg)" }
-
-            # 1. a completion
-            [void](Test-Completion 'notepad' $nw { param($p) Wait-Text $p 6 } 'notepad')
-
-            # 2. a typo: the chip, Tab
-            Send-Keys '^a'; Send-Keys '{DEL}'
-            Start-Sleep -Milliseconds 300
-            $m = Mark
-            Send-Text 'I definately '
-            $e = Wait-Ev { param($e) Ev-ChipIs $e 'definately' 'definitely' } $m 15
-            Check 'notepad: the chip for a typo shows' ($e -ne $null) 'no chip of definately -> definitely'
-            if ($e -ne $null) {
-                $p = Wait-Ev { param($e) $e.ev -eq 'placed' -and $e.chip -ne $null } $m 5
-                Check 'notepad: the chip was placed' ($p -ne $null) 'no placed chip'
-                Check 'notepad: the underline was placed' (@(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null }).Count -ge 1) 'no placed underline (the span rectangles were not found)'
-                Start-Sleep -Milliseconds 400
-                Shot 'notepad-chip'
-                $m2 = Mark
-                Send-Keys '{TAB}'
-                $t = Wait-Text { param($x) $x -match 'definitely' } 6
-                Check 'notepad: Tab puts the right word in' ($t -ne $null -and $t -match 'I definitely\s*$') ("text: '" + $t + "'")
-                $rep = Wait-Ev { param($e) $e.ev -eq 'replace' } $m2 5
-                Check 'notepad: the harness replaced' ($rep -ne $null -and $rep.ok -eq $true) 'no successful replace'
-            }
-
-            # 3. Esc keeps what was typed
-            Send-Keys '^a'; Send-Keys '{DEL}'
-            Start-Sleep -Milliseconds 300
-            $m = Mark
-            Send-Text 'I definately '
-            $e = Wait-Ev { param($e) Ev-ChipIs $e 'definately' 'definitely' } $m 15
-            if ($e -eq $null) { Fail 'notepad: Esc: the chip shows' 'no chip' } else {
-                $m2 = Mark
-                Send-Keys '{ESC}'
-                $d = Wait-Ev { param($e) Ev-Disarmed $e } $m2 5
-                Check 'notepad: Esc releases the keys' ($d -ne $null) 'keys still armed'
-                $t = Get-FocusedText
-                Check 'notepad: Esc keeps the typo' ($t -ne $null -and $t -match 'definately') ("text: '" + $t + "'")
-                Start-Sleep -Milliseconds 300
-                Check 'notepad: nothing shows after Esc' ((Overlay-Visible) -eq 0) 'an overlay window is still visible'
-            }
-
-            # 4. Tab with nothing showing goes to the program
-            Send-Keys '^a'; Send-Keys '{DEL}'
-            Start-Sleep -Milliseconds 300
-            $m = Mark
-            Send-Text 'xyz '
-            Start-Sleep -Milliseconds 1200
-            Pump-Log
-            $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
-            Check 'notepad: nothing shows for an unknown word' ($shown.Count -eq 0) 'something showed'
-            $armedNow = @(Events-Since $m { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
-            Check 'notepad: no key is held then' ($armedNow.Count -eq 0) 'keys were armed with nothing showing'
-            Send-Keys '{TAB}'
-            $t = Wait-Text { param($x) $x.Contains("`t") } 4
-            Check 'notepad: Tab with nothing showing goes to the program' ($t -ne $null -and $t.Contains("`t")) ("text: '" + $t + "'")
+            $c = @{ Name = 'notepad'; Win = $nw; Exe = '(?i)notepad'; Read = { param($p) Wait-Text $p 6 } }
+            [void](Test-Completion $c $true)
+            Test-Typo $c $true
+            Test-TabPasses $c
+            Test-Theme $c 0
+            Test-Theme $c 1
         }
-        try { Stop-Process -Id $nw.Pid -Force -ErrorAction SilentlyContinue } catch { }
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        # Notepad may ask to save: the process is gone anyway.
     }
 
-    # ================= Edge =================
-    Say 'Edge'
-    $edge = $null
-    foreach ($c in @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe")) { if (Test-Path $c) { $edge = $c; break } }
-    if ($edge -eq $null) {
-        Skip 'edge' 'msedge.exe is not installed'
-    } else {
-        $page = Join-Path $Out 'page.html'
-        @'
+    # ================= browsers =================
+    $page = Join-Path $Out 'page.html'
+    @'
 <!doctype html><meta charset="utf-8"><title>start</title>
 <style>body{font:20px Segoe UI;margin:16px}textarea,div[contenteditable],input{display:block;box-sizing:border-box;width:640px;margin:8px 0;padding:6px;font:20px Segoe UI}textarea{height:70px}div[contenteditable]{height:70px;border:1px solid #888}</style>
 <textarea id="ta"></textarea>
@@ -460,123 +653,171 @@ try {
 <script>
 var ids=['ta','ce','pw','gb'],cur=0;
 function val(e){return e.value!==undefined?e.value:e.innerText}
-function upd(){var e=document.getElementById(ids[cur]);document.title='T|'+ids[cur]+'|'+val(e).replace(/\n/g,'\\n')}
+function upd(){var e=document.getElementById(ids[cur]);document.title='T|'+ids[cur]+'|'+(cur==2?'*'.repeat(val(e).length):val(e).replace(/\n/g,'\\n'))}
 function go(i){cur=i;document.getElementById(ids[i]).focus();upd()}
 document.addEventListener('input',upd);
 document.addEventListener('keydown',function(e){if(e.key==='F9'){e.preventDefault();go((cur+1)%ids.length)}});
 go(0);
 </script>
 '@ | Set-Content -Path $page -Encoding UTF8
-        $url = 'file:///' + ($page -replace '\\', '/')
-        $profile = Join-Path $Out 'edge-profile'
-        $ep = Start-Process $edge -ArgumentList @("--app=$url", "--user-data-dir=`"$profile`"", '--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=900,500', '--window-position=40,40') -PassThru
-        $ew = Find-Window { param($w) $w.Title -like 'T|*' } 40
-        if ($ew -eq $null) {
-            Fail 'edge: the test page opens' 'no window with the page title'
-        } else {
-            Ok 'edge: the test page opens'
-            [void](Bring-To-Front $ew)
-            Click-In $ew 0.5 0.3
-            # Chromium builds its accessibility tree when a UI Automation client is there: give it a moment.
-            Start-Sleep -Milliseconds 1500
-            # --- textarea
-            Send-Keys '{F9}{F9}{F9}{F9}'   # round the four fields and back to the first
-            Start-Sleep -Milliseconds 500
-            $reader = { param($p) Wait-Page $p $ew 'ta' 6 }
-            [void](Test-Completion 'edge textarea' $ew $reader 'msedge')
-            # --- contenteditable
-            Send-Keys '{F9}'
-            Start-Sleep -Milliseconds 600
-            $reader = { param($p) Wait-Page $p $ew 'ce' 6 }
-            [void](Test-Completion 'edge contenteditable' $ew $reader 'msedge')
-            # --- password field: nothing may show
-            Send-Keys '{F9}'
-            Start-Sleep -Milliseconds 800
-            $m = Mark
-            Send-Text 'Please let me know if you have any ques'
-            Start-Sleep -Milliseconds 2000
-            $r = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.secure -eq $true })
-            $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
-            Check 'edge password: read as secure' ($r.Count -ge 1) 'the box was not read as secure (see the facts)'
-            Check 'edge password: nothing shows' ($shown.Count -eq 0) 'something showed in a password field'
-            Check 'edge password: no overlay window' ((Overlay-Visible) -eq 0) 'an overlay window is visible'
-            Shot 'edge-password'
-            # --- a textarea of the class grayling-box: nothing may show
-            Send-Keys '{F9}'
-            Start-Sleep -Milliseconds 800
-            $m = Mark
-            Send-Text 'Please let me know if you have any ques'
-            Start-Sleep -Milliseconds 2000
-            $r = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.classes -ne $null -and ($e.classes -contains 'grayling-box') })
-            $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
-            Check 'edge grayling-box: the class list reaches the loop' ($r.Count -ge 1) 'no read with the class grayling-box (UI Automation ClassName)'
-            Check 'edge grayling-box: nothing shows' ($shown.Count -eq 0) 'something showed in a grayling-box'
-            Shot 'edge-graylingbox'
+    $url = 'file:///' + ($page -replace '\\', '/')
+
+    function Test-Browser([string]$label, [string]$exePath, [string]$exeRx, [string[]]$browserArgs) {
+        Say $label
+        $bp = Start-Process $exePath -ArgumentList $browserArgs -PassThru
+        $bw = Find-Window { param($w) $w.Title -like 'T|*' } 45
+        if ($bw -eq $null) { Fail "${label}: the test page opens" 'no window with the page title'; return }
+        Ok "${label}: the test page opens"
+        $ok = Focus-Program $bw $exeRx 0.5 0.3
+        Say "$label focus: $ok; foreground '$([Win]::Title([Win]::GetForegroundWindow()))'"
+        # Do packets from SendInput reach the page at all (what the harness types with)? A probe from this script.
+        Send-Keys '{F9}{F9}{F9}{F9}'
+        Start-Sleep -Milliseconds 800
+        $n = [Win]::SendUnicode('Z')
+        $tz = Wait-Page { param($x) $x.EndsWith('Z') } $bw 'ta' 4
+        Say "$label probe: SendInput packets sent=$n, page text ends with Z: $($tz -ne $null -and $tz.EndsWith('Z'))"
+        Send-Keys '{BACKSPACE}'
+        Start-Sleep -Milliseconds 300
+        foreach ($t in @(@('ta', 'textarea', $true), @('ce', 'contenteditable', $false))) {
+            $id = $t[0]
+            $c = @{ Name = "$label $($t[1])"; Win = $bw; Exe = $exeRx; Read = $null }
+            $wref = $bw
+            $c.Read = { param($p) Wait-Page $p $wref $id 6 }.GetNewClosure()
+            if ($id -ne 'ta') { Send-Keys '{F9}'; Start-Sleep -Milliseconds 700 }
+            [void](Test-Completion $c $t[2])
+            if ($id -eq 'ta') { Test-Typo $c $true }
         }
-        Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'T|*' -or $_.Id -eq $ep.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
+        # a password field: nothing may show
+        $m = Mark
+        Send-Keys '{F9}'
+        Start-Sleep -Milliseconds 800
+        Send-Text 'Please let me know if you have any ques'
+        Start-Sleep -Milliseconds 2000
+        $r = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.secure -eq $true })
+        $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+        Check "${label} password: read as secure" ($r.Count -ge 1) 'the box was not read as secure (see the facts)'
+        Check "${label} password: nothing shows" ($shown.Count -eq 0) 'something showed in a password field'
+        Check "${label} password: no overlay window" ((Overlay-Visible) -eq 0) 'an overlay window is visible'
+        Shot "$label-password"
+        # a textarea of the class grayling-box: nothing may show
+        $m = Mark
+        Send-Keys '{F9}'
+        Start-Sleep -Milliseconds 800
+        Send-Text 'Please let me know if you have any ques'
+        Start-Sleep -Milliseconds 2000
+        $r = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.classes -ne $null -and ($e.classes -contains 'grayling-box') })
+        $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+        Check "${label} grayling-box: the class list reaches the loop" ($r.Count -ge 1) 'no read with the class grayling-box (UI Automation ClassName)'
+        Check "${label} grayling-box: nothing shows" ($shown.Count -eq 0) 'something showed in a grayling-box'
+        Shot "$label-graylingbox"
+        Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -like 'T|*' } | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 800
     }
+
+    $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    $firefox = @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    function Chromium-Args([string]$profileName) { return @("--app=$url", "--user-data-dir=`"$(Join-Path $Out $profileName)`"", '--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=900,500', '--window-position=40,40') }
+    if ($edge) { Test-Browser 'edge' $edge '(?i)msedge' (Chromium-Args 'edge-profile') } else { Skip 'edge' 'msedge.exe is not installed' }
+    if ($chrome) { Test-Browser 'chrome' $chrome '(?i)chrome' (Chromium-Args 'chrome-profile') } else { Skip 'chrome' 'chrome.exe is not installed' }
+    if ($firefox) {
+        $ffp = Join-Path $Out 'firefox-profile'
+        New-Item -ItemType Directory -Force -Path $ffp | Out-Null
+        Test-Browser 'firefox' $firefox '(?i)firefox' @('-no-remote', '-profile', "`"$ffp`"", '-new-window', $url)
+    } else { Skip 'firefox' 'firefox.exe is not installed' }
 
     # ================= WordPad (a RichEdit) =================
     Say 'WordPad'
-    $wp = Get-Command write.exe -ErrorAction SilentlyContinue
-    if ($wp -eq $null -or -not (Test-Path "$env:ProgramFiles\Windows NT\Accessories\wordpad.exe")) {
+    $wpad = "$env:ProgramFiles\Windows NT\Accessories\wordpad.exe"
+    if (-not (Test-Path $wpad)) {
         Skip 'wordpad' 'this computer has no WordPad'
     } else {
-        $wproc = Start-Process "$env:ProgramFiles\Windows NT\Accessories\wordpad.exe" -PassThru
+        $wproc = Start-Process $wpad -PassThru
         $ww = Find-Window { param($w) $w.Title -match 'WordPad$' } 30
         if ($ww -eq $null) { Fail 'wordpad: a window' 'no WordPad window' } else {
-            [void](Bring-To-Front $ww)
-            Click-In $ww 0.5 0.5
-            Start-Sleep -Milliseconds 500
-            [void](Test-Completion 'wordpad' $ww { param($p) Wait-Text $p 6 } 'wordpad')
+            $ok = Focus-Program $ww '(?i)wordpad' 0.5 0.5
+            Check 'wordpad: in front and read by the harness' $ok 'not read'
+            $c = @{ Name = 'wordpad'; Win = $ww; Exe = '(?i)wordpad'; Read = { param($p) Wait-Text $p 6 } }
+            [void](Test-Completion $c $true)
+            Test-Typo $c $true
         }
         Get-Process wordpad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 
     # ================= WPF TextBox =================
     Say 'WPF'
-    $wpf = Join-Path $Out 'wpf.ps1'
-    @'
-Add-Type -AssemblyName PresentationFramework
-$w = New-Object System.Windows.Window
-$w.Title = 'T|wpf|'
-$w.Width = 760; $w.Height = 220; $w.Left = 60; $w.Top = 60; $w.Topmost = $true
-$tb = New-Object System.Windows.Controls.TextBox
-$tb.FontSize = 22; $tb.AcceptsReturn = $true; $tb.TextWrapping = 'Wrap'
-$w.Content = $tb
-$tb.Add_TextChanged(({ param($s, $e) $w.Title = 'T|wpf|' + $s.Text }).GetNewClosure())
-$w.Add_ContentRendered(({ [void]$tb.Focus() }).GetNewClosure())
-[void]$w.ShowDialog()
-'@ | Set-Content -Path $wpf -Encoding UTF8
-    $wproc = Start-Process powershell.exe -ArgumentList @('-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$wpf`"") -PassThru -WindowStyle Hidden
-    $xw = Find-Window { param($w) $w.Title -like 'T|wpf|*' } 40
-    if ($xw -eq $null) { Fail 'wpf: the window opens' 'no WPF window' } else {
-        [void](Bring-To-Front $xw)
-        Click-In $xw 0.5 0.5
-        Start-Sleep -Milliseconds 500
-        $reader = { param($p) Wait-Page $p $xw 'wpf' 6 }
-        [void](Test-Completion 'wpf' $xw $reader 'powershell')
+    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
+    $refs = @([System.Windows.Window], [System.Windows.Controls.TextBox], [System.Windows.DependencyObject], [System.Xaml.XamlReader]) | ForEach-Object { $_.Assembly.Location }
+    $wpfExe = Build-Exe 'wpfbox' $script:WpfSrc $refs
+    if ($wpfExe -eq $null) { Fail 'wpf: the test program builds' 'csc failed (see above)' } else {
+        $wproc = Start-Process $wpfExe -PassThru
+        $xw = Find-Window { param($w) $w.Title -like 'T|wpf|*' } 40
+        if ($xw -eq $null) { Fail 'wpf: the window opens' 'no WPF window' } else {
+            $ok = Focus-Program $xw '(?i)wpfbox' 0.5 0.5
+            Check 'wpf: in front and read by the harness' $ok 'not read'
+            $c = @{ Name = 'wpf'; Win = $xw; Exe = '(?i)wpfbox'; Read = { param($p) Wait-Page $p $xw 'wpf' 6 } }
+            [void](Test-Completion $c $false)
+            Test-Typo $c $false
+        }
+        try { Stop-Process -Id $wproc.Id -Force -ErrorAction SilentlyContinue } catch { }
     }
-    try { Stop-Process -Id $wproc.Id -Force -ErrorAction SilentlyContinue } catch { }
+
+    # ================= Win32 Edit controls: plain and password =================
+    Say 'Win32'
+    $winExe = Build-Exe 'winbox' $script:WinSrc @([System.Windows.Forms.Form].Assembly.Location, [System.Drawing.Point].Assembly.Location)
+    if ($winExe -eq $null) { Fail 'win32: the test program builds' 'csc failed (see above)' } else {
+        $wproc = Start-Process $winExe -PassThru
+        $zw = Find-Window { param($w) $w.Title -like 'T|win*' } 40
+        if ($zw -eq $null) { Fail 'win32: the window opens' 'no Win32 window' } else {
+            $ok = Focus-Program $zw '(?i)winbox' 0.5 0.25
+            Check 'win32: in front and read by the harness' $ok 'not read'
+            $c = @{ Name = 'win32 edit'; Win = $zw; Exe = '(?i)winbox'; Read = { param($p) Wait-Page $p $zw 'win' 6 } }
+            [void](Test-Completion $c $true)
+            Test-Typo $c $true
+            # the password Edit (ES_PASSWORD): nothing may show
+            $m = Mark
+            Send-Keys '{F9}'
+            Start-Sleep -Milliseconds 800
+            Send-Text 'Please let me know if you have any ques'
+            Start-Sleep -Milliseconds 2000
+            $r = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.secure -eq $true })
+            $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+            Check 'win32 password: read as secure' ($r.Count -ge 1) 'the box was not read as secure'
+            Check 'win32 password: nothing shows' ($shown.Count -eq 0) 'something showed in a password field'
+            Shot 'win32-password'
+        }
+        try { Stop-Process -Id $wproc.Id -Force -ErrorAction SilentlyContinue } catch { }
+    }
 }
 catch {
     if ($_.ToString() -ne 'no harness') { Fail 'the script itself' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
 }
 finally {
+    # The harness ends by itself when `stop` appears in its data folder, and says how long the reads took.
+    if ($hp -ne $null -and -not $hp.HasExited) {
+        try { New-Item -ItemType File -Force -Path (Join-Path $data 'stop') | Out-Null; [void]$hp.WaitForExit(10000) } catch { }
+    }
     Pump-Log
-    # What the harness said that is a problem or a hotkey failure, for the report.
     $probs = @($script:Events | Where-Object { $_.ev -eq 'problem' })
     foreach ($p in $probs) { Say "harness problem: $($p.msg)" }
-    $facts = @($script:Events | Where-Object { $_.ev -eq 'fact' -and $_.msg -match '^focus ' } | Select-Object -Last 40)
+    $facts = @($script:Events | Where-Object { $_.ev -eq 'fact' -and $_.msg -match '^focus ' } | Select-Object -Last 60)
+    $stats = @($script:Events | Where-Object { $_.ev -eq 'stats' } | Select-Object -Last 1)
     $summary = @()
     $summary += "OS: $([Environment]::OSVersion.VersionString)"
     $summary += "passed: $($script:Passed), failed: $($script:Failed.Count), skipped: $($script:Skipped)"
     foreach ($f in $script:Failed) { $summary += "  failed: $f" }
+    if ($stats.Count -gt 0) { $summary += ("reads: " + ($stats[0] | ConvertTo-Json -Compress)) }
+    if ($script:Latency.Count -gt 0) {
+        $l = @($script:Latency | Sort-Object)
+        $summary += ("keystroke to grey text/chip (ms, the loop's change to the overlay being told): n=" + $l.Count + " min=" + $l[0] + " median=" + $l[[int]($l.Count / 2)] + " max=" + $l[$l.Count - 1])
+    }
     $summary += 'focus facts (control types, classes, frameworks, paths):'
     foreach ($f in $facts) { $summary += "  $($f.msg)" }
     $summary | Set-Content -Path (Join-Path $Out 'summary.txt') -Encoding UTF8
+    $summary | Select-Object -First 8 | ForEach-Object { Say $_ }
     if ($hp -ne $null -and -not $hp.HasExited) { try { Stop-Process -Id $hp.Id -Force -ErrorAction SilentlyContinue } catch { } }
     Get-Process notepad, wordpad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Set-Theme 1
     Say "passed: $($script:Passed), failed: $($script:Failed.Count), skipped: $($script:Skipped)"
 }
 

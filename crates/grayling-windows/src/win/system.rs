@@ -249,7 +249,7 @@ impl System for WinSystem {
         let ok = input::type_text(text);
         // SendInput only queues the keys: the loop reads the box right after, so wait until the program has taken them.
         let seen = ok && !text.is_empty() && self.wait_changed(before);
-        self.diag.fact(&format!("insert {} characters ok={ok} seen={seen}", text.chars().count()));
+        self.diag.fact(&format!("insert {} characters ok={ok} seen={seen}; {}", text.chars().count(), input::last_send()));
         ok
     }
 
@@ -268,7 +268,7 @@ impl System for WinSystem {
         if let Some(hub) = self.hub.as_ref() {
             hub.resume();
         }
-        self.diag.fact(&format!("replace ok={ok} seen={changed}"));
+        self.diag.fact(&format!("replace ok={ok} seen={changed}; {}", input::last_send()));
         ok
     }
 

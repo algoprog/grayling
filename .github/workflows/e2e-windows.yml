@@ -65,6 +65,21 @@ jobs:
           cargo build -p grayling-windows --example harness
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Windows Defender on the built programs
+        shell: powershell
+        run: |
+          cargo build -p grayling-windows --release --example harness
+          $mp = @("$env:ProgramFiles\Windows Defender\MpCmdRun.exe") + @(Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Recurse -Filter MpCmdRun.exe -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object { $_.FullName }) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          Write-Host "MpCmdRun: $mp"
+          Get-Service WinDefend -ErrorAction SilentlyContinue | Format-List Status, StartType
+          & $mp -GetFiles 2>&1 | Select-Object -First 3
+          foreach ($f in @("target\debug\examples\harness.exe", "target\release\examples\harness.exe")) {
+            $full = (Resolve-Path $f).Path
+            Write-Host "== scanning $full"
+            & $mp -Scan -ScanType 3 -File $full -DisableRemediation
+            Write-Host "MpCmdRun exit code: $LASTEXITCODE (0: nothing found)"
+          }
+
       - name: The desktop the test runs on
         shell: powershell
         run: |
