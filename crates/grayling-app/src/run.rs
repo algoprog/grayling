@@ -662,6 +662,9 @@ impl Looper {
             self.elsewhere = None;
         }
         self.focus_box = Some(b.id);
+        if moved {
+            self.policy.set_screens(self.sys.screens());
+        }
         let d = self.policy.decide(&b);
         self.learn_from(&b, d.keep, now);
         if d.left_alone.is_some() || self.elsewhere == Some(b.id) {

@@ -42,19 +42,23 @@ afterEach(async () => {
   await act(async () => root.unmount());
 });
 
-function setup(o: Partial<CreateSuggestOptions> & { place?: Place; text?: string; off?: boolean } = {}) {
+type Ac = 'none' | 'inline' | 'list' | 'both' | undefined;
+
+function setup(o: Partial<CreateSuggestOptions> & { place?: Place; text?: string; off?: boolean; ac?: Ac } = {}) {
   const log: SuggestRequest[] = [];
   const gate = { current: gateOn };
   const listeners = new Set<() => void>();
   const s = createSuggest({ send: send(log), gate: () => gate.current, subscribe: (cb) => (listeners.add(cb), () => void listeners.delete(cb)), client: 'c1', ...o });
-  const view: { cn: string; setCn?: (c: string) => void; setOff?: (b: boolean) => void; ta?: HTMLTextAreaElement | null; hint?: boolean } = { cn: 'mine' };
+  const view: { cn: string; setCn?: (c: string) => void; setOff?: (b: boolean) => void; setAc?: (a: Ac) => void; ta?: HTMLTextAreaElement | null; hint?: boolean } = { cn: 'mine' };
   function Box({ wrap }: { wrap?: (n: ReactNode) => ReactNode }) {
     const ref = useRef<HTMLTextAreaElement>(null);
     const [value, setValue] = useState(o.text ?? 'Hello ');
     const [cn, setCn] = useState('mine');
     const [off, setOff] = useState(!!o.off);
+    const [ac, setAc] = useState<Ac>(o.ac);
     view.setCn = setCn;
     view.setOff = setOff;
+    view.setAc = setAc;
     const sg = s.useTextareaSuggest(ref, { place: o.place ?? 'chat', value, off, context: () => ({ reply: 'the reply' }) });
     view.hint = sg.shown;
     return (
@@ -62,7 +66,7 @@ function setup(o: Partial<CreateSuggestOptions> & { place?: Place; text?: string
         <textarea ref={(n) => {
             ref.current = n;
             view.ta = n;
-          }} className={cn} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => void sg.onKeyDown(e)} />
+          }} className={cn} aria-autocomplete={ac} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => void sg.onKeyDown(e)} />
         {sg.overlay}
       </div>
     );
@@ -156,6 +160,48 @@ describe('createSuggest: useTextareaSuggest', () => {
     assert.ok(!ta.classList.contains('grayling-box'), 'off');
     await act(async () => t.view.setOff!(false));
     assert.ok(ta.classList.contains('grayling-box'));
+  });
+
+  it('aria-autocomplete says inline while suggestions are on, and the page value is back when they are off', async () => {
+    const t = setup();
+    await t.mount();
+    const ta = t.view.ta!;
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'inline');
+    await act(async () => t.view.setOff!(true));
+    assert.equal(ta.hasAttribute('aria-autocomplete'), false);
+    await act(async () => t.view.setOff!(false));
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'inline');
+  });
+
+  it('aria-autocomplete with the page own value: none becomes inline, list becomes both; a render that sets it again is followed', async () => {
+    const t = setup({ ac: 'list' });
+    await t.mount();
+    const ta = t.view.ta!;
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'both');
+    await act(async () => t.view.setAc!('none'));
+    await sleep(5);
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'inline', 'React re-rendered its own value');
+    await act(async () => t.view.setAc!('list'));
+    await sleep(5);
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'both');
+    await act(async () => t.view.setAc!(undefined));
+    await sleep(5);
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'inline', 'React took its value away');
+    await act(async () => t.view.setAc!('list'));
+    await act(async () => t.view.setOff!(true));
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'list', 'off: the latest value of the page');
+    await act(async () => t.view.setAc!('none'));
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'none', 'a render while it is off is the page own');
+  });
+
+  it('unmounting puts the page aria-autocomplete back', async () => {
+    const t = setup({ ac: 'none' });
+    await t.mount();
+    const ta = t.view.ta!;
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'inline');
+    await act(async () => root.render(<div />));
+    assert.equal(ta.getAttribute('aria-autocomplete'), 'none');
+    root = createRoot(host);
   });
 
   it('the class is there whether the box is focused or not', async () => {

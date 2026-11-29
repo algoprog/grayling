@@ -771,6 +771,7 @@ impl Core {
             font: None,
             rtl: false,
             editable: false,
+            own_suggestions: false,
         };
         let editable = match kind {
             BoxKind::Other => return None,
