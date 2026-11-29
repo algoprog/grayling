@@ -8,7 +8,7 @@ name: publish
 #   PyPI       trusted publishing (the variable PYPI_TRUSTED_PUBLISHING is `true`; the environment `pypi`), or the secret PYPI_API_TOKEN: the wheels and
 #              the source package that release.yml built (bindings/python) are taken from the release
 #   crates.io  CARGO_REGISTRY_TOKEN
-#   Homebrew   HOMEBREW_TAP_TOKEN (may push to algoprog/homebrew-grayling)
+#   Homebrew   HOMEBREW_TAP_KEY (the private half of a deploy key of algoprog/homebrew-grayling that may write there, and nowhere else)
 #   winget     WINGET_TOKEN (a personal access token with public_repo, for pull requests to microsoft/winget-pkgs)
 #
 # By hand (workflow_dispatch) it takes a tag that is already published.
@@ -51,7 +51,7 @@ jobs:
           PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
           PYPI_TRUSTED_PUBLISHING: ${{ vars.PYPI_TRUSTED_PUBLISHING }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          HOMEBREW_TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
         run: |
           set -eu
@@ -61,7 +61,7 @@ jobs:
           check npm "$NPM_TOKEN"
           check pypi "$PYPI_API_TOKEN$([ "$PYPI_TRUSTED_PUBLISHING" = true ] && echo trusted)"
           check crates "$CARGO_REGISTRY_TOKEN"
-          check tap "$HOMEBREW_TAP_TOKEN"
+          check tap "$HOMEBREW_TAP_KEY"
           check winget "$WINGET_TOKEN"
 
   npm:
@@ -170,10 +170,17 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern grayling.rb --dir cask
       - name: Push it to the tap
         env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
         run: |
           set -eu
-          git clone "https://x-access-token:${TAP_TOKEN}@github.com/algoprog/homebrew-grayling.git" tap
+          # A deploy key: it may write to the tap's repository and to nothing else.
+          install -m 700 -d "$RUNNER_TEMP/ssh"
+          (umask 077; printf '%s\n' "$TAP_KEY" > "$RUNNER_TEMP/ssh/key")
+          ssh-keyscan -t ed25519 github.com > "$RUNNER_TEMP/ssh/known_hosts" 2>/dev/null
+          # GitHub's published fingerprint (docs.github.com, "GitHub's SSH key fingerprints").
+          ssh-keygen -lf "$RUNNER_TEMP/ssh/known_hosts" | grep -q "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU" || { echo "::error::github.com's SSH key is not the published one"; exit 1; }
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/ssh/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/ssh/known_hosts -o StrictHostKeyChecking=yes"
+          git clone git@github.com:algoprog/homebrew-grayling.git tap
           mkdir -p tap/Casks
           cp cask/grayling.rb tap/Casks/grayling.rb
           cd tap
@@ -183,6 +190,7 @@ jobs:
           if git diff --cached --quiet; then echo "the cask is as it was"; exit 0; fi
           git commit -m "grayling ${TAG#v}"
           git push
+          rm -rf "$RUNNER_TEMP/ssh"
 
   winget:
     needs: plan
@@ -201,5 +209,5 @@ jobs:
           Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
           $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG"
           ./wingetcreate.exe update algoprog.Grayling --version $env:VERSION `
-            --urls "$base/Grayling-$env:VERSION-windows-x64-setup.exe|x64" "$base/Grayling-$env:VERSION-windows-arm64-setup.exe|arm64" `
+            --urls "$base/Grayling-windows-x64-setup.exe|x64" "$base/Grayling-windows-arm64-setup.exe|arm64" `
             --submit --token $env:WINGET_TOKEN

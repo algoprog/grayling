@@ -4,7 +4,7 @@
   the app quits and nothing is left running, silent uninstall. (tools/smoke/desktop-smoke.sh is the Linux and macOS one.)
 
 .PARAMETER Setup
-  The NSIS setup program (Grayling-<version>-windows-<arch>-setup.exe).
+  The NSIS setup program (Grayling-windows-<arch>-setup.exe).
 #>
 param([Parameter(Mandatory = $true)][string]$Setup)
 $ErrorActionPreference = 'Stop'

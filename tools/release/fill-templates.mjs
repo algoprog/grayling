@@ -31,10 +31,10 @@ const sha = (name) => createHash('sha256').update(readFileSync(join(dir, name)))
 const values = {
   VERSION: version,
   DATE: new Date().toISOString().slice(0, 10),
-  SHA256_MACOS_ARM64: sha(`Grayling-${version}-macos-arm64.dmg`),
-  SHA256_MACOS_X64: sha(`Grayling-${version}-macos-x64.dmg`),
-  SHA256_WINDOWS_X64: sha(`Grayling-${version}-windows-x64-setup.exe`),
-  SHA256_WINDOWS_ARM64: sha(`Grayling-${version}-windows-arm64-setup.exe`),
+  SHA256_MACOS_ARM64: sha(`Grayling-macos-arm64.dmg`),
+  SHA256_MACOS_X64: sha(`Grayling-macos-x64.dmg`),
+  SHA256_WINDOWS_X64: sha(`Grayling-windows-x64-setup.exe`),
+  SHA256_WINDOWS_ARM64: sha(`Grayling-windows-arm64-setup.exe`),
 };
 const fill = (text, file) => {
   const done = text.replace(/@([A-Z0-9_]+)@/g, (m, k) => {

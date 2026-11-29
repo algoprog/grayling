@@ -6,9 +6,9 @@
 // For each system it looks in the folder for the file the updater installs, and for its `.sig` (made by `tauri signer sign` on the final,
 // signed file: the signature is over the bytes, so it is made last), and writes the entry with the file's address on the release:
 //
-//   darwin-aarch64, darwin-x86_64     Grayling-<v>-macos-<arm64|x64>.app.tar.gz
-//   windows-x86_64, windows-aarch64   Grayling-<v>-windows-<x64|arm64>-setup.exe
-//   linux-x86_64, linux-aarch64       Grayling-<v>-linux-<x64|arm64>.AppImage
+//   darwin-aarch64, darwin-x86_64     Grayling-macos-<arm64|x64>.app.tar.gz
+//   windows-x86_64, windows-aarch64   Grayling-windows-<x64|arm64>-setup.exe
+//   linux-x86_64, linux-aarch64       Grayling-linux-<x64|arm64>.AppImage
 //
 // A system with no file or no signature is left out (an unsigned build has none: then there is no latest.json, and the app does not
 // update itself). Exit 1 when no system has both.
@@ -30,12 +30,12 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
 }
 
 const files = {
-  'darwin-aarch64': `Grayling-${version}-macos-arm64.app.tar.gz`,
-  'darwin-x86_64': `Grayling-${version}-macos-x64.app.tar.gz`,
-  'windows-x86_64': `Grayling-${version}-windows-x64-setup.exe`,
-  'windows-aarch64': `Grayling-${version}-windows-arm64-setup.exe`,
-  'linux-x86_64': `Grayling-${version}-linux-x64.AppImage`,
-  'linux-aarch64': `Grayling-${version}-linux-arm64.AppImage`,
+  'darwin-aarch64': `Grayling-macos-arm64.app.tar.gz`,
+  'darwin-x86_64': `Grayling-macos-x64.app.tar.gz`,
+  'windows-x86_64': `Grayling-windows-x64-setup.exe`,
+  'windows-aarch64': `Grayling-windows-arm64-setup.exe`,
+  'linux-x86_64': `Grayling-linux-x64.AppImage`,
+  'linux-aarch64': `Grayling-linux-arm64.AppImage`,
 };
 
 const platforms = {};

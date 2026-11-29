@@ -17,10 +17,10 @@ UpgradeBehavior: install
 ReleaseDate: "@DATE@"
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/algoprog/grayling/releases/download/v@VERSION@/Grayling-@VERSION@-windows-x64-setup.exe
+    InstallerUrl: https://github.com/algoprog/grayling/releases/download/v@VERSION@/Grayling-windows-x64-setup.exe
     InstallerSha256: @SHA256_WINDOWS_X64@
   - Architecture: arm64
-    InstallerUrl: https://github.com/algoprog/grayling/releases/download/v@VERSION@/Grayling-@VERSION@-windows-arm64-setup.exe
+    InstallerUrl: https://github.com/algoprog/grayling/releases/download/v@VERSION@/Grayling-windows-arm64-setup.exe
     InstallerSha256: @SHA256_WINDOWS_ARM64@
 ManifestType: installer
 ManifestVersion: 1.9.0

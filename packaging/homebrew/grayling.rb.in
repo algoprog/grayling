@@ -9,7 +9,7 @@ cask "grayling" do
   sha256 arm:   "@SHA256_MACOS_ARM64@",
          intel: "@SHA256_MACOS_X64@"
 
-  url "https://github.com/algoprog/grayling/releases/download/v#{version}/Grayling-#{version}-macos-#{arch}.dmg"
+  url "https://github.com/algoprog/grayling/releases/download/v#{version}/Grayling-macos-#{arch}.dmg"
   name "Grayling"
   desc "Small grey words that swim ahead of your cursor: suggestions as you type, in any program"
   homepage "https://github.com/algoprog/grayling"

@@ -261,14 +261,14 @@ jobs:
           set -eu
           b="apps/desktop/src-tauri/target/$TARGET/release/bundle"
           mkdir -p dist
-          cp "$b"/deb/*.deb "dist/Grayling-$VERSION-linux-$ARCH.deb"
-          cp "$b"/rpm/*.rpm "dist/Grayling-$VERSION-linux-$ARCH.rpm"
-          cp "$b"/appimage/*.AppImage "dist/Grayling-$VERSION-linux-$ARCH.AppImage"
+          cp "$b"/deb/*.deb "dist/Grayling-linux-$ARCH.deb"
+          cp "$b"/rpm/*.rpm "dist/Grayling-linux-$ARCH.rpm"
+          cp "$b"/appimage/*.AppImage "dist/Grayling-linux-$ARCH.AppImage"
           ls -la dist
       - name: Look inside the deb
         run: |
           set -eu
-          deb="dist/Grayling-$VERSION-linux-$ARCH.deb"
+          deb="dist/Grayling-linux-$ARCH.deb"
           dpkg-deb --info "$deb"
           dpkg-deb --contents "$deb" | tee contents.txt
           # Tauri's bundler writes the paths without the "./" in front.
@@ -276,14 +276,14 @@ jobs:
             grep -qE " (\./)?$f\$" contents.txt || { echo "::error::$f is not in the deb"; exit 1; }
           done
           grep -q "usr/share/applications/.*\.desktop" contents.txt || { echo "::error::no desktop file in the deb"; exit 1; }
-          rpm -qlp "dist/Grayling-$VERSION-linux-$ARCH.rpm" | tee rpm-contents.txt
+          rpm -qlp "dist/Grayling-linux-$ARCH.rpm" | tee rpm-contents.txt
           for f in /usr/bin/grayling /usr/lib/grayling/grayling /usr/lib/grayling/grayling-ibus /usr/share/ibus/component/grayling.xml /etc/xdg/autostart/grayling-desktop.desktop; do
             grep -qx "$f" rpm-contents.txt || { echo "::error::$f is not in the rpm"; exit 1; }
           done
       - name: Smoke test, the deb as installed
         run: |
           set -eu
-          sudo apt-get install -y --no-install-recommends "./dist/Grayling-$VERSION-linux-$ARCH.deb"
+          sudo apt-get install -y --no-install-recommends "./dist/Grayling-linux-$ARCH.deb"
           test -x /usr/lib/grayling/grayling-ibus
           /usr/lib/grayling/grayling-ibus --version
           /usr/bin/grayling --version
@@ -292,7 +292,7 @@ jobs:
       - name: Smoke test, the AppImage
         run: |
           set -eu
-          cp "dist/Grayling-$VERSION-linux-$ARCH.AppImage" "$RUNNER_TEMP/Grayling.AppImage"
+          cp "dist/Grayling-linux-$ARCH.AppImage" "$RUNNER_TEMP/Grayling.AppImage"
           chmod +x "$RUNNER_TEMP/Grayling.AppImage"
           mkdir -p "$RUNNER_TEMP/extracted"
           (cd "$RUNNER_TEMP/extracted" && "$RUNNER_TEMP/Grayling.AppImage" --appimage-extract >/dev/null)
@@ -303,7 +303,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign "dist/Grayling-$VERSION-linux-$ARCH.AppImage"
+        run: npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign "dist/Grayling-linux-$ARCH.AppImage"
       - uses: actions/upload-artifact@v4
         with:
           name: app-linux-${{ matrix.arch }}
@@ -375,9 +375,9 @@ jobs:
           set -eu
           b="apps/desktop/src-tauri/target/$TARGET/release/bundle"
           mkdir -p dist
-          cp "$b"/dmg/*.dmg "dist/Grayling-$VERSION-macos-$ARCH.dmg"
+          cp "$b"/dmg/*.dmg "dist/Grayling-macos-$ARCH.dmg"
           # The file the updater downloads: the app, in a .tar.gz.
-          tar -czf "dist/Grayling-$VERSION-macos-$ARCH.app.tar.gz" -C "$b/macos" Grayling.app
+          tar -czf "dist/Grayling-macos-$ARCH.app.tar.gz" -C "$b/macos" Grayling.app
           ls -la dist
       - name: Look at the signature
         env:
@@ -399,7 +399,7 @@ jobs:
       - name: Smoke test, the app as installed from the .dmg
         run: |
           set -eu
-          dmg="dist/Grayling-$VERSION-macos-$ARCH.dmg"
+          dmg="dist/Grayling-macos-$ARCH.dmg"
           mnt="$RUNNER_TEMP/grayling-dmg"
           mkdir -p "$mnt" "$RUNNER_TEMP/Applications"
           hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
@@ -412,7 +412,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign "dist/Grayling-$VERSION-macos-$ARCH.app.tar.gz"
+        run: npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign "dist/Grayling-macos-$ARCH.app.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: app-macos-${{ matrix.arch }}
@@ -472,7 +472,7 @@ jobs:
           set -eu
           b="apps/desktop/src-tauri/target/$TARGET/release"
           mkdir -p dist winapp
-          cp "$b"/bundle/nsis/*-setup.exe "dist/Grayling-$VERSION-windows-$ARCH-setup.exe"
+          cp "$b"/bundle/nsis/*-setup.exe "dist/Grayling-windows-$ARCH-setup.exe"
           # What the Store's package is made of: the app and the engine host.
           cp "$b/grayling-desktop.exe" winapp/
           cp "apps/desktop/src-tauri/binaries/grayling-$TARGET.exe" winapp/grayling.exe
@@ -484,7 +484,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-setup-${{ matrix.arch }}
-          path: dist/Grayling-${{ env.VERSION }}-windows-${{ matrix.arch }}-setup.exe
+          path: dist/Grayling-windows-${{ matrix.arch }}-setup.exe
       - name: Sign the setup program (SignPath)
         if: needs.plan.outputs.sign_windows == 'true'
         uses: signpath/github-action-submit-signing-request@v1
@@ -501,19 +501,19 @@ jobs:
         run: |
           set -eu
           ls -la signed
-          cp "signed/Grayling-$VERSION-windows-$ARCH-setup.exe" "dist/Grayling-$VERSION-windows-$ARCH-setup.exe"
+          cp "signed/Grayling-windows-$ARCH-setup.exe" "dist/Grayling-windows-$ARCH-setup.exe"
       - name: Not signed
         if: needs.plan.outputs.sign_windows != 'true'
         run: echo "::notice::The setup program is not signed (no SIGNPATH_API_TOKEN)."
       - name: Smoke test, silent install, run, quit, silent uninstall
         shell: pwsh
-        run: tools/smoke/desktop-smoke.ps1 -Setup "$PWD/dist/Grayling-$env:VERSION-windows-$env:ARCH-setup.exe"
+        run: tools/smoke/desktop-smoke.ps1 -Setup "$PWD/dist/Grayling-windows-$env:ARCH-setup.exe"
       - name: Sign the file the app updates itself from
         if: needs.plan.outputs.sign_updater == 'true'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign "dist/Grayling-$VERSION-windows-$ARCH-setup.exe"
+        run: npx --yes "@tauri-apps/cli@$TAURI_CLI" signer sign "dist/Grayling-windows-$ARCH-setup.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: app-windows-${{ matrix.arch }}
@@ -760,8 +760,8 @@ jobs:
           {
             echo "Grayling $VERSION."
             echo
-            echo "- **macOS**: Grayling-$VERSION-macos-arm64.dmg (Apple silicon), Grayling-$VERSION-macos-x64.dmg (Intel); or \`brew install --cask algoprog/grayling/grayling\`."
-            echo "- **Windows**: Grayling-$VERSION-windows-x64-setup.exe, Grayling-$VERSION-windows-arm64-setup.exe (per user, no administrator); or \`winget install algoprog.Grayling\`."
+            echo "- **macOS**: Grayling-macos-arm64.dmg (Apple silicon), Grayling-macos-x64.dmg (Intel); or \`brew install --cask algoprog/grayling/grayling\`."
+            echo "- **Windows**: Grayling-windows-x64-setup.exe, Grayling-windows-arm64-setup.exe (per user, no administrator); or \`winget install algoprog.Grayling\`."
             echo "- **Linux**: .AppImage, .deb and .rpm for x64 and arm64. The input method needs IBus."
             echo "- **The \`grayling\` program** (the engine host and the command line): grayling-$VERSION-<target>.tar.gz or .zip; also \`npm i grayling\`, \`pip install grayling\`, \`cargo add grayling\`."
             echo
