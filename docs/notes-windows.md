@@ -106,7 +106,8 @@ Threads:
   what shows, releases the keys and **passes the Tab that was pressed on to the program** (focus moves in a page). On a busy or emulated computer a
   Firefox read took up to 650 ms (63 ms on average while typing), and a WPF box answered slowly once; at 400 ms both lost a Tab. The UI Automation
   calls keep their own 250 ms. **A box that was read a moment ago and gives no text** is tried twice more, 12 ms apart, before it is believed: one
-  failed read of a WPF box (no text source, once, 340 ms after the grey text showed) hid the suggestion and released Tab.
+  failed read of a WPF box (no text source, once, 340 ms after the grey text showed) hid the suggestion and released Tab. `GetFocusedElement` answering with the
+  timeout `0x80131505` (Edge, once, when Tab was pressed) is asked again once.
 
 ### Keys, typing and replacing
 

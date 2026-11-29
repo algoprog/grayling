@@ -326,7 +326,13 @@ impl Worker {
             Some(r) => r,
             None => {
                 // SAFETY: COM call on the automation object this thread owns.
-                let focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+                let mut focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+                // A .NET-style timeout (0x80131505: the program was too busy for 250 ms, as Edge was when Tab was pressed) is asked again once: believed at the first
+                // time it hides what shows and lets Tab go to the program.
+                if focused.as_ref().is_err_and(|e| e.code().0 as u32 == 0x8013_1505) {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+                }
                 let t_props = std::time::Instant::now();
                 let el = match focused {
                     Ok(e) => e,
