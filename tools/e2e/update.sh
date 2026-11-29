@@ -47,7 +47,8 @@ say() { printf '%s\n' "$*"; }
 ok() { PASS=$((PASS + 1)); say "ok   $*"; }
 bad() {
   FAIL=$((FAIL + 1)); say "FAIL $*"
-  # What runs of ours, to read the failure by.
+  # What runs of ours, to read the failure by (and what the script itself takes for ours).
+  say "     procs: $(procs | tr '\n' ';')  counts: app $(count_of app), host $(count_of host), updater $(count_of updater)"
   ps -eo pid=,ppid=,stat=,args= 2>/dev/null | grep -i grayling | grep -v -e grep -e 'update.sh' | cut -c1-220 | sed 's/^/     ps: /'
 }
 check() { # description, command...
