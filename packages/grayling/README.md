@@ -79,8 +79,10 @@ function Note() {
 
 `onKeyDown` returns `true` when it took the key (Tab, → or Esc), so your own handling can skip it. `createSuggest` also takes
 `subscribe(cb)` (your switches changed; return what unsubscribes), `warm()`, `count`, `judge` and `keep`, and gives back
-`makeSuggester(adapter, onView)` for a box that is not a plain textarea (an editor: write the adapter, draw the view). The pieces
-`GreyMirror`, `FixChip`, `MidChip` and `Layer` are exported on their own.
+`makeSuggester(adapter, onView)` for a box that is not a plain textarea (an editor: write the adapter, draw the view) and the chips with
+your look already on them (`FixChip`, `MidChip`, for the editor's own view). `icons: { close }` draws the × that keeps a word with
+your icon set instead of the package's. The pieces `GreyMirror`, `FixChip`, `MidChip` and `Layer` are exported on their own, as are
+`keepBoxClass` and `isOn` in `grayling/web` (the class `grayling-box` for an editor that is not a textarea).
 
 ## A server of your own
 
@@ -147,14 +149,14 @@ others reject with the code `unavailable`.
 |---|---|
 | `suggest(request, { signal, tab })` | a `SuggestResponse`, or `null`. `suggestRaw` gives `{ response, why }` (`starting`, `dropped`, `memory`, `failed`, `off`, `elsewhere`, `unavailable`, `aborted`, `timeout`). `tab` (default `request.client`): a newer request of a tab drops the one before. Aborting `signal` cancels it on the engine. |
 | `warm()`, `state()`, `set(patch)` | the `{ settings, status }`; `set` changes the settings that every program shares (a bad one is the error `bad`, and changes nothing) |
-| `watch(fn)`, `on('state' \| 'claims' \| 'connect' \| 'disconnect', fn)` | events; they return what stops listening. The engine is asked for `state` and `claims` only while someone listens. |
+| `watch(fn)`, `on('state' \| 'claims' \| 'connect' \| 'disconnect', fn)` | events (a `state` that says `failed` comes the moment the engine goes, and the real one when it is back); they return what stops listening. The engine is asked for `state` and `claims` only while someone listens. |
 | `usage(counts, judged)`, `resetUsage()` | add counts of what suggestions did (never any text) to this client's; the usage and thresholds |
 | `keep(word)`, `forgetKept()` | words kept as typed: never offered as a typo again, to any program |
 | `learn('now' \| 'pause' \| 'stop' \| 'forget')` | the learning of the personal model |
 | `session(id, texts, own)` | the earlier text of a chat session, for the session cache |
 | `provide(fn \| null, typedAt)` | says this client has texts to learn from; `fn({ file, since, until, freshSince, signal })` writes them to `file` itself and returns the counts, or returns lines (`{ kind: 'user' \| 'agent' \| 'doc', text, ts }`: an array, an iterable or an async iterable) that the client writes and counts |
 | `claim(apps)` | programs of yours that show suggestions of their own (`{ bundle, exe, wmClass }`): the desktop app leaves them alone |
-| `adopt(what)`, `info()`, `stopHost()`, `close()` | bring in what an earlier version of your app kept; the engine's process, folders and clients; ask the engine to end (and end this client); end this client (the engine goes on) |
+| `adopt(what)`, `info()`, `stopHost()`, `close()` | bring in what an earlier version of your app kept (it is copied from, never moved, but for the Python environments, which are moved in the background when they are real folders: docs/protocol.md; `models` is the folder that holds the model folders); the engine's process, folders and clients; ask the engine to end (and end this client); end this client (the engine goes on) |
 
 Names are camelCase here and snake_case on the wire (one table, in `src/node/wire.ts`). `status` has the shape of `SuggestStatus` and
 `settings` the part of `SuggestSettings` that belongs to the engine (`GRAYLING_SETTING_KEYS`: `llm`, `quant`, `threads`, `personalise`,
@@ -175,6 +177,9 @@ const grayling = await connect({ client: 'my-app', clientVersion: '1.4.0', progr
 ```
 
 `connect` options: `client` (who you are: letters, digits, `.`, `_`, `-`), `instance` (two copies of one client), `clientVersion`, `program`,
+`install` (no program of your own: connect to an engine that already runs, and get the program in the background so that this client can
+start one when that engine ends; with none running, get it first, then start it; `install: { progress }` hears the download;
+`grayling.hasProgram`, `setProgram(path)` and `programError` say how it went),
 `start: false` (never start an engine: connect to the one that runs), `home` (`GRAYLING_HOME`: keep everything in one folder),
 `env`, `engine` and `timeouts` (for tests). `paths()` says where the data, the cache and the socket are. An engine that is older
 than your program is asked to hand over and your program takes its place (the other programs connect again by themselves); a newer

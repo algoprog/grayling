@@ -330,4 +330,25 @@ describe('the pieces on their own', () => {
     await act(async () => root.render(<FixChip fix={{ start: 0, end: 3, typed: 'teh', word: 'the', tab: true }} anchor={() => null} within={() => null} onAccept={() => {}} onKeep={() => {}} />));
     assert.equal(page.document.body.querySelector('.grayling-chip-dim'), null);
   });
+
+  it('createSuggest gives the chips with its look on them (an editor draws them itself), and the × can be the app\'s own icon', async () => {
+    const s = createSuggest({ send: send(), gate: () => gateOn, client: 'c1', classes: { chipClose: 'my-close', chipBox: 'my-box' }, labels: { keep: () => 'Behalten' }, icons: { close: <svg data-mine="x" /> } });
+    await act(async () =>
+      root.render(
+        <>
+          <s.FixChip fix={{ start: 0, end: 3, typed: 'teh', word: 'the', tab: true }} anchor={() => null} within={() => null} onAccept={() => {}} onKeep={() => {}} />
+          <s.MidChip typed="wo" word="rld" anchor={() => null} within={() => null} onTake={() => {}} />
+        </>,
+      ),
+    );
+    const close = page.document.body.querySelector('button.my-close') as HTMLElement;
+    assert.ok(close, 'the app\'s class');
+    assert.equal(close.getAttribute('aria-label'), 'Behalten');
+    assert.ok(close.querySelector('svg[data-mine]'), 'its own icon, not the package\'s');
+    assert.equal(page.document.body.querySelectorAll('.my-box').length, 2);
+    // Without an icon of its own, the package's is drawn.
+    const plain = createSuggest({ send: send(), gate: () => gateOn, client: 'c2' });
+    await act(async () => root.render(<plain.FixChip fix={{ start: 0, end: 3, typed: 'teh', word: 'the', tab: true }} anchor={() => null} within={() => null} onAccept={() => {}} onKeep={() => {}} />));
+    assert.ok(page.document.body.querySelector('.grayling-chip-close svg'));
+  });
 });

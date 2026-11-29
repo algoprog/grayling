@@ -25,6 +25,8 @@ export interface Look {
   kbd?: (label: string) => ReactNode;
   /** Extra attributes for some elements (an app's own hooks). */
   attributes?: Attributes;
+  /** Icons drawn with the app's own icon set instead of the package's (the × that keeps a word as typed). */
+  icons?: { close?: ReactNode };
 }
 
 const look = (l: Look) => ({ c: { ...DEFAULT_CLASSES, ...l.classes }, t: { ...DEFAULT_LABELS, ...l.labels } });
@@ -155,7 +157,13 @@ export function FixChip({ fix, anchor, within, onAccept, onKeep, ...l }: { fix: 
           </span>
           {!touch && (fix.tab ? <Key label={t.tab()} l={l} /> : <span className={c.chipDim}><Key label={t.tab()} l={l} /></span>)}
         </button>
-        <button type="button" tabIndex={-1} aria-label={t.keep()} className={c.chipClose} onClick={onKeep} dangerouslySetInnerHTML={{ __html: CLOSE_ICON }} />
+        {l.icons?.close ? (
+          <button type="button" tabIndex={-1} aria-label={t.keep()} className={c.chipClose} onClick={onKeep}>
+            {l.icons.close}
+          </button>
+        ) : (
+          <button type="button" tabIndex={-1} aria-label={t.keep()} className={c.chipClose} onClick={onKeep} dangerouslySetInnerHTML={{ __html: CLOSE_ICON }} />
+        )}
       </div>
     </Layer>
   );
@@ -222,7 +230,7 @@ export interface TextareaSuggestOptions {
 }
 
 export function createSuggest(o: CreateSuggestOptions) {
-  const lk: Look = { classes: o.classes, labels: o.labels, kbd: o.kbd, attributes: o.attributes };
+  const lk: Look = { classes: o.classes, labels: o.labels, kbd: o.kbd, attributes: o.attributes, icons: o.icons };
   const outside = { send: o.send, gate: o.gate, client: o.client, count: o.count, judge: o.judge, keep: o.keep, rest: o.rest };
   /** A suggester for the box `adapter` reaches; `on` is told what to show (the grey word, the marks, the chip) whenever any of it changes. */
   const makeSuggester = (adapter: Adapter, on: (v: View) => void) => new Suggester(adapter, on, outside);
@@ -322,5 +330,11 @@ export function createSuggest(o: CreateSuggestOptions) {
     };
   }
 
-  return { useTextareaSuggest, makeSuggester };
+  /** The chips with this app's look already on them (for a box that is not a textarea: an editor draws them itself). */
+  const bound = {
+    FixChip: (p: Parameters<typeof FixChip>[0]) => <FixChip {...lk} {...p} />,
+    MidChip: (p: Parameters<typeof MidChip>[0]) => <MidChip {...lk} {...p} />,
+  };
+
+  return { useTextareaSuggest, makeSuggester, ...bound };
 }
