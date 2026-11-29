@@ -2,7 +2,7 @@
 # Which programs the input method works in: a real ibus-daemon (IBus 1.5.29) and, one after the other, a program of each toolkit that talks to IBus, in the image of
 # tools/e2e/ibus-apps.Dockerfile (Xvfb, openbox, xdotool, the programs). For each: grey text shows, Tab takes it once, a typo's word shows (and Tab puts it
 # right), a password field shows nothing, the cursor's place is right. The engine host is the harness brain (GRAYLING_FAKE_LINK=1: `ques` becomes
-# `questions about`, `definately ` is a typo for `definitely`); the engine writes what it sent and was told (counts and places, never a text or a key) to
+# `questions about`, `wrold ` is a typo for `world`); the engine writes what it sent and was told (counts and places, never a text or a key) to
 # GRAYLING_IBUS_TRACE, which is how "shows" is told next to the pictures (the pixels that Esc changes, and the program's own report of its pre-edit).
 #
 #   docker build -t gray-ibus-apps -f tools/e2e/ibus-apps.Dockerfile tools/e2e
@@ -92,15 +92,18 @@ if [ "$inner" = yes ]; then
     "$@" >"$work/program.log" 2>&1 &
     procpid=$!
     wid=""
-    n=600
+    n=1200
     while [ "$n" -gt 0 ] && [ -z "$wid" ]; do
       wid=$(xdotool search --onlyvisible --name "$pattern" 2>/dev/null | tail -1)
+      [ -n "$wid" ] || wid=$(xdotool search --onlyvisible --class "${LCLASS:-$pattern}" 2>/dev/null | tail -1)
       [ -n "$wid" ] && break
+      [ $((n % 50)) -eq 0 ] && echo "$((1200 - n)) tries: windows: $(for w in $(xdotool search --onlyvisible --name '' 2>/dev/null); do xdotool getwindowname "$w" 2>/dev/null; done | tr '\n' ';')" >>"$work/launch.log"
       sleep 0.2; n=$((n - 1))
     done
-    [ -n "$wid" ] || { say "      (no window named $pattern: $(tail -2 "$work/program.log" | tr '\n' ' '))"; return 1; }
+    [ -n "$wid" ] || { say "      (no window named $pattern: $(tail -2 "$work/program.log" | tr '\n' ' '); launch log: $(tail -3 "$work/launch.log" 2>/dev/null | tr '\n' ' '))"; return 1; }
     sleep 3
     xdotool windowmove "$wid" 0 0 2>/dev/null || true
+    xdotool windowactivate --sync "$wid" 2>/dev/null || true
     xdotool windowfocus "$wid" 2>/dev/null || true
     geo=$(xdotool getwindowgeometry --shell "$wid" 2>/dev/null)
     ww=$(echo "$geo" | sed -n 's/^WIDTH=//p'); wh=$(echo "$geo" | sed -n 's/^HEIGHT=//p')
@@ -153,9 +156,11 @@ PY
   # start ID [password]: the program, as a fresh one.
   firefox_profile() {
     d="$work/ffprofile$boxn"; mkdir -p "$d"
-    printf '%s\n' 'user_pref("browser.shell.checkDefaultBrowser", false);' 'user_pref("browser.aboutwelcome.enabled", false);' \
-      'user_pref("browser.startup.page", 0);' 'user_pref("security.sandbox.content.level", 0);' 'user_pref("gfx.webrender.software", true);' \
-      'user_pref("layers.acceleration.disabled", true);' 'user_pref("browser.termsofuse.prompted", true);' 'user_pref("app.update.enabled", false);' >"$d/user.js"
+    printf '%s\n' 'user_pref("browser.shell.checkDefaultBrowser", false);' 'user_pref("browser.startup.homepage_override.mstone", "ignore");' \
+      'user_pref("datareporting.policy.dataSubmissionEnabled", false);' 'user_pref("browser.tabs.warnOnClose", false);' 'user_pref("app.update.enabled", false);' \
+      'user_pref("browser.aboutwelcome.enabled", false);' 'user_pref("browser.startup.page", 0);' 'user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);' \
+      'user_pref("security.sandbox.content.level", 0);' 'user_pref("gfx.webrender.software", true);' 'user_pref("layers.acceleration.disabled", true);' \
+      'user_pref("browser.preonboarding.enabled", false);' 'user_pref("browser.termsofuse.prompted", true);' >"$d/user.js"
     echo "$d"
   }
   office_profile() {
@@ -181,13 +186,15 @@ XCU
       gtk4) launch "Grayling test box" python3 "$here/apps/gtk4_box.py" "$boxdir" $pwflag ;;
       qt5) launch "Grayling test box" env QT_QPA_PLATFORM=xcb python3 "$here/apps/qt_box.py" 5 "$boxdir" $pwflag ;;
       qt6) launch "Grayling test box" env QT_QPA_PLATFORM=xcb python3 "$here/apps/qt_box.py" 6 "$boxdir" $pwflag ;;
-      firefox) launch "Grayling test page" env MOZ_ENABLE_WAYLAND=0 MOZ_DBUS_REMOTE=0 MOZ_DISABLE_CONTENT_SANDBOX=1 \
-                 firefox --no-remote --profile "$(firefox_profile)" "$url" ;;
-      chrome) launch "Grayling test page" google-chrome --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
+      firefox) LCLASS=firefox launch "Grayling test page" env MOZ_ENABLE_WAYLAND=0 MOZ_DBUS_REMOTE=0 MOZ_DISABLE_CONTENT_SANDBOX=1 \
+                 firefox --no-remote --kiosk --profile "$(firefox_profile)" "$url" ;;
+      chrome4) LCLASS=graychrome launch "Grayling test page" google-chrome --gtk-version=4 --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
                  --user-data-dir="$work/chrome$boxn" --class=graychrome "$url" ;;
-      writer) launch "LibreOffice Writer" env SAL_USE_VCLPLUGIN=gtk3 soffice --writer --norestore --nologo --nodefault \
+      chrome) LCLASS=graychrome launch "Grayling test page" google-chrome --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
+                 --user-data-dir="$work/chrome$boxn" --class=graychrome "$url" ;;
+      writer) LCLASS=libreoffice-writer launch "LibreOffice Writer" env SAL_USE_VCLPLUGIN=gtk3 soffice --writer --norestore --nologo \
                  "-env:UserInstallation=file://$(office_profile)" ;;
-      writer-x11) launch "LibreOffice Writer" env SAL_USE_VCLPLUGIN=gen soffice --writer --norestore --nologo --nodefault \
+      writer-x11) LCLASS=libreoffice-writer launch "LibreOffice Writer" env SAL_USE_VCLPLUGIN=gen soffice --writer --norestore --nologo \
                  "-env:UserInstallation=file://$(office_profile)" ;;
       mousepad) launch "Mousepad" mousepad ;;
       gedit) launch "gedit" gedit ;;
@@ -206,6 +213,7 @@ XCU
       return
     fi
     mark=$(wc -c <"$trace")
+    pmark=$mark
     case $kind in
       web) sleep 3 ;;
       *) click_in $((ww / 2)) $((wh / 3)) ;;
@@ -244,10 +252,10 @@ XCU
       cursor="none sent"
     fi
     say "      cursor: $cursor"
-    # Tab takes it once: the grey text again (a letter off and on), then Tab.
+    # Tab takes it once: the grey text again (the box emptied and the word typed again: Esc dismissed it for that text), then Tab.
+    xdotool key ctrl+a; sleep 0.2; xdotool key BackSpace; sleep 0.6
     mark=$(wc -c <"$trace")
-    xdotool key BackSpace; sleep 0.3
-    type_slowly "s"
+    type_slowly "Hello ques"
     wait_for 8 have_pre
     sleep 0.5
     xdotool key Tab
@@ -258,7 +266,7 @@ XCU
     # A typo.
     xdotool key ctrl+a; sleep 0.2; xdotool key BackSpace; sleep 0.6
     mark=$(wc -c <"$trace")
-    type_slowly "I definately "
+    type_slowly "I wrold "
     wait_for 8 have_aux
     sentaux=$(count_new 'aux chars=')
     sleep 0.8
@@ -266,8 +274,8 @@ XCU
     python3 "$here/xwd2png.py" "$out/$id-typo.png" 0 0 "$ww" "$wh" <"$work/c.xwd"
     xdotool key Tab; sleep 1.5
     got=$(trim "$(readback)")
-    if [ "$sentaux" -gt 0 ] && [ "$got" = "I definitely" ]; then typo="word sent; Tab puts it right"
-    elif [ "$got" = "I definitely" ]; then typo="put right, no word sent"
+    if [ "$sentaux" -gt 0 ] && [ "$got" = "I world" ]; then typo="word sent; Tab puts it right"
+    elif [ "$got" = "I world" ]; then typo="put right, no word sent"
     elif [ "$sentaux" -gt 0 ]; then typo="word sent; Tab did not fix: [$got]"
     else typo="no: [$got]"; fi
     say "      typo: $typo"
@@ -277,25 +285,27 @@ XCU
       no) pass="no password field in the program" ;;
       web)
         xdotool key ctrl+a; xdotool key BackSpace; sleep 0.3
+        pmark=$(wc -c <"$trace")
         xdotool key Tab; sleep 0.8
         webbox=pw
         mark=$(wc -c <"$trace")
         type_slowly "Hello ques"
         sleep 2
         shown=$(count_new 'preedit chars=')
-        purpose=$(tr_new | grep -c 'content purpose=8' || true)
+        purpose=$(tail -c +$((pmark + 1)) "$trace" | grep -c 'content purpose=8' || true)
         got=$(trim "$(web_value pw)")
         xdotool key Tab; sleep 0.5
         got2=$(trim "$(web_value pw)")
         if [ "$shown" -eq 0 ] && [ "$got2" = "$got" ]; then pass="shows nothing, Tab not taken (purpose password sent: $purpose)"; else pass="WRONG: pre-edit $shown, [$got] → [$got2]"; fi ;;
       flag)
+        pmark=$(wc -c <"$trace")
         if start "$id" --password; then
           click_in $((ww / 2)) $((wh / 2))
           mark=$(wc -c <"$trace")
           type_slowly "Hello ques"
           sleep 2
           shown=$(count_new 'preedit chars=')
-          purpose=$(tr_new | grep -c 'content purpose=8' || true)
+          purpose=$(tail -c +$((pmark + 1)) "$trace" | grep -c 'content purpose=8' || true)
           xdotool key Tab; sleep 0.5
           got=$(trim "$(cat "$boxdir/text" 2>/dev/null)")
           if [ "$shown" -eq 0 ] && [ "$got" = "Hello ques" ]; then pass="shows nothing, Tab not taken (purpose password sent: $purpose)"; else pass="WRONG: pre-edit $shown, text [$got]"; fi
@@ -307,6 +317,37 @@ XCU
     echo "$name|$grey|$tab|$typo|$pass|$cursor" >>"$work/rows.txt"
   }
 
+  # cost: the engine's memory at rest and its CPU while a person types in a GTK 3 box (a key every 60 ms or so for 60 s: xdotool --delay 120 gives about 60 ms a key, words and spaces).
+  cost() {
+    say "== cost"
+    start gtk3 || return
+    click_in $((ww / 2)) $((wh / 3))
+    sleep 3
+    pid=$(pgrep -u "$(id -u)" -f "grayling-ibus --ibus" | head -1)
+    [ -n "$pid" ] || { say "      (the engine is not running)"; return; }
+    rss=$(awk '/VmRSS/ {print int($2/1024)}' "/proc/$pid/status")
+    pss=$(awk '/^Pss:/ {print int($2/1024)}' "/proc/$pid/smaps_rollup")
+    threads=$(awk '/Threads/ {print $2}' "/proc/$pid/status")
+    say "      at rest: RSS $rss MB, PSS $pss MB, $threads threads"
+    t0=$(awk '{print $14 + $15}' "/proc/$pid/stat")
+    start_ms=$(date +%s%N)
+    words="the quick brown fox jumps over the lazy dog and then it was quite a long day for questions about tomorrow"
+    n=0
+    while [ $(( $(date +%s%N) - start_ms )) -lt 60000000000 ]; do
+      xdotool type --delay 120 -- "$words "
+      n=$((n + 1))
+      xdotool key ctrl+a; xdotool key BackSpace
+    done
+    t1=$(awk '{print $14 + $15}' "/proc/$pid/stat")
+    el=$(( ($(date +%s%N) - start_ms) / 1000000 ))
+    hz=$(getconf CLK_TCK)
+    cpu=$(awk -v d=$((t1 - t0)) -v hz="$hz" -v ms="$el" 'BEGIN { printf "%.2f", d / hz / (ms / 1000) * 100 }')
+    rss2=$(awk '/VmRSS/ {print int($2/1024)}' "/proc/$pid/status")
+    keys=$(( n * ${#words} ))
+    say "      typing: $keys keys in $((el / 1000)) s, one every $((el / keys)) ms: CPU $cpu % of one core ($((t1 - t0)) ticks), RSS after $rss2 MB"
+    printf 'at rest: RSS %s MB, PSS %s MB, %s threads\ntyping: %s keys in %s s (one every ~60 ms): CPU %s %% of one core, RSS after %s MB\n' "$rss" "$pss" "$threads" "$keys" "$((el / 1000))" "$cpu" "$rss2" >"$out/cost.txt"
+  }
+
   want() { case ",$programs," in *",$1,"*) return 0 ;; esac; return 1; }
   want gtk3 && drive gtk3 "GTK 3 (3.24)" box flag
   want gtk4 && drive gtk4 "GTK 4" box flag
@@ -314,16 +355,18 @@ XCU
   want qt6 && drive qt6 "Qt 6 (PyQt6)" box flag
   want firefox && drive firefox "Firefox" web web
   want chrome && drive chrome "Google Chrome (X11)" web web
+  want chrome4 && drive chrome4 "Google Chrome (X11, --gtk-version=4)" web web
   want writer && drive writer "LibreOffice Writer (GTK 3 plugin)" office no
   want writer-x11 && drive writer-x11 "LibreOffice Writer (X11 plugin, XIM)" office no
   want mousepad && drive mousepad "Mousepad (Xfce, GTK 3)" office no
   want gedit && drive gedit "gedit (GTK 3)" office no
+  want cost && cost
 
   stop_program
   kill -9 "$daemon" "$pageserver" 2>/dev/null || true
-  {
+  [ -f "$work/rows.txt" ] && {
     printf '| program | grey text | Tab takes it once | a typo | password | cursor |\n|---|---|---|---|---|---|\n'
-    sed 's/^/| /; s/|/ | /g; s/$/ |/' "$work/rows.txt" | sed 's/  */ /g'
+    awk -F'|' '{ printf "|"; for (i = 1; i <= NF; i++) printf " %s |", $i; printf "\n" }' "$work/rows.txt"
   } >"$out/apps.md"
   cat "$out/apps.md"
   exit 0

@@ -112,6 +112,9 @@ struct Engine {
     first_key: Option<Instant>,
     /// What the program shows now of what was sent.
     preedit: Option<(String, Vec<Attr>)>,
+    /// The pre-edit texts shown in the last second: a program that puts the pre-edit in its own text (LibreOffice) says them in its surrounding
+    /// text, right after the caret, and that is not its text.
+    trail: Vec<(Instant, String)>,
     aux: Option<String>,
     /// When the last request for surrounding text was made and has not been answered.
     requested: Option<Instant>,
@@ -340,6 +343,16 @@ impl Hub {
         }
     }
 
+    /// Notes a pre-edit that was sent (see `Engine::trail`).
+    fn sent_preedit(e: &mut Engine, now: Instant, text: &str) {
+        if !text.is_empty() {
+            e.trail.push((now, text.to_string()));
+            if e.trail.len() > 6 {
+                e.trail.remove(0);
+            }
+        }
+    }
+
     fn flush(&self, inner: &mut Inner, outs: Vec<(EngineId, Out)>) {
         if outs.is_empty() {
             return;
@@ -489,7 +502,9 @@ impl Hub {
         let now = (self.now)();
         let next = g.next_box;
         let Some(e) = g.engines.get_mut(&eid) else { return };
-        let s = Surround::new(text, cursor as usize, anchor as usize);
+        let mut s = Surround::new(text, cursor as usize, anchor as usize);
+        e.trail.retain(|(t, _)| now.duration_since(*t) < Duration::from_secs(1));
+        s.without_preedit(e.trail.iter().map(|(_, p)| p.as_str()));
         e.requested = None;
         let chars = text.chars().count();
         let (changed, jumped) = e.ahead.confirm(now, s);
@@ -633,6 +648,7 @@ impl Hub {
                                             .filter(|a| a.end > 1)
                                             .map(|a| Attr { start: a.start.saturating_sub(1), end: a.end - 1, ..*a })
                                             .collect();
+                                        Hub::sent_preedit(e, now, &rest);
                                         e.preedit = Some((rest.clone(), shifted.clone()));
                                         outs.push((eid, Out::Preedit { text: rest, attrs: shifted }));
                                     }
@@ -684,6 +700,7 @@ impl Hub {
             Some(text) => {
                 let n = text.chars().count() as u32;
                 let attrs = vec![Attr { kind: wire::ATTR_UNDERLINE, value: 1, start: 0, end: n }];
+                Hub::sent_preedit(e, now, &text);
                 e.preedit = Some((text.clone(), attrs.clone()));
                 outs.push((eid, Out::Preedit { text, attrs }));
             }
@@ -947,6 +964,9 @@ impl System for IbusSystem {
                 Some((text, attrs)) => outs.push((eid, Out::Preedit { text: text.clone(), attrs: attrs.clone() })),
                 None => outs.push((eid, Out::HidePreedit)),
             }
+            if let Some((t, _)) = &want {
+                Hub::sent_preedit(e, (h.now)(), t);
+            }
             e.preedit = want;
         }
 
@@ -1166,6 +1186,23 @@ mod tests {
         let id2 = t.sys.read().unwrap().id;
         t.sur("H", 1);
         assert_eq!(t.sys.read().unwrap().id, id2);
+    }
+
+    #[test]
+    fn a_program_that_says_the_pre_edit_in_its_own_text_is_not_believed_about_it() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("Hello ques", 10);
+        let id = t.sys.read().unwrap().id;
+        t.sys.show(&t.grey(id, "tions", " about"));
+        // LibreOffice: its text holds the pre-edit, right after the caret.
+        t.hub.set_surrounding(t.eid, "Hello questions about", 10, 10);
+        let b = t.sys.read().unwrap();
+        assert_eq!((b.before.as_str(), b.after.as_str()), ("Hello ques", ""));
+        // Long after, it is the program's own text again.
+        t.advance(2000);
+        t.hub.set_surrounding(t.eid, "Hello questions about", 10, 10);
+        assert_eq!(t.sys.read().unwrap().after, "tions about");
     }
 
     #[test]

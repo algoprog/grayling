@@ -354,6 +354,7 @@ export IBUS_COMPONENT_PATH="$work/components"
 # A home of its own: nothing of the real ~/.config, ~/.local/share/grayling or the engine host is touched.
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" XDG_CACHE_HOME="$work/home/.cache"
 export XDG_RUNTIME_DIR="$work/run" GRAYLING_HOME="$work/grayling" GRAYLING_FAKE_LINK=1 GRAYLING=on
+[ -z "${GRAYLING_E2E_TRACE:-}" ] || export GRAYLING_IBUS_TRACE="$out/engine-trace.txt"
 unset IBUS_ADDRESS IBUS_ADDRESS_FILE WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus
 # Dark, as the pictures of apps are (the Adwaita theme is built into GTK).

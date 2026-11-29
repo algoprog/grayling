@@ -13,6 +13,7 @@ use grayling_typing::types::{Answer, Fix, Request};
 /// | `tomor` | `row`, then ` at` |
 /// | `definately ` | the fix `definitely` (the word is typed wrong: 10 letters and the space) |
 /// | `teh ` | the fix `the` |
+/// | `wrold ` | the fix `world` (a typo that no program's own autocorrect knows) |
 /// | `thank ` | nothing for the word, the next word `you` |
 ///
 /// Anything else has no answer.
@@ -29,6 +30,8 @@ pub fn brain(r: &Request) -> Reply {
         fix("definately", "definitely")
     } else if t.ends_with("teh ") {
         fix("teh", "the")
+    } else if t.ends_with("wrold ") {
+        fix("wrold", "world")
     } else if t.ends_with("thank ") {
         Reply::Answer(Box::new(answer("", "you")))
     } else if t.ends_with("ques") {
@@ -64,6 +67,8 @@ mod tests {
         let Reply::Answer(a) = ask("I definately ") else { panic!() };
         let f = a.fix.unwrap();
         assert_eq!((f.typed.as_str(), f.word.as_str(), f.back), ("definately", "definitely", 11));
+        let Reply::Answer(a) = ask("a wrold ") else { panic!() };
+        assert_eq!(a.fix.unwrap().word, "world");
         let Reply::Answer(a) = ask("Please thank ") else { panic!() };
         assert_eq!((a.word.as_str(), a.next.as_str()), ("", "you"));
         assert!(matches!(ask("nothing"), Reply::None(_)));

@@ -23,3 +23,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 RUN install -d /usr/lib/firefox/distribution \
     && printf '%s\n' '{"policies":{"SkipTermsOfUse":true,"DontCheckDefaultBrowser":true,"OverrideFirstRunPage":"","OverridePostUpdatePage":"","DisableTelemetry":true,"DisableFirefoxStudies":true,"NoDefaultBookmarks":true,"DisableAppUpdate":true,"Preferences":{"browser.aboutwelcome.enabled":{"Value":false,"Status":"locked"}}}}' > /usr/lib/firefox/distribution/policies.json
+# LibreOffice's GTK 3 plugin (the one a GNOME desktop uses: the input method then comes through GTK); the default of the image above is the X11 one (XIM).
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-gtk3 && rm -rf /var/lib/apt/lists/*
