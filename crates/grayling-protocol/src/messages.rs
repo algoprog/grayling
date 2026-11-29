@@ -910,23 +910,40 @@ pub enum Request {
     Hello(Hello),
     Warm,
     Suggest(Box<SuggestRequest>),
-    Cancel { target: Id },
+    Cancel {
+        target: Id,
+    },
     Session(SessionFeed),
     State,
-    Set { settings: Value },
-    Watch { events: Vec<String> },
+    Set {
+        settings: Value,
+    },
+    Watch {
+        events: Vec<String>,
+    },
     Usage(Box<UsageReport>),
     UsageReset,
-    Keep { word: String },
+    Keep {
+        word: String,
+    },
     KeptForget,
-    Learn { action: LearnAction },
+    Learn {
+        action: LearnAction,
+    },
     Provide(Provide),
     Texts(TextsReply),
-    Claim { apps: Vec<App> },
+    Claim {
+        apps: Vec<App>,
+    },
     Adopt(Box<Adopt>),
     Info,
-    Stop,
-    Replace { engine: String },
+    /// `if_alone`: the host ends only when the asking connection is the only one.
+    Stop {
+        if_alone: bool,
+    },
+    Replace {
+        engine: String,
+    },
 }
 
 impl Request {
@@ -990,7 +1007,15 @@ impl Request {
             }
             "adopt" => Request::Adopt(Box::new(fields(&op, body)?)),
             "info" => Request::Info,
-            "stop" => Request::Stop,
+            "stop" => {
+                #[derive(Deserialize, Default)]
+                #[serde(default)]
+                struct S {
+                    if_alone: bool,
+                }
+                let s: S = fields(&op, body)?;
+                Request::Stop { if_alone: s.if_alone }
+            }
             "replace" => {
                 #[derive(Deserialize)]
                 struct R {
@@ -1034,6 +1059,15 @@ mod tests {
             Request::from_frame(Frame::parse(r#"{"id": 1, "op": "suggest", "text": "hi", "tab": "t", "future": true}"#).unwrap()).unwrap();
         let Request::Suggest(s) = s else { panic!() };
         assert_eq!((s.text.as_str(), s.tab.as_deref()), ("hi", Some("t")));
+    }
+
+    #[test]
+    fn stop_may_ask_to_be_alone() {
+        let stop = |line: &str| Request::from_frame(Frame::parse(line).unwrap()).unwrap();
+        assert!(matches!(stop(r#"{"id": 1, "op": "stop"}"#), Request::Stop { if_alone: false }));
+        assert!(matches!(stop(r#"{"id": 1, "op": "stop", "if_alone": true}"#), Request::Stop { if_alone: true }));
+        let e = Request::from_frame(Frame::parse(r#"{"id": 1, "op": "stop", "if_alone": "yes"}"#).unwrap()).unwrap_err();
+        assert_eq!(e.code, "bad");
     }
 
     #[test]

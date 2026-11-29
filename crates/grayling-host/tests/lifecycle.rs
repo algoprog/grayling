@@ -287,6 +287,29 @@ fn stop_ends_it_with_its_files_and_the_lock_free_for_the_next() {
 }
 
 #[test]
+fn stop_if_alone_ends_the_host_only_when_the_asker_is_its_only_client() {
+    let h = home();
+    let paths = Paths::for_home(h.path()).unwrap();
+    let _end = Cleanup(paths.clone());
+    let mut s = spawn_serve(h.path(), &[], &[]);
+    let a = until(SECS, || Client::connect(&opts(&paths, "a"), |_| {}).ok()).unwrap();
+    let b = Client::connect(&opts(&paths, "b"), |_| {}).unwrap();
+    // Another client is connected: the host says it goes on, and does.
+    assert_eq!(a.stop_if_alone(Duration::from_secs(5)).unwrap(), false);
+    assert!(b.state().is_ok());
+    assert!(a.state().is_ok());
+    assert!(s.try_wait().unwrap().is_none());
+    // The other one leaves (the host notices a moment later): alone, it ends.
+    b.close();
+    let ended = until(SECS, || match a.stop_if_alone(Duration::from_secs(5)) {
+        Ok(true) => Some(()),
+        _ => None,
+    });
+    assert!(ended.is_some(), "the host did not say it was ending");
+    assert_eq!(wait_exit(&mut s, SECS).unwrap().code(), Some(0));
+}
+
+#[test]
 fn a_newer_client_replaces_an_older_host_and_the_others_reconnect() {
     let h = home();
     let paths = Paths::for_home(h.path()).unwrap();

@@ -658,10 +658,19 @@ export class Grayling {
     return infoFromWire(await this.call('info'));
   }
 
-  /** Asks the host to end, and ends this client (it would otherwise start the host again). */
-  async stopHost(): Promise<void> {
-    await this.call('stop');
-    await this.close();
+  /**
+   * Asks the host to end, and ends this client (it would otherwise start the host again). With `ifAlone` the host ends only when this
+   * is the only connection it has; the answer says whether it is ending (this client ends either way).
+   */
+  async stopHost(options: { ifAlone?: boolean } = {}): Promise<boolean> {
+    let stopping = true;
+    try {
+      const a = await this.call('stop', options.ifAlone ? { if_alone: true } : undefined);
+      if (options.ifAlone && a.stopping === false) stopping = false;
+    } finally {
+      await this.close();
+    }
+    return stopping;
   }
 
   /** Ends the connection, and does not connect again. The host goes on (it ends itself ten minutes after the last client left). */

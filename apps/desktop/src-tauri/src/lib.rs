@@ -30,11 +30,12 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, RunEvent};
 
-/// Ends the app: the loop first (hotkeys released), then the process.
+/// Ends the app on the person's word (the tray's Quit, `--quit`): the loop first (hotkeys released), the engine host when nobody else uses
+/// it, then the process.
 pub fn quit(app: &AppHandle, core: &Arc<Core>) {
     let (app, core) = (app.clone(), core.clone());
     std::thread::spawn(move || {
-        core.shutdown();
+        core.quit();
         app.exit(0);
     });
 }
@@ -168,8 +169,9 @@ pub fn run() {
             let a = args::parse(argv.into_iter().skip(1));
             if a.quit {
                 quit(app, &c_single);
-            } else {
-                panes::open_settings(app, &c_single, a.settings.as_deref().filter(|p| !p.is_empty()));
+            } else if !a.hidden || a.settings_window().is_some() {
+                // (A second start that is only `--hidden`, as a start at sign-in is, has nothing to show.)
+                panes::open_settings(app, &c_single, a.settings_window().filter(|p| !p.is_empty()));
             }
         }))
         .plugin(tauri_plugin_opener::init());
@@ -235,10 +237,11 @@ pub fn run() {
             if core.updater_on.load(Ordering::SeqCst) {
                 updates::start_checking(core.clone());
             }
+            updates::test_hook(&handle, &core);
             // At sign-in (`--hidden`, or the Store's startup task) the tray is enough. A start by hand opens a window: the welcome the first
             // time, Settings after.
             let hidden = args.hidden || (core.channel == updates::Channel::Store && updates::started_by_startup_task());
-            if let Some(page) = &args.settings {
+            if let Some(page) = args.settings_window() {
                 panes::open_settings(&handle, &core, Some(page));
             } else if !hidden {
                 if welcomed { panes::open_settings(&handle, &core, None) } else { panes::open_welcome(&handle) }

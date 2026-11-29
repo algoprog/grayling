@@ -675,6 +675,13 @@ impl Client {
     pub fn stop(&self) -> Result<(), ClientError> {
         self.request("stop", Value::Null).map(drop)
     }
+
+    /// Asks the host to end when this is the only connection it has (the host decides). `Ok(true)`: it is ending; `Ok(false)`: another
+    /// connection is open, and it goes on. Waits at most `limit` for the answer.
+    pub fn stop_if_alone(&self, limit: Duration) -> Result<bool, ClientError> {
+        let v = self.request_with("stop", json!({ "if_alone": true }), limit)?;
+        Ok(v.get("stopping").and_then(Value::as_bool).unwrap_or(true))
+    }
 }
 
 fn id_key(id: &Value) -> String {

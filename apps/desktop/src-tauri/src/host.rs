@@ -94,6 +94,24 @@ impl HostConn {
         let _ = std::thread::Builder::new().name("grayling-host".into()).spawn(move || me.run());
     }
 
+    /// The app is quitting: asks the engine host to end when this is the only connection it has (Hydor, the command line or the input
+    /// method may be using it: then it goes on), waiting at most a second, and then ends the connection and the thread. Not for an update's
+    /// restart (that is [`HostConn::shutdown`]: the new copy finds the engine as it was).
+    pub fn stop_engine_if_alone(&self) {
+        // The thread must not connect again (and so start the host again) when the host ends.
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(c) = self.client().filter(|c| !c.is_closed()) {
+            let began = std::time::Instant::now();
+            let limit = Duration::from_secs(1);
+            // The loop's own connection was closed a moment ago, and the host may not have seen it end yet: one more try.
+            if matches!(c.stop_if_alone(limit), Ok(false)) && began.elapsed() < Duration::from_millis(600) {
+                std::thread::sleep(Duration::from_millis(150));
+                let _ = c.stop_if_alone(limit.saturating_sub(began.elapsed()).max(Duration::from_millis(100)));
+            }
+        }
+        self.shutdown();
+    }
+
     /// Ends the connection and the thread.
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -151,14 +169,23 @@ impl HostConn {
 
     fn run(self: Arc<Self>) {
         let mut wait = Duration::from_millis(500);
+        let mut tries = 0;
         while !self.stop.load(Ordering::SeqCst) {
             match self.connect() {
                 Ok(c) => {
                     *self.client.lock().unwrap_or_else(|e| e.into_inner()) = Some(c.clone());
                     wait = Duration::from_millis(500);
-                    // Until it ends.
+                    // Until it ends. A host that is older than this app's program was too young to be replaced when the connection was made
+                    // (the host says `busy` for ten seconds: an app that was just updated meets it): ask again, a few times.
+                    if !host_is_older(&self.options.engine, &c.host().engine) {
+                        tries = 0;
+                    }
                     while !self.stop.load(Ordering::SeqCst) && !c.is_closed() {
                         self.pause(Duration::from_secs(5));
+                        if tries < 6 && host_is_older(&self.options.engine, &c.host().engine) {
+                            tries += 1;
+                            c.close();
+                        }
                     }
                     *self.client.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     self.set_view(|v| v.connected = false);
@@ -228,6 +255,11 @@ impl HostConn {
             Err(e) => Err(plain(&e)),
         }
     }
+}
+
+/// Whether the host that answered is older than the program this app carries (so that the host should hand over).
+pub fn host_is_older(program: &str, host: &str) -> bool {
+    grayling_protocol::messages::version_cmp(program, host) == std::cmp::Ordering::Greater
 }
 
 /// An answer as the web package's `SuggestResponse`.
@@ -300,6 +332,13 @@ mod tests {
         assert_eq!(v["plan"], "slm");
         assert_eq!(v["lang"], "eng_Latn");
         assert!(v.get("model").is_none() && v.get("fix").is_none());
+    }
+
+    #[test]
+    fn an_older_host_is_one_to_hand_over() {
+        assert!(host_is_older("0.1.1", "0.1.0"));
+        assert!(!host_is_older("0.1.0", "0.1.0"));
+        assert!(!host_is_older("0.1.0", "0.1.1"));
     }
 
     #[test]

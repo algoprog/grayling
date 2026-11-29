@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Makes `latest.json`, the file the app's updater reads (https://github.com/algoprog/grayling/releases/latest/download/latest.json).
 //
-//   node tools/release/latest-json.mjs --version 0.1.0 --dir <folder of release files> --out latest.json [--notes <file>] [--repo algoprog/grayling]
+//   node tools/release/latest-json.mjs --version 0.1.0 --dir <folder of release files> --out latest.json [--notes <file>] [--repo algoprog/grayling] [--base-url <address>]
 //
 // For each system it looks in the folder for the file the updater installs, and for its `.sig` (made by `tauri signer sign` on the final,
 // signed file: the signature is over the bytes, so it is made last), and writes the entry with the file's address on the release:
@@ -24,6 +24,8 @@ const version = opt('--version');
 const dir = opt('--dir', '.');
 const out = opt('--out', 'latest.json');
 const repo = opt('--repo', 'algoprog/grayling');
+// Where the files are (default: the release of this version on GitHub; tools/e2e/update.* serve them from this computer).
+const base = (opt('--base-url') || `https://github.com/${repo}/releases/download/v${version}`).replace(/\/+$/, '');
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
   console.error('--version: not a version such as 1.2.3');
   process.exit(2);
@@ -47,7 +49,7 @@ for (const [platform, name] of Object.entries(files)) {
   }
   platforms[platform] = {
     signature: readFileSync(sig, 'utf8').trim(),
-    url: `https://github.com/${repo}/releases/download/v${version}/${name}`,
+    url: `${base}/${name}`,
   };
 }
 if (Object.keys(platforms).length === 0) {

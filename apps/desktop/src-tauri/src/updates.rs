@@ -124,6 +124,50 @@ pub const CHECK_EVERY_SECS: u64 = 24 * 3600;
 const CHECK_LIMIT: Duration = Duration::from_secs(60);
 const STALL_LIMIT: Duration = Duration::from_secs(180);
 
+/// The tests of the update (tools/e2e/update.sh and update.ps1) set these variables; they are honoured **only together with
+/// `GRAYLING_FAKE=1`**, which is the engine host's fake brain and is never set by a person.
+fn fake() -> bool {
+    std::env::var("GRAYLING_FAKE").is_ok_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no"))
+}
+
+/// How long a download may stand still: shorter when a test says so (`GRAYLING_TEST_UPDATE_STALL`, seconds).
+fn stall_limit() -> Duration {
+    if fake()
+        && let Some(s) = std::env::var("GRAYLING_TEST_UPDATE_STALL").ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|s| *s > 0)
+    {
+        return Duration::from_secs(s);
+    }
+    STALL_LIMIT
+}
+
+/// `GRAYLING_TEST_UPDATE=install` (with `GRAYLING_FAKE=1`): the app looks for a newer version and installs it three seconds after its
+/// start, as a person's click on "Check for updates" and "Install" would. What happens is told to `<data>/app.log` as technical lines
+/// (`update-test …`), with the words the page would show for a failure.
+pub fn test_hook(app: &AppHandle, core: &Arc<Core>) {
+    if !fake() || std::env::var("GRAYLING_TEST_UPDATE").ok().as_deref() != Some("install") {
+        return;
+    }
+    let (app, core) = (app.clone(), core.clone());
+    let _ = std::thread::Builder::new().name("grayling-update-test".into()).spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        if !core.updater_on.load(Ordering::SeqCst) {
+            crate::crashlog::line("update-test", "the updater is off in this copy");
+            return;
+        }
+        crate::crashlog::line("update-test", "looking");
+        match check(&core) {
+            Err(e) => return crate::crashlog::line("update-test", &format!("check failed: {e}")),
+            Ok(()) => {}
+        }
+        let Some(found) = core.update.out() else { return crate::crashlog::line("update-test", "newest") };
+        crate::crashlog::line("update-test", &format!("found {}", found.version));
+        match install(&app, &core) {
+            Err(e) => crate::crashlog::line("update-test", &format!("install failed: {e}")),
+            Ok(()) => crate::crashlog::line("update-test", "install ended"),
+        }
+    });
+}
+
 /// The updater's process for a job (`check`, `install`).
 fn updater_process(job: &str) -> std::io::Result<Command> {
     let mut c = Command::new(std::env::current_exe()?);
@@ -219,7 +263,7 @@ pub fn install(app: &AppHandle, core: &Arc<Core>) -> Result<(), String> {
     let c = core.clone();
     let (stop, seen) = (core.clone(), core.clone());
     let mut last = 0.0;
-    let end = listen(process, STALL_LIMIT, &move || stop.quitting.load(Ordering::SeqCst), move |said| match said {
+    let end = listen(process, stall_limit(), &move || stop.quitting.load(Ordering::SeqCst), move |said| match said {
         // (Told on every hundredth, not on every piece of the download.)
         Said::Progress(p) if p - last >= 0.01 => {
             last = *p;
