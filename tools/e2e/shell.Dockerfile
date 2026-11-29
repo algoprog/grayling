@@ -11,3 +11,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       rpm dpkg-dev \
     && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends xdotool x11-xserver-utils webkit2gtk-driver && rm -rf /var/lib/apt/lists/*
+# For tools/e2e/update.sh, which samples the app's sockets with `ss`.
+RUN apt-get update && apt-get install -y --no-install-recommends iproute2 && rm -rf /var/lib/apt/lists/*

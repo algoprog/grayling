@@ -154,7 +154,23 @@ pub struct Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
+        self.bye();
         self.shared.close();
+    }
+}
+
+impl Client {
+    /// Tells the host that this client is done, so that it lets go of the connection at once (best effort: an older host says the op is not
+    /// known, which is no harm). A pipe on Windows is not closed by dropping what writes to it while a thread still waits for what comes back.
+    fn bye(&self) {
+        if self.is_closed() {
+            return;
+        }
+        let id = self.shared.next.fetch_add(1, Ordering::SeqCst);
+        let line = format!("{{\"id\":{id},\"op\":\"bye\"}}\n");
+        if let Ok(mut w) = self.shared.writer.try_lock() {
+            let _ = w.write_all(line.as_bytes()).and_then(|_| w.flush());
+        }
     }
 }
 
@@ -502,6 +518,7 @@ impl Client {
 
     /// Ends the connection.
     pub fn close(&self) {
+        self.bye();
         self.shared.close();
     }
 
@@ -674,6 +691,13 @@ impl Client {
     /// Asks the host to end.
     pub fn stop(&self) -> Result<(), ClientError> {
         self.request("stop", Value::Null).map(drop)
+    }
+
+    /// Asks the host to end when this is the only connection it has (the host decides). `Ok(true)`: it is ending; `Ok(false)`: another
+    /// connection is open, and it goes on. Waits at most `limit` for the answer.
+    pub fn stop_if_alone(&self, limit: Duration) -> Result<bool, ClientError> {
+        let v = self.request_with("stop", json!({ "if_alone": true }), limit)?;
+        Ok(v.get("stopping").and_then(Value::as_bool).unwrap_or(true))
     }
 }
 

@@ -173,6 +173,18 @@ describe('the ops, with names mapped both ways', () => {
     assert.equal(g.connected, false);
   });
 
+  it('stopHost({ ifAlone }) leaves a host that another connection uses, and ends this client either way', async () => {
+    const { home, host, g } = await setup();
+    const other = await connect({ home, program: null, client: 'other', clientVersion: '9.9.9', timeouts: FAST });
+    clients.push(other);
+    assert.equal(await g.stopHost({ ifAlone: true }), false);
+    assert.equal(host.frames('stop')[0].if_alone, true);
+    assert.equal(g.connected, false);
+    assert.equal(other.connected, true);
+    await sleep(50);
+    assert.equal(await other.stopHost({ ifAlone: true }), true);
+  });
+
   it('an error of the host is a GraylingError with its code and message', async () => {
     const { g, host } = await setup();
     host.handlers.set('set', () => ({ error: { code: 'bad', message: 'threads: a whole number from 0 to 32' } }));
@@ -524,7 +536,7 @@ describe('providing texts', () => {
     assert.deepEqual(written[0], { kind: 'user', text: 'hello', ts: 600, session: 's' });
     assert.equal(written[3].text, 'ünï');
     // The file stays private.
-    assert.equal(statSync(file).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600); // Windows has no such modes (the folder's access rules keep it private)
   });
 
   it('an async iterable of lines works too; a provider that writes the file itself returns the counts', async () => {
