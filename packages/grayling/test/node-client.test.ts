@@ -524,7 +524,7 @@ describe('providing texts', () => {
     assert.deepEqual(written[0], { kind: 'user', text: 'hello', ts: 600, session: 's' });
     assert.equal(written[3].text, 'ünï');
     // The file stays private.
-    assert.equal(statSync(file).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600); // Windows has no such modes (the folder's access rules keep it private)
   });
 
   it('an async iterable of lines works too; a provider that writes the file itself returns the counts', async () => {
