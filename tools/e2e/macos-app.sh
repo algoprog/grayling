@@ -1,0 +1,375 @@
+#!/bin/bash
+# The end-to-end test of the PACKED desktop app on GitHub's macOS computers (.github/workflows/e2e-app-macos.yml): the real Grayling.app (Tauri, the real pages,
+# the engine host with GRAYLING_FAKE=1), unsigned (ad hoc), granted Accessibility in the TCC database by its bundle identifier com.algoprog.grayling, started
+# the way a person starts it, and driven through TextEdit, Safari and Terminal. It repeats the main checks of tools/e2e/macos.sh against the app itself:
+# grey text, Tab, a typo, Esc, a password field, nothing in Terminal, pause from the settings (desktop.json), quit; and says what the app costs
+# (memory at rest, CPU while typing and idle) and takes pictures of the tray menu, the welcome window and the settings window (real WebKit).
+#
+#   GRAYLING_APP=<path of Grayling.app> tools/e2e/macos-app.sh
+#
+# The app writes what its macOS system does (the same technical facts as the harness's: focus, read, shown, hotkey, armed, insert…; never a text) as JSON lines to
+# the file GRAYLING_E2E_REPORT names (apps/desktop/src-tauri/src/engine.rs); the script reads them to see what the app did.
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OUT="${E2E_OUT:-$ROOT/e2e-app-out}"
+APP="${GRAYLING_APP:-$ROOT/apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Grayling.app}"
+BUNDLE_ID="com.algoprog.grayling"
+mkdir -p "$OUT/pics" "$OUT/pages"
+LOG="$OUT/app-report.log"
+ERR="$OUT/app.err"
+: >"$LOG"
+: >"$ERR"
+FAILED=0
+CHECKS=0
+HPID=""
+source "$ROOT/tools/e2e/macos-lib.sh"
+DESK="$APP/Contents/MacOS/grayling-desktop"
+HOST="$APP/Contents/MacOS/grayling"
+APPPID=""
+
+say "== the app"
+{
+  sw_vers
+  echo "arch: $(uname -m)"
+  echo "app: $APP"
+  plutil -p "$APP/Contents/Info.plist" | grep -E "CFBundleIdentifier|LSUIElement|CFBundleShortVersionString|LSMinimumSystemVersion"
+  codesign -dv "$APP" 2>&1 | head -n 6
+  ls -la "$APP/Contents/MacOS"
+} | tee "$OUT/system.txt"
+command -v jq >/dev/null 2>&1 || { brew install jq >/dev/null 2>&1 || { say "failed: jq is needed"; exit 1; }; }
+VER="$("$DESK" --version 2>&1)"
+say "$VER"
+case "$VER" in *"pages: real"*) ok "the app carries the real pages" ;; *) fail "the app carries the stand-in page: $VER" ;; esac
+[ -x "$HOST" ] && ok "the app carries the engine host" || fail "no engine host in the app"
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== permissions (TCC): $BUNDLE_ID"
+setup_tcc "$DESK" "$HOST"
+# The code requirement of the (ad hoc) signature: `designated => cdhash H"…"`; the row names the program by its bundle identifier.
+REQ="$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p' | head -n 1)"
+say "designated requirement: $REQ"
+CSREQ=""
+if [ -n "$REQ" ] && csreq -r="=$REQ" -b "$OUT/req.bin" 2>"$OUT/csreq.err"; then CSREQ="$(xxd -p "$OUT/req.bin" | tr -d '\n')"; else say "no csreq blob ($(head -c 200 "$OUT/csreq.err" 2>/dev/null)): the row has none"; fi
+for db in "$TCC_SYS" "$TCC_USER"; do
+  f="$OUT/grant-app-$([ "$db" = "$TCC_SYS" ] && echo system || echo user).sql"
+  : >"$f"
+  for svc in kTCCServiceAccessibility kTCCServicePostEvent; do grant_bundle "$f" "$svc" "$BUNDLE_ID" "$CSREQ"; done
+  sudo sqlite3 "$db" <"$f" 2>&1 | head -n 5 | sed 's/^/        sqlite: /'
+done
+sudo killall tccd 2>/dev/null
+sleep 1
+dump_tcc >"$OUT/tcc-app.txt" 2>&1
+grep -h "$BUNDLE_ID" "$OUT/tcc-app.txt" | head -n 6
+prepare_defaults
+
+start_dismisser
+cleanup() {
+  [ -n "${DISMISSER:-}" ] && { pkill -P "$DISMISSER" 2>/dev/null; kill "$DISMISSER" 2>/dev/null; }
+  [ -n "${SERVER:-}" ] && kill "$SERVER" 2>/dev/null
+  "$DESK" --quit >/dev/null 2>&1
+  pkill -f "$APP/Contents/MacOS" 2>/dev/null
+  osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
+  osa -e 'tell application "Safari" to quit' >/dev/null 2>&1
+  osa -e 'tell application "Terminal" to quit' >/dev/null 2>&1
+  true
+}
+trap cleanup EXIT
+
+app_pid() { pgrep -f "$DESK" | head -n 1; }
+host_pid() { pgrep -f "$HOST( |$)" | head -n 1; }
+windows_of_app() { # number of windows of the app, by System Events
+  osa -e "tell application \"System Events\" to tell (first process whose unix id is $1) to get count of windows"
+}
+
+# start_app HOME [ARGS]: the way a person starts it (open), with the environment of the test.
+start_app() {
+  local home="$1"
+  shift
+  mkdir -p "$home"
+  with_timeout 30 open -n -a "$APP" --env GRAYLING_FAKE=1 --env GRAYLING_HOME="$home" --env GRAYLING_E2E_REPORT="$LOG" --args "$@"
+  APPPID=""
+  for _ in $(seq 1 60); do
+    APPPID="$(app_pid)"
+    [ -n "$APPPID" ] && break
+    sleep 0.5
+  done
+  say "the app runs as pid ${APPPID:-none}"
+}
+
+# quit_app: `--quit` (a second start that tells the first), then it must be gone.
+quit_app() {
+  GRAYLING_HOME="${1:-$OUT/home}" "$DESK" --quit >/dev/null 2>&1
+  for _ in $(seq 1 40); do [ -n "$(app_pid)" ] || break; sleep 0.25; done
+}
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== first start: the welcome window (no desktop.json: welcomed is false)"
+HOMEA="$OUT/home-welcome"
+rm -rf "$HOMEA"
+M=$(mark)
+start_app "$HOMEA"
+W=0
+for _ in $(seq 1 60); do
+  W="$(windows_of_app "$APPPID" 2>/dev/null | tr -dc '0-9')"
+  [ "${W:-0}" -ge 1 ] 2>/dev/null && break
+  sleep 0.5
+done
+if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "the welcome window shows on the first start ($W window)"; else fail "no window on the first start" "windows: $W"; fi
+sleep 4
+pic app-welcome
+say "welcome window: $(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID) to get {name of window 1, position of window 1, size of window 1}")"
+quit_app "$HOMEA"
+[ -z "$(app_pid)" ] && ok "the app ended on --quit (welcome)" || fail "the app is still running after --quit"
+pkill -f "$HOST" 2>/dev/null
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== start: welcomed, in the way of a person who has used it (desktop.json)"
+HOMEB="$OUT/home-run"
+rm -rf "$HOMEB"
+mkdir -p "$HOMEB"
+echo '{"welcomed": true}' >"$HOMEB/desktop.json"
+M=$(mark)
+start_app "$HOMEB"
+if wait_for "$M" '.kind=="start" and .trusted==true' 30; then ok "the app's macOS system started, with the Accessibility permission"; else fail "the app's system did not start trusted" "$(since "$M" | jq -c 'select(.kind=="start")' | tail -n 1)"; fi
+sleep 3
+W="$(windows_of_app "$APPPID" 2>/dev/null | tr -dc '0-9')"
+if [ "${W:-0}" = "0" ]; then ok "no window when welcomed is true (a tray app)"; else fail "$W windows with welcomed true"; fi
+for _ in $(seq 1 60); do [ -n "$(host_pid)" ] && break; sleep 0.5; done
+HP="$(host_pid)"
+if [ -n "$HP" ]; then ok "the app started the engine host (pid $HP)"; else fail "no engine host"; fi
+for _ in $(seq 1 40); do GRAYLING_HOME="$HOMEB" "$HOST" status 2>&1 | grep -q desktop && break; sleep 0.5; done
+if GRAYLING_HOME="$HOMEB" "$HOST" status 2>&1 | grep -q desktop; then ok "the host lists the client desktop"; else fail "the host does not list the client desktop" "$(GRAYLING_HOME="$HOMEB" "$HOST" status 2>&1 | head -n 8)"; fi
+say "host answers: $(GRAYLING_HOME="$HOMEB" "$HOST" suggest "Please let me know if you have any ques" --json 2>&1 | head -c 200)"
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== memory at rest (20 s after the start, no window)"
+sleep 20
+mem_of() { ps -o rss= -p "$1" 2>/dev/null | awk '{printf "%.1f", $1/1024}'; }
+tree_mem() { # all processes below a pid, in MB
+  ps -axo pid=,ppid=,rss=,comm= | awk -v root="$1" '{p[$1]=$2; r[$1]=$3; c[$1]=$4} END{for(i in p){x=i; while(x in p){ if(x==root){s+=r[i]; break} x=p[x]; if(x==0||x==1)break}} printf "%.1f", s/1024}'
+}
+APPPID="$(app_pid)"
+HP="$(host_pid)"
+MEM_APP="$(mem_of "$APPPID")"
+MEM_HOST="$(mem_of "${HP:-0}")"
+MEM_TREE="$(tree_mem "$APPPID")"
+FOOT="$(footprint "$APPPID" 2>/dev/null | grep -i "Footprint" | head -n 1 | sed 's/^ *//')"
+say "memory at rest: app process ${MEM_APP} MB RSS, engine host ${MEM_HOST} MB RSS, the app's whole tree ${MEM_TREE} MB RSS; $FOOT"
+printf '{"memory_mb":{"app":%s,"host":%s,"tree":%s}}\n' "${MEM_APP:-0}" "${MEM_HOST:-0}" "${MEM_TREE:-0}" >"$OUT/memory.json"
+
+# CPU while idle for 60 s (top: the first sample is the average since the start and is left out).
+cpu_mean() { # PID LOGFILE
+  awk -v pid="$1" '$1==pid {n++; if(n>1){s+=$2; c++; if($2>m)m=$2}} END{if(c)printf "{\\"mean\\":%.2f,\\"max\\":%.1f,\\"samples\\":%d}", s/c, m, c; else print "{}"}' "$2"
+}
+say "== CPU, idle for 60 s"
+top -l 61 -s 1 -pid "$APPPID" -pid "${HP:-1}" -stats pid,cpu >"$OUT/top-idle.txt" 2>&1
+CPU_IDLE_APP="$(cpu_mean "$APPPID" "$OUT/top-idle.txt")"
+CPU_IDLE_HOST="$(cpu_mean "${HP:-1}" "$OUT/top-idle.txt")"
+say "idle CPU %: app $CPU_IDLE_APP, host $CPU_IDLE_HOST"
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== TextEdit"
+osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
+sleep 1
+M0=$(mark)
+with_timeout 30 open -a TextEdit
+sleep 3
+dismiss_dialogs
+osa -e 'tell application "TextEdit"' -e 'activate' -e 'if (count of documents) = 0 then make new document' -e 'set text of front document to ""' -e 'end tell' >/dev/null
+sleep 1
+osa -e 'tell application "TextEdit" to activate' >/dev/null
+if wait_for "$M0" '.kind=="focus" and .role=="AXTextArea"' 10; then ok "the app saw TextEdit's text area (AXTextArea)"; else fail "the app did not see TextEdit's text area"; fi
+doc() { osa -e 'tell application "TextEdit" to get text of front document'; }
+
+M=$(mark)
+type_text "Please let me know if you have any ques"
+if wait_for "$M" '.kind=="shown" and .grey==true and .mid==false' 10; then
+  ok "the app shows grey text after typing"
+  sleep 0.7
+  pic app-textedit-grey
+  zoom app-textedit-grey
+  baseline app-textedit-grey
+  if wait_for "$M" '.kind=="armed" and (.keys|test("tab"))' 3; then ok "the app holds Tab while grey text shows"; else fail "Tab is not held" "$(jq -c 'select(.kind=="armed")' "$LOG" | tail -n 2 | tr '\n' ' ')"; fi
+else
+  fail "the app shows no grey text" "the doc reads: $(doc)"
+  pic app-textedit-nothing
+fi
+M=$(mark)
+press 48
+sleep 1.5
+GOT="$(doc)"
+if [ "$GOT" = "Please let me know if you have any question" ]; then ok "Tab took the word in the app's suggestion (…any question)"; else fail "after Tab the document reads: '$GOT'" "wanted: 'Please let me know if you have any question'"; fi
+if wait_for "$M" '.kind=="hotkey" and .key=="tab"' 1; then ok "the app's Tab hotkey fired"; else fail "the app's Tab hotkey did not fire"; fi
+
+M=$(mark)
+type_text " I definately "
+if wait_for "$M" '.kind=="shown" and .chip==true' 10; then
+  ok "the app shows the chip for a word typed wrong"
+  sleep 0.7
+  pic app-textedit-chip
+  zoom app-textedit-chip
+else
+  fail "no chip in the app for 'definately'" "the doc reads: $(doc)"
+fi
+press 48
+sleep 1.5
+GOT="$(doc)"
+if [ "$GOT" = "Please let me know if you have any question I definitely " ]; then ok "Tab put 'definitely' in place of 'definately'"; else fail "after Tab on the chip the document reads: '$GOT'"; fi
+
+M=$(mark)
+type_text "teh "
+if wait_for "$M" '.kind=="shown" and .chip==true' 10; then
+  press 53
+  sleep 1
+  GOT="$(doc)"
+  if [ "$GOT" = "Please let me know if you have any question I definitely teh " ]; then ok "Esc kept 'teh' as typed"; else fail "after Esc the document reads: '$GOT'"; fi
+  if wait_for "$M" '.kind=="hidden"' 3; then ok "the chip went away with Esc"; else fail "the chip stayed after Esc"; fi
+else
+  fail "no chip for 'teh '"
+fi
+
+# -- Tab with nothing showing goes to the program
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+sleep 2
+LASTARM="$(jq -c 'select(.kind=="armed")' "$LOG" | tail -n 1)"
+if echo "$LASTARM" | jq -e '.count==0' >/dev/null 2>&1; then ok "no hotkey is held while nothing shows"; else fail "hotkeys are still held with nothing showing" "$LASTARM"; fi
+press 48
+sleep 1
+GOT="$(doc)"
+if [ "$GOT" = "$(printf '\t')" ]; then ok "Tab with nothing showing went to TextEdit (a tab character)"; else fail "Tab with nothing showing: the document reads '$(printf '%s' "$GOT" | od -c | head -n 2 | tr '\n' ' ')'"; fi
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== CPU while typing (about 12 s of keystrokes)"
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+sleep 1
+top -l 14 -s 1 -pid "$APPPID" -pid "${HP:-1}" -stats pid,cpu >"$OUT/top-typing.txt" 2>&1 &
+TOPPID=$!
+osa -e 'tell application "System Events"' -e 'repeat 3 times' -e 'keystroke "hello there my friend how are you today "' -e 'delay 0.3' -e 'end repeat' -e 'end tell' >/dev/null
+wait "$TOPPID" 2>/dev/null
+CPU_TYPE_APP="$(cpu_mean "$APPPID" "$OUT/top-typing.txt")"
+CPU_TYPE_HOST="$(cpu_mean "${HP:-1}" "$OUT/top-typing.txt")"
+say "typing CPU %: app $CPU_TYPE_APP, host $CPU_TYPE_HOST"
+printf '{"memory_mb":{"app":%s,"host":%s,"tree":%s},"cpu_idle_60s":{"app":%s,"host":%s},"cpu_typing":{"app":%s,"host":%s}}\n' "${MEM_APP:-0}" "${MEM_HOST:-0}" "${MEM_TREE:-0}" "$CPU_IDLE_APP" "$CPU_IDLE_HOST" "$CPU_TYPE_APP" "$CPU_TYPE_HOST" >"$OUT/cost.json"
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== Terminal: nothing"
+M=$(mark)
+osa -e 'tell application "Terminal"' -e 'activate' -e 'do script ""' -e 'end tell' >/dev/null
+sleep 3
+dismiss_dialogs
+type_text "Please let me know if you have any ques"
+sleep 4
+N=$(count_since "$M" '.kind=="shown"')
+if [ "$N" = "0" ]; then ok "nothing shows in Terminal"; else fail "$N things showed in Terminal"; fi
+say "Terminal focus: $(since "$M" | jq -c 'select(.kind=="focus") | [.role,.subrole,.text_box]' | tail -n 2 | tr '\n' ' ')"
+pic app-terminal
+osa -e 'tell application "Terminal" to quit' >/dev/null 2>&1
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== Safari: a password field, grayling-box"
+make_pages
+serve_pages
+safari_open() { # page
+  osa -e 'on run argv' -e 'tell application "Safari"' -e 'activate' -e 'if (count of windows) = 0 then make new document' -e 'set URL of front document to (item 1 of argv)' -e 'end tell' -e 'end run' -- "$URL/$1.html" >/dev/null
+  sleep 3
+}
+with_timeout 30 open -a Safari
+sleep 4
+dismiss_dialogs
+safari_open password
+M=$(mark)
+osa -e 'tell application "Safari" to activate' >/dev/null
+sleep 1
+type_text "Please let me know if you have any ques"
+sleep 4
+N=$(count_since "$M" '.kind=="shown"')
+if [ "$N" = "0" ]; then ok "nothing shows in a password field"; else fail "$N things showed in a password field"; fi
+if [ "$(count_since "$M" '.kind=="focus" and .text_box=="secure"')" != "0" ]; then ok "the app saw the password field as secure"; else fail "the password field was not secure to the app"; fi
+safari_open graybox
+M=$(mark)
+osa -e 'tell application "Safari" to activate' >/dev/null
+sleep 1
+type_text "Please let me know if you have any ques"
+sleep 4
+N=$(count_since "$M" '.kind=="shown"')
+if [ "$N" = "0" ]; then ok "nothing shows in a grayling-box textarea"; else fail "$N things showed in a grayling-box textarea"; fi
+safari_open textarea
+M=$(mark)
+osa -e 'tell application "Safari" to activate' >/dev/null
+sleep 1
+type_text "Please let me know if you have any ques"
+if wait_for "$M" '.kind=="shown" and .grey==true' 10; then ok "the app shows grey text in a Safari textarea"; sleep 0.5; pic app-safari-grey; else fail "no grey text in a Safari textarea"; fi
+osa -e 'tell application "Safari" to quit' >/dev/null 2>&1
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== pause from the settings (desktop.json)"
+osa -e 'tell application "TextEdit" to activate' >/dev/null
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+sleep 1
+UNTIL=$(python3 -c 'import time; print(int(time.time()*1000) + 600000)')
+echo "{\"welcomed\": true, \"paused_until\": $UNTIL}" >"$HOMEB/desktop.json"
+sleep 3
+M=$(mark)
+type_text "Please let me know if you have any ques"
+sleep 4
+N=$(count_since "$M" '.kind=="shown"')
+if [ "$N" = "0" ]; then ok "paused: nothing shows"; else fail "paused, and $N things showed"; fi
+LASTARM="$(jq -c 'select(.kind=="armed")' "$LOG" | tail -n 1)"
+if echo "$LASTARM" | jq -e '.count==0' >/dev/null 2>&1; then ok "paused: no hotkey held"; else fail "paused, and hotkeys are held" "$LASTARM"; fi
+echo '{"welcomed": true}' >"$HOMEB/desktop.json"
+sleep 3
+M=$(mark)
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+sleep 1
+type_text "Please let me know if you have any ques"
+if wait_for "$M" '.kind=="shown" and .grey==true' 10; then ok "after the pause ends (the file changed back) the grey text shows again"; else fail "no grey text after the pause"; fi
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== the tray menu and the settings window (pictures)"
+# The tray icon is an item of the second menu bar (the system's status items).
+osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'try' -e 'click menu bar item 1 of menu bar 2' -e 'on error' -e 'click menu bar item 1 of menu bar 1' -e 'end try' -e 'end tell' >"$OUT/tray-click.txt" 2>&1
+cat "$OUT/tray-click.txt" | head -n 3
+sleep 2
+pic app-tray-menu
+osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'try' -e 'get name of every menu item of menu 1 of menu bar item 1 of menu bar 2' -e 'on error' -e 'get name of every menu item of menu 1 of menu bar item 1 of menu bar 1' -e 'end try' -e 'end tell' 2>&1 | head -n 3 | tee "$OUT/tray-items.txt"
+press 53
+sleep 1
+GRAYLING_HOME="$HOMEB" "$DESK" --settings general >/dev/null 2>&1
+sleep 5
+W="$(windows_of_app "$APPPID" 2>/dev/null | tr -dc '0-9')"
+if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "the settings window opens (--settings general): $W window"; else fail "no settings window"; fi
+pic app-settings
+say "settings window: $(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID) to get {name of window 1, size of window 1}")"
+GRAYLING_HOME="$HOMEB" "$DESK" --settings suggestions >/dev/null 2>&1
+sleep 3
+pic app-settings-suggestions
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== quit leaves nothing running, and no hotkey held"
+osa -e 'tell application "TextEdit" to activate' >/dev/null
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+sleep 1
+M=$(mark)
+type_text "Please let me know if you have any ques"
+wait_for "$M" '.kind=="shown" and .grey==true' 10 && ok "grey text shows (Tab is held) just before the quit" || fail "no grey text before the quit"
+quit_app "$HOMEB"
+sleep 2
+if [ -z "$(app_pid)" ]; then ok "the app ended on --quit"; else fail "the app is still running after --quit"; fi
+if [ -z "$(host_pid)" ]; then ok "the engine host ended with it"; else say "note: the engine host still runs (it ends by itself after ten idle minutes): $(host_pid)"; GRAYLING_HOME="$HOMEB" "$HOST" stop >/dev/null 2>&1; fi
+LEFT="$(ps -axo pid=,comm= | grep -E "grayling|Grayling" | grep -v grep | grep -v "macos-app" | head -n 5)"
+if [ -z "$LEFT" ]; then ok "nothing of Grayling's is left running"; else fail "left running: $LEFT"; fi
+# No hotkey held: Tab goes to TextEdit, though grey text was showing a moment ago.
+osa -e 'tell application "TextEdit" to activate' >/dev/null
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+sleep 1
+press 48
+sleep 1
+GOT="$(doc)"
+if [ "$GOT" = "$(printf '\t')" ]; then ok "after the quit Tab goes to the program (no hotkey is held)"; else fail "after the quit Tab did not reach TextEdit: '$GOT'"; fi
+
+say "== end"
+say "memory/CPU: $(cat "$OUT/cost.json" 2>/dev/null)"
+jq -r '.kind' "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -n 20
+say "$CHECKS checks, $FAILED failed"
+[ "$FAILED" -eq 0 ]

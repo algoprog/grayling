@@ -356,6 +356,7 @@ impl System for MacSystem {
         if v.is_empty() {
             if self.drawn.spec.take().is_some() {
                 self.drawn.marks_key = None;
+                report::emit(Report::new("hidden"));
                 MainThread::post(|_| overlay::hide());
             }
             return;

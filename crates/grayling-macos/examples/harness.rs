@@ -157,6 +157,10 @@ mod real {
             self.inner.read_limit()
         }
 
+        fn draws_without_caret(&self) -> bool {
+            self.inner.draws_without_caret()
+        }
+
         fn insert(&mut self, text: &str) -> bool {
             let ok = self.inner.insert(text);
             self.line("tap_insert", json!({ "ok": ok, "chars": text.chars().count() }));
@@ -225,6 +229,7 @@ mod real {
         use std::thread::sleep;
         let app = Element::application(pid);
         let t0 = Instant::now();
+        let last_ok = std::cell::Cell::new(false);
         let measure = |step: &str, waited_ms: u64| {
             let mut v = json!({ "kind": "probe", "step": step, "waited_ms": waited_ms, "t": t0.elapsed().as_millis() as u64 });
             let m = v.as_object_mut().expect("an object");
@@ -241,6 +246,7 @@ mod real {
                                 Ok(r) => {
                                     m.insert("rect".into(), json!([r.x, r.y, r.w, r.h]));
                                     m.insert("rect_ok".into(), json!(r.w > 0.0 && r.h > 0.0));
+                                    last_ok.set(r.w > 0.0 && r.h > 0.0);
                                 }
                                 Err(e) => {
                                     m.insert("rect_error".into(), json!(e.0));
@@ -287,10 +293,21 @@ mod real {
                 }
             }
         }
-        measure("baseline", 0);
-        for i in 1..=2 {
-            sleep(Duration::from_secs(3));
-            measure(&format!("nothing done, waited {} s", i * 3), i * 3000);
+        // First contact: nothing is set, the rectangle is only asked for, once a second for 20 s (does asking start the work?).
+        let mut flipped = None;
+        for i in 0..20u64 {
+            if i > 0 {
+                sleep(Duration::from_secs(1));
+            }
+            measure("only asking", i * 1000);
+            if flipped.is_none() && last_ok.get() {
+                flipped = Some(i);
+                break;
+            }
+        }
+        out(json!({ "kind": "probe", "step": "result of only asking", "rectangle_after_s": flipped }));
+        if flipped.is_some() {
+            return;
         }
         let r = app.set_bool(names::ENHANCED_USER_INTERFACE, true);
         out(json!({ "kind": "probe", "step": "set AXEnhancedUserInterface true (boolean)", "error": r.err().map_or(0, |e| e.0) }));

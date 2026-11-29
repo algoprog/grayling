@@ -201,7 +201,23 @@ fn start(core: &Arc<Core>) -> Result<Started, String> {
     use grayling_macos::{MacSystem, set_reporter};
     let weak = Arc::downgrade(core);
     // Facts of the system, put in words once each. Only the kinds that mean a problem are looked at.
+    // For the end-to-end test of the packed app (tools/e2e/macos-app.sh): `GRAYLING_E2E_REPORT=<file>` also writes every report of the system as a JSON
+    // line (technical facts only: error codes, roles, counts, rectangles; never a text), with the milliseconds since the app began.
+    let log = std::env::var_os("GRAYLING_E2E_REPORT")
+        .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok())
+        .map(std::sync::Mutex::new);
+    let t0 = std::time::Instant::now();
     set_reporter(Some(Arc::new(move |r| {
+        if let Some(f) = &log {
+            use std::io::Write;
+            let mut j = r.json();
+            if let Some(m) = j.as_object_mut() {
+                m.insert("t".into(), serde_json::json!(t0.elapsed().as_millis() as u64));
+            }
+            if let Ok(mut f) = f.lock() {
+                let _ = writeln!(f, "{j}");
+            }
+        }
         let Some(core) = weak.upgrade() else { return };
         match r.kind {
             "hotkey_refused" => {
