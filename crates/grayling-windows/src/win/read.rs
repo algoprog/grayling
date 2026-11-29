@@ -261,6 +261,11 @@ pub struct ClsCache {
     at: std::time::Instant,
     cls: Cls,
     classes: Vec<String>,
+    /// The element, its process and window, and whether it is a plain Edit control (whose window with the focus says that it still has it).
+    el: IUIAutomationElement,
+    pid: u32,
+    native: Option<HWND>,
+    classic: bool,
 }
 
 /// The font at the caret's line and the box's bounds, kept for a moment (a font does not change from one key to the next, nor a box's place).
@@ -290,60 +295,87 @@ impl Worker {
     /// The box with the focus, now; `None` when there is none to read.
     pub fn read_box(&mut self) -> Option<BoxState> {
         let t_focus = std::time::Instant::now();
-        // SAFETY: COM call on the automation object this thread owns.
-        let focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+        let gti = gui_thread_info();
+        // A classic Edit control that had the focus a moment ago and has it still (the window with the focus is the same): its element is the one we
+        // hold, and `GetFocusedElement` (over a millisecond of processor time on Server 2025) is not asked again until the class cache runs out.
+        let reuse = self
+            .cls_cache
+            .as_ref()
+            .filter(|c| c.classic && c.at.elapsed() < CLS_TTL && gti.as_ref().is_some_and(|g| c.native.is_some_and(|n| n == g.hwndFocus)))
+            .map(|c| (c.el.clone(), c.pid, c.id, c.native));
         let t_props = std::time::Instant::now();
-        let el = match focused {
-            Ok(e) => e,
-            Err(e) => {
-                self.ctx = None;
-                if secure_desktop() {
-                    self.diag.problem(Problem::SecureDesktop);
-                } else if e.code() == E_ACCESSDENIED {
-                    // SAFETY: plain window queries.
-                    let pid = unsafe { proc::pid_of_window(GetForegroundWindow()) };
+        let (el, pid, id, native) = match reuse {
+            Some(r) => r,
+            None => {
+                // SAFETY: COM call on the automation object this thread owns.
+                let focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+                let t_props = std::time::Instant::now();
+                let el = match focused {
+                    Ok(e) => e,
+                    Err(e) => {
+                        self.ctx = None;
+                        if secure_desktop() {
+                            self.diag.problem(Problem::SecureDesktop);
+                        } else if e.code() == E_ACCESSDENIED {
+                            // SAFETY: plain window queries.
+                            let pid = unsafe { proc::pid_of_window(GetForegroundWindow()) };
+                            let exe = proc::exe_name(pid).unwrap_or_default();
+                            self.diag.problem(Problem::Elevated { exe });
+                        } else {
+                            self.fact_once(&format!("no focused element hresult={}", hr(&e)));
+                        }
+                        return None;
+                    }
+                };
+                // SAFETY: COM call on an element we hold.
+                let pid = unsafe { el.CurrentProcessId().unwrap_or(0) } as u32;
+                if proc::blocked_by_elevation(pid, self.ours_elevated) {
                     let exe = proc::exe_name(pid).unwrap_or_default();
+                    self.fact_once(&format!("elevated program exe={exe}"));
                     self.diag.problem(Problem::Elevated { exe });
-                } else {
-                    self.fact_once(&format!("no focused element hresult={}", hr(&e)));
+                    self.ctx = None;
+                    return None;
                 }
-                return None;
+                let id = element_id(&el);
+                self.bind(&el, id);
+                // SAFETY: a COM call on an element we hold.
+                let native = unsafe { el.CurrentNativeWindowHandle().ok().filter(|h| !h.is_invalid()) };
+                crate::win::perf::R_PROPS.add(t_props.elapsed());
+                (el, pid, id, native)
             }
         };
-        // SAFETY: COM call on an element we hold.
-        let pid = unsafe { el.CurrentProcessId().unwrap_or(0) } as u32;
-        if proc::blocked_by_elevation(pid, self.ours_elevated) {
-            let exe = proc::exe_name(pid).unwrap_or_default();
-            self.fact_once(&format!("elevated program exe={exe}"));
-            self.diag.problem(Problem::Elevated { exe });
-            self.ctx = None;
-            return None;
-        }
-        let id = element_id(&el);
-        self.bind(&el, id);
-        // SAFETY: plain window queries and a COM call on an element we hold.
-        let (fg, native) = unsafe {
-            let n = el.CurrentNativeWindowHandle().ok().filter(|h| !h.is_invalid());
-            (GetForegroundWindow(), n)
-        };
+        // SAFETY: a plain window query.
+        let fg = unsafe { GetForegroundWindow() };
         let top = (!fg.is_invalid()).then(|| unsafe { GetAncestor(fg, GA_ROOT) }).filter(|h| !h.is_invalid());
         let app = self.apps.app(pid, top.or((!fg.is_invalid()).then_some(fg)));
         if let Ok(mut e) = self.last_exe.lock() {
             e.clone_from(&app.name);
         }
-        crate::win::perf::R_PROPS.add(t_props.elapsed());
+        let _ = t_props;
         let t_cls = std::time::Instant::now();
         let (cls, classes) = match self.cls_cache.as_ref().filter(|c| c.id == id && c.at.elapsed() < CLS_TTL) {
             Some(c) => (c.cls.clone(), c.classes.clone()),
             None => {
                 let cls = classify(&el, native);
                 let classes = if cls.text_box { self.class_list(&el, &cls.class) } else { Vec::new() };
-                self.cls_cache = Some(ClsCache { id, at: std::time::Instant::now(), cls: cls.clone(), classes: classes.clone() });
+                let classic = native.is_some()
+                    && cls.text_box
+                    && !classic::edit_kind(&cls.class).unwrap_or(true)
+                    && classic::draws_with_gdi(&cls.class);
+                self.cls_cache = Some(ClsCache {
+                    id,
+                    at: std::time::Instant::now(),
+                    cls: cls.clone(),
+                    classes: classes.clone(),
+                    el: el.clone(),
+                    pid,
+                    native,
+                    classic,
+                });
                 (cls, classes)
             }
         };
         crate::win::perf::R_CLS.add(t_cls.elapsed());
-        let gti = gui_thread_info();
         let focus_hwnd = native.or_else(|| gti.as_ref().map(|g| g.hwndFocus).filter(|h| !h.is_invalid()));
         let kind = format!("exe={} ct={} class={} framework={}", app.name, cls.ct, cls.class, cls.framework);
         if cls.password {

@@ -365,6 +365,7 @@ function Build-Exe([string]$name, [string]$src, [string[]]$refs) {
         $manifest = Join-Path $Out 'permonitor.manifest'
         Set-Content -Path $manifest -Encoding UTF8 -Value '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware><dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness></windowsSettings></application></assembly>'
         $cp = New-Object System.CodeDom.Compiler.CompilerParameters
+        foreach ($a in @('System.dll', 'System.Core.dll', 'System.Xml.dll')) { [void]$cp.ReferencedAssemblies.Add($a) }
         [void]$cp.ReferencedAssemblies.AddRange($refs)
         $cp.GenerateExecutable = $true
         $cp.OutputAssembly = $exe
@@ -722,7 +723,13 @@ user_pref("accessibility.uia.enable", true);
                 } else { Fail 'win32 at 150 %: the window opens and is read' 'no window or not read' }
                 try { Stop-Process -Id $dp.Id -Force -ErrorAction SilentlyContinue } catch { }
             }
-            if ($edge) { Test-Browser 'edge 150%' $edge '(?i)msedge' (Chromium-Args 'edge-profile-150') }
+            if ($edge) {
+                # (Edge has predictions of its own, so Grayling leaves it alone unless it is let in, as above.)
+                Set-Content -Path (Join-Path $data 'desktop.json') -Value '{"let_in": ["msedge"]}' -Encoding ASCII
+                Start-Sleep -Milliseconds 2500
+                try { Test-Browser 'edge 150%' $edge '(?i)msedge' (Chromium-Args 'edge-profile-150') }
+                finally { Remove-Item -Path (Join-Path $data 'desktop.json') -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 2500 }
+            }
         } finally {
             [void](Set-DpiScale 100)
             $script:UiScale = 1.0

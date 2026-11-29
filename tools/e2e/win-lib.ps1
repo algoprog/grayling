@@ -640,25 +640,38 @@ function Check-Baseline([string]$name, $grey) {
 # Is the dotted line under a word typed wrong below the letters' baseline (not through their feet), with dots that are all the same? From the screen, round the
 # rectangle the overlay placed the line in ($marks: x, y, w, h).
 function Check-Dots([string]$name, $marks) {
-    if ($marks -eq $null -or @($marks).Count -ne 4) { Fail "${name}: the dotted line is below the letters" 'the overlay did not say where the line is'; return }
-    $mx = [int][Math]::Round([double]$marks[0]); $my = [int][Math]::Round([double]$marks[1]); $mw = [int][Math]::Round([double]$marks[2]); $mh = [int][Math]::Round([double]$marks[3])
-    try {
-        $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
-        $x0 = [Math]::Max($mx - 4, $v.Left); $y0 = [Math]::Max($my - 40, $v.Top)
-        $w = [Math]::Min($mw + 8, $v.Right - $x0); $h = [Math]::Min($mh + 48, $v.Bottom - $y0)
-        $bmp = New-Object System.Drawing.Bitmap($w, $h)
-        $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
-        $dots = [Ink]::Dots($bmp, $x0, $y0, $mx, $my, $mw, $mh)
-        if ($dots -eq 'none') { Fail "${name}: the dotted line is below the letters" 'no amber dots on the screen'; $bmp.Dispose(); return }
-        $d = $dots.Split(',') | ForEach-Object { [int]$_ }
-        # the letters' bottom: the first half of the word, in the rows just above the dots
-        $base = [Ink]::Baseline($bmp, $x0, $y0, $mx, $mx + [int]($mw * 0.45), $d[0] - 12, $d[0] - 1)
-        $script:Shots++
-        $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
-        $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
-        $big.Save((Join-Path $Out ("{0:00}-{1}-dots.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
-        $big.Dispose(); $bmp.Dispose()
-    } catch { Fail "${name}: the dotted line is below the letters" ("could not measure: " + $_.Exception.Message); return }
+    $d = $null; $base = -1; $why = 'the overlay did not say where the line is'
+    # Up to three looks: the picture may be taken while the overlay is being laid again (a word was just typed); each look takes the rectangle placed last.
+    for ($try = 0; $try -lt 3; $try++) {
+        if ($try -gt 0) {
+            Start-Sleep -Milliseconds 500
+            if (Get-Command Pump-Log -ErrorAction SilentlyContinue) {
+                Pump-Log
+                for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { if ($script:Events[$i].ev -eq 'placed' -and $script:Events[$i].marks -ne $null) { $marks = $script:Events[$i].marks; break } }
+            }
+        }
+        if ($marks -eq $null -or @($marks).Count -ne 4) { continue }
+        $mx = [int][Math]::Round([double]$marks[0]); $my = [int][Math]::Round([double]$marks[1]); $mw = [int][Math]::Round([double]$marks[2]); $mh = [int][Math]::Round([double]$marks[3])
+        try {
+            $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $x0 = [Math]::Max($mx - 4, $v.Left); $y0 = [Math]::Max($my - 40, $v.Top)
+            $w = [Math]::Min($mw + 8, $v.Right - $x0); $h = [Math]::Min($mh + 48, $v.Bottom - $y0)
+            $bmp = New-Object System.Drawing.Bitmap($w, $h)
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
+            $dots = [Ink]::Dots($bmp, $x0, $y0, $mx, $my, $mw, $mh)
+            if ($dots -eq 'none') { $why = 'no amber dots on the screen'; $bmp.Dispose(); continue }
+            $d = @($dots.Split(',') | ForEach-Object { [int]$_ })
+            # the letters' bottom: the first half of the word, in the rows just above the dots
+            $base = [Ink]::Baseline($bmp, $x0, $y0, $mx, $mx + [int]($mw * 0.45), $d[0] - 12, $d[0] - 1)
+            $script:Shots++
+            $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
+            $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
+            $big.Save((Join-Path $Out ("{0:00}-{1}-dots.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
+            $big.Dispose(); $bmp.Dispose()
+        } catch { $why = "could not measure: " + $_.Exception.Message; continue }
+        if ($base -ge 0 -and $d[0] -gt $base -and $d[0] - $base -le 6 -and $d[2] -eq $d[3] -and $d[4] -eq $d[5] -and $d[6] -ge 3) { break }
+    }
+    if ($d -eq $null) { Fail "${name}: the dotted line is below the letters" $why; return }
     Say ("${name}: dots rows {0}-{1}, dot {2}-{3} px, gap {4}-{5} px, {6} dots; the letters' bottom row {7}" -f $d[0], $d[1], $d[2], $d[3], $d[4], $d[5], $d[6], $base)
     Check "${name}: the dotted line is below the letters (not through their feet)" ($base -ge 0 -and $d[0] -gt $base) ("first dot row $($d[0]), the letters' bottom row $base")
     Check "${name}: and close to them (within the line's descent)" ($base -ge 0 -and $d[0] - $base -le 6) ("first dot row $($d[0]), the letters' bottom row $base")
