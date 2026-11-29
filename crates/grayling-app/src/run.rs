@@ -23,7 +23,7 @@
 use crate::bag::{Finished, Follower, Own, SharedBag};
 use crate::clock::{Clock, Millis};
 use crate::link::{AskOptions, Link, LinkEvent, LinkSink, NoAnswer, Reply};
-use crate::policy::Policy;
+use crate::policy::{Policy, Why};
 use crate::provider;
 use crate::settings::{Accept, Settings, SettingsFile};
 use crate::system::{BoxState, Chip, Event, GreyText, Key, Shown, Span, System};
@@ -267,6 +267,10 @@ pub struct Looper {
 
     // What is going on.
     shown: Shown,
+    /// What the system was last told by `System::wanted`.
+    wanted: Option<bool>,
+    /// The program with the focus is one that is left out (the person's list, the built-in list, a claimed program).
+    program_left_out: bool,
     armed: Vec<Key>,
     wake: Option<Millis>,
     caret_due: Option<Millis>,
@@ -321,6 +325,8 @@ impl Looper {
             hung_for: HUNG_FIRST_MS,
             suspect: false,
             shown: Shown::default(),
+            wanted: None,
+            program_left_out: false,
             armed: Vec::new(),
             wake: None,
             caret_due: None,
@@ -663,6 +669,7 @@ impl Looper {
         }
         self.focus_box = Some(b.id);
         let d = self.policy.decide(&b);
+        self.program_left_out = matches!(d.left_alone, Some(Why::LeftOut | Why::Listed(_) | Why::Claimed));
         self.learn_from(&b, d.keep, now);
         if d.left_alone.is_some() || self.elsewhere == Some(b.id) {
             self.box_now = None;
@@ -840,6 +847,11 @@ impl Looper {
 
     /// The hotkeys held are the ones the suggester would take, and none when nothing shows or the loop is not reading.
     fn reconcile(&mut self) {
+        let wanted = self.possible() && !self.program_left_out;
+        if self.wanted != Some(wanted) {
+            self.wanted = Some(wanted);
+            self.sys.wanted(wanted);
+        }
         // Only what is drawn has keys: a suggestion that cannot be drawn (the caret cannot be read) has nothing for them to do.
         let on = self.box_now.is_some() && self.possible() && !self.shown.is_empty();
         let want = if on { keys_to_arm(&self.sug, self.s().accept) } else { Vec::new() };

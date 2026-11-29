@@ -5,6 +5,7 @@ pub mod hotkeys;
 pub mod main_thread;
 pub mod overlay;
 pub mod post;
+pub mod predictions;
 pub mod reader;
 pub mod report;
 pub mod system;

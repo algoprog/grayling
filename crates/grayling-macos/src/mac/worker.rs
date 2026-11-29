@@ -77,6 +77,10 @@ pub enum Cmd {
         line_h: f64,
         tx: Sender<Vec<Option<Rect>>>,
     },
+    /// The loop wants suggestions (true) or does not (paused, off, the program left out): see `System::wanted`.
+    Wanted(bool),
+    /// Take every switch we turned on off again, and say when done.
+    Release(Sender<()>),
     Stop,
 }
 
@@ -325,6 +329,14 @@ struct Core {
     typist: Option<Typist>,
     enabled: HashSet<i32>,
     enable_tries: u32,
+    /// The loop wants suggestions now (`System::wanted`); the switch of a browser is only put on while it does.
+    loop_wants: bool,
+    /// When the active program became active (a switch is put on only for input after that).
+    active_since: Instant,
+    /// The programs whose accessibility switch we put on (and take off again).
+    switched: HashSet<i32>,
+    /// The active program is a Chromium browser or an Electron program (it has a switch).
+    has_switch: bool,
 }
 
 fn refcon(ctx: &Arc<CbCtx>) -> *mut c_void {
@@ -351,6 +363,10 @@ impl Core {
             typist: Typist::new(),
             enabled: HashSet::new(),
             enable_tries: 0,
+            loop_wants: true,
+            active_since: Instant::now(),
+            switched: HashSet::new(),
+            has_switch: false,
         }
     }
 
@@ -397,7 +413,18 @@ impl Core {
                 let r = self.rects(id, &spans, line_h);
                 let _ = tx.send(r);
             }
+            Cmd::Wanted(on) => {
+                self.loop_wants = on;
+                if !on {
+                    self.release_switches();
+                }
+            }
+            Cmd::Release(tx) => {
+                self.release_switches();
+                let _ = tx.send(());
+            }
             Cmd::Stop => {
+                self.release_switches();
                 self.detach();
                 self.stopped = true;
                 return true;
@@ -452,15 +479,10 @@ impl Core {
             }
         }
         self.app = Some(app);
-        for i in 0..4 {
-            if self.enable_web() {
-                break;
-            }
-            if i < 3 {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-        }
         self.enable_tries = 0;
+        self.active_since = Instant::now();
+        self.has_switch = info.bundle.as_deref().is_some_and(logic::is_chromium_browser)
+            || info.bundle_path.as_deref().is_some_and(|p| std::path::Path::new(p).join(logic::ELECTRON_FRAMEWORK).exists());
         self.refocus(true);
         report::emit_with(|| {
             Report::new("activate")
@@ -471,6 +493,55 @@ impl Core {
     }
 
     /// Chromium browsers and Electron programs only build their accessibility tree when told a client wants it.
+    /// Puts a browser's accessibility switch on, when a text box could be there: the loop wants suggestions, the program is a Chromium browser
+    /// or an Electron program, and the person typed or clicked in it (not merely switched to it): the last key-down or left click of the session
+    /// is less than a minute old and later than the moment the program became active. (The seconds since the last input event of a kind are all
+    /// that is asked, never which key, and nothing is listened to.) Returns whether the switch was put on just now.
+    fn maybe_switch(&mut self) -> bool {
+        let pid = self.info.pid;
+        if !self.loop_wants || self.app.is_none() || self.enabled.contains(&pid) {
+            return false;
+        }
+        if !self.has_switch {
+            self.enabled.insert(pid);
+            return false;
+        }
+        let idle = input_idle_secs();
+        let since = self.active_since.elapsed().as_secs_f64();
+        if idle >= 60.0 || idle >= since || self.enable_tries >= 60 {
+            return false;
+        }
+        let on = self.enable_web();
+        self.enable_tries += 1;
+        if on {
+            self.switched.insert(pid);
+            report::emit_with(|| {
+                Report::new("switch").flag("on", true).int("pid", pid as i64).num("input_idle_s", idle).num("active_s", since)
+            });
+        }
+        on
+    }
+
+    /// Takes off again every switch put on (Chromium's accessibility mode costs memory and time): the loop does not want suggestions, or we end.
+    fn release_switches(&mut self) {
+        for pid in std::mem::take(&mut self.switched) {
+            let app = Element::application(pid);
+            let r = app.set_bool(names::ENHANCED_USER_INTERFACE, false);
+            let m = app.set_bool(names::MANUAL_ACCESSIBILITY, false);
+            let state = app.bool(names::ENHANCED_USER_INTERFACE).unwrap_or(false);
+            self.enabled.remove(&pid);
+            report::emit_with(|| {
+                Report::new("switch")
+                    .flag("on", false)
+                    .int("pid", pid as i64)
+                    .int("error", r.err().map_or(0, |e| e.0 as i64))
+                    .int("error_manual", m.err().map_or(0, |e| e.0 as i64))
+                    .flag("reads_back", state)
+            });
+        }
+        self.enable_tries = 0;
+    }
+
     fn enable_web(&mut self) -> bool {
         let Some(app) = self.app.clone() else { return true };
         let info = self.info.clone();
@@ -646,6 +717,8 @@ impl Core {
                     .int("pid", self.info.pid as i64)
                     .name("role", &probe.role)
                     .name("subrole", &probe.subrole)
+                    .name("autocomplete", &probe.autocomplete)
+                    .flag("own_suggestions", logic::own_suggestions(&probe))
                     .name("text_box", k)
                     .flag("value_settable", probe.value_settable)
                     .flag("range_settable", probe.range_settable)
@@ -710,13 +783,10 @@ impl Core {
         if self.app.is_none() || !ax::trusted() {
             return;
         }
-        if !self.enabled.contains(&self.info.pid) && self.enable_tries < 60 {
-            self.enable_tries += 1;
-            if self.enable_web() {
-                // The tree of the page exists now: look at what has the focus again.
-                self.focus = None;
-                self.refocus(true);
-            }
+        if self.maybe_switch() {
+            // The tree of the page exists soon: look at what has the focus again.
+            self.focus = None;
+            self.refocus(true);
         }
         if let Some(app) = self.app.clone()
             && !self.pending_app.is_empty()
@@ -813,6 +883,9 @@ impl Core {
             }
         };
         b.editable = editable;
+        // The box completes inline by itself (`aria-autocomplete` inline or both). When `BoxState::own_suggestions` exists, this is the one line:
+        //     b.own_suggestions = own_suggestions;
+        let own_suggestions = logic::own_suggestions(&f.probe);
         b.bounds = multi.get(3).and_then(|v| v.as_deref().and_then(ax::as_rect)).map(ax::rect_of).filter(|r| r.w > 0.0 && r.h > 0.0);
         b.composing = multi.get(2).and_then(|v| v.as_deref().and_then(ax::as_range)).is_some_and(|r| r.length > 0);
         let (caret, caret_path) = reader::caret_rect(&el, &text, b.bounds.as_ref());
@@ -842,6 +915,7 @@ impl Core {
                 .int("picked", b.picked.chars().count() as i64)
                 .int("after", b.after.chars().count() as i64)
                 .flag("altered", text.map.altered)
+                .flag("own_suggestions", own_suggestions)
                 .flag("composing", b.composing)
                 .flag("editable", b.editable)
                 .int("classes", b.classes.len() as i64)
@@ -1027,3 +1101,11 @@ fn signature(el: &Element) -> Option<(isize, isize, i64)> {
 
 #[allow(dead_code)]
 fn unused(_: Option<AxError>, _: Option<Key>, _: Option<Font>) {}
+
+/// Seconds since the last key-down or left click of this session (any program; which key is not told).
+fn input_idle_secs() -> f64 {
+    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
+    let k = CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::CombinedSessionState, CGEventType::KeyDown);
+    let m = CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::CombinedSessionState, CGEventType::LeftMouseDown);
+    k.min(m)
+}

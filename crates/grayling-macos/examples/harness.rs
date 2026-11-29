@@ -380,6 +380,32 @@ mod real {
     }
 
     pub fn main() {
+        // `--predictions get|on|off`: macOS's own inline predictions (crate::predictions), as JSON.
+        if let Some(what) = arg("--predictions") {
+            use grayling_macos::predictions;
+            let before = predictions::state();
+            let ok = match what.as_str() {
+                "on" => Some(predictions::set(true)),
+                "off" => Some(predictions::set(false)),
+                _ => None,
+            };
+            out(
+                json!({ "kind": "predictions", "available": predictions::available(), "before": before, "set_ok": ok, "state": predictions::state() }),
+            );
+            return;
+        }
+        // `--ax-switch PID on|off`: Chromium's accessibility switch by hand (the cost measurement of the notes), as JSON.
+        if let (Some(pid), Some(what)) = (arg("--ax-switch").and_then(|s| s.parse::<i32>().ok()), arg("--ax-switch-to")) {
+            use grayling_macos::ax::{Element, names};
+            let app = Element::application(pid);
+            let on = what == "on";
+            let r = app.set_bool(names::ENHANCED_USER_INTERFACE, on);
+            let m = app.set_bool(names::MANUAL_ACCESSIBILITY, on);
+            out(
+                json!({ "kind": "ax_switch", "pid": pid, "to": on, "error": r.err().map_or(0, |e| e.0), "error_manual": m.err().map_or(0, |e| e.0), "reads_back": app.bool(names::ENHANCED_USER_INTERFACE).ok() }),
+            );
+            return;
+        }
         if let Some(pid) = arg("--probe-ax").and_then(|s| s.parse::<i32>().ok()) {
             probe_ax(pid);
             return;
@@ -411,7 +437,7 @@ mod real {
             .map_or((0.0, 0.0, 1.0), |s| (s.frame().size.width, s.frame().size.height, s.backingScaleFactor()));
         let trusted = grayling_macos::ax::trusted();
         out(
-            json!({ "kind": "harness", "pid": std::process::id(), "trusted": trusted, "e2e": e2e, "seconds": seconds, "os": std::env::consts::ARCH, "screen": [sw, sh], "scale": scale }),
+            json!({ "kind": "harness", "pid": std::process::id(), "trusted": trusted, "e2e": e2e, "seconds": seconds, "os": std::env::consts::ARCH, "screen": [sw, sh], "scale": scale, "screens": grayling_macos::MainThread::run(Duration::from_millis(200), grayling_macos::overlay::visible_frames).unwrap_or_default().iter().map(|r| json!([r.x, r.y, r.w, r.h])).collect::<Vec<_>>() }),
         );
 
         // Does RegisterEventHotKey take Tab, Right, Escape and Ctrl+Space without modifiers (and Control for the last)? Said as `armed`

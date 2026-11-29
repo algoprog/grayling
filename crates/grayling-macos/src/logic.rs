@@ -474,6 +474,19 @@ pub struct Probe {
     pub editable_ancestor: bool,
     /// The element says it is editable (`AXEditable`).
     pub editable_attr: Option<bool>,
+    /// `AXAutocompleteValue` of a web box (`aria-autocomplete`: "none", "inline", "list", "both"), "" when the program does not say.
+    pub autocomplete: String,
+}
+
+/// Whether the box completes inline by itself (`aria-autocomplete` "inline" or "both"): the page shows its own grey words, and Grayling's would be a second
+/// set on top of them.
+pub fn own_suggestions(p: &Probe) -> bool {
+    matches!(p.autocomplete.to_ascii_lowercase().as_str(), "inline" | "both")
+}
+
+/// A rectangle from AppKit's bottom-left origin to Accessibility's top-left one (the same flip as [`to_appkit`], which is its own inverse).
+pub fn from_appkit(r: Rect, primary_height: f64) -> Rect {
+    to_appkit(r, primary_height)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -856,6 +869,17 @@ mod tests {
         m.editable_ancestor = true;
         assert_eq!(classify(&m), BoxKind::Text { editable: true });
         assert_eq!(classify(&probe("AXButton", "")), BoxKind::Other);
+    }
+
+    #[test]
+    fn a_box_that_completes_by_itself_is_known_by_aria_autocomplete() {
+        let p = |v: &str| Probe { autocomplete: v.into(), ..Probe::default() };
+        assert!(own_suggestions(&p("inline")));
+        assert!(own_suggestions(&p("both")));
+        assert!(own_suggestions(&p("Inline")));
+        assert!(!own_suggestions(&p("list")));
+        assert!(!own_suggestions(&p("none")));
+        assert!(!own_suggestions(&p("")));
     }
 
     #[test]

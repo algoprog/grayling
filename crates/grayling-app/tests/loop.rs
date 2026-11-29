@@ -698,6 +698,30 @@ fn a_typo_typed_letter_by_letter_gets_its_chip_without_a_caret_after_a_chip_at_t
 }
 
 #[test]
+fn the_system_is_told_when_suggestions_are_wanted_and_when_they_are_not() {
+    let (mut r, _d) = rig();
+    r.sys.focus(editor(), 1, "");
+    r.advance(20);
+    assert_eq!(r.sys.wanted().last(), Some(&true), "wanted at first: {:?}", r.sys.wanted());
+    // Paused: not wanted; and wanted again when the pause ends.
+    r.change_settings(serde_json::json!({ "paused_until": r.clock_wall() + 60_000 }));
+    r.advance(20);
+    assert_eq!(r.sys.wanted().last(), Some(&false), "{:?}", r.sys.wanted());
+    r.change_settings(serde_json::json!({ "paused_until": 0 }));
+    r.advance(20);
+    assert_eq!(r.sys.wanted().last(), Some(&true), "{:?}", r.sys.wanted());
+    // A program that is left out: not wanted while it has the focus.
+    r.change_settings(serde_json::json!({ "left_out": ["com.apple.TextEdit"] }));
+    r.type_then_ask("Hello w", 120);
+    r.advance(100);
+    assert_eq!(r.sys.wanted().last(), Some(&false), "left out: {:?}", r.sys.wanted());
+    // Off: not wanted either.
+    r.change_settings(serde_json::json!({ "left_out": [], "enabled": false }));
+    r.advance(20);
+    assert_eq!(r.sys.wanted().last(), Some(&false));
+}
+
+#[test]
 fn when_the_caret_cannot_be_read_nothing_shows_and_no_key_is_held() {
     let (mut r, _d) = rig();
     hello(&mut r);

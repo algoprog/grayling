@@ -244,6 +244,12 @@ impl MacSystem {
         }
     }
 
+    /// The visible frames of all screens (without the menu bar and the Dock), in the coordinates of the rectangles of `BoxState` (points, origin at the
+    /// top left of the main screen). Empty when the main thread does not answer within 200 ms. When `System::screens()` exists this is its body.
+    pub fn screens(&self) -> Vec<Rect> {
+        MainThread::run(Duration::from_millis(200), overlay::visible_frames).unwrap_or_default()
+    }
+
     fn pid(&self) -> i32 {
         self.current.lock().map(|c| c.pid).unwrap_or(0)
     }
@@ -343,6 +349,12 @@ impl System for MacSystem {
 
     fn draws_without_caret(&self) -> bool {
         true
+    }
+
+    fn wanted(&mut self, on: bool) {
+        if let Some(w) = &self.worker {
+            w.queue.push(Cmd::Wanted(on));
+        }
     }
 
     fn insert(&mut self, text: &str) -> bool {
@@ -451,6 +463,10 @@ impl System for MacSystem {
         self.perm = None;
         hotkeys::set_sender(None);
         if let Some(w) = self.worker.take() {
+            // What was switched on in a browser is taken off again before we go (the worker answers when it is done; at most a second).
+            let (tx, rx) = mpsc::channel();
+            w.queue.push(Cmd::Release(tx));
+            let _ = rx.recv_timeout(Duration::from_millis(1_500));
             w.stop();
         }
         if let Ok(mut s) = self.slot.lock() {
