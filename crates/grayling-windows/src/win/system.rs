@@ -88,7 +88,7 @@ impl WinSystem {
             last: None,
             cache: HashMap::new(),
             cap: Arc::new(Mutex::new("Tab".to_string())),
-            limit: Duration::from_millis(250),
+            limit: Duration::from_millis(400),
         }
     }
 

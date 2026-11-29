@@ -170,3 +170,6 @@ in a program that builds its accessibility tree (Chromium, Firefox) or a window 
 * The server images have no Consolas or Calibri, so the grey text in Notepad/WordPad cannot be judged against the real fonts there.
 * Packaged (Store) Notepad: windows-2025's Notepad is the classic `Edit` one; the XAML/RichEdit Notepad of Windows 11 desktops was not on a runner.
 * Narrator and other UI Automation clients running at the same time.
+* **The read limit is 400 ms, not the loop's 250 ms default** (`WinSystem::read_limit`): on windows-2025 a WPF text box that answered slowly once
+  (`read timed out`, then `no focused element hresult=0x80131505`, a .NET timeout) made the loop treat the program as hung at the moment Tab was
+  pressed, and Tab was passed to the program. The UI Automation calls keep their own 250 ms timeouts.
