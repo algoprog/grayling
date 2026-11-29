@@ -20,11 +20,15 @@ out="$repo/target/e2e-apps"
 binary=""
 programs="gtk3,gtk4,qt5,qt6,firefox,chrome,electron,writer,writer-x11,mousepad,gedit"
 inner=no
+leaves=yes
+suggest=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
     --binary) binary=$2; shift 2 ;;
     --programs) programs=$2; shift 2 ;;
+    --leaves) leaves=$2; shift 2 ;;
+    --suggest) suggest=$2; shift 2 ;;
     --inner) inner=yes; shift ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
@@ -57,10 +61,16 @@ if [ "$inner" = yes ]; then
   [ -x /usr/libexec/ibus-ui-gtk3 ] && panel=/usr/libexec/ibus-ui-gtk3
   xim=""
   [ -x /usr/libexec/ibus-x11 ] && xim="--xim"
+  # The panel (ibus-ui-gtk3) draws the popup (the auxiliary text) near the cursor; it aborts at start when the engines it is to preload are not in GSettings, so they are set there (the
+  # backend is a file of the private home) and the daemon takes the in-memory configuration.
+  gsettings set org.freedesktop.ibus.general preload-engines "['xkb:us::eng', 'grayling']" 2>/dev/null || true
+  conf=disable; [ -x /usr/libexec/ibus-memconf ] && conf=/usr/libexec/ibus-memconf
   # shellcheck disable=SC2086
-  ibus-daemon $xim --panel "$panel" --emoji-extension disable --config disable --cache none >"$work/ibus-daemon.log" 2>&1 &
+  ibus-daemon $xim --panel disable --emoji-extension disable --config "$conf" --cache none >"$work/ibus-daemon.log" 2>&1 &
   daemon=$!
   wait_for 20 ibus address || { say "FAIL  ibus-daemon did not start"; exit 1; }
+  panelpid=""
+  if [ "$panel" != disable ]; then "$panel" >"$work/panel.log" 2>&1 & panelpid=$!; sleep 2; fi
   setxkbmap -display "$DISPLAY" -layout us
   ibus engine grayling >/dev/null 2>&1 || true
   engine_is() { [ "$(ibus engine 2>/dev/null)" = grayling ]; }
@@ -202,11 +212,12 @@ XCU
   start() {
     id=$1; pwflag=${2:-}
     boxn=$((boxn + 1)); boxdir="$work/box$boxn"; rm -rf "$boxdir"; mkdir -p "$boxdir"
+    twoflag=""; [ -z "$pwflag" ] && twoflag=--two
     case $id in
-      gtk3) launch "Grayling test box" python3 "$here/gtk_box.py" "$boxdir" $pwflag ;;
-      gtk4) launch "Grayling test box" python3 "$here/apps/gtk4_box.py" "$boxdir" $pwflag ;;
-      qt5) launch "Grayling test box" env QT_QPA_PLATFORM=xcb python3 "$here/apps/qt_box.py" 5 "$boxdir" $pwflag ;;
-      qt6) launch "Grayling test box" env QT_QPA_PLATFORM=xcb python3 "$here/apps/qt_box.py" 6 "$boxdir" $pwflag ;;
+      gtk3) launch "Grayling test box" python3 "$here/gtk_box.py" "$boxdir" $pwflag $twoflag ;;
+      gtk4) launch "Grayling test box" python3 "$here/apps/gtk4_box.py" "$boxdir" $pwflag $twoflag ;;
+      qt5) launch "Grayling test box" env QT_QPA_PLATFORM=xcb python3 "$here/apps/qt_box.py" 5 "$boxdir" $pwflag $twoflag ;;
+      qt6) launch "Grayling test box" env QT_QPA_PLATFORM=xcb python3 "$here/apps/qt_box.py" 6 "$boxdir" $pwflag $twoflag ;;
       firefox) LCLASS=firefox launch "Grayling test page" env MOZ_ENABLE_WAYLAND=0 MOZ_DBUS_REMOTE=0 MOZ_DISABLE_CONTENT_SANDBOX=1 \
                  firefox --no-remote --kiosk --profile "$(firefox_profile)" "$url" ;;
       chrome4) LCLASS=graychrome launch "Grayling test page" google-chrome --gtk-version=4 --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
@@ -231,6 +242,13 @@ XCU
     say "== $name"
     grey=""; tab=""; typo=""; pass=""; cursor=""; webbox=t
     : >"$work/page-events.jsonl"
+    if [ "$leaves" = only ]; then
+      if start "$id"; then
+        [ "$kind" = web ] && sleep 3
+        leaves "$id" "$name" "$kind"
+      else echo "$name|did not start" >>"$work/leave-rows.txt"; fi
+      return
+    fi
     if ! start "$id"; then
       echo "$name|did not start|||||" >>"$work/rows.txt"
       return
@@ -243,13 +261,15 @@ XCU
     esac
     type_slowly "Hello ques"
     wait_for 8 have_pre
-    sent=$(count_new 'preedit chars=')
+    sent=$(( $(count_new 'preedit chars=') + $(count_new 'aux chars=') ))
     sleep 0.8
     shot "$work/a.xwd"
     pre=""
     [ -f "$boxdir/preedit" ] && pre=$(cat "$boxdir/preedit")
     [ "$kind" = web ] && pre=$(web_pre t)
     python3 "$here/xwd2png.py" "$out/$id-grey.png" 0 0 "$ww" "$wh" <"$work/a.xwd"
+    # The popup of the input method is a window of its own near the cursor, outside the program's: a picture of the whole screen when it is what shows.
+    [ "$suggest" = preedit ] || python3 "$here/xwd2png.py" "$out/$id-screen.png" 0 0 1280 800 <"$work/a.xwd"
     xdotool key Escape; sleep 0.8
     shot "$work/b.xwd"
     diff=$(python3 "$here/xwd_diff.py" "$work/a.xwd" "$work/b.xwd" 0 0 "$ww" "$wh")
@@ -350,6 +370,190 @@ XCU
     say "      password: $pass"
     cp "$trace" "$out/$id-trace.txt" 2>/dev/null || true
     echo "$name|$grey|$tab|$typo|$pass|$cursor" >>"$work/rows.txt"
+    if [ "$leaves" = yes ] && [ -n "$wid" ]; then
+      : >"$work/page-events.jsonl"
+      if start "$id" >/dev/null 2>&1; then
+        [ "$kind" = web ] && sleep 3
+        leaves "$id" "$name" "$kind"
+      fi
+    fi
+  }
+
+
+  # ---- the grey word must never become text: what moves the focus or the caret while it shows --------------------------------------
+  # page_text BOX: the page's text without the composition (the page counts the composition in its value), and the composition, as two lines.
+  page_text() {
+    python3 - "$1" "$work/page-events.jsonl" <<'PY'
+import json, sys
+box, path = sys.argv[1:3]
+value, comp = '', ''
+for l in open(path):
+    try:
+        e = json.loads(l)
+    except ValueError:
+        continue
+    if e.get('box') != box:
+        continue
+    if e.get('k') == 'composition':
+        comp = e.get('data', '')
+    if 'value' in e:
+        value = e['value']
+        if e.get('k') == 'input' and e.get('data') is None and not comp:
+            pass
+if comp and value.endswith(comp):
+    value = value[: -len(comp)]
+print(value)
+print(comp)
+PY
+  }
+  # page_point BOX FX FY: a point of a box of the page on the screen (the browser's frame is estimated from what the page says: see apps/page.html).
+  page_point() {
+    python3 - "$1" "$2" "$3" "$work/page-events.jsonl" <<'PY'
+import json, sys
+box, fx, fy, path = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), sys.argv[4]
+lay = None
+for l in open(path):
+    try:
+        e = json.loads(l)
+    except ValueError:
+        continue
+    if e.get('k') == 'layout':
+        lay = e
+l, t, w, h = lay['boxes'][box]
+if lay.get('mx') is not None:
+    x0, y0 = lay['mx'], lay['my']
+else:
+    border = (lay['ow'] - lay['iw']) / 2
+    x0, y0 = lay['sx'] + border, lay['sy'] + (lay['oh'] - lay['ih']) - border
+print(int(x0 + l + w * fx), int(y0 + t + h * fy))
+PY
+  }
+  win_focus() { xdotool windowactivate --sync "$wid" 2>/dev/null; xdotool windowfocus "$wid" 2>/dev/null; sleep 0.5; }
+  # click_box N FX FY: a click in box N (1 or 2) at that fraction of its width and height (a program with one box: its window's middle).
+  click_box() {
+    n=$1; fx=${2:-0.5}; fy=${3:-0.5}
+    case $kind in
+      web)
+        b=t; [ "$n" = 2 ] && b=line
+        set -- $(page_point "$b" "$fx" "$fy"); xdotool mousemove "$1" "$2"; sleep 0.2; xdotool click 1 ;;
+      box)
+        if [ -s "$boxdir/layout" ]; then
+          set -- $(cat "$boxdir/layout")
+          if [ "$n" = 2 ]; then x=$3; y=$4; h=${6:-30}; else x=$1; y=$2; h=${5:-30}; fi
+          # a click in the text: near the left and on the first line (a text edit has its first line at the top)
+          [ "$fx" = 0.5 ] || { x=$(( x * 2 * 15 / 100 + 5 )); y=$(( y - h / 2 + 14 )); }
+        else x=$((ww / 2)); y=$((wh / 2)); fi
+        xdotool mousemove --window "$wid" "$x" "$y"; sleep 0.2; xdotool click 1 ;;
+      *) xdotool mousemove --window "$wid" $((ww / 2)) $((wh / 3)); sleep 0.2; xdotool click 1 ;;
+    esac
+    sleep 0.6
+  }
+  cur_text() {
+    case $kind in
+      box) cat "$boxdir/text" 2>/dev/null ;;
+      web) page_text t | sed -n 1p ;;
+      *) win_focus; readback ;;
+    esac
+  }
+  cur_pre() {
+    case $kind in
+      box) cat "$boxdir/preedit" 2>/dev/null ;;
+      web) page_text t | sed -n 2p ;;
+      *) echo "" ;;
+    esac
+  }
+  # arm: the box has the focus and holds "Hello ques" with the grey word showing.
+  arm() {
+    win_focus
+    click_box 1
+    xdotool key ctrl+a; sleep 0.2; xdotool key BackSpace; sleep 0.6
+    mark=$(wc -c <"$trace")
+    type_slowly "Hello ques"
+    wait_for 8 have_pre
+    sleep 0.7
+    armed=$(( $(count_new 'preedit chars=[1-9]') + $(count_new 'aux chars=[1-9]') ))
+    [ "$armed" -gt 0 ]
+  }
+  # verdict: after a second, the text must be what was typed; a grey word still drawn is told too.
+  # popup_up: the panel's popup (a window of ibus-ui-gtk3 that is more than a dot) is on the screen.
+  popup_up() {
+    for w in $(xdotool search --onlyvisible --class ibus-ui-gtk3 2>/dev/null); do
+      g=$(xdotool getwindowgeometry --shell "$w" 2>/dev/null)
+      gw=$(echo "$g" | sed -n 's/^WIDTH=//p'); gh=$(echo "$g" | sed -n 's/^HEIGHT=//p')
+      [ "${gw:-0}" -gt 40 ] && [ "${gh:-0}" -gt 15 ] && return 0
+    done
+    return 1
+  }
+  verdict() {
+    sleep 1.3
+    t=$(trim "$(cur_text)")
+    p=$(cur_pre)
+    extra=""
+    [ -z "$p" ] || extra=" (grey drawn on)"
+    popup_up && extra="$extra (popup up)"
+    if [ "$t" = "Hello ques" ]; then echo "clean$extra"; else echo "TEXT [$t]$extra"; fi
+  }
+  note() { # CASE RESULT
+    say "      $1: $2"
+    LROW="$LROW|$2"
+  }
+  one() { # CASE: arm, run the action given as the other arguments, tell
+    c=$1; shift
+    if ! arm; then note "$c" "no grey word to leave"; return; fi
+    "$@"
+    note "$c" "$(verdict)"
+  }
+  do_other_window() { xdotool windowactivate --sync "$clockwid" 2>/dev/null; xdotool windowfocus "$clockwid" 2>/dev/null; sleep 0.8; }
+  do_tab() { xdotool key ctrl+t; sleep 1.5; xdotool key ctrl+w; sleep 1.2; }
+  do_switch() { ibus engine xkb:us::eng >/dev/null 2>&1; sleep 1; }
+  # (a save dialog of a program with no page to report takes the focus: it is closed before the text is read, which is the program's own then)
+  do_ctrl_s() { xdotool key ctrl+s; sleep 1.2; case $kind in box|web) ;; *) xdotool key Escape; sleep 0.8; win_focus ;; esac; }
+  do_kill_engine() { epid=$(pgrep -u "$(id -u)" -f "grayling-ibus --ibus" | head -1); [ -z "$epid" ] || kill -9 "$epid"; sleep 1; }
+  leaves() {
+    id=$1; name=$2; kind=$3
+    say "== $name: what moves the focus or the caret while the grey word shows"
+    LROW="$name"
+    [ "$kind" = web ] && say "      the page's box on the screen: $(page_point t 0.5 0.5 2>&1 | tail -1); layout: $(grep '"layout"' "$work/page-events.jsonl" | tail -1 | cut -c1-260)"
+    xclock -geometry 120x120+900+500 >/dev/null 2>&1 &
+    clockpid=$!
+    sleep 1
+    clockwid=$(xdotool search --onlyvisible --class xclock 2>/dev/null | tail -1)
+    # (a) the window loses the focus
+    one "a window loses the focus" do_other_window
+    win_focus
+    # (b) another box of the window is clicked
+    if [ "$kind" = box ] && [ -s "$boxdir/layout" ] || [ "$kind" = web ]; then one "b another box clicked" click_box 2; else note "b another box clicked" "n/a (one box)"; fi
+    # (c) a click elsewhere in the same text
+    one "c click in the text" click_box 1 0.1 0.5
+    # (d) arrow, Home, Escape
+    one "d Left" xdotool key Left
+    one "d Home" xdotool key Home
+    one "d Escape" xdotool key Escape
+    # (e) the tab switched and back
+    case $id in firefox|chrome) one "e tab switched" do_tab ;; *) note "e tab switched" "n/a (no tabs)" ;; esac
+    # (f) the input source switched
+    one "f input source switched" do_switch
+    ibus engine grayling >/dev/null 2>&1; wait_for 20 engine_is; sleep 1
+    # (h) shortcuts
+    one "h Ctrl+S" do_ctrl_s
+    xdotool key Escape; sleep 0.5; xdotool key Escape; sleep 0.5; win_focus
+    one "h Ctrl+A" xdotool key ctrl+a
+    one "h Ctrl+Return" xdotool key ctrl+Return
+    # (g) the engine killed
+    one "g engine killed" do_kill_engine
+    ibus engine grayling >/dev/null 2>&1; wait_for 20 engine_is; sleep 1
+    # (e) the window closed
+    case $kind in
+      box|web)
+        if arm; then
+          xdotool windowquit "$wid" 2>/dev/null || xdotool windowclose "$wid" 2>/dev/null
+          sleep 2
+          t=$(trim "$(cur_text)"); if [ "$t" = "Hello ques" ]; then note "e window closed" "clean"; else note "e window closed" "TEXT [$t]"; fi
+        else note "e window closed" "no grey word to leave"; fi ;;
+      *) note "e window closed" "n/a (a save dialog)" ;;
+    esac
+    kill -9 "$clockpid" 2>/dev/null || true
+    echo "$LROW" >>"$work/leave-rows.txt"
   }
 
   # cost: the engine's memory at rest and its CPU while a person types in a GTK 3 box (a key every 60 ms or so for 60 s: xdotool --delay 120 gives about 60 ms a key, words and spaces).
@@ -402,12 +606,16 @@ XCU
   want cost && cost
 
   stop_program
-  kill -9 "$daemon" "$pageserver" 2>/dev/null || true
+  kill -9 "$daemon" "$pageserver" $panelpid 2>/dev/null || true
   [ -f "$work/rows.txt" ] && {
     printf '| program | grey text | Tab takes it once | a typo | password | cursor |\n|---|---|---|---|---|---|\n'
     awk -F'|' '{ printf "|"; for (i = 1; i <= NF; i++) printf " %s |", $i; printf "\n" }' "$work/rows.txt"
   } >"$out/apps.md"
   cat "$out/apps.md"
+  [ -f "$work/leave-rows.txt" ] && {
+    printf '| program | a focus away | b other box | c click in text | d Left | d Home | d Escape | e tab | f source switched | h Ctrl+S | h Ctrl+A | h Ctrl+Return | g engine killed | e window closed |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n'
+    awk -F'|' '{ printf "|"; for (i = 1; i <= NF; i++) printf " %s |", $i; printf "\n" }' "$work/leave-rows.txt"
+  } >"$out/leave.md" && cat "$out/leave.md"
   exit 0
 fi
 
@@ -435,12 +643,13 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 "$binary" --xml >"$work/components/grayling.xml"
-export IBUS_COMPONENT_PATH="$work/components"
+export IBUS_COMPONENT_PATH="$work/components:/usr/share/ibus/component"
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" XDG_CACHE_HOME="$work/home/.cache"
 export XDG_RUNTIME_DIR="$work/run" GRAYLING_HOME="$work/grayling" GRAYLING_FAKE_LINK=1 GRAYLING=on GRAYLING_IBUS_TRACE="$work/trace.txt"
+[ -z "$suggest" ] || export GRAYLING_IBUS_SUGGEST="$suggest"
 unset IBUS_ADDRESS IBUS_ADDRESS_FILE WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus
-export GTK_THEME=Adwaita:dark NO_AT_BRIDGE=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 GSETTINGS_BACKEND=memory
+export GTK_THEME=Adwaita:dark NO_AT_BRIDGE=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 GSETTINGS_BACKEND=keyfile
 
 Xvfb -displayfd 5 -screen 0 1280x800x24 -nolisten tcp 5>"$work/display" >"$work/xvfb.log" 2>&1 &
 xpid=$!
@@ -451,9 +660,9 @@ openbox >"$work/openbox.log" 2>&1 &
 wmpid=$!
 sleep 1
 
-export here work out programs
+export here work out programs leaves suggest
 set +e
-dbus-run-session -- sh "$here/ibus-apps.sh" --inner --out "$out" --programs "$programs" --binary "$binary"
+dbus-run-session -- sh "$here/ibus-apps.sh" --inner --out "$out" --programs "$programs" --binary "$binary" --leaves "$leaves" --suggest "$suggest"
 status=$?
 set -e
 exit $status

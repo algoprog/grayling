@@ -28,6 +28,8 @@ use std::time::{Duration, Instant};
 pub type EngineId = u64;
 
 /// A box that sends no surrounding text within this long of a key is left alone.
+/// A `Reset` this long after the last key is taken for a click.
+pub const RESET_IDLE: Duration = Duration::from_millis(250);
 pub const DEAF_AFTER: Duration = Duration::from_millis(300);
 /// After a key passed, the program's text is asked for this much later (it has handled the key by then).
 pub const REQUIRE_AFTER_KEY_MS: u64 = 20;
@@ -91,15 +93,14 @@ pub enum Suggest {
 }
 
 impl Suggest {
-    /// Whether the suggestion goes to the popup. Auto: where a pre-edit is not a good way to show it. GNOME Shell on Wayland (the client name is `gnome-shell`): text-input-v3
-    /// carries no style, the toolkits underline the pre-edit in the colour of the text (the same with IBus 1.5.33's prediction hint: GNOME 49 on Fedora 43 shows it the same), so
-    /// it cannot be told from the person's own text; and Chrome there takes a letter typed through it as the end of its composition and loses the letter, and keeps the grey word as
-    /// text when the window loses the focus (docs/notes-linux.md). And a program that does not take a pre-edit at all (what the capabilities say).
-    pub fn popup(self, client: &str, caps: u32) -> bool {
+    /// Whether the suggestion goes to the popup. Auto: the pre-edit only where it is known to be clean (`content::preedit_is_clean`): it must never become text by itself. A toolkit may
+    /// commit it when the focus leaves or a click comes (Qt's IBus plugin, Chrome), GNOME Shell's text-input carries no style (it reads as the person's own text, and the same with IBus
+    /// 1.5.33's prediction hint), and a program that takes no pre-edit at all (what the capabilities say) or that is not known gets the popup too (docs/notes-linux.md).
+    pub fn popup(self, client: &str, caps: u32, blind: bool) -> bool {
         match self {
             Suggest::Popup => true,
             Suggest::Preedit => false,
-            Suggest::Auto => caps & content::CAP_PREEDIT_TEXT == 0 || client == "gnome-shell",
+            Suggest::Auto => caps & content::CAP_PREEDIT_TEXT == 0 || !content::preedit_is_clean(client, blind),
         }
     }
 
@@ -158,6 +159,8 @@ struct Engine {
     caret: Option<Rect>,
     /// When the first key came while no surrounding text had.
     first_key: Option<Instant>,
+    /// When the last key that types was passed on (a `Reset` soon after one is the toolkit's own: Firefox calls it on almost every key; a `Reset` long after is a click).
+    last_key: Option<Instant>,
     /// What the program shows now of what was sent.
     preedit: Option<(String, Vec<Attr>)>,
     /// The pre-edit texts shown in the last second: a program that puts the pre-edit in its own text (LibreOffice) says them in its surrounding
@@ -610,7 +613,8 @@ impl Hub {
             let composing = e.compose.active();
             e.compose.cancel();
             e.compose_release = None;
-            e.aux = None;
+            let had_aux = e.aux.take().is_some();
+            let idle = e.last_key.is_none_or(|t| (self.now)().duration_since(t) > RESET_IDLE);
             if e.blind {
                 // The toolkit sends it on a click (the caret may be anywhere now): a start. What showed was for text that is not the box's now.
                 if !e.typed.is_empty() {
@@ -620,6 +624,17 @@ impl Hub {
                 e.preedit = None;
             } else if composing {
                 e.preedit = None;
+            } else if idle && e.focus.is_some() && (e.preedit.is_some() || had_aux) {
+                // A `Reset` with no key before it is a click (or another move of the caret that nobody tells): what shows is for a caret that is not there now. It goes, and the
+                // box is not known until the program says its text again; a suggestion that stays over the old place (or a pre-edit that the toolkit commits) is the worst thing.
+                if e.preedit.take().is_some() {
+                    outs.push((eid, Out::HidePreedit));
+                }
+                if had_aux {
+                    outs.push((eid, Out::HideAux));
+                }
+                e.ahead.push((self.now)(), Op::Unknown);
+                e.renew = true;
             } else if let Some((text, attrs)) = e.preedit.clone() {
                 outs.push((eid, Out::Preedit { text, attrs }));
             }
@@ -792,6 +807,7 @@ impl Hub {
                         e.first_key = Some(now);
                     }
                     if !is_modifier(keyval) {
+                        e.last_key = Some(now);
                         // The box is ahead of what the program says from here on: the loop reads the text as this key makes it, and an answer
                         // asked before it is not shown (the serial) nor taken.
                         self.keys_passed.fetch_add(1, Ordering::SeqCst);
@@ -1186,7 +1202,7 @@ impl System for IbusSystem {
 
         // Where the suggestion shows: in the text as pre-edit (grey where the toolkit allows), or in the popup of the input method, where a pre-edit would look like the
         // person's own text (`Suggest::popup`).
-        let popup = h.config.suggest.popup(&client, caps);
+        let popup = h.config.suggest.popup(&client, caps, e.blind);
 
         // The grey text: the pre-edit, with the caret before it.
         let want = match (&v.grey, current && !quiet && !popup) {
@@ -1338,7 +1354,7 @@ mod tests {
     }
 
     fn rig() -> T {
-        rig_in(Suggest::Auto)
+        rig_in(Suggest::Preedit)
     }
 
     fn rig_in(suggest: Suggest) -> T {
@@ -1481,9 +1497,12 @@ mod tests {
         let id = t.sys.read().unwrap().id;
         t.sys.show(&t.grey(id, "tions", ""));
         t.outs();
+        // The letter of the grey text typed through, and the toolkit's reset at once after it (a reset long after a key is a click: the next test).
+        assert!(!t.hub.process_key(t.eid, 0x74, 28, 0));
+        t.outs();
         t.hub.reset(t.eid);
         let outs = t.outs();
-        assert!(matches!(&outs[..], [Out::Preedit { text, .. }] if text == "tions"), "{outs:?}");
+        assert!(matches!(&outs[..], [Out::Preedit { text, .. }] if text == "ions"), "{outs:?}");
         // Once hidden, a reset has nothing to give back; a sequence being composed is given up.
         t.sys.show(&Shown::default());
         t.outs();
@@ -1725,8 +1744,8 @@ mod tests {
 
     #[test]
     fn grey_text_is_the_preedit_with_the_caret_before_it_and_is_sent_once() {
-        let mut t = rig();
-        t.focus("/ctx/1", "x");
+        let mut t = rig_in(Suggest::Auto);
+        t.focus("/ctx/1", "gtk3-im:gedit");
         t.sur("Hello ques", 10);
         t.outs();
         let id = t.sys.read().unwrap().id;
@@ -1757,15 +1776,48 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_with_no_key_before_it_is_a_click_and_takes_the_suggestion_away() {
+        for suggest in [Suggest::Preedit, Suggest::Popup] {
+            let mut t = rig_in(suggest);
+            t.focus("/ctx/1", "gtk3-im:x");
+            t.sur("Hello ques", 10);
+            t.outs();
+            let id = t.sys.read().unwrap().id;
+            t.sys.show(&t.grey(id, "tions", " about"));
+            t.outs();
+            // A key, then a reset at once: the toolkit's own (Firefox does it on almost every key): the suggestion is sent again.
+            assert!(!t.hub.process_key(t.eid, 0x71, 24, 0));
+            t.outs();
+            t.advance(40);
+            t.hub.reset(t.eid);
+            // A reset much later, with no key: a click. What shows goes, and the box is not known until the program says its text.
+            t.advance(2_000);
+            t.sys.show(&t.grey(id, "tions", " about"));
+            t.outs();
+            t.hub.reset(t.eid);
+            let o = t.outs();
+            assert!(o.contains(&if suggest == Suggest::Preedit { Out::HidePreedit } else { Out::HideAux }), "{suggest:?}: {o:?}");
+            assert!(!t.sys.read().unwrap().editable, "unknown until the program says its text");
+            t.sur("Hello ques", 3);
+            let b = t.sys.read().unwrap();
+            assert!(b.editable && b.before == "Hel");
+        }
+    }
+
+    #[test]
     fn where_the_suggestion_shows_is_decided_by_what_is_known() {
         let all = 0b11_1111;
-        // GNOME Shell on Wayland carries no style: the pre-edit looks like the person's own text (with and without the prediction hint of IBus 1.5.33).
-        assert!(Suggest::Auto.popup("gnome-shell", all));
-        assert!(!Suggest::Auto.popup("gtk3-im:firefox", all));
-        assert!(!Suggest::Auto.popup("", all));
+        // The pre-edit only where it was measured clean: GTK's module (and Firefox, which uses it) with a box that tells its text.
+        assert!(!Suggest::Auto.popup("gtk3-im:firefox", all, false));
+        assert!(!Suggest::Auto.popup("gtk4-im:gedit", all, false));
+        // Not clean, or not known: the popup. GNOME Shell (no style), Qt's plugin and Chromium (they commit it), XIM, no name, a box that tells no text.
+        for client in ["gnome-shell", "QIBusInputContext", "xim", "", "fake", "gtk3-im:epiphany"] {
+            assert!(Suggest::Auto.popup(client, all, false), "{client:?}");
+        }
+        assert!(Suggest::Auto.popup("gtk3-im:google-chrome", 0x9, true));
         // A program that takes no pre-edit.
-        assert!(Suggest::Auto.popup("gtk3-im:x", 0b10));
-        assert!(Suggest::Popup.popup("gtk3-im:x", all) && !Suggest::Preedit.popup("gnome-shell", 0));
+        assert!(Suggest::Auto.popup("gtk3-im:x", 0b10, false));
+        assert!(Suggest::Popup.popup("gtk3-im:x", all, false) && !Suggest::Preedit.popup("gnome-shell", 0, true));
         assert_eq!(
             (Suggest::from_env(Some("aux")), Suggest::from_env(Some("preedit")), Suggest::from_env(None)),
             (Suggest::Popup, Suggest::Preedit, Suggest::Auto)

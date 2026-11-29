@@ -59,11 +59,31 @@ if password:
 else:
     edit = with_preedit(QTextEdit)()
     edit.textChanged.connect(lambda: write('text', edit.toPlainText()))
-edit.setWindowTitle('Grayling test box')
-edit.resize(420, 100)
+window = edit
+if '--two' in sys.argv[3:]:
+    # A second box in the same window; `<out>/layout`: where the two are in the window's coordinates.
+    if version == '5':
+        from PyQt5.QtWidgets import QVBoxLayout, QWidget
+    else:
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
+    window = QWidget()
+    column = QVBoxLayout(window)
+    edit2 = QTextEdit()
+    edit2.textChanged.connect(lambda: write('text2', edit2.toPlainText()))
+    column.addWidget(edit)
+    column.addWidget(edit2)
+
+    def layout():
+        a = edit.mapTo(window, edit.rect().center())
+        b = edit2.mapTo(window, edit2.rect().center())
+        write('layout', '%d %d %d %d %d %d' % (a.x(), a.y(), b.x(), b.y(), edit.height(), edit2.height()))
+
+    QTimer.singleShot(700, layout)
+window.setWindowTitle('Grayling test box')
+window.resize(420, 200 if window is not edit else 100)
 write('text', '')
 write('preedit', '')
-edit.show()
+window.show()
 edit.setFocus()
 QTimer.singleShot(500, lambda: write('ready', 'yes'))
 sys.exit(app.exec() if version == '6' else app.exec_())

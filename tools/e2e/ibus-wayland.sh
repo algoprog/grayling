@@ -273,6 +273,22 @@ PY
     kill -9 "$otherpid" 2>/dev/null; sleep 0.5
     back; sleep 1
     say "      focus leaves: $leaves"
+    # 5b. Keys that move the caret, and shortcuts: the text stays as it was typed (the pointer cases are not made here: nothing clicks in the headless Shell).
+    moves=""
+    for c in LEFT HOME ESC CTRL+a CTRL+RETURN; do
+      clear_box
+      mark=$(wc -c <"$trace")
+      type_slowly "Hello ques"
+      wait_for 8 have_pre
+      sleep 0.6
+      keys $c; sleep 1.3
+      got=$(trim "$(readtext)")
+      # (Ctrl+Return is a newline in an editor: not the grey word becoming text)
+      if [ "$c" = CTRL+RETURN ]; then got=${got%\\\\n}; got=${got%\\n}; fi
+      [ "$got" = "Hello ques" ] || moves="$moves $c:[$got]"
+    done
+    if [ -z "$moves" ]; then moves="clean (Left, Home, Esc, Ctrl+A, Ctrl+Return)"; else moves="TEXT:$moves"; fi
+    say "      caret keys and shortcuts: $moves"
     # 6. A typo: the word in the Shell's popup, and Tab puts it right.
     clear_box
     mark=$(wc -c <"$trace")
@@ -316,7 +332,7 @@ PY
     esac
     say "      password: $pass"
     cp "$trace" "$out/$id-trace.txt" 2>/dev/null || true
-    echo "$name|$shows|$esc|$tab|$thru|$leaves|$typo|$pass|$cursor" >>"$work/rows.txt"
+    echo "$name|$shows|$esc|$tab|$thru|$leaves|$moves|$typo|$pass|$cursor" >>"$work/rows.txt"
     stop
   }
 
@@ -331,7 +347,7 @@ PY
 
   kill -9 "$shellpid" "$daemon" "$pageserver" "$keyserver" 2>/dev/null || true
   [ -f "$work/rows.txt" ] && {
-    printf '| program | shows | Esc | Tab once | typed through | focus leaves | typo | password | cursor |\n|---|---|---|---|---|---|---|---|---|\n'
+    printf '| program | shows | Esc | Tab once | typed through | focus leaves | keys and shortcuts | typo | password | cursor |\n|---|---|---|---|---|---|---|---|---|---|\n'
     awk -F'|' '{ printf "|"; for (i = 1; i <= NF; i++) printf " %s |", $i; printf "\n" }' "$work/rows.txt"
   } >"$out/table.md"
   cat "$out/table.md"

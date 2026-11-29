@@ -176,7 +176,7 @@ pixels that Esc changes. Pictures: `docs/e2e-ibus/apps/`.
 | Mousepad (Xfce, GTK 3) | shows | yes | sent, Tab puts it right | – | right |
 | gedit (GTK 3) | shows | yes | sent, Tab puts it right | – | right |
 
-Pictures (dark page, the grey word underlined as pre-edit): `docs/e2e-ibus/apps/<program>-grey.png`, and the typo's word in `gtk3-typo.png` and `firefox-typo.png`
+**Since the rule in "The grey word must never become text" below, Qt, Chrome, Electron and Writer's X11 plugin show the suggestion in the panel's popup (pictures `*-popup.png`), GTK and Firefox as the pre-edit; the "grey text" column below counts both.** Pictures (dark page, the grey word underlined as pre-edit): `docs/e2e-ibus/apps/<program>-grey.png`, and the typo's word in `gtk3-typo.png` and `firefox-typo.png`
 (the others are the same); the table as printed is `docs/e2e-ibus/apps/apps.md`. Run on this version: `tools/e2e/ibus-apps.sh` (all programs and the cost, 11 rows).
 
 ¹ Qt sends no password purpose (the trace has none), yet nothing showed and Tab stayed Tab: the password box is left alone for another reason (it is not
@@ -192,6 +192,58 @@ the engine's pre-edit is sent (`preedit chars=`) but LibreOffice's X11 plugin dr
 A typo that the program corrects itself (Writer's own autocorrect, with `definately`) cannot be told from the engine's: the harness has `wrold ` for it.
 The cursor's place is the rectangle the program sends with `SetCursorLocation`: x grows while typing and y stays in the window's height in every program
 (coordinates are the window's own); only "there is one" is used.
+
+## The grey word must never become text by itself
+
+A suggestion that turns into the person's text without Tab is the worst thing the input method can do. So it was measured, for every program of the table, on X11 in Docker (`tools/e2e/ibus-apps.sh`, the cases below; pre-edit forced with
+`--suggest preedit`; the text is read from the program itself after a second: a box's own file, a page's value without the composition, an editor's clipboard). With the grey word showing after `Hello ques`: **a** the window loses the focus (another
+window is activated), **b** another box of the same window is clicked, **c** a click in the same text (on its first line, near the start), **d** Left, Home, Escape, **e** the tab switched and back (browsers) / the window closed, **f** the input
+source switched (`ibus engine xkb:us::eng`), **h** Ctrl+S (the dialog is closed before an editor's text is read), Ctrl+A, Ctrl+Return, **g** the engine killed (`kill -9`; the daemon starts it again). The text must be `Hello ques` every time.
+
+**With the pre-edit** (`docs/e2e-ibus/apps/leave-preedit.md`):
+
+| Program | a | b | c | d Left, Home, Esc | e | f | h | g |
+|---|---|---|---|---|---|---|---|---|
+| GTK 3 (entry), Mousepad, gedit, LibreOffice Writer (GTK 3 plugin), Writer (XIM: nothing drawn) | clean | clean | clean | clean | n/a | clean | clean | clean |
+| GTK 4 | clean | clean | clean | clean | n/a | clean | clean (the grey word stays drawn after Ctrl+S) | clean |
+| Firefox | clean | clean | clean | clean | clean (the grey word still drawn) | clean | clean | clean |
+| **Qt 5, Qt 6** (IBus plugin) | **`Hello questions about`** | **text** | **text** | clean | – | clean | clean | clean; **window closed: text** |
+| **Google Chrome 158** | **text** | **text** | **text** | clean | clean | clean | clean | clean; window closed: clean |
+| **Electron** | **text** | **text** | **text** | clean | n/a (no tabs) | clean | clean | clean; window closed: clean |
+
+(Qt's plugin and Chromium commit the pre-edit on a focus change or a click, as the task suspected; the arrow keys, Home and Escape are clean because the engine hides the pre-edit before it lets such a key through; the window closed is clean in Chrome and
+Electron (not looked into why). On Wayland the same: Chrome and Qt commit or keep the grey word, GTK 3 and 4 and Firefox are clean: `docs/e2e-ibus/wayland/`.)
+
+**The rule, as it is now** (`hub::Suggest::popup`, `content::preedit_is_clean`): the pre-edit only where every case above is clean: the client is named by IBus's GTK module (`gtk-im:`, `gtk3-im:`, `gtk4-im:`) **and** the program tells its text (it
+has the surrounding-text capability and sent it) **and** the program is not a WebKitGTK one (a short list of names: not measured, so not trusted). Everything else gets the popup: Qt's plugin (`QIBusInputContext`), Chrome and Electron (blind
+boxes: they tell no text), GNOME Shell (`gnome-shell`), XIM (`xim`), a client with no name or an unknown one, a program whose capabilities have no pre-edit. Letters typed through the suggestion and Tab are as before (the popup stays while the letters
+follow it; Tab takes it once). `GRAYLING_IBUS_SUGGEST=preedit|aux` forces one way for the tests (not a setting). **With this rule every case is clean in every program** (`docs/e2e-ibus/apps/leave.md`, and no popup left on the screen after any case):
+
+| Program | a b c d e f h g, window closed |
+|---|---|
+| GTK 3, GTK 4, Qt 5, Qt 6, Firefox, Chrome, Electron, Writer (both plugins), Mousepad, gedit | all **clean** (editors: no tabs, no second box and no closing: n/a) |
+
+The rest of the table is as before with the popup: grey word / popup shows, Tab takes it once, Esc hides it, a typo's word, passwords show nothing (`docs/e2e-ibus/apps/apps.md`). One thing the popup does not fix: LibreOffice Writer on the X11 plugin (XIM) shows the
+suggestion but **Tab is not taken there** (as before: not ours, XIM and Writer's key handling; a GTK program on XIM takes Tab, measured), so a person sees a word that Tab does not take.
+
+**A trick that is sure: the click with no key before it.** A toolkit's `Reset` right after a key is its own (Firefox calls it on almost every key); one with no key in the last 250 ms is a click or another move of the caret that nobody tells. The engine now
+hides what shows (pre-edit and popup), and does not know the box until the program says its text again (`hub::Engine::reset`, test `a_reset_with_no_key_before_it_is_a_click_and_takes_the_suggestion_away`). Before this, GTK 3 kept
+the grey word (and Qt/others the popup) over the old place after a click. It cannot save Qt's or Chrome's pre-edit (they commit it on the mouse press, before the engine hears of it), which is why those use the popup.
+
+**The popup on X11** is the panel's: `ibus-ui-gtk3` draws the auxiliary text in a window of its own near the cursor. In the earlier rounds no window was drawn under Xvfb: the panel **aborts at start** (`panel_switch_engine` assertion) when the engines it is to preload
+are not in GSettings; the test now sets `org.freedesktop.ibus.general preload-engines` (keyfile backend), runs the daemon on `ibus-memconf` and starts the panel itself, and adds `/usr/share/ibus/component` to `IBUS_COMPONENT_PATH` (so `xkb:us::eng` exists: the cases f used it). Pictures
+(`docs/e2e-ibus/apps/*-popup.png`): **Qt 5 and 6** and **Electron**: right under the caret, `questions about  ⇥ Tab`; **Chrome**: a window of the panel at the **top left of the browser window, not at the caret** (about the height of the toolbar above it:
+Chrome's cursor rectangle is not in the window coordinates the panel expects; not ours, and still a suggestion that reads as one). XIM: Writer's popup is at the caret (`writer-x11-popup.png`). Where no panel runs (a desktop with none) the popup does not show: a person there sees no suggestion in
+Qt and Chromium (nothing wrong in their text): KDE and others are not measured (see Open).
+
+**Wayland** (`docs/e2e-ibus/wayland/`, the table of the section below): the same rule gives the popup in every program through the Shell, and Qt 6 on Ubuntu (client `QIBusInputContext`, which the old rule left a pre-edit) is now clean. The cases that need a pointer (b, c) were not made there (nothing clicks in the headless Shell);
+a, and Left, Home, Esc, Ctrl+A, Ctrl+Return were, in both modes: clean with the popup in every program; with the pre-edit only Chrome and Qt fail (a), as before. (Ctrl+Return is a newline in GNOME Text Editor and gedit: the text is `Hello ques` and a new line.)
+
+**The once-ibus failure** ("grayling/web box, typed at 8 ms: Tab inserts the word once ([Please send me your ques])", one in main's CI): the test pressed Tab 1.5 s after the last key whether the page's word showed or not; the page asks the host after the burst, and a slow answer on a loaded machine
+(or one that the host dropped for a newer request) leaves nothing to take: Tab then rightly does nothing. It was the test (not ours): it now waits up to 3 s for the page's word and says how long it waited, or that none showed ("not Tab").
+
+**Where it runs in CI:** `ibus.sh` (GTK 3, real daemon, 1.5.29 and 1.5.35) has the grey word never becoming text on a click, Left, Home, another window taking the focus, Ctrl+A and Ctrl+Return (section 3b); `once-ibus.mjs` (Firefox; Chrome and Electron too) has the scenario `leave`
+(a new window, another box, a click in the text, Left, Home, Escape, tab switched, Ctrl+A, Ctrl+Return: the page's text after a second); `ibus-apps.sh` has all the cases for every program of the image (`leave.md`).
 
 ## GNOME Shell on Wayland, seen (the popup, not the pre-edit)
 
@@ -213,7 +265,7 @@ nothing there (Fedora 43 looks the same as Ubuntu 24.04). So **the grey word rea
 
 **The two ways, side by side, and the choice.** `GRAYLING_IBUS_SUGGEST=preedit|aux` (an environment variable for these tests, not a setting) forces one; without it the engine decides (`hub::Suggest::popup`):
 the **suggestion goes to the Shell's candidate popup** (the auxiliary text: the whole word and the next one, then the key: `questions about ⇥ Tab`, under the caret, like the typo's `wrold → world ⇥ Tab`)
-when the client is `gnome-shell`, or the program takes no pre-edit at all (what the capabilities say); everywhere else it is the pre-edit as before. Why the popup:
+when the client is `gnome-shell` (and, by the next section's rule, wherever the pre-edit is not known to be clean). Why the popup:
 
 1. In the picture the pre-edit is the person's text with an underline: a person cannot tell a suggestion from what they typed, and Tab after text that looks typed is a surprise. The popup is read as a suggestion at once and says the key.
 2. **Chrome (Wayland, pre-edit): a letter typed through the grey word is lost** (`Hello que` + `s`,`t`,`i` gave `Hello quesi`; probably Chrome takes the `t` as the end of its composition and the engine's cut grey word replaces it: not looked into), and **the grey word stays in the text as typed text when the window loses the focus** (`Hello questions about` after the focus left and came back).
@@ -223,12 +275,12 @@ when the client is `gnome-shell`, or the program takes no pre-edit at all (what 
 
 Typed through: the popup stays while the letters follow the suggestion (the whole word does not change) and goes at the first letter that does not; Esc hides it; Tab takes it once.
 
-Programs × system, **what the engine does now** (`table-auto.md` in each folder; "shows" = what was sent: a pre-edit, or the popup):
+Programs × system, **what the engine did before the rule above (the popup only for the Shell's own client)** (the rule above now also gives Qt on Ubuntu the popup) (`table-auto.md` in each folder; "shows" = what was sent: a pre-edit, or the popup):
 
 | Program | Ubuntu 24.04 (GNOME 46, IBus 1.5.29) | Fedora 43 (GNOME 49, IBus 1.5.33) |
 |---|---|---|
 | GTK 4 (python box), GNOME Text Editor (GTK 4), gedit (GTK 3), Firefox, Chrome | **popup** under the caret; Esc hides; Tab once; typed through ok; nothing stays when the focus leaves; typo's word in the popup, Tab puts it right; password: nothing, Tab not taken; cursor's place right | the same |
-| Qt 6 | client `QIBusInputContext`: **pre-edit, really grey** (the plugin carries the colour: `qt6-popup.png` on Ubuntu); Esc, Tab, typed through, typo, password ok; **focus leaves: the grey word becomes text** | **popup**; all ok |
+| Qt 6 | client `QIBusInputContext` (Qt 6.4 has no text-input-v3): by the rule it is the **popup** now (it was a pre-edit, really grey, which Qt commits on a focus change: `qt6-preedit.png` is that); the Shell draws the popup at the **top edge of the window**, not at the caret (the plugin's rectangle: `qt6-popup.png`); all cases clean | **popup**; all ok |
 
 and with the pre-edit forced (`table-pre.md`, pictures `*-preedit.png`): the look is **underline in the colour of the text** (GTK 4, GTK 3, Firefox, Chrome, Qt on Fedora; the pictures are the evidence);
 Esc, Tab, typed through and the typo ok in every program except Chrome (typed through: letter lost; focus leaves: the word stays as text, `chrome-preedit-*.png`) and Qt on Fedora (the pre-edit stays drawn after the focus left,
@@ -261,8 +313,10 @@ an append to a string of at most 2,000 characters for each key.
 
 * **KDE Plasma 6** (kwin_wayland with IBus Wayland) was not run: the Docker setup would be new work (KWin's virtual backend, its own text-input and virtual-keyboard bridge, key injection) and was left (the limit was 45 minutes
   and the GNOME work took them). The steps above are from KDE's own pages. A first look would be the client name KWin gives the engine (the popup rule is `gnome-shell`), and whether Plasma draws the auxiliary text (kimpanel does, in a list).
-* **The grey word becomes text when the focus leaves, in Chrome (Wayland) and in Qt's IBus plugin**, and Qt 6.10 on Wayland leaves it drawn: all with the pre-edit. On GNOME Wayland the popup avoids it. Elsewhere (X11, other desktops) the pre-edit is still used: the same Blink and Qt code may do the same
-  on X11 (not measured). If it does, the cure would be to hide the grey word when the pointer or a shortcut can move the focus, which the engine cannot know; or the popup there too, where a panel draws it.
+* **The popup needs a panel.** On X11 and Wayland under GNOME it is drawn (the Shell, or `ibus-ui-gtk3` as measured); on KDE Plasma and desktops with no IBus panel it may not be, and then Qt and Chromium show no suggestion at all (nothing wrong
+  in the text). A fallback for those (a candidate list, or the pre-edit where it is known clean there) was not looked at. Chrome's popup comes at the window's top left (above).
+* **Clicks in Qt and Chrome on Wayland** (cases b and c) were not made in the headless Shell; X11 has them. Qt's IBus plugin does not tell a click that does not move the caret (a click below the last line of a text edit): the popup stays until a key; Tab then
+  inserts at the caret, which has not moved: harmless.
 * **GNOME 50 and older drop the pre-edit styles** ([ibus-llm-assist's table](https://github.com/maximeallanic/ibus-llm-assist); measured here on 46 and 49: no colour, no dimming from the hint): on GNOME the popup is the way. Whether a later Shell takes the prediction hint into text-input is to be looked at when one is out.
 * The typo chip is the panel's auxiliary text: its delivery is tested (the engine sends it, the daemon routes it to the panel) and Tab applying
   the fix is tested in every program of the table, but `ibus-ui-gtk3` drew no window for it under Xvfb, so there is no picture of the chip. GNOME Shell shows it

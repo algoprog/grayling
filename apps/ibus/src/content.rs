@@ -61,6 +61,27 @@ pub fn app_of(client: &str) -> App {
     }
 }
 
+/// WebKitGTK programs: GTK's input module, but a web view inside, whose composition is not known to end cleanly (not measured: `preedit_is_clean` says no to what is not measured).
+const WEBKIT_PROGRAMS: &[&str] =
+    &["epiphany", "gnome-web", "evolution", "geary", "yelp", "liferea", "devhelp", "gnome-software", "notes", "midori", "falkon"];
+
+/// Whether the pre-edit is a safe way to show a suggestion in the program a client name stands for: it must never become text by itself when the focus leaves, a click or a shortcut comes
+/// (`tools/e2e/ibus-apps.sh`, docs/notes-linux.md "The grey word must never become text"). Measured clean: GTK 3 and 4 through IBus's GTK module (`gtk3-im:`, `gtk4-im:`) in every program
+/// that was run (GTK entries, Mousepad, gedit, LibreOffice's GTK plugin) and Firefox; **not** clean: Qt's IBus plugin (`QIBusInputContext`: the pre-edit is committed on a focus change or a click),
+/// Chromium and Electron (they tell no text, and Chrome commits it), GNOME Shell (no style: it reads as the person's text), XIM, and what is not known (no name, another name: the popup).
+pub fn preedit_is_clean(client: &str, blind: bool) -> bool {
+    if blind {
+        return false;
+    }
+    let client = client.trim();
+    let Some((kind, name)) = client.split_once(':') else { return false };
+    if !matches!(kind, "gtk-im" | "gtk2-im" | "gtk3-im" | "gtk4-im") {
+        return false;
+    }
+    let name = name.trim().to_ascii_lowercase();
+    !WEBKIT_PROGRAMS.contains(&name.as_str())
+}
+
 /// Whether a word typed wrong can be put right in the program: LibreOffice's way of deleting around the caret (`DeleteSurroundingText`) deletes one
 /// character too many (measured, docs/notes-linux.md), so there no fix is offered: no auxiliary text, Tab passes, suggestions stay.
 pub fn fixes_allowed(client: &str) -> bool {
@@ -85,6 +106,18 @@ mod tests {
         assert!(!Content { purpose: 0, hints: 0x7ff }.secure());
         assert!(!Content { purpose: 0, hints: 0x7ff }.private());
         assert!(!Content { purpose: 8, hints: 0 }.private());
+    }
+
+    #[test]
+    fn the_pre_edit_is_only_for_what_was_measured_clean() {
+        for yes in ["gtk3-im:firefox", "gtk4-im:gedit", "gtk3-im:mousepad", "gtk3-im:soffice", "gtk4-im:(1234)", "gtk-im:thunderbird"] {
+            assert!(preedit_is_clean(yes, false), "{yes}");
+            assert!(!preedit_is_clean(yes, true), "{yes}: a box that tells no text is not");
+        }
+        for no in ["", "gnome-shell", "QIBusInputContext", "xim", "fake", "gtk3-im:epiphany", "gtk3-im:Evolution", "ibus", "something-im:x"]
+        {
+            assert!(!preedit_is_clean(no, false), "{no:?}");
+        }
     }
 
     #[test]

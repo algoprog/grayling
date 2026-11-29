@@ -11,7 +11,7 @@ import socket
 import sys
 import time
 
-SYM = {'TAB': 0xff09, 'ESC': 0xff1b, 'BS': 0xff08, 'RET': 0xff0d, 'LEFT': 0xff51, 'RIGHT': 0xff53, 'END': 0xff57, 'HOME': 0xff50, 'DEL': 0xffff}
+SYM = {'TAB': 0xff09, 'ESC': 0xff1b, 'BS': 0xff08, 'RET': 0xff0d, 'RETURN': 0xff0d, 'LEFT': 0xff51, 'RIGHT': 0xff53, 'END': 0xff57, 'HOME': 0xff50, 'DEL': 0xffff}
 
 
 def serve(path):
@@ -48,7 +48,7 @@ def serve(path):
                 key(SYM[part], delay)
             elif part.startswith('CTRL+'):
                 press(0xffe3, True)
-                key(ord(part[5:]), 0.05)
+                key(SYM.get(part[5:], ord(part[5:]) if len(part[5:]) == 1 else 0), 0.05)
                 press(0xffe3, False)
                 time.sleep(delay)
             else:
