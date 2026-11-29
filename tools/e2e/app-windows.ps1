@@ -13,6 +13,10 @@
 
 .PARAMETER Setup
   The NSIS setup program (unsigned).
+.PARAMETER SetupNew
+  A later build (0.1.1, with another host), installed over the first while the app and the host run.
+.PARAMETER NewDir
+  Its grayling-desktop.exe and grayling.exe, to tell that the new files are there.
 .PARAMETER Msix
   The .msixbundle (unsigned), optional.
 .PARAMETER Out
@@ -20,6 +24,8 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
+    [string]$SetupNew = '',
+    [string]$NewDir = '',
     [string]$Msix = '',
     [string]$Out = 'app-out',
     [double]$Patience = 1.0
@@ -40,7 +46,9 @@ $Setup = [System.IO.Path]::GetFullPath($Setup)
 $installDir = Join-Path $env:LOCALAPPDATA 'Grayling'
 $app = Join-Path $installDir 'grayling-desktop.exe'
 $host_ = Join-Path $installDir 'grayling.exe'
-$settingsFile = Join-Path $installDir 'desktop.json'
+# The data folder is the person's own (not AppData: a packaged app's AppData is redirected, and the setup program installs to %LOCALAPPDATA%\Grayling).
+$dataDir = Join-Path $env:USERPROFILE '.grayling'
+$settingsFile = Join-Path $dataDir 'desktop.json'
 $env:GRAYLING_FAKE = '1'
 
 function Number([string]$line) { [void]$script:Numbers.Add($line); Say $line }
@@ -140,7 +148,7 @@ function Wait-Host([double]$Sec = 90) {
     return $false
 }
 
-function Write-Settings([string]$json) { [System.IO.File]::WriteAllText($settingsFile, $json, (New-Object System.Text.UTF8Encoding($false))) }
+function Write-Settings([string]$json) { New-Item -ItemType Directory -Force -Path $dataDir | Out-Null; [System.IO.File]::WriteAllText($settingsFile, $json, (New-Object System.Text.UTF8Encoding($false))) }
 
 function Start-App([string]$extra = '--hidden') {
     if ($extra -eq '') { $script:AppProc = Start-Process -FilePath $app -PassThru } else { $script:AppProc = Start-Process -FilePath $app -ArgumentList $extra -PassThru }
@@ -169,6 +177,15 @@ function Stop-Host([string]$exe = '') {
         Start-Sleep -Milliseconds 300
     }
     return $false
+}
+
+function Hosts { return @(Get-Process -Name grayling -ErrorAction SilentlyContinue) }
+function Kill-All { Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+function Engine-Pid { try { return [int]((Get-Content (Join-Path $dataDir 'engine.json') -Raw | ConvertFrom-Json).pid) } catch { return 0 } }
+# The Node client (packages/grayling, built): who answers at the real data folder.
+function Node-Json {
+    $o = (& node (Join-Path $PSScriptRoot 'node-client.mjs') 2>&1 | Out-String).Trim()
+    try { return ($o | ConvertFrom-Json) } catch { Say "node client said: $o"; return $null }
 }
 
 # The windows of the app (its program's, and its web view's): "title (class)" of each visible one.
@@ -239,6 +256,7 @@ $pageUrl = 'file:///' + ($pageFile -replace '\\', '/')
 
 $msixPfn = $null
 try {
+    Remove-Item -Recurse -Force $dataDir -ErrorAction SilentlyContinue
     Say "OS: $([Environment]::OSVersion.VersionString); PowerShell $($PSVersionTable.PSVersion); screen $([System.Windows.Forms.SystemInformation]::VirtualScreen)"
     Clear-Desktop $true
     try {
@@ -483,41 +501,73 @@ try {
 
     } catch { Fail 'section: quit: nothing left, no hotkey held' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
     try {
-    # ================= uninstall =================
-    Say 'uninstall'
-    # The engine host is running when the person uninstalls (another program started it, or the app was quit a moment ago): the uninstaller must stop it.
-    [void](Start-Process -FilePath $host_ -ArgumentList 'serve' -WindowStyle Hidden)
-    Start-Sleep -Seconds 3
-    Check 'the engine host runs before the uninstall' (@(Get-Process -Name grayling -ErrorAction SilentlyContinue).Count -ge 1) 'grayling serve did not stay up'
-    $before = @(Get-ChildItem $installDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) })
-    Say ("data files before: " + (($before | Where-Object { $_ -notmatch '\.(exe|dll|ico)$' -and $_ -notmatch 'uninstall' } | Select-Object -First 12) -join ', '))
-    $un = Join-Path $installDir 'uninstall.exe'
-    Check 'there is an uninstaller' (Test-Path $un) 'no uninstall.exe'
-    if (Test-Path $un) {
-        Start-Process -FilePath $un -ArgumentList '/S' -Wait
-        for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }
-        Check 'the program is removed' (-not (Test-Path $app)) 'grayling-desktop.exe is still there'
-        Check 'the engine host was stopped and is removed by the uninstaller' ((-not (Test-Path $host_)) -and @(Get-Process -Name grayling -ErrorAction SilentlyContinue).Count -eq 0) 'grayling.exe is still there or running'
-        $after = @(Get-ChildItem $installDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) })
-        Number ("after the uninstall the data folder holds: " + $(if ($after.Count) { ($after | Select-Object -First 12) -join ', ' } else { 'nothing (the folder is removed)' }) + " (the silent uninstaller keeps the person's data: settings, bags, the host's files)")
-        Check 'the person''s settings are kept by the silent uninstall' ($after -contains 'desktop.json') 'desktop.json is gone'
-        $leftRun = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
-        Check 'no autostart entry is left in the Run key' (-not ($leftRun.PSObject.Properties | Where-Object { $_.Name -match 'Grayling' })) 'a Run entry is left'
-    }
-    # the data stays unless the person wants it gone: this test removes it itself
-    Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 1
-    Remove-Item -Recurse -Force $installDir -ErrorAction SilentlyContinue
+    # ================= update: 0.1.1 over 0.1.0 while the app and the host run =================
+    Say 'update'
+    if ($SetupNew -eq '' -or $NewDir -eq '') { Skip 'update' 'no -SetupNew and -NewDir' } else {
+        Kill-All
+        Write-Settings '{"welcomed":true}'
+        Start-App '--hidden'
+        Check 'update: the old app starts its host' (Wait-Host 90) (Host-Status)
+        $oldApp = (Get-FileHash $app).Hash; $oldHost = (Get-FileHash $host_).Hash
+        $newApp = (Get-FileHash (Join-Path $NewDir 'grayling-desktop.exe')).Hash; $newHost = (Get-FileHash (Join-Path $NewDir 'grayling.exe')).Hash
+        Check 'update: the 0.1.1 build differs from 0.1.0 in the app and in the host' (($oldApp -ne $newApp) -and ($oldHost -ne $newHost)) 'the two builds are the same files'
+        $oldPid = @(Hosts)[0].Id
+        Check 'update: the old host runs from the install folder' (@(Hosts).Count -eq 1 -and @(Hosts)[0].Path -eq $host_) ("hosts: " + ((Hosts | ForEach-Object { $_.Path }) -join ', '))
 
-    } catch { Fail 'section: uninstall' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+        foreach ($mode in @(@('/S', @('/S')), @('/P /UPDATE (as the updater does)', @('/P', '/UPDATE')))) {
+            $label = $mode[0]
+            if ($label -like '/P*') {
+                # the second round: the new version runs, with its host, and is updated over (the same files again, passively)
+                if (-not (Get-Process grayling-desktop -ErrorAction SilentlyContinue)) { Start-App '--hidden' }
+                [void](Wait-Host 90)
+                $oldPid = @(Hosts)[0].Id
+            }
+            $seen = New-Object System.Collections.ArrayList
+            $sp = Start-Process -FilePath $SetupNew -ArgumentList $mode[1] -PassThru
+            $t0 = Get-Date
+            while (-not $sp.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt 150) {
+                foreach ($w in [Win]::Windows()) { $x = $w.Split('|', 4); if ([int]$x[1] -eq $sp.Id) { [void]$seen.Add("$($x[3]) ($($x[2]))") } }
+                Start-Sleep -Milliseconds 150
+            }
+            if (-not $sp.HasExited) { try { Stop-Process -Id $sp.Id -Force } catch { }; Fail "update $label`: the installer ends" 'it did not end in 150 s (a dialog?)' }
+            else { Ok "update $label`: the installer ends" }
+            $seenU = @($seen | Select-Object -Unique)
+            Say ("update ${label}: windows of the installer: " + $(if ($seenU.Count) { $seenU -join '; ' } else { 'none' }))
+            Check "update ${label}: exit code 0" ($sp.ExitCode -eq 0) "exit code $($sp.ExitCode)"
+            if ($label -eq '/S') { Check 'update /S: no window at all (no dialog)' ($seenU.Count -eq 0) ($seenU -join '; ') }
+            else { Check 'update /P /UPDATE: no dialog (the passive window shows progress only and closes by itself)' (-not ($seenU | Where-Object { $_ -match '#32770' })) ($seenU -join '; ') }
+            Start-Sleep -Seconds 3
+            Check "update ${label}: the new app is installed" ((Get-FileHash $app).Hash -eq $newApp) 'grayling-desktop.exe is not the 0.1.1 build'
+            Check "update ${label}: the new host is installed" ((Get-FileHash $host_).Hash -eq $newHost) 'grayling.exe is not the 0.1.1 build (the old one was kept alive?)'
+            $ver = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -match 'Grayling' })
+            Check "update ${label}: Add/Remove Programs says 0.1.1" ($ver.Count -ge 1 -and $ver[0].DisplayVersion -eq '0.1.1') ("DisplayVersion: " + (($ver | ForEach-Object { $_.DisplayVersion }) -join ','))
+            Check "update ${label}: the old host process is gone" (-not (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) "pid $oldPid still runs"
+            $appNow = @(Get-Process grayling-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app })
+            Number ("update ${label}: after the installer the app is " + $(if ($appNow.Count) { 'running (started again by the installer)' } else { 'not running (the person or the updater starts it)' }))
+            if (-not $appNow.Count) { Start-App '--hidden' }
+            Check "update ${label}: the new version starts and starts its host" (Wait-Host 90) (Host-Status)
+            $hs = @(Hosts)
+            Check "update ${label}: one host, the new file" ($hs.Count -eq 1 -and $hs[0].Path -eq $host_ -and (Get-FileHash $hs[0].Path).Hash -eq $newHost) ("hosts: " + (($hs | ForEach-Object { "$($_.Id) $($_.Path)" }) -join ', '))
+            Check "update ${label}: no second copy of the app" (@(Get-Process grayling-desktop -ErrorAction SilentlyContinue).Count -eq 1) 'two apps run'
+        }
+        # and what it does is still done: grey text
+        $nw = Open-Notepad
+        if ($nw -ne $null) { Check 'update: the updated app shows grey text' (Type-Until 'Please let me know if you have any ques' 'grayling-grey' 8) 'no overlay'; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+    }
+    } catch { Fail 'section: update' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
     try {
-    # ================= the Store package =================
+    # ================= the Store package, and the setup program's copy together =================
     if ($Msix -ne '') {
         Say 'msix'
         $Msix = [System.IO.Path]::GetFullPath($Msix)
         Check 'the msixbundle exists' (Test-Path $Msix) $Msix
         Number ("msixbundle: $([math]::Round((Get-Item $Msix).Length / 1MB, 1)) MB")
         Defender-Scan $Msix 'the msixbundle'
+        # the manifest asks for runFullTrust and no other restricted capability
+        $manifest = Get-Content (Join-Path $PSScriptRoot '..\..\packaging\msix\AppxManifest.xml') -Raw
+        $caps = @([regex]::Matches($manifest, '<(?:\w+:)?Capability\s+Name="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+        Check 'msix: the only capability asked for is runFullTrust' (($caps.Count -eq 1) -and ($caps[0] -eq 'runFullTrust')) ("capabilities: " + ($caps -join ', '))
+        Check 'msix: no unvirtualizedResources, no broad file access' (-not ($manifest -match 'unvirtualizedResources|broadFileSystemAccess')) 'a restricted capability is in the manifest'
         # a self-signed certificate, trusted on this computer only (the publisher of the placeholder identity)
         $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Grayling contributors' -KeyUsage DigitalSignature -FriendlyName 'Grayling test' -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
         $pwd_ = ConvertTo-SecureString -String 'test' -Force -AsPlainText
@@ -529,74 +579,112 @@ try {
         if (-not $signtool) { Fail 'msix: signtool' 'not found' } else {
             & $signtool.FullName sign /fd SHA256 /f $pfx /p test $Msix 2>&1 | Out-Host
             Check 'msix: signed with the test certificate' ($LASTEXITCODE -eq 0) "signtool $LASTEXITCODE"
-            # the bundle holds the msix packages; each is signed by makeappx? no: the bundle's signature covers the bundle
             try {
                 Add-AppxPackage -Path $Msix -ErrorAction Stop
                 $pkg = Get-AppxPackage | Where-Object { $_.Name -eq 'Grayling.Unconfigured' } | Select-Object -First 1
                 Check 'msix: the package is installed' ($pkg -ne $null) 'Get-AppxPackage finds nothing'
                 if ($pkg) {
                     $msixPfn = $pkg.PackageFamilyName
-                    Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-                    Say "package: $($pkg.PackageFullName) at $($pkg.InstallLocation)"
-                    # the settings: where the app looks. A packaged app's writes to its AppData are redirected; reads fall through to the real folder.
-                    New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-                    Write-Settings '{"welcomed":true}'
-                    # the environment of the activation: the user's variables (the fake brain)
+                    $root = $pkg.InstallLocation
+                    Say "package: $($pkg.PackageFullName) at $root"
+                    # the user's variables reach a packaged app's activation (the fake brain)
                     [Environment]::SetEnvironmentVariable('GRAYLING_FAKE', '1', 'User')
-                    $aumid = "$msixPfn!Grayling"
-                    Start-Process "shell:AppsFolder\$aumid"
-                    $t0 = Get-Date
-                    while (((Get-Date) - $t0).TotalSeconds -lt 40 -and -not (Get-Process grayling-desktop -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
-                    $ap = Get-Process grayling-desktop -ErrorAction SilentlyContinue | Select-Object -First 1
-                    Check 'msix: the app starts from the package' ($ap -ne $null) 'no grayling-desktop process'
-                    if ($ap) {
-                        $path = $ap.Path
-                        Say "app path: $path"
-                        Check 'msix: it runs from the package''s folder' ($path -like "$($pkg.InstallLocation)*") $path
-                        $t0 = Get-Date; $hp = $null
-                        while (((Get-Date) - $t0).TotalSeconds -lt 90 -and $hp -eq $null) { Start-Sleep -Milliseconds 700; $hp = Get-Process grayling -ErrorAction SilentlyContinue | Select-Object -First 1 }
-                        Check 'msix: the engine host is started from the package''s folder' ($hp -ne $null -and $hp.Path -like "$($pkg.InstallLocation)*") ("host: " + $(if ($hp) { $hp.Path } else { 'not running' }))
-                        # where is the data? the package's own view, or the user's folder
+                    function Start-Pkg { Start-Process "shell:AppsFolder\$msixPfn!Grayling" }
+                    function Pkg-Apps { @(Get-Process grayling-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root*" }) }
+                    function Setup-Apps { @(Get-Process grayling-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) }
+                    function Wait-Count([scriptblock]$f, [int]$n, [double]$sec = 60) { $t0 = Get-Date; while (((Get-Date) - $t0).TotalSeconds -lt $sec) { if ((& $f).Count -ge $n) { return $true }; Start-Sleep -Milliseconds 500 }; return $false }
+                    $nodeProgram = ''
+
+                    # ---- (a) the packaged app starts the host; an unpackaged `grayling status` and the Node client find the same one
+                    Kill-All
+                    Remove-Item -Recurse -Force $dataDir -ErrorAction SilentlyContinue
+                    Write-Settings '{"welcomed":true}'
+                    Start-Pkg
+                    Check 'msix (a): the app starts from the package' (Wait-Count { Pkg-Apps } 1 40) 'no grayling-desktop of the package'
+                    $ap = @(Pkg-Apps)[0]
+                    if ($ap) { Check 'msix (a): it runs from the package''s folder' ($ap.Path -like "$root*") $ap.Path }
+                    Check 'msix (a): the engine host starts from the package''s folder' ((Wait-Count { Hosts } 1 90) -and @(Hosts)[0].Path -like "$root*") ("hosts: " + ((Hosts | ForEach-Object { $_.Path }) -join ', '))
+                    Start-Sleep -Seconds 4
+                    $hp = @(Hosts)[0]
+                    $files = @(Get-ChildItem $dataDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+                    Number ("msix: the data folder $dataDir holds [" + ($files -join ', ') + "]; the package's redirected AppData holds [" + ((Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages\$msixPfn\LocalCache") -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ') + "]")
+                    Check 'msix (a): the host''s files are at the real path (engine.json names this very host)' ((Test-Path (Join-Path $dataDir 'engine.json')) -and (Engine-Pid) -eq $hp.Id) ("engine.json pid " + (Engine-Pid) + ", host pid " + $hp.Id)
+                    $st = (& $host_ status 2>&1 | Out-String)
+                    Check 'msix (a): an unpackaged `grayling status` finds it, with the app as its client' (($LASTEXITCODE -eq 0) -and ($st -match 'desktop')) $st
+                    $nj = Node-Json
+                    Check 'msix (a): the Node client finds the same host (same pid)' ($nj -ne $null -and $nj.pid -eq $hp.Id) ("node said: " + ($nj | ConvertTo-Json -Compress))
+                    Check 'msix (a): still one host' (@(Hosts).Count -eq 1) "hosts: $(@(Hosts).Count)"
+                    # settings: the pause by editing desktop.json in the real folder, and the startup task
+                    $nw = Open-Notepad
+                    if ($nw -ne $null) {
+                        $ok = Type-Until 'Please let me know if you have any ques' 'grayling-grey' 8
+                        Check 'msix: grey text shows in Notepad' $ok 'no overlay'
+                        if ($ok) {
+                            Shot 'msix-notepad-grey'
+                            Send-Keys '{TAB}'
+                            $t = Wait-Text { param($x) $x.TrimEnd().EndsWith('any question') } 8
+                            Check 'msix: Tab takes the word' ($t -ne $null -and $t.TrimEnd().EndsWith('any question')) ("text: '" + $t + "'")
+                        }
+                        Clear-Box
+                        Write-Settings '{"welcomed":true,"paused_until":9007199254740991}'
+                        Start-Sleep -Milliseconds 2500
+                        Send-Text 'Please let me know if you have any ques'
+                        Start-Sleep -Milliseconds 2500
+                        Check 'msix: paused through desktop.json in the real folder: nothing shows' ((Overlay-Visible) -eq 0) 'the overlay shows while paused'
+                        Write-Settings '{"welcomed":true}'
+                        Start-Sleep -Milliseconds 2500
+                        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                    }
+                    $tk = Get-ChildItem "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$msixPfn" -ErrorAction SilentlyContinue
+                    $state = $null; foreach ($k in $tk) { $v = (Get-ItemProperty $k.PSPath).State; if ($v -ne $null) { $state = $v } }
+                    Check 'msix: autostart is on through the package''s startup task (State 2)' ($state -eq 2) "State of the startup task: $state"
+                    $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+                    Number ("Run key after the Store copy started: " + (($run.PSObject.Properties | Where-Object { $_.Name -match 'Grayling' } | ForEach-Object { $_.Name + '=' + $_.Value }) -join '; '))
+
+                    # ---- (b) the other way round: an unpackaged host first, the packaged app finds it
+                    Kill-All
+                    Start-Process -FilePath $host_ -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
+                    Check 'msix (b): an unpackaged host starts' (Wait-Count { Hosts } 1 30) 'no host'
+                    $hp = @(Hosts)[0]
+                    Start-Pkg
+                    Check 'msix (b): the packaged app starts' (Wait-Count { Pkg-Apps } 1 40) 'no app'
+                    Check 'msix (b): the host lists the packaged app as its client' (Wait-Host 60) (Host-Status)
+                    Start-Sleep -Seconds 4
+                    Check 'msix (b): one host, the unpackaged one, the same pid' ((@(Hosts).Count -eq 1) -and (@(Hosts)[0].Id -eq $hp.Id) -and (@(Hosts)[0].Path -eq $host_)) ("hosts: " + ((Hosts | ForEach-Object { "$($_.Id) $($_.Path)" }) -join ', '))
+                    $nj = Node-Json
+                    Check 'msix (b): the Node client finds the same host' ($nj -ne $null -and $nj.pid -eq $hp.Id) ("node said: " + ($nj | ConvertTo-Json -Compress))
+                    $nw = Open-Notepad
+                    if ($nw -ne $null) { Check 'msix (b): the packaged app shows suggestions from that host' (Type-Until 'Please let me know if you have any ques' 'grayling-grey' 8) 'no overlay'; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+
+                    # ---- (c) the Store copy and the setup program's copy both installed: one instance, suggestions once
+                    foreach ($order in @('setup first', 'store first')) {
+                        Kill-All
+                        Write-Settings '{"welcomed":true}'
+                        if ($order -eq 'setup first') { Start-App '--hidden' } else { Start-Pkg }
+                        Check "msix (c, $order): the first copy runs and has the host" ((Wait-Host 90) -and (Wait-Count { Hosts } 1 5)) (Host-Status)
+                        Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Out-Null
+                        if ($order -eq 'setup first') { Start-Pkg } else { Start-Process -FilePath $app }
                         Start-Sleep -Seconds 8
-                        $real = Join-Path $env:LOCALAPPDATA 'Grayling'
-                        $virt = Join-Path $env:LOCALAPPDATA "Packages\$msixPfn\LocalCache\Local\Grayling"
-                        $realFiles = @(Get-ChildItem $real -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
-                        $virtFiles = @(Get-ChildItem $virt -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
-                        Number ("msix data: the user's folder $real holds [" + ($realFiles -join ', ') + "]; the package's redirected copy holds [" + ($virtFiles -join ', ') + "]")
-                        Check 'msix: the data is in the user''s own folder (not redirected into the package)' ($realFiles -contains 'engine.json' -or $realFiles -contains 'engine.lock') ("the host's files are in the package's redirected folder: [" + ($virtFiles -join ', ') + "]")
-                        # autostart: the startup task
-                        $tk = Get-ChildItem "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$msixPfn" -ErrorAction SilentlyContinue
-                        foreach ($k in $tk) { Say ("startup task key: " + $k.PSChildName + " = " + (($k.Property | ForEach-Object { "$_=" + (Get-ItemProperty $k.PSPath).$_ }) -join ' ')) }
-                        $state = $null; foreach ($k in $tk) { $v = (Get-ItemProperty $k.PSPath).State; if ($v -ne $null) { $state = $v } }
-                        Check 'msix: autostart is on through the package''s startup task (State 2)' ($state -eq 2) "State of the startup task: $state"
-                        $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
-                        Check 'msix: no Run-key entry (the Store''s copy starts through the task)' (-not ($run.PSObject.Properties | Where-Object { $_.Name -match 'Grayling' })) 'a Run entry exists'
-                        # the check
-                        # The packaged programs cannot be started from outside the package (access denied): the host's own files say it works.
-                        Check 'msix: the host runs and the app is its client (engine.json in the user''s folder)' (Test-Path (Join-Path $real 'engine.json')) ("files: " + ($realFiles -join ', '))
+                        $apps = @(Get-Process grayling-desktop -ErrorAction SilentlyContinue)
+                        Check "msix (c, $order): the second copy ended, the first still runs" ($apps.Count -eq 1 -and $(if ($order -eq 'setup first') { $apps[0].Path -eq $app } else { $apps[0].Path -like "$root*" })) ("apps: " + (($apps | ForEach-Object { "$($_.Id) $($_.Path)" }) -join ', '))
+                        $t0 = Get-Date; $ws = @()
+                        while (((Get-Date) - $t0).TotalSeconds -lt 20 -and $ws.Count -eq 0) { Start-Sleep -Milliseconds 500; $ws = @(App-Windows) }
+                        Check "msix (c, $order): the first copy shows its window (the second one asked for it)" ($ws.Count -ge 1) 'no window of the app'
+                        if ($ws.Count -gt 0) { Shot-Window $ws[0] ("both-installed-" + ($order -replace ' ', '-')) }
+                        Check "msix (c, $order): one host" (@(Hosts).Count -eq 1) "hosts: $(@(Hosts).Count)"
                         $nw = Open-Notepad
                         if ($nw -ne $null) {
                             $ok = Type-Until 'Please let me know if you have any ques' 'grayling-grey' 8
-                            Check 'msix: grey text shows in Notepad' $ok 'no overlay'
-                            if ($ok) {
-                                Shot 'msix-notepad-grey'
-                                Send-Keys '{TAB}'
-                                $t = Wait-Text { param($x) $x.TrimEnd().EndsWith('any question') } 8
-                                Check 'msix: Tab takes the word' ($t -ne $null -and $t.TrimEnd().EndsWith('any question')) ("text: '" + $t + "'")
-                            }
+                            Start-Sleep -Milliseconds 500
+                            $titles = @(Overlay-Titles)
+                            Check "msix (c, $order): the suggestion shows once (one grey window, one overlay of each kind)" ($ok -and @($titles | Where-Object { $_ -eq 'grayling-grey' }).Count -eq 1 -and @($titles | Group-Object | Where-Object { $_.Count -gt 1 }).Count -eq 0) ("overlay windows: " + ($titles -join ', '))
                             Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                         }
-                        $mw = @(App-Windows)
-                        Say ("msix: windows of the app: " + (($mw | ForEach-Object { $_.Title }) -join ', '))
-                        # the packaged program cannot be run from outside the package (access denied), so `--quit` is not tried: the process is ended
-                        Get-Process -Name grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-                        Start-Sleep -Seconds 2
-                        Get-Process -Name grayling -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-                        Start-Sleep -Seconds 1
-                        Check 'msix: no program of the package is left running' (@(Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue).Count -eq 0) 'still running'
                     }
+                    Kill-All
+                    Check 'msix: no program of either copy is left running' (@(Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue).Count -eq 0) 'still running'
                 }
-            } catch { Fail 'msix: installing' $_.Exception.Message }
+            } catch { Fail 'msix: the package' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
             if ($msixPfn) {
                 Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $msixPfn } | Remove-AppxPackage -ErrorAction SilentlyContinue
                 Check 'msix: the package is removed' (-not (Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $msixPfn })) 'still installed'
@@ -606,8 +694,46 @@ try {
         Get-ChildItem 'Cert:\LocalMachine\TrustedPeople' | Where-Object { $_.Subject -eq 'CN=Grayling contributors' } | Remove-Item -ErrorAction SilentlyContinue
         Get-ChildItem 'Cert:\CurrentUser\My' | Where-Object { $_.Subject -eq 'CN=Grayling contributors' } | Remove-Item -ErrorAction SilentlyContinue
     }
-
     } catch { Fail 'section: the Store package' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    try {
+    # ================= uninstall while the app and the host run; the data stays; and with "delete the application data" =================
+    Say 'uninstall'
+    Kill-All
+    $runBefore = @((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).PSObject.Properties | Where-Object { $_.Name -match 'Grayling' } | ForEach-Object { $_.Name })
+    Write-Settings '{"welcomed":true}'
+    Start-App '--hidden'
+    Check 'uninstall: the app runs and has the host' ((Wait-Host 90) -and @(Hosts).Count -eq 1) (Host-Status)
+    Say ("Run key entries of Grayling before the uninstall: " + ($runBefore -join ', '))
+    $un = Join-Path $installDir 'uninstall.exe'
+    Check 'there is an uninstaller' (Test-Path $un) 'no uninstall.exe'
+    if (Test-Path $un) {
+        $seen = New-Object System.Collections.ArrayList
+        $up = Start-Process -FilePath $un -ArgumentList '/S' -PassThru
+        $t0 = Get-Date
+        # the uninstaller copies itself away and returns early: wait for the folder to go
+        while (((Get-Date) - $t0).TotalSeconds -lt 90 -and (Test-Path $installDir)) { Start-Sleep -Milliseconds 500 }
+        Check 'uninstall while running: the install folder is gone' (-not (Test-Path $installDir)) ("left: " + ((Get-ChildItem $installDir -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) -join ', '))
+        Check 'uninstall while running: no program of the install folder runs' (@(Get-Process -Name grayling, grayling-desktop -ErrorAction SilentlyContinue).Count -eq 0) 'still running'
+        $runAfter = @((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).PSObject.Properties | Where-Object { $_.Name -match 'Grayling' } | ForEach-Object { $_.Name })
+        Check 'uninstall while running: the Run entry is gone' ($runAfter.Count -eq 0) ("left: " + ($runAfter -join ', '))
+        Check 'uninstall while running: the person''s data (%USERPROFILE%\.grayling) is kept' (Test-Path (Join-Path $dataDir 'desktop.json')) 'desktop.json is gone'
+        Number ("after the silent uninstall %USERPROFILE%\.grayling holds: " + ((Get-ChildItem $dataDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($dataDir.Length + 1) } | Select-Object -First 12) -join ', '))
+    }
+    # "Delete the application data" (the box of the uninstaller's page; /DELETEAPPDATA is the same for a silent one): the web view's folders of the app
+    # (Tauri's own) and, by the installer's hook, %USERPROFILE%\.grayling; and only then.
+    $p = Start-Process -FilePath $Setup -ArgumentList '/S' -PassThru -Wait
+    Check 'delete data: the old setup installs again' ($p.ExitCode -eq 0 -and (Test-Path $app)) "exit $($p.ExitCode)"
+    $bundleData = @((Join-Path $env:APPDATA 'com.algoprog.grayling'), (Join-Path $env:LOCALAPPDATA 'com.algoprog.grayling'))
+    foreach ($b in $bundleData) { New-Item -ItemType Directory -Force -Path $b | Out-Null; Set-Content (Join-Path $b 'x.txt') 'x' }
+    Write-Settings '{"welcomed":true}'
+    Start-App '--hidden'
+    [void](Wait-Host 90)
+    Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S', '/DELETEAPPDATA' -Wait
+    for ($i = 0; $i -lt 60 -and (Test-Path $installDir); $i++) { Start-Sleep -Milliseconds 500 }
+    Check 'delete data: the install folder is gone' (-not (Test-Path $installDir)) 'still there'
+    Check 'delete data: %USERPROFILE%\.grayling is gone too (and only now)' (-not (Test-Path $dataDir)) 'the data folder is still there'
+    Check 'delete data: the web view folders of the app are gone (Tauri''s part)' (-not (Test-Path $bundleData[0]) -and -not (Test-Path $bundleData[1])) 'still there'
+    } catch { Fail 'section: uninstall' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
     try {
     # ================= Defender, after everything =================
     Say 'defender'
