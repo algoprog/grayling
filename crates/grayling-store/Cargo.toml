@@ -1,0 +1,21 @@
+[package]
+name = "grayling-store"
+description = "The small JSON stores of Grayling's engine host: settings, counts per client, judged guesses for the fitted thresholds, and kept words. Each file is read whole, checked on the way in and written whole; no threads, no globals."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords = ["autocomplete", "settings", "storage", "json"]
+categories = ["text-processing", "accessibility"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde_json.workspace = true
+unicode-general-category = "1.1"
+unicode-normalization = "0.1.26"
+
+[dev-dependencies]
+tempfile = "3"
