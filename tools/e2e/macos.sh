@@ -128,6 +128,28 @@ zoom() {
     sips -z $((h * 4)) $((w * 4)) "$OUT/pics/$1-crop.png" --out "$OUT/pics/$1-zoom.png" >/dev/null 2>&1 && say "zoom: pics/$1-zoom.png ($f)"
 }
 
+# click_named PROCESS BUTTON: a button by name, in the window, in its sheet, or anywhere under the window (the layout differs between macOS versions).
+click_named() {
+  osa -e 'on run argv' -e 'set n to item 2 of argv' -e 'tell application "System Events" to tell process (item 1 of argv)' \
+    -e 'try' -e 'click button n of window 1' -e 'return "window"' -e 'end try' \
+    -e 'try' -e 'click button n of sheet 1 of window 1' -e 'return "sheet"' -e 'end try' \
+    -e 'try' -e 'repeat with e in (entire contents of window 1)' -e 'try' -e 'if (role of e is "AXButton") and (name of e is n) then' -e 'click e' -e 'return "deep"' -e 'end if' -e 'end try' -e 'end repeat' -e 'end try' \
+    -e 'return "not found"' -e 'end tell' -e 'end run' -- "$1" "$2"
+}
+
+# baseline NAME: the grey text stands on the baseline of the text before it (a picture measure: tools/e2e/baseline.py); light appearance only.
+baseline() {
+  local f sc r
+  python3 -c 'import PIL' 2>/dev/null || python3 -m pip install --quiet --user pillow >/dev/null 2>&1
+  if ! python3 -c 'import PIL' 2>/dev/null; then say "skipped: no PIL for the baseline measure of $1"; return; fi
+  f="$(jq -c 'select(.kind=="grey_frame")' "$LOG" | tail -n 1)"
+  sc="$(jq -r 'select(.kind=="harness") | .scale // 1' "$LOG" | head -n 1)"
+  [ -s "$OUT/pics/$1.png" ] && [ -n "$f" ] || { say "skipped: no picture or frame for the baseline of $1"; return; }
+  r="$(python3 "$ROOT/tools/e2e/baseline.py" "$OUT/pics/$1.png" "$sc" $(echo "$f" | jq -r '.caret | "\(.[0]) \(.[1]) \(.[3])"'))"
+  say "baseline $1: $r"
+  if echo "$r" | jq -e '.diff_px != null and (.diff_px|fabs) <= 1' >/dev/null 2>&1; then ok "the grey text is on the baseline in $1 (rows: $(echo "$r" | jq -c '[.black_rows[1], .grey_rows[1]]'))"; else fail "the grey text is not on the baseline in $1" "$r"; fi
+}
+
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== system"
 {
@@ -303,6 +325,7 @@ if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
   sleep 0.7
   pic textedit-grey
   zoom textedit-grey
+  baseline textedit-grey
   W="$(overlay_windows)"
   say "windows of the harness: $W"
   if echo "$W" | jq -e 'type=="array" and any(.[]; .layer==8 and .w>2)' >/dev/null 2>&1; then
@@ -495,6 +518,7 @@ if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
   sleep 0.5
   pic safari-textarea-grey
   zoom safari-textarea-grey
+  baseline safari-textarea-grey
   press 48
   sleep 2
   T="$(title)"
@@ -514,6 +538,7 @@ if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
   sleep 0.5
   pic safari-editable-grey
   zoom safari-editable-grey
+  baseline safari-editable-grey
   press 48
   sleep 2
   T="$(title)"
@@ -585,6 +610,7 @@ if [ -d "$CHROME" ]; then
     sleep 0.7
     pic chrome-textarea-grey
     zoom chrome-textarea-grey
+  baseline chrome-textarea-grey
     press 48
     sleep 2
     T="$(ctitle)"
@@ -634,7 +660,7 @@ sleep 5
 dismiss_dialogs
 osa -e 'tell application "Notes" to activate' >/dev/null
 sleep 1
-osa -e 'tell application "System Events" to click button "Continue" of window 1 of process "Notes"' >/dev/null
+say "Notes: Continue: $(click_named Notes Continue)"
 sleep 2
 dismiss_dialogs
 osa -e 'tell application "Notes" to make new note' >"$OUT/notes-new.txt"
@@ -642,9 +668,9 @@ cat "$OUT/notes-new.txt"
 osa -e 'tell application "Notes" to activate' >/dev/null
 sleep 2
 # "Turn On iCloud" sheet (a sheet of the window on macOS 15, another kind of window on 26): Cancel by name, else Escape.
-osa -e 'tell application "System Events" to click button "Cancel" of sheet 1 of window 1 of process "Notes"' >/dev/null || true
+say "Notes: Cancel: $(click_named Notes Cancel)"
 sleep 1
-if [ "$(osa -e 'tell application "System Events" to tell process "Notes" to get count of sheets of window 1')" != "0" ]; then press 53; sleep 1; fi
+pic notes-after-cancel
 osa -e 'tell application "System Events" to keystroke "n" using command down' >/dev/null
 sleep 2
 pic notes-before
@@ -658,6 +684,7 @@ if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
   sleep 0.7
   pic notes-grey
   zoom notes-grey
+  baseline notes-grey
   press 48
   sleep 1.5
   NOTE="$(osa -e 'tell application "Notes" to get plaintext of note 1' | tr '\n' '|')"

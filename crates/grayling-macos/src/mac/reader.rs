@@ -360,12 +360,14 @@ pub fn caret_rect(el: &Element, t: &Text, bounds: Option<&Rect>) -> (Option<Rect
         }
     }
     // Web content whose ranges have no rectangles (Chrome's contenteditable answers a zero rectangle) may have them for text markers.
-    if let Some(m) = fetch_markers(el) {
-        let (r, how) = caret_by_markers(el, &m, bounds);
+    if let Some((owner, m)) = fetch_markers(el) {
+        let (r, how) = caret_by_markers(&owner, &m, bounds);
         if r.is_some() {
             return (r, how);
         }
         why.push_str("markers:none ");
+    } else {
+        why.push_str("markers:absent ");
     }
     report::emit_with(|| Report::new("caret_none").name("why", why.trim()).rect("bounds", bounds.copied()));
     (None, "none")
@@ -378,11 +380,32 @@ fn marker_bounds(el: &Element, a: &Value, b: &Value) -> Option<Rect> {
     ax::as_rect(&v).map(ax::rect_of)
 }
 
-fn fetch_markers(el: &Element) -> Option<Markers> {
+/// The web area (`AXWebArea`) above an element: text markers belong to it in WebKit and Chromium.
+fn web_area(el: &Element) -> Option<Element> {
+    let mut cur = el.clone();
+    for _ in 0..12 {
+        cur = cur.element(names::PARENT).ok()?;
+        if cur.string(names::ROLE).is_ok_and(|r| r == "AXWebArea") {
+            return Some(cur);
+        }
+    }
+    None
+}
+
+fn markers_of(el: &Element) -> Option<Markers> {
     let selection = el.attr(names::SELECTED_TEXT_MARKER_RANGE).ok()?;
     let start = el.param(names::START_MARKER_FOR_RANGE, &selection).ok()?;
     let end = el.param(names::END_MARKER_FOR_RANGE, &selection).ok()?;
     Some(Markers { selection, start, end })
+}
+
+/// The selection as markers, and the element that answers for them: the element itself, else its web area.
+fn fetch_markers(el: &Element) -> Option<(Element, Markers)> {
+    if let Some(m) = markers_of(el) {
+        return Some((el.clone(), m));
+    }
+    let w = web_area(el)?;
+    markers_of(&w).map(|m| (w, m))
 }
 
 /// The caret by text markers: the character after it (left edge), else the one before (right edge).
