@@ -1,0 +1,92 @@
+name: e2e-windows
+
+# Grayling's Windows system, tried on GitHub's own Windows computers (which have an interactive desktop): the real loop with the real
+# system and a fake brain, driving Notepad, Edge, WordPad (where there is one) and a WPF text box. See tools/e2e/windows.ps1 and
+# crates/grayling-windows/examples/harness.rs. Pictures and the harness's log are kept as artifacts.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "crates/grayling-windows/**"
+      - "crates/grayling-app/**"
+      - "crates/grayling-typing/**"
+      - "tools/e2e/windows.ps1"
+      - ".github/workflows/e2e-windows.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  pull_request:
+    paths:
+      - "crates/grayling-windows/**"
+      - "tools/e2e/windows.ps1"
+      - ".github/workflows/e2e-windows.yml"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust (the version rust-toolchain.toml says)
+        shell: powershell
+        run: |
+          rustup show
+          cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e-${{ matrix.os }}
+
+      - name: Format, lint and unit tests
+        shell: powershell
+        run: |
+          cargo fmt -p grayling-windows -- --check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo clippy -p grayling-windows --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo test -p grayling-windows
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build the harness
+        shell: powershell
+        run: |
+          cargo build -p grayling-windows --example harness
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: The desktop the test runs on
+        shell: powershell
+        run: |
+          Get-CimInstance Win32_VideoController | Format-List Name, CurrentHorizontalResolution, CurrentVerticalResolution
+          [System.Environment]::OSVersion.VersionString
+          Get-Process -Id $PID | Format-List SessionId
+          Get-Command write.exe -ErrorAction SilentlyContinue | Format-List Source
+          Test-Path "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+
+      - name: End to end
+        shell: powershell
+        run: .\tools\e2e\windows.ps1 -Harness target\debug\examples\harness.exe -Out e2e-out
+
+      - name: Keep the pictures and the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-windows-${{ matrix.os }}
+          path: |
+            e2e-out/*.png
+            e2e-out/*.log
+            e2e-out/*.err
+            e2e-out/summary.txt
+            e2e-out/page.html
+          if-no-files-found: warn

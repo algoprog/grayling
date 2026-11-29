@@ -1,0 +1,107 @@
+//! Where and how big the grey text, the chips and the underlines are drawn: the decisions of the overlay that need no Windows, so
+//! that they are tested everywhere. Rectangles are physical pixels of the virtual screen.
+
+use grayling_app::system::{Font, Rect};
+
+/// Segoe UI's line height is about this many times its size (ascent + descent + gap = 1.33 em).
+pub const LINE_PER_EM: f64 = 1.33;
+pub const FONT_MIN_PX: f64 = 8.0;
+pub const FONT_MAX_PX: f64 = 120.0;
+/// The next word is this much dimmer than the rest of the word.
+pub const NEXT_DIM: f64 = 0.6;
+
+/// The size of the grey text in pixels: the program's own (times the person's `size`), else what the caret's height says.
+pub fn font_px(font: Option<&Font>, caret_h: f64, size_mult: f64) -> f64 {
+    let base = font.and_then(|f| f.size).filter(|s| *s >= 4.0).unwrap_or(caret_h / LINE_PER_EM);
+    (base * if size_mult > 0.0 { size_mult } else { 1.0 }).clamp(FONT_MIN_PX, FONT_MAX_PX)
+}
+
+/// The colour of the grey text: the program's own, else black on a light theme and white on a dark one (the alpha is the person's
+/// `opacity`, applied by the drawing).
+pub fn text_rgb(font: Option<&Font>, dark_theme: bool) -> [u8; 3] {
+    match font.and_then(|f| f.color) {
+        Some([r, g, b, _]) => [r, g, b],
+        None if dark_theme => [235, 235, 235],
+        None => [20, 20, 20],
+    }
+}
+
+/// The window of the grey text: its left edge and width, cut at the box's right edge (left edge for text that runs right to left,
+/// which grows to the left of the caret). `None` when nothing is left to show.
+pub fn grey_span(caret_x: f64, text_w: f64, rtl: bool, bounds: Option<&Rect>) -> Option<(f64, f64)> {
+    let (left, right) = if rtl { (caret_x - text_w, caret_x) } else { (caret_x, caret_x + text_w) };
+    let (left, right) = match bounds {
+        Some(b) if b.w > 0.0 => (left.max(b.x), right.min(b.x + b.w)),
+        _ => (left, right),
+    };
+    let w = right - left;
+    (w >= 3.0 && w.is_finite()).then_some((left, w))
+}
+
+/// The top of the grey text so that its line is centred on the caret's.
+pub fn grey_top(caret: &Rect, text_h: f64) -> f64 {
+    caret.y + (caret.h - text_h) / 2.0
+}
+
+/// The parts of a chip's word: the letters shared with the typed word and the ones that differ (shown strong).
+pub fn diff_parts(typed: &str, word: &str) -> (String, String, String) {
+    let d = grayling_typing::logic::diff_letters(typed, word);
+    (d.pre, d.mid, d.post)
+}
+
+/// The line under a word: its rectangles' bottoms, 1.5 px thick at the scale, from left to right.
+pub fn underline(r: &Rect, scale: f64) -> Rect {
+    let t = (1.5 * scale).round().max(1.0);
+    Rect::new(r.x, r.y + r.h - t - 1.0, r.w.max(2.0), t)
+}
+
+/// The scale of the overlay's parts at a DPI.
+pub fn scale_of(dpi: u32) -> f64 {
+    f64::from(dpi.max(48)) / 96.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn size_from_the_program_else_the_caret() {
+        let f = Font { family: Some("Calibri".into()), size: Some(16.0), color: None };
+        assert_eq!(font_px(Some(&f), 20.0, 1.0), 16.0);
+        assert_eq!(font_px(Some(&f), 20.0, 1.5), 24.0);
+        assert!((font_px(None, 19.95, 1.0) - 15.0).abs() < 0.01);
+        assert_eq!(font_px(None, 1000.0, 1.0), FONT_MAX_PX);
+        assert_eq!(font_px(None, 2.0, 1.0), FONT_MIN_PX);
+    }
+
+    #[test]
+    fn colour() {
+        let f = Font { family: None, size: None, color: Some([10, 20, 30, 255]) };
+        assert_eq!(text_rgb(Some(&f), true), [10, 20, 30]);
+        assert_eq!(text_rgb(None, true), [235, 235, 235]);
+        assert_eq!(text_rgb(None, false), [20, 20, 20]);
+    }
+
+    #[test]
+    fn cut_at_the_box() {
+        let b = Rect::new(100.0, 0.0, 300.0, 40.0);
+        assert_eq!(grey_span(150.0, 80.0, false, Some(&b)), Some((150.0, 80.0)));
+        assert_eq!(grey_span(380.0, 80.0, false, Some(&b)), Some((380.0, 20.0)));
+        assert_eq!(grey_span(399.0, 80.0, false, Some(&b)), None);
+        assert_eq!(grey_span(150.0, 80.0, true, Some(&b)), Some((100.0, 50.0)));
+        assert_eq!(grey_span(300.0, 80.0, true, Some(&b)), Some((220.0, 80.0)));
+        assert_eq!(grey_span(10.0, 80.0, false, None), Some((10.0, 80.0)));
+    }
+
+    #[test]
+    fn centred_on_the_caret() {
+        assert_eq!(grey_top(&Rect::new(0.0, 100.0, 1.0, 20.0), 20.0), 100.0);
+        assert_eq!(grey_top(&Rect::new(0.0, 100.0, 1.0, 20.0), 16.0), 102.0);
+    }
+
+    #[test]
+    fn the_strong_letters_of_a_fix() {
+        assert_eq!(diff_parts("definately", "definitely"), ("defin".into(), "i".into(), "tely".into()));
+        let _ = underline(&Rect::new(10.0, 10.0, 50.0, 20.0), 1.0);
+    }
+}

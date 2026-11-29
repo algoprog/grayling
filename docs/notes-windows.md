@@ -1,0 +1,119 @@
+# Windows: notes, choices and what to look at on a real computer
+
+`crates/grayling-windows` was written on Linux against Microsoft's documented APIs (the `windows` crate 0.62) and checked with
+`cargo check` and `clippy -D warnings` for `x86_64-pc-windows-gnu`, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. No line of it has
+run on Windows yet: `.github/workflows/e2e-windows.yml` is the first run (`tools/e2e/windows.ps1`, windows-2022 and windows-2025). This file
+says where the API cannot do what docs/desktop.md asks and what was chosen instead, and lists what is unsure, so that the first CI log can be
+read against it. The harness prints a `fact` line for each decision below (grep its `harness.log` for `focus `, `replace`, `hotkey`, `uia`).
+
+## The threads
+
+| Thread | Owns | Talks to the loop through |
+|---|---|---|
+| the loop's (`grayling_app::run`) | calls `System`; **`insert` runs here**: `SendInput` only queues keys and never waits for the program, so it needs no channel; the wait for the program to take them is the 200 ms read loop of point 2 | |
+| UI Automation (`win/uia.rs`, MTA) | `IUIAutomation` (CUIAutomation8, else CUIAutomation; connection and transaction timeouts 250 ms through `IUIAutomation2`), the event handlers, the last box's ranges | commands with a deadline on a channel; a command that is late is dropped; stuck for 5 s: abandoned and replaced (`Problem::Hung`) |
+| hub (`win/hub.rs`) | message-only window with the hotkeys; WinEvent hooks; a hidden top-level window for session and power notices | `Emitter` (events merged in `geom::Pending`, flushed by a 6 ms timer) |
+| overlay (`win/overlay.rs`) | three layered windows (grey text, chip, underlines), Direct2D and DirectWrite | newest `Frame` wins; a thread message wakes it |
+
+The reasons for a few choices:
+
+* **A second, hidden top-level window** for `WTSRegisterSessionNotification` and `RegisterSuspendResumeNotification`: message-only windows do not
+  get broadcasts, and the power notices are one. The hotkeys stay on the message-only window as asked.
+* **WinEvents beyond the list**: besides foreground, minimize start, desktop switch and the location of the caret and of the window, the hub
+  hooks `EVENT_OBJECT_VALUECHANGE` and `EVENT_OBJECT_TEXTSELECTIONCHANGED` (all out of context, filtered to the foreground window's family). Some
+  programs raise no UI Automation text events; their caret and value events still say that the text changed. A caret location change is told as
+  `Changed` (a read is cheap and tells everything), a window's as `Moved`. They report objects, never keys.
+* `Event::Blur` is sent only when the UI Automation thread sees the focus go to something that is not a text box; every focus change sends
+  `Focus`, and a read that finds no box is the loop's `no_box` anyway.
+
+## What was chosen where the API cannot do it
+
+1. **Hotkeys swallow the key.** `RegisterHotKey` has no pass-through. `pass(key)` releases that hotkey, types the key with `SendInput`, and the hub
+   registers it again 60 ms later (the system handles the injected key in its input thread, so registering at once would catch our own key).
+   While `replace` types, all hotkeys are released (our arrow keys would be caught otherwise).
+2. **`SendInput` is asynchronous.** The loop reads the box right after `insert`/`replace` (`read_after_change`), so both wait (up to 200 ms, reading
+   every 6 ms) until the box's text is not what it was. A program that does not change (a hung one) simply lets the wait run out; the facts say
+   `seen=false`.
+3. **A modifier held** (Ctrl+Space was how the word was taken): `insert` waits up to 150 ms for it to be let go, else lifts it in the same `SendInput`
+   and presses it again after. Everything we send carries `dwExtraInfo = 0x47524159` ("GRAY").
+4. **Replacing**, in this order: (a) a native `Edit`/`RichEdit` window: `EM_SETSEL` + `EM_REPLACESEL` (undo on), after checking that the control's
+   text at the place is what the loop saw; synchronous, so nothing is asynchronous about it; (b) a TextPattern range from the caret range moved by
+   characters, selected, **checked** that the selection holds the old word (waits up to 150 ms), then the word and the arrow keys that put the caret
+   back are sent in one `SendInput`; (c) Backspaces over the word and the few characters between it and the caret, the word, those characters
+   again, only when the stretch ends at or just before the caret (at most 8 characters), the text is plain (no newline, no combining marks, no
+   objects); (d) `false`. Nothing is typed after the command's deadline, and never when what stands there is not what the loop thinks.
+5. **No `EM_EXGETSEL`.** Only messages below `WM_USER` are marshalled between processes; `EM_EXGETSEL` carries a pointer that the other program would
+   read in its own address space. RichEdit is read through `EM_GETSEL` and `WM_GETTEXT`. A RichEdit counts a line end as one character while its
+   text may be given with `\r\n`, so a RichEdit whose text holds a line end before the caret is **not** read by messages (UI Automation is
+   tried first anyway).
+6. **"Characters" differ between providers.** `TextUnit_Character` may count a surrogate pair as one or two, and `\r\n` as one or two. The step mode
+   (`text::StepMode`) is found from how far `MoveEndpointByUnit(-2000)` moved against the text it returned; every range that is then built is
+   **verified** against the text it should hold, and not used when it differs (marks go undrawn, `replace` falls to the next way). Facts:
+   `span rectangles missed N of M`, `replace: the range was not found`.
+7. **The text window.** 2,000 characters before and 300 after by moving ranges, `GetText(max)` so that a huge document costs little. A selection is
+   read up to 400 characters (`picked_cut`: what stands after it cannot be placed, so `replace` there is refused).
+8. **Text cleanup** (`text.rs`, tested on every system): `\r\n`, `\r`, U+2028/2029, U+000B/000C, U+0085 become `\n`; U+FFFC becomes a space and is
+   remembered (a replacement never swallows an object); U+200B, U+2060, U+FEFF, direction marks and NUL are dropped; U+200C/200D stay. Offsets in the
+   raw text are kept for each character.
+9. **The caret's rectangle**, each tried one checked by `geom::caret_ok` (finite, 6–200 px tall, touching the box): the caret range's rectangles;
+   the range expanded one character to the right (its left edge) or to the left (its right edge; not when that character is a newline);
+   `IAccessible` `OBJID_CARET` `accLocation`; `GetGUIThreadInfo.rcCaret` mapped to the screen. The fact says which (`caret=range|next-character|
+   previous-character|accessible|guithreadinfo|none`).
+10. **Font.** TextPattern attributes of the character before the caret (else after it): `FontName`, `FontSize` (points × the window's DPI / 72),
+    `ForegroundColor` (a COLORREF: `0x00BBGGRR`). Mixed values are `IUnknown` variants and give `None`.
+11. **Baseline.** The grey text is centred vertically on the caret's rectangle, in the program's font and size when it says, else Segoe UI sized from
+    the caret's height (height / 1.33). UI Automation does not give a baseline, so the grey text can sit a pixel or two off the program's.
+12. **Chips cannot be tapped.** The overlay is click-through (`WS_EX_TRANSPARENT`), as asked, and the seam has no event for a click. A chip whose
+    `tab` is false (it says nothing of a key) can then not be taken with the mouse; the loop decides what such a chip is for. The key cap says "Tab"
+    by default: `WinSystem::cap_label()` is a shared cell that the app sets to `→` or `Ctrl+Space` from its setting `accept` (the seam's `Shown` does not carry it).
+13. **Theme.** "The apps theme setting" is Windows' `AppsUseLightTheme` (HKCU `...\Themes\Personalize`), read every 2 s. It decides the chip's colours and
+    the colour of the grey text when the program does not say (white on dark, black on light, at the person's opacity).
+14. **Elevated programs and the secure desktop.** An elevated program that this process cannot read is found from its token (opening it is refused
+    for a higher integrity level) or from `E_ACCESSDENIED`; the lock screen, UAC prompt and Ctrl+Alt+Del screen from `OpenInputDesktop` failing.
+    `read` is `None` then and `Diag` reports `Problem::Elevated { exe }` / `Problem::SecureDesktop` once, for the tray to explain.
+    `WinSystem::diag().problems()` lists them; `Options::problems` is told of each new one.
+15. **Text boxes**: control type Edit (50004) or ComboBox (50003) that is enabled, with a ValuePattern that is not read-only (else a TextPattern);
+    Document (50030), Custom (50025), Group (50026) or anything with a TextEditPattern, with a TextEditPattern, a writable ValuePattern, or a class
+    `Edit`/`RichEdit*` without the read-only style (read from the window's style, without sending it a message). `IsPassword` on anything is
+    `secure` (the text is not read). The Chromium page itself is a Document without those, so it is not a box.
+16. **Programs.** `exe` is the file name without `.exe` (`QueryFullProcessImageNameW`); for `ApplicationFrameHost` the pid is that of the
+    `Windows.UI.Core.CoreWindow` child of the foreground window. `classes` is the element's `ClassName` split on spaces plus those of up to three
+    ancestors (raw view), stopping at a Document or Window, so that a wrapper carrying `grayling-box` is found.
+17. **Composition.** `TextEditPattern.GetActiveComposition` non-empty, else `ImmGetCompositionStringW(GCS_COMPSTR)` through the focus window's
+    input context (only answers for windows of this process in practice; no failure without it).
+18. **`SetWindowDisplayAffinity` is not used**; text is anti-aliased in grey scale (a layered window has no ClearType).
+19. **Logging.** `diag.rs`: facts are HRESULTs, control types, class names, framework ids, which path was taken, counts. The harness prints them
+    as JSON; texts appear in its log only with `GRAYLING_E2E=1`, and only the harness writes them.
+
+## Unsure: look at these on the first real run
+
+* **Chromium** (Edge): does adding UI Automation event handlers make it build its accessibility tree without `--force-renderer-accessibility`,
+  and how long does that take (the script waits 1.5 s after the click, then up to 15 s for the first grey text)? Control type, `ClassName` (the class
+  list?), `framework` (`Chrome`) and the path in the `focus ...` facts of `summary.txt`. Does a `contenteditable` come as Edit or Document, and is its
+  ValuePattern writable? Is `TextPattern2.GetCaretRange` active; does a degenerate range have rectangles?
+* **Notepad on windows-2022 (Edit) and windows-2025 (the new Notepad, a RichEditD2DPT)**: `caret=` in the facts, `path=`, whether `replace` went by
+  messages or by range; whether `StepMode` was `CodePoint` for text with line ends.
+* **WordPad** (windows-2022 only): RichEdit's `\r` / `\r\n` positions (point 5), editable detection by class.
+* **The grey text's place**: the screenshots (`*-grey.png`, `*-chip.png`) against the program's text; the `placed` lines give the rectangles.
+* **`RegisterHotKey` for a bare Tab/Right/Escape** is allowed on all supported versions; with a suggestion showing, the Tab of a dialog's own
+  navigation is taken by us by design.
+* **Is the overlay on top** of full-screen and UWP windows (`HWND_TOPMOST` plus `SWP_NOACTIVATE`); does anything take the focus (the foreground
+  window must not change when it appears)?
+* **`GetWindowTextW`** of another program's window for `title`: documented not to send a message; check it never blocks.
+* **Sleep**: `WM_WTSSESSION_CHANGE` on a hidden top-level window and `PBT_APMSUSPEND` through `RegisterSuspendResumeNotification` (the `session change=`
+  and `power suspend` facts; not exercised by the e2e test).
+* **Event volume**: how many `Changed` events come from `EVENT_OBJECT_LOCATIONCHANGE`/`VALUECHANGE` while typing (count the `event` lines).
+* **Narrator and other UI Automation clients**: handlers on the focused element should not disturb them.
+* **ARM64**: only `cargo check` was done for `aarch64-pc-windows-msvc`.
+
+## The e2e test
+
+`tools/e2e/windows.ps1` (Windows PowerShell 5.1: C# 5 for `Add-Type`, the .NET Framework's `System.Windows.Automation`) starts the harness, opens each
+program, brings it to the front (the foreground-lock tricks: `SPI_SETFOREGROUNDLOCKTIMEOUT`, the Alt tap, `AttachThreadInput`), clicks into it, types
+key by key with `SendKeys`, and waits for conditions in the harness's log, never for a fixed time (except for "nothing may show", which waits 1.2–2 s
+and then looks). Checked in Notepad: the grey text (`show` event, `placed` rectangle, a visible `GraylingOverlay` window), Tab armed, Tab takes
+"questions"; a typo's chip and underline, Tab puts "definitely"; Esc keeps the typo and releases the keys; Tab with nothing showing reaches the
+program. Edge: the same in a textarea and a contenteditable; nothing in a password field; nothing in a `grayling-box` textarea (and its class list
+reaches the loop). WordPad where there is one; a WPF `TextBox` made by `powershell -STA`. The text of Edge and WPF is read back from the window's
+title (the page and the window set it to their text); Notepad and WordPad through UI Automation. Pictures, `harness.log`, `harness.err` and
+`summary.txt` (the pass count and the `focus ...` facts of the programs) are the artifacts.

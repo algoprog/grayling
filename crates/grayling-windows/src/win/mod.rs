@@ -1,0 +1,15 @@
+//! The Windows system (see the crate docs). The parts are modules of their own.
+
+mod classic;
+mod com;
+mod edit;
+mod emit;
+mod hub;
+mod input;
+pub mod overlay;
+mod proc;
+mod read;
+mod system;
+mod uia;
+
+pub use system::{Options, WinSystem};
