@@ -411,6 +411,15 @@ pub fn first_line(r: Rect, line_h: f64) -> Rect {
     if line_h > 0.0 && r.h > line_h * 1.5 { Rect { h: line_h, ..r } } else { r }
 }
 
+/// The least strength the grey text is drawn at with Increase contrast on (docs/accessibility.md): 0.85 of the text's own.
+pub const CONTRAST_MIN_OPACITY: f64 = 0.85;
+
+/// The strength the grey text is drawn at: the person's setting, and with Increase contrast on no less than [`CONTRAST_MIN_OPACITY`]
+/// (the next word too, which is otherwise dimmer).
+pub fn grey_strength(opacity: f64, increase_contrast: bool) -> f64 {
+    if increase_contrast { opacity.max(CONTRAST_MIN_OPACITY) } else { opacity }
+}
+
 /// Where the grey text goes, and how wide it may be: left edge `x` (AX coordinates), the width it is cut to. `text_w`: the text's width.
 /// LTR: from the caret to the box's right edge; RTL: from the box's left edge to the caret.
 pub fn grey_span(caret_x: f64, bounds: Option<&Rect>, text_w: f64, rtl: bool) -> (f64, f64) {
@@ -608,6 +617,15 @@ impl Dedup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn increase_contrast_lifts_the_grey_text_to_at_least_0_85() {
+        assert_eq!(grey_strength(0.55, false), 0.55);
+        assert_eq!(grey_strength(0.55, true), 0.85);
+        assert_eq!(grey_strength(0.55 * 0.6, true), 0.85);
+        assert_eq!(grey_strength(0.95, true), 0.95);
+        assert_eq!(grey_strength(1.0, true), 1.0);
+    }
 
     fn u(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
