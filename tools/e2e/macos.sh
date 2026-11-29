@@ -67,7 +67,7 @@ fi
 say "== start the harness"
 prepare_defaults
 
-GRAYLING_E2E=1 "$HARNESS" --seconds "$RUN_SECONDS" --data "$OUT/data" --ready "$OUT/ready" >"$LOG" 2>"$ERR" &
+GRAYLING_E2E=1 "$HARNESS" --seconds "$RUN_SECONDS" --data "$OUT/data" --ready "$OUT/ready" --no-caret-file "$OUT/no-caret" >"$LOG" 2>"$ERR" &
 HPID=$!
 for _ in $(seq 1 80); do [ -e "$OUT/ready" ] && break; sleep 0.25; done
 if [ -e "$OUT/ready" ] && kill -0 "$HPID" 2>/dev/null; then
@@ -259,6 +259,47 @@ press 53
 osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to false' >/dev/null
 sleep 2
 
+# -- a box whose caret cannot be found (the harness drops it while $OUT/no-caret exists): the suggestion is a chip at the box, just under its
+# bottom-left corner, and Tab and the fix work as ever
+touch "$OUT/no-caret"
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+osa -e 'tell application "TextEdit" to activate' >/dev/null
+sleep 1.5
+M=$(mark)
+type_text "Please let me know if you have any ques"
+if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true and .caret==null and .bounds!=null' 8; then
+  ok "with no caret the suggestion shows (as a chip at the box)"
+  sleep 0.7
+  pic textedit-box-chip
+  zoom textedit-box-chip
+  CF="$(jq -c 'select(.kind=="chip_frame" and .anchor=="box")' "$LOG" | tail -n 1)"
+  say "chip at the box: $CF"
+  if echo "$CF" | jq -e '.frame[1] > (.target[1] + .target[3] - 2)' >/dev/null 2>&1; then ok "the chip is just under the box's bottom edge (AX y grows downward)"; else fail "the chip is not under the box" "$CF"; fi
+  if echo "$CF" | jq -e '(.frame[0] - .target[0]) | fabs < 2' >/dev/null 2>&1; then ok "the chip is at the box's left edge"; else fail "the chip is not at the box's left edge" "$CF"; fi
+  if wait_for "$M" '.kind=="tap_arm" and (.keys|index("Tab"))!=null' 3; then ok "Tab is held while the chip at the box shows"; else fail "Tab is not held for the chip at the box"; fi
+  press 48
+  sleep 1.5
+  GOT="$(doc)"
+  if [ "$GOT" = "Please let me know if you have any questions" ]; then ok "Tab took the word from the chip at the box"; else fail "after Tab on the chip at the box the document reads: '$GOT'"; fi
+else
+  fail "with no caret nothing shows" "$(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"
+fi
+M=$(mark)
+type_text " I definately "
+if wait_for "$M" '.kind=="tap_show" and .chip==true and .caret==null' 8; then
+  ok "with no caret the typo chip shows at the box"
+  sleep 0.7
+  pic textedit-box-typo
+  zoom textedit-box-typo
+  press 48
+  sleep 1.5
+  GOT="$(doc)"
+  if [ "$GOT" = "Please let me know if you have any questions I definitely " ]; then ok "Tab put the fix in from the chip at the box"; else fail "after the fix from the chip at the box the document reads: '$GOT'"; fi
+else
+  fail "with no caret no typo chip"
+fi
+rm -f "$OUT/no-caret"
+
 # -- Tab with nothing showing goes to the program
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 osa -e 'tell application "TextEdit" to activate' >/dev/null
@@ -449,14 +490,13 @@ if [ -d "$CHROME" ]; then
   chrome_ready textarea
   M=$(mark)
   type_text "Please let me know if you have any ques"
-  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true and .caret==null' 10; then
-    ok "a chip shows at the box in Chrome without the flag (textarea)"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
+    ok "a suggestion shows in Chrome without the flag (textarea): $(since "$M" | jq -r 'select(.kind=="tap_show" and .yes==true and .grey==true) | if .caret==null then "a chip at the box" else "grey text at the caret" end' | head -n 1)"
     sleep 0.7
     pic chrome-plain-chip
     zoom chrome-plain-chip
     say "chip: $(jq -c 'select(.kind=="chip_frame")' "$LOG" | tail -n 1)"
-    if jq -e 'select(.kind=="chip_frame" and .anchor=="box")' "$LOG" >/dev/null 2>&1; then ok "the chip is anchored at the box"; else fail "no chip anchored at the box"; fi
-    if wait_for "$M" '.kind=="tap_arm" and (.keys|index("Tab"))!=null' 3; then ok "Tab is armed while the chip shows"; else fail "Tab was not armed for the chip at the box"; fi
+    if wait_for "$M" '.kind=="tap_arm" and (.keys|index("Tab"))!=null' 3; then ok "Tab is armed while it shows"; else fail "Tab was not armed in Chrome without the flag"; fi
     press 48
     sleep 2
     T="$(ctitle)"
@@ -468,8 +508,8 @@ if [ -d "$CHROME" ]; then
   chrome_ready editable
   M=$(mark)
   type_text "Please let me know if you have any ques"
-  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true and .caret==null' 10; then
-    ok "a chip shows at the box in Chrome without the flag (contenteditable)"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
+    ok "a suggestion shows in Chrome without the flag (contenteditable)"
     sleep 0.7
     pic chrome-plain-chip-editable
     press 48

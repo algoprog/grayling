@@ -109,6 +109,8 @@ mod real {
         inner: MacSystem,
         e2e: bool,
         t0: Instant,
+        /// While this file exists the caret of every box read is dropped (a box whose caret cannot be found: the chip is anchored at the box).
+        no_caret: Option<std::path::PathBuf>,
     }
 
     impl Tap {
@@ -130,7 +132,12 @@ mod real {
 
         fn read(&mut self) -> Option<BoxState> {
             let t = Instant::now();
-            let r = self.inner.read();
+            let mut r = self.inner.read();
+            if let (Some(b), Some(f)) = (r.as_mut(), &self.no_caret)
+                && f.exists()
+            {
+                b.caret = None;
+            }
             let mut v = json!({
                 "box": r.is_some(),
                 "ms": t.elapsed().as_secs_f64() * 1000.0,
@@ -401,7 +408,7 @@ mod real {
         link.set_brain(brain);
         let bag = Bag::new(data.join("bag"), Box::new(MemoryKeyStore::new()), clock.clone()).shared();
         let settings = SettingsFile::open(data.join("desktop.json"));
-        let system = Tap { inner: MacSystem::new(), e2e, t0 };
+        let system = Tap { inner: MacSystem::new(), e2e, t0, no_caret: arg("--no-caret-file").map(std::path::PathBuf::from) };
         let handle = spawn(Config { system: Box::new(system), link: Box::new(link), clock, settings, bag });
         let handle = match handle {
             Ok(h) => h,

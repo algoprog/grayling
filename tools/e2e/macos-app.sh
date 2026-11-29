@@ -77,8 +77,8 @@ trap cleanup EXIT
 
 app_pid() { pgrep -f "$DESK" | head -n 1; }
 host_pid() { pgrep -f "$HOST( |$)" | head -n 1; }
-windows_of_app() { # number of VISIBLE windows of the app, by System Events (the app keeps its windows hidden, not closed)
-  osa -e "tell application \"System Events\" to tell (first process whose unix id is $1) to get count of (windows whose visible is true)" 2>/dev/null | tr -dc '0-9'
+windows_of_app() { # the number of windows of the app that are on the screen (the app keeps its windows hidden, not closed): CGWindowList through JXA
+  osa -l JavaScript -e "ObjC.import('CoreGraphics'); var l = ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0))); l.filter(function(w){return w.kCGWindowOwnerPID == $1 && w.kCGWindowLayer == 0 && w.kCGWindowBounds.Width > 100;}).length" 2>/dev/null | tr -dc '0-9'
 }
 
 # start_app HOME [ARGS]: the way a person starts it (open), with the environment of the test.
@@ -117,10 +117,14 @@ done
 if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "the welcome window shows on the first start ($W window)"; else fail "no window on the first start" "windows: $W"; fi
 sleep 9
 pic app-welcome
-WTEXT="$(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID) to get value of every static text of (entire contents of window 1)" | head -c 300)"
+WTEXT="$(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'set t to ""' -e 'repeat with e in (entire contents of window 1)' -e 'try' -e 'if role of e is "AXStaticText" then set t to t & (value of e) & " | "' -e 'end try' -e 'end repeat' -e 'return t' -e 'end tell' | head -c 400)"
 say "welcome window text: $WTEXT"
-if [ -n "$WTEXT" ] && ! echo "$WTEXT" | grep -q "error"; then ok "the welcome page has text (real WebKit rendered it)"; else fail "the welcome page shows no text"; fi
-say "welcome window: $(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID) to get {name of window 1, position of window 1, size of window 1}")"
+if [ -n "$WTEXT" ] && ! echo "$WTEXT" | grep -q "execution error"; then ok "the welcome page has text in its DOM (AXStaticText)"; else fail "the welcome page has no text"; fi
+# In front (the app's own window is not the active one: it was started by `open` behind the test): another picture, to tell a page that has not drawn
+# yet from one that draws only when it is active.
+osa -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $APPPID) to true" >/dev/null
+sleep 3
+pic app-welcome-front
 quit_app "$HOMEA"
 [ -z "$(app_pid)" ] && ok "the app ended on --quit (welcome)" || fail "the app is still running after --quit"
 pkill -f "$HOST" 2>/dev/null
@@ -336,7 +340,11 @@ say "== the tray menu and the settings window (pictures)"
 # The tray icon is an item of the second menu bar (the system's status items); nothing may show meanwhile (Esc is a hotkey while something shows).
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 sleep 2
-osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'perform action "AXShowMenu" of menu bar item 1 of menu bar 2' -e 'end tell' >"$OUT/tray-click.txt" 2>&1
+# A real mouse click at the status item's place (an AX press does not open the menu: the tray's click handler opens Settings instead).
+TRAYPOS="$(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID)" -e 'set p to position of menu bar item 1 of menu bar 2' -e 'set z to size of menu bar item 1 of menu bar 2' -e 'return ((item 1 of p) + (item 1 of z) / 2 as integer) & " " & ((item 2 of p) + (item 2 of z) / 2 as integer)' -e 'end tell')"
+say "tray item at: $TRAYPOS"
+read -r TX TY <<<"$(echo "$TRAYPOS" | tr -d ',')"
+osa -e "tell application \"System Events\" to click at {${TX:-0}, ${TY:-0}}" >"$OUT/tray-click.txt" 2>&1
 cat "$OUT/tray-click.txt" | head -n 3
 sleep 1.5
 pic app-tray-menu
@@ -346,7 +354,7 @@ sleep 1
 GRAYLING_HOME="$HOMEB" "$DESK" --settings general >/dev/null 2>&1
 sleep 5
 W="$(windows_of_app "$APPPID" 2>/dev/null | tr -dc '0-9')"
-if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "the settings window opens (--settings general): $W window"; else fail "no settings window"; fi
+if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "the settings window opens (--settings general): $W window on the screen"; else fail "no settings window on the screen"; fi
 pic app-settings
 say "settings window: $(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID) to get {name of window 1, size of window 1}")"
 GRAYLING_HOME="$HOMEB" "$DESK" --settings suggestions >/dev/null 2>&1
@@ -365,7 +373,8 @@ quit_app "$HOMEB"
 sleep 2
 if [ -z "$(app_pid)" ]; then ok "the app ended on --quit"; else fail "the app is still running after --quit"; fi
 if [ -z "$(host_pid)" ]; then ok "the engine host ended with it"; else say "note: the engine host still runs (it ends by itself after ten idle minutes): $(host_pid)"; GRAYLING_HOME="$HOMEB" "$HOST" stop >/dev/null 2>&1; fi
-LEFT="$(ps -axo pid=,command= | grep -E "Grayling.app" | grep -v grep | grep -v "macos-app" | head -n 5)"
+sleep 1
+LEFT="$(ps -axo pid=,command= | grep -E "Grayling.app" | grep -v grep | grep -v "macos-app" | grep -v "grayling serve" | head -n 5)"
 if [ -z "$LEFT" ]; then ok "nothing of the app is left running (the engine host is shared and was stopped above)"; else fail "left running: $LEFT"; fi
 # No hotkey held: Tab goes to TextEdit, though grey text was showing a moment ago.
 osa -e 'tell application "TextEdit" to activate' >/dev/null
