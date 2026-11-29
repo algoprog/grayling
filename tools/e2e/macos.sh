@@ -296,7 +296,7 @@ if wait_for "$M" '.kind=="tap_show" and .chip==true and .caret==null' 8; then
   GOT="$(doc)"
   if [ "$GOT" = "Please let me know if you have any questions I definitely " ]; then ok "Tab put the fix in from the chip at the box"; else fail "after the fix from the chip at the box the document reads: '$GOT'"; fi
 else
-  fail "with no caret no typo chip"
+  fail "with no caret no typo chip" "$(since "$M" | jq -c 'select(.kind=="brain" or .kind=="tap_show")' | tail -n 6 | tr '\n' ' ')"
 fi
 rm -f "$OUT/no-caret"
 
@@ -534,7 +534,7 @@ if [ -d "$CHROME" ]; then
     T="$(ctitle)"
     if [ "$T" = "v:I definitely " ]; then ok "Tab put the fix in Chrome without the flag"; else fail "Chrome without the flag: after the fix the textarea reads '$T'" "wanted 'v:I definitely '"; fi
   else
-    fail "no typo chip in Chrome without the flag" "$(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"
+    fail "no typo chip in Chrome without the flag" "$(since "$M" | jq -c 'select(.kind=="brain" or .kind=="tap_show")' | tail -n 6 | tr '\n' ' ')"
     pic chrome-plain-typo-nothing
   fi
   chrome_ready password

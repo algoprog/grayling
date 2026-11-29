@@ -135,18 +135,26 @@ quit_app "$HOMEA"
 pkill -f "$HOST" 2>/dev/null
 
 # ---------------------------------------------------------------------------------------------------------------------------------
-say "== start: welcomed, in the way of a person who has used it (desktop.json)"
+say "== start: welcomed (desktop.json), the way a person starts it, and then hidden (as at sign-in)"
 HOMEB="$OUT/home-run"
 rm -rf "$HOMEB"
 mkdir -p "$HOMEB"
 echo '{"welcomed": true}' >"$HOMEB/desktop.json"
 M=$(mark)
 start_app "$HOMEB"
+sleep 8
+W="$(windows_of_app "$APPPID")"
+if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "a start by the person opens Settings (welcomed is true: no welcome window)"; else fail "no Settings window on a start by the person"; fi
+pic app-settings-start
+quit_app "$HOMEB"
+pkill -f "$HOST" 2>/dev/null
+sleep 1
+M=$(mark)
+start_app "$HOMEB" --hidden
 if wait_for "$M" '.kind=="start" and .trusted==true' 30; then ok "the app's macOS system started, with the Accessibility permission"; else fail "the app's system did not start trusted" "$(since "$M" | jq -c 'select(.kind=="start")' | tail -n 1)"; fi
 sleep 3
-W="$(windows_of_app "$APPPID" 2>/dev/null | tr -dc '0-9')"
-pic app-welcomed-start
-if [ "${W:-0}" = "0" ]; then ok "no window when welcomed is true (a tray app)"; else fail "$W windows with welcomed true" "$(windows_info "$APPPID")"; fi
+W="$(windows_of_app "$APPPID")"
+if [ "${W:-0}" = "0" ]; then ok "no window with --hidden (a tray app)"; else fail "$W windows with welcomed true" "$(windows_info "$APPPID")"; fi
 for _ in $(seq 1 60); do [ -n "$(host_pid)" ] && break; sleep 0.5; done
 HP="$(host_pid)"
 if [ -n "$HP" ]; then ok "the app started the engine host (pid $HP)"; else fail "no engine host"; fi
