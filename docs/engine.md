@@ -157,6 +157,21 @@ pub struct Scorer; impl Scorer { pub fn bundled() -> Scorer; /* typo.json and mi
 pub struct Words<'a> { pub table: &'a CharTable, pub index: &'a PrefixIndex, pub encode: &'a mut dyn FnMut(&str) -> Vec<u32>, pub scorer: &'a Scorer, pub cancel: Option<Cancel<'a>>, pub lang: Option<&'a str> }
 pub fn check_word(small: &mut dyn Rows, large: Option<&mut dyn Rows>, w: &mut Words, t: &Target) -> Result<Option<Fix>>;
 pub fn check_open(small: &mut dyn Rows, large: Option<&mut dyn Rows>, w: &mut Words, t: &Target) -> Result<Option<Fix>>;
+
+// engine.rs
+pub struct Engine;                                                    // Send; one request at a time
+impl Engine {
+    pub fn new() -> Engine;
+    /// Everything is built before anything is swapped in: a load that fails leaves the engine as it was.
+    pub fn load(&mut self, model_dir: &Path, personal_dir: Option<&Path>, llm: Option<Box<dyn LargeModel>>, options: &LoadOptions,
+                calibration: Option<&Calibration>, calibration_marg: Option<&Calibration>) -> Result<Loaded>;
+    pub fn set_llm(&mut self, llm: Option<Box<dyn LargeModel>>);      // the language model came up, or went
+    pub fn suggest(&mut self, req: &Request, cancel: Option<Cancel>) -> Result<Answer>;
+    pub fn session(&mut self, session: &str, texts: &[String], own: Option<&[bool]>);
+    pub fn is_loaded(&self) -> bool;
+    pub fn requests(&self) -> u64;
+    pub fn percentile(&self, q: f64) -> Option<f64>;                  // ms, over the last 500 requests
+}
 ```
 
 ## Rules

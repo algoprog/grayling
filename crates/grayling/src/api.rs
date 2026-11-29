@@ -161,7 +161,18 @@ pub struct LoadOptions {
 
 impl Default for LoadOptions {
     fn default() -> Self {
-        LoadOptions { k: 1000, typed_words: 100, context_words: 100, max_tokens: 8, sessions: 20, fix: false, word_conf: WordConf::Marg, marg_budget: 8, marg_min_mass: 0.002, threads: 0 }
+        LoadOptions {
+            k: 1000,
+            typed_words: 100,
+            context_words: 100,
+            max_tokens: 8,
+            sessions: 20,
+            fix: false,
+            word_conf: WordConf::Marg,
+            marg_budget: 8,
+            marg_min_mass: 0.002,
+            threads: 0,
+        }
     }
 }
 

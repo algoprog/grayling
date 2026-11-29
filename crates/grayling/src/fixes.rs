@@ -12,6 +12,7 @@
 //! committed on GitHub against words they left alone (typo.json), which gives the chance that the word is wrong and the candidate right.
 //! The small model does the looking; the large one is asked only about the few words that look wrong to it (about 2 in 100 right ones).
 
+use crate::tokbytes::PrefixIndex;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
@@ -129,17 +130,29 @@ pub trait Index {
     fn token(&self, id: u32) -> Option<&[u8]>;
 }
 
-// SWITCH when the branches are merged: tokbytes::PrefixIndex implements the trait, in tokbytes.rs or here:
-//
-//     impl Index for PrefixIndex {
-//         fn range_for(&self, r: &[u8]) -> Range<usize> { PrefixIndex::range_for(self, r) }
-//         fn sorted_ids(&self) -> &[u32] { &self.sorted_ids }
-//         fn by_bytes(&self, b: &[u8]) -> &[u32] { PrefixIndex::by_bytes(self, b) }
-//         fn ws_only(&self, id: u32) -> bool { self.ws_only.get(id as usize).copied().unwrap_or(false) }
-//         fn ends_word(&self, id: u32) -> bool { self.ends_word.get(id as usize).copied().unwrap_or(false) }
-//         fn ends_ids(&self) -> &[u32] { &self.ends_ids }
-//         fn token(&self, id: u32) -> Option<&[u8]> { self.tb.get(id) }
-//     }
+impl Index for PrefixIndex {
+    fn range_for(&self, r: &[u8]) -> Range<usize> {
+        PrefixIndex::range_for(self, r)
+    }
+    fn sorted_ids(&self) -> &[u32] {
+        &self.sorted_ids
+    }
+    fn by_bytes(&self, b: &[u8]) -> &[u32] {
+        PrefixIndex::by_bytes(self, b)
+    }
+    fn ws_only(&self, id: u32) -> bool {
+        self.ws_only.get(id as usize).copied().unwrap_or(false)
+    }
+    fn ends_word(&self, id: u32) -> bool {
+        self.ends_word.get(id as usize).copied().unwrap_or(false)
+    }
+    fn ends_ids(&self) -> &[u32] {
+        &self.ends_ids
+    }
+    fn token(&self, id: u32) -> Option<&[u8]> {
+        self.tb.get(id)
+    }
+}
 
 // ---- small rules of Python's strings -----------------------------------------------------------------------------------------
 

@@ -8,6 +8,7 @@
 //! The costs are minus the log of how likely a slip is given that a word was typed wrong, from 22,720 corrections people committed on
 //! GitHub: letters left out or swapped are common, a key beside the right one less so, any other key rare.
 
+use crate::tokbytes::TokenBytes;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -261,12 +262,10 @@ impl CharTable {
         t
     }
 
-    // SWITCH when the branches are merged: this wrapper needs `tokbytes::TokenBytes` (the stub of tokbytes.rs has none yet), so it is
-    // left here as text; add it and the `use crate::tokbytes::TokenBytes;` above.
-    //
-    //     pub fn new(tb: &TokenBytes) -> Self {
-    //         Self::from_tokens(tb.len(), |id| tb.get(id))
-    //     }
+    /// The table of a vocabulary's tokens.
+    pub fn new(tb: &TokenBytes) -> Self {
+        Self::from_tokens(tb.len(), |id| tb.get(id))
+    }
 
     fn kept(&self, k: Begin) -> &Kept {
         &self.of[(k == Begin::GoesOn) as usize]
