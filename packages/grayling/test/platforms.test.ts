@@ -44,7 +44,7 @@ describe('platform-packages.mjs', { skip }, () => {
     assert.equal(res.status, 0, res.stderr);
     for (const t of TARGETS) {
       const p = PLATFORM_PACKAGES[t];
-      const dir = join(r.out, p.name);
+      const dir = join(r.out, p.name.replace('@algoprog/', ''));
       const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
       assert.equal(pkg.name, p.name);
       assert.equal(pkg.version, '1.2.3');
@@ -53,6 +53,7 @@ describe('platform-packages.mjs', { skip }, () => {
       assert.deepEqual(pkg.libc, p.libc ? [p.libc] : undefined);
       assert.equal(pkg.license, 'AGPL-3.0-only');
       assert.deepEqual(pkg.files, ['bin', 'LICENSE', 'README.md']);
+      assert.deepEqual(pkg.publishConfig, { access: 'public' }, 'a package in a scope is private unless it says so');
       const exe = p.os === 'win32' ? 'grayling.exe' : 'grayling';
       assert.equal(readFileSync(join(dir, 'bin', exe), 'utf8'), `program for ${t}`);
       if (process.platform !== 'win32') assert.ok(statSync(join(dir, 'bin', exe)).mode & 0o100, 'executable'); // Windows has no executable bit

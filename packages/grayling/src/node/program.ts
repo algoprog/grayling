@@ -22,14 +22,14 @@ export const TARGETS = [
 ] as const;
 export type Target = (typeof TARGETS)[number];
 
-/** The npm package of each target (`optionalDependencies` of `grayling`, see packages/platforms). */
+/** The npm package of each target (`optionalDependencies` of `grayling`, see packages/platforms). In a scope, where nobody else can make packages. */
 export const PLATFORM_PACKAGES: Record<Target, { name: string; os: string; cpu: string; libc?: string }> = {
-  'x86_64-unknown-linux-gnu': { name: 'grayling-linux-x64', os: 'linux', cpu: 'x64', libc: 'glibc' },
-  'aarch64-unknown-linux-gnu': { name: 'grayling-linux-arm64', os: 'linux', cpu: 'arm64', libc: 'glibc' },
-  'aarch64-apple-darwin': { name: 'grayling-darwin-arm64', os: 'darwin', cpu: 'arm64' },
-  'x86_64-apple-darwin': { name: 'grayling-darwin-x64', os: 'darwin', cpu: 'x64' },
-  'x86_64-pc-windows-msvc': { name: 'grayling-win32-x64', os: 'win32', cpu: 'x64' },
-  'aarch64-pc-windows-msvc': { name: 'grayling-win32-arm64', os: 'win32', cpu: 'arm64' },
+  'x86_64-unknown-linux-gnu': { name: '@algoprog/grayling-linux-x64', os: 'linux', cpu: 'x64', libc: 'glibc' },
+  'aarch64-unknown-linux-gnu': { name: '@algoprog/grayling-linux-arm64', os: 'linux', cpu: 'arm64', libc: 'glibc' },
+  'aarch64-apple-darwin': { name: '@algoprog/grayling-darwin-arm64', os: 'darwin', cpu: 'arm64' },
+  'x86_64-apple-darwin': { name: '@algoprog/grayling-darwin-x64', os: 'darwin', cpu: 'x64' },
+  'x86_64-pc-windows-msvc': { name: '@algoprog/grayling-win32-x64', os: 'win32', cpu: 'x64' },
+  'aarch64-pc-windows-msvc': { name: '@algoprog/grayling-win32-arm64', os: 'win32', cpu: 'arm64' },
 };
 
 let musl: boolean | undefined;
@@ -83,7 +83,7 @@ export interface FindProgramOptions extends PathsOptions {
 }
 
 /**
- * The `grayling` program to start: `program`, `GRAYLING_BIN`, the platform package (`grayling-<platform>-<arch>`, looked for from
+ * The `grayling` program to start: `program`, `GRAYLING_BIN`, the platform package (`@algoprog/grayling-<platform>-<arch>`, looked for from
  * this module and from the app's folder), `<data>/bin/<version>/grayling[.exe]` (what `installProgram` makes). Null when none is
  * there. Each is used only when the file exists.
  */

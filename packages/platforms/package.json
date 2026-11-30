@@ -2,7 +2,7 @@
   "name": "grayling-platforms",
   "version": "0.0.0",
   "private": true,
-  "description": "Makes the six npm packages that carry the grayling program (grayling-linux-x64 and the others) and program.json of the grayling package. Not published.",
+  "description": "Makes the six npm packages that carry the grayling program (@algoprog/grayling-linux-x64 and the others) and program.json of the grayling package. Not published.",
   "type": "module",
   "license": "AGPL-3.0-only",
   "engines": {

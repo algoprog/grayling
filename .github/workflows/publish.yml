@@ -4,7 +4,7 @@ name: publish
 # release.yml made is published (by a person, after looking at it), and each job runs only when its token exists as a secret; a job whose token
 # is missing is skipped with a notice, and nothing else is affected.
 #
-#   npm        NPM_TOKEN (granular, read and write for `grayling` and the six `grayling-<system>-<arch>` packages, no bypass of two-factor
+#   npm        NPM_TOKEN (granular, read and write for `grayling` and the six `@algoprog/grayling-<system>-<arch>` packages, no bypass of two-factor
 #              authentication needed), or trusted publishing (the variable NPM_TRUSTED_PUBLISHING is `true`). The packages are staged: a
 #              maintainer approves them with two-factor authentication on npmjs.com (Staged Packages) before anyone can install them.
 #   PyPI       trusted publishing (the variable PYPI_TRUSTED_PUBLISHING is `true`; the environment `pypi`), or the secret PYPI_API_TOKEN: the wheels and
