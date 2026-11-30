@@ -113,15 +113,22 @@ jobs:
           stage() { # the package in the folder it is called in
             name="$(node -p "require('./package.json').name")"
             if npm view "$name@$VERSION" version 2>/dev/null | grep -qx "$VERSION"; then echo "npm has $name $VERSION already"; return 0; fi
-            if npm stage list "$name" --json 2>/dev/null | grep -q "\"version\": \"$VERSION\""; then echo "$name $VERSION is staged already"; return 0; fi
-            npm stage publish --access public --provenance
+            for wait in 20 60 0; do # the registry answers some first stagings with an error of its own
+              if npm stage list "$name" --json 2>/dev/null | grep -q "\"version\": \"$VERSION\""; then echo "$name $VERSION is staged already"; return 0; fi
+              if npm stage publish --access public --provenance; then return 0; fi
+              sleep "$wait"
+            done
+            echo "::error::$name could not be staged"
+            failed="$failed $name"
           }
+          failed=""
           top="$PWD"
           for p in npm-out/*/; do cd "$top/$p"; stage; done
           cd "$top/packages/grayling"
           npm ci
           npm run build
           stage
+          [ -z "$failed" ] || exit 1
           echo "::notice title=npm::grayling $VERSION is staged. Approve it and its six platform packages on npmjs.com, Staged Packages."
 
   pypi:
