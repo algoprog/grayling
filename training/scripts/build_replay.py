@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The release's replay: ~20M tokens of public text, tokenised in the small model's id space, for personalising with replay.
 
-    CUDA_VISIBLE_DEVICES="" nice -n 19 .venv/bin/python scripts/build_replay.py --out release/hydor-suggest-49m/replay --tokens 20000000
+    CUDA_VISIBLE_DEVICES="" nice -n 19 .venv/bin/python scripts/build_replay.py --out release/grayling-49m/replay --tokens 20000000
 
 The research's replay (ws/pretrain_data.py `Replay`, scripts/train_slm.py --replay-pretrain data/pretrain200b) draws sequences
 uniformly over every item of the corpus' train shards: web documents cut into chunks of 254 tokens (`<bos> <doc> chunk [<eos> on the

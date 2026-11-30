@@ -281,7 +281,7 @@ def test_not_enough_room(server, pins, tmp_path, monkeypatch):
 
 def test_the_real_pins_are_whole():
     p = grayling.pins()
-    assert p["small"]["repo"] == "algoprog/hydor-suggest-49m"
+    assert p["small"]["repo"] == "algoprog/grayling-49m"
     assert len(p["small"]["revision"]) == 40
     assert p["small"]["folder"] == "suggest-49m-" + p["small"]["revision"][:12]
     names = {f["name"] for f in p["small"]["files"]}

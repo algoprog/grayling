@@ -1,9 +1,9 @@
 # Word suggestions: the code that built the model
 
 Grayling's word suggestions (the grey word after the caret; first made for [Hydor](https://github.com/algoprog/hydor), which
-uses them through Grayling) run a small model of our own, **hydor-suggest-49m**, beside
+uses them through Grayling) run a small model of our own, **grayling-49m** (called hydor-suggest-49m until 30 November 2026), beside
 [Qwen3.5-0.8B-Base](https://huggingface.co/Qwen/Qwen3.5-0.8B-Base). The model is on Hugging Face:
-[algoprog/hydor-suggest-49m](https://huggingface.co/algoprog/hydor-suggest-49m). Its card says what is in it, which
+[algoprog/grayling-49m](https://huggingface.co/algoprog/grayling-49m). Its card says what is in it, which
 public text it learned from, and how well it does.
 
 This folder is the research code behind it: the model, the training loop, the corpus builders, the tests that measure
@@ -226,8 +226,8 @@ worse where Qwen3.5 needs help; the mix keeps the small languages.
 
 ```bash
 python scripts/build_lid.py count --procs 6 --out release/_work/lid_counts.npz
-python scripts/build_lid.py build --counts release/_work/lid_counts.npz --out release/hydor-suggest-49m --top 20000
-python scripts/build_replay.py --out release/hydor-suggest-49m/replay --tokens 20000000
+python scripts/build_lid.py build --counts release/_work/lid_counts.npz --out release/grayling-49m --top 20000
+python scripts/build_replay.py --out release/grayling-49m/replay --tokens 20000000
 ```
 
 `build_lid.py` counts Qwen token ids per language over the web text of `data/pretrain200b`, picks the smoothing on
@@ -281,9 +281,9 @@ that peak: as sure as it gets, with the most suggestions at that precision.
 ### 5. Export and publish
 
 ```bash
-python scripts/export_release.py --ckpt $CKPT --out release/hydor-suggest-49m --verify
+python scripts/export_release.py --ckpt $CKPT --out release/grayling-49m --verify
 # put tokenizer.json (Qwen3.5's, unchanged), gate.json, switch.json, calibration.json, the licences and the card in the same folder
-python scripts/release_manifest.py release/hydor-suggest-49m
+python scripts/release_manifest.py release/grayling-49m
 ```
 
 `export_release.py` writes `model.safetensors` and `config.json`, and with `--verify` it loads them again and checks
@@ -386,7 +386,7 @@ email +6.5, the owner's chat +2.9, FLORES-200 (193 languages) -0.04 (no change).
 gate or switch the gain does not show beyond parity (the switch gives these languages to Qwen3.5 alone), so a gate fitted on typed
 text is the next step.
 
-The pilot became version 2 of `hydor-suggest-49m` (24 November 2026), with version 1's gate and switch and `calibration.json`
+The pilot became version 2 of the model (`grayling-49m`, then called `hydor-suggest-49m`) (24 November 2026), with version 1's gate and switch and `calibration.json`
 fitted again by real decoding on FLORES-200 devtest (193 languages x 20 sentences; `mix` 0.2053, 0.3441, 0.5137 and `slm`
 0.2391, 0.3802, 0.5581 at precision 0.3, 0.4, 0.5; `llm` unchanged). Its card has the numbers.
 

@@ -12,8 +12,8 @@ use grayling::{Engine, LoadOptions, Request};
 
 fn main() -> grayling::Result<()> {
     let mut engine = Engine::new();
-    // The small model's folder: https://huggingface.co/algoprog/hydor-suggest-49m (about 314 MB; 195 MB without `replay/`).
-    engine.load(Path::new("hydor-suggest-49m"), None, None, &LoadOptions::default(), None, None)?;
+    // The small model's folder: https://huggingface.co/algoprog/grayling-49m (about 314 MB; 195 MB without `replay/`).
+    engine.load(Path::new("grayling-49m"), None, None, &LoadOptions::default(), None, None)?;
 
     let request = Request { text: "Please let me know if you have any ques".into(), precision: Some(0.3), ..Request::default() };
     let answer = engine.suggest(&request, None)?;

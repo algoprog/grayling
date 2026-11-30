@@ -2,7 +2,7 @@
 """Export a research SLM checkpoint as a Hydor release folder's model files (model.safetensors + config.json).
 
     CUDA_VISIBLE_DEVICES="" nice -n 19 .venv/bin/python scripts/export_release.py \
-        --ckpt runs/slm/pre50b_30m_cmix/ckpt.pt --out release/hydor-suggest-49m [--verify]
+        --ckpt runs/slm/pre50b_30m_cmix/ckpt.pt --out release/grayling-49m [--verify]
 
 model.safetensors holds the research model's state_dict (float32, the research names; tied/shared tensors do not occur with
 emb_rank > 0).  config.json is the contract of docs/plans/word-suggestions.md ("The model release"): every SLMConfig field of the

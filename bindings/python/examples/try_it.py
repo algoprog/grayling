@@ -1,7 +1,7 @@
-"""The seven texts of the model card (https://huggingface.co/algoprog/hydor-suggest-49m), through the Python package.
+"""The seven texts of the model card (https://huggingface.co/algoprog/grayling-49m), through the Python package.
 
     python try_it.py                   # downloads the small model (314 MB) once, into the cache folder of the engine host
-    GRAYLING_MODEL_DIR=/path/to/hydor-suggest-49m python try_it.py     # a folder you have already
+    GRAYLING_MODEL_DIR=/path/to/grayling-49m python try_it.py     # a folder you have already
 """
 
 import os

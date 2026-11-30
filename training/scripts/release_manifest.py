@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """manifest.json of a release folder: every file's path, size and SHA-256 (the manifest itself excluded).
 
-    .venv/bin/python scripts/release_manifest.py release/hydor-suggest-49m
+    .venv/bin/python scripts/release_manifest.py release/grayling-49m
 """
 import hashlib
 import json

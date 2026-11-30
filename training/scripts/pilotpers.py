@@ -93,7 +93,7 @@ def main():
     r.add_argument('--texts', required=True)
     r.add_argument('--init', required=True)
     r.add_argument('--out', required=True)
-    r.add_argument('--release', default='release/hydor-suggest-49m')
+    r.add_argument('--release', default='release/grayling-49m')
     r.add_argument('--device', default='cuda')
     r.add_argument('--threads', type=int, default=4)
     r.add_argument('--micro-tokens', type=int, default=4096)

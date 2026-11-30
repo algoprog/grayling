@@ -1,6 +1,6 @@
 //! What is downloaded, pinned: llama.cpp's prebuilt `llama-server` (one release, each asset's size and SHA-256),
 //! Qwen3.5-0.8B-Base as GGUF files (one revision of ggml-org's repository), the small model of Grayling's own (a release on
-//! Hugging Face, `algoprog/hydor-suggest-49m`, at one revision), and the `uv` program that makes the private Python.
+//! Hugging Face, `algoprog/grayling-49m`, at one revision), and the `uv` program that makes the private Python.
 //!
 //! A port of Hydor's `server/suggest/pins.ts`; the numbers are the same. [`Pins`] holds them as owned values so that a test can
 //! put others in their place; [`Pins::real`] is what the program uses.
@@ -100,8 +100,9 @@ pub struct PinnedFile {
     pub sha256: &'static str,
 }
 
-/// The small model's release (<https://huggingface.co/algoprog/hydor-suggest-49m>, AGPL-3.0-only; its tokenizer Apache-2.0).
-pub const SMALL_MODEL_REPO: &str = "algoprog/hydor-suggest-49m";
+/// The small model's release (<https://huggingface.co/algoprog/grayling-49m>, called `algoprog/hydor-suggest-49m` until 30 November 2026, an address Hugging Face still
+/// leads here; AGPL-3.0-only; its tokenizer Apache-2.0).
+pub const SMALL_MODEL_REPO: &str = "algoprog/grayling-49m";
 pub const SMALL_MODEL_REVISION: &str = "db7f41395e51501c99b8896bf63c98e7e445a18b";
 pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
     PinnedFile {

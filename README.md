@@ -108,7 +108,7 @@ engine.suggest(text="Please let me know if you have any ques")["word"]   # 'tion
 ## How it works
 
 Two models read the text before the cursor: a small one of our own,
-[hydor-suggest-49m](https://huggingface.co/algoprog/hydor-suggest-49m) (49 million parameters, trained on about 200 languages, and
+[grayling-49m](https://huggingface.co/algoprog/grayling-49m) (49 million parameters, trained on about 200 languages, and
 kept learning from you; its card has the results and how it was trained), and, when the computer has the memory,
 [Qwen3.5-0.8B-Base](https://huggingface.co/Qwen/Qwen3.5-0.8B-Base) ([the GGUF files](https://huggingface.co/ggml-org/Qwen3.5-0.8B-Base-GGUF))
 through [llama.cpp](https://github.com/ggml-org/llama.cpp). Their guesses are mixed word piece by word piece, decoded inside the letters

@@ -2,7 +2,7 @@
 """A personal model's meta.json: per-language token counts of your own typed text, by the release's language guess (the file
 describes private writing: it stays with the personal model, never published).
 
-    CUDA_VISIBLE_DEVICES="" nice -n 19 .venv/bin/python scripts/personal_meta.py --release release/hydor-suggest-49m --out release/personal-49m \
+    CUDA_VISIBLE_DEVICES="" nice -n 19 .venv/bin/python scripts/personal_meta.py --release release/grayling-49m --out release/personal-49m \
         --ckpt runs/slm/pre50b_30m_cmix_w4_replay_b4k/ckpt.pt
 
 Each message is cut into pieces (at line ends and after . ! ? ;), pieces under 8 tokens are joined to the next, and every piece's tokens are

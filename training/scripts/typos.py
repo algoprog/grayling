@@ -3,7 +3,7 @@
 (server/suggest/py/hydor_suggest/fixes.py, docs/plans/word-suggestions.md "Words typed wrong").
 
 Everything here runs on a CPU. The engine is the app's own code, found relative to this file; the small model is a release folder
-(`hydor-suggest-49m`) and Qwen3.5-0.8B-Base is a running llama-server (`--llm-url`, as the app starts it: `-np 1 -c 2048`, one server per
+(`grayling-49m`) and Qwen3.5-0.8B-Base is a running llama-server (`--llm-url`, as the app starts it: `-np 1 -c 2048`, one server per
 process that asks, or let several shards share one: they only read). The steps, in order:
 
     data         the items: words typed wrong (real ones, and synthetic ones in 20 languages) and right words, as items.json
@@ -177,7 +177,7 @@ def plan_of(e, np, pr):
 
 
 def add_engine_args(p):
-    p.add_argument('--model-dir', required=True, help='the release folder (hydor-suggest-49m)')
+    p.add_argument('--model-dir', required=True, help='the release folder (grayling-49m)')
     p.add_argument('--llm-url', default='', help='a llama-server with Qwen3.5-0.8B-Base: without it only the small model is run')
     p.add_argument('--threads', type=int, default=2)
     p.add_argument('--shard', default='0/1', help='k/n: every n-th item, from the k-th')

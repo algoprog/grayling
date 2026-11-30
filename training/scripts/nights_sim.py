@@ -43,7 +43,7 @@ def get_args(argv=None):
     p.add_argument('--arm', required=True, choices=['P', 'A', 'B', 'B2', 'C', 'D', 'R'])
     p.add_argument('--out', required=True)
     p.add_argument('--data', default='data')
-    p.add_argument('--release', default='release/hydor-suggest-49m')
+    p.add_argument('--release', default='release/grayling-49m')
     p.add_argument('--vocab', default='runs/slm/pre50b_30m_cmix/vocab.json')
     p.add_argument('--pretrain', default='data/pretrain200b')
     p.add_argument('--device', default='cuda')

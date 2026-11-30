@@ -426,7 +426,7 @@ fn steps_extend_the_context_and_match_reading_it_whole() {
 
 // ---- the real model (this computer only) -------------------------------------------------------------------------------------------
 
-/// Set `GRAYLING_REAL=…/dev/real` (the Python engine's numbers) and `GRAYLING_MODEL=…/hydor-suggest-49m-…` (a release folder) to run it.
+/// Set `GRAYLING_REAL=…/dev/real` (the Python engine's numbers) and `GRAYLING_MODEL=…` (a release folder of grayling-49m) to run it.
 #[test]
 fn real_model() {
     let (Ok(real), Ok(model)) = (std::env::var("GRAYLING_REAL"), std::env::var("GRAYLING_MODEL")) else {

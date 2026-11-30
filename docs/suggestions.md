@@ -5,7 +5,7 @@ port that gives the same answers (engine.md). Both models read the same Qwen3.5 
 
 ## The model release (one folder, one Hugging Face repo)
 
-The small model is [algoprog/hydor-suggest-49m](https://huggingface.co/algoprog/hydor-suggest-49m) (its card has the results and the
+The small model is [algoprog/grayling-49m](https://huggingface.co/algoprog/grayling-49m) (its card has the results and the
 training); the language model is [Qwen3.5-0.8B-Base](https://huggingface.co/Qwen/Qwen3.5-0.8B-Base), as the GGUF files of
 [ggml-org/Qwen3.5-0.8B-Base-GGUF](https://huggingface.co/ggml-org/Qwen3.5-0.8B-Base-GGUF). Both are pinned to one revision
 (crates/grayling-pins). The small model's release folder holds:

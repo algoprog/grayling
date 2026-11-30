@@ -201,7 +201,7 @@ def main():
     sub = p.add_subparsers(dest='cmd', required=True)
     q = sub.add_parser('dump', help='ask the engine for each place')
     q.add_argument('--messages', required=True, help='JSON lines with a "text" (and "lang", "prev_agent")')
-    q.add_argument('--model-dir', required=True, help='the release folder (hydor-suggest-49m)')
+    q.add_argument('--model-dir', required=True, help='the release folder (grayling-49m)')
     q.add_argument('--llm-url', default='', help='a llama-server with Qwen3.5-0.8B-Base: without it the small model alone answers')
     q.add_argument('--surface', default='text', choices=('text', 'chat', 'doc'), help='chat reads the agent reply of each message')
     q.add_argument('--limit', type=int, default=1500, help='places (about three for each word taken out)')

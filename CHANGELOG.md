@@ -4,6 +4,8 @@
 
 - **Linux**: Firefox on a slow or busy computer no longer gets a grey word meant for the text of a moment before, and grey words keep
   showing as you type there.
+- The small model is called **grayling-49m** on Hugging Face now ([algoprog/grayling-49m](https://huggingface.co/algoprog/grayling-49m));
+  it was hydor-suggest-49m, and that address leads there, so earlier versions keep downloading it.
 
 ## 0.1.1 · 30 November 2026
 

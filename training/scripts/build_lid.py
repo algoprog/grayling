@@ -5,7 +5,7 @@
     CUDA_VISIBLE_DEVICES="" nice -n 19 .venv/bin/python scripts/build_lid.py count --procs 6 --out release/_work/lid_counts.npz
     # 2. choose the smoothing on FLORES-200 *dev*, write lid.json + lid.bin, report accuracy
     CUDA_VISIBLE_DEVICES="" nice -n 19 .venv/bin/python scripts/build_lid.py build --counts release/_work/lid_counts.npz \
-        --out release/hydor-suggest-49m --top 20000
+        --out release/grayling-49m --top 20000
 
 Language codes: FLORES-200 (the keys of runs/gate/*_switch.json).  The corpus' configs are FineWeb-2's (data/pretrain200b/manifest.json
 lists the FLORES codes each serves); MAP below handles the ones that differ.  Chats are not counted (web text only: FineWeb-2,
@@ -124,7 +124,7 @@ def load_dev(languages, cache: str):
         z = np.load(cache, allow_pickle=True)
         return list(z['ids']), z['lang'], z['seq']
     from tokenizers import Tokenizer
-    tk = Tokenizer.from_file(os.path.join(ROOT, 'release', 'hydor-suggest-49m', 'tokenizer.json'))
+    tk = Tokenizer.from_file(os.path.join(ROOT, 'release', 'grayling-49m', 'tokenizer.json'))
     ids, lang, seq = [], [], []
     for p in sorted(glob.glob(os.path.join(ROOT, 'data', 'flores', '*.jsonl'))):
         flo = os.path.basename(p)[:-6]
