@@ -579,6 +579,10 @@ jobs:
           pattern: program-*
           path: programs
           merge-multiple: true
+      - name: Build the main package
+        # Before the next step: that one names the platform packages in its package.json, and npm ci wants the lock file to agree.
+        working-directory: packages/grayling
+        run: npm ci && npm run build
       - name: The platform packages, and program.json of the main package
         run: |
           set -eu
@@ -588,7 +592,7 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          (cd packages/grayling && npm ci && npm run build && npm pack --pack-destination ../../dist)
+          (cd packages/grayling && npm pack --pack-destination ../../dist)
           for p in npm-out/*/; do (cd "$p" && npm pack --pack-destination ../../dist); done
           ls -la dist
       - uses: actions/upload-artifact@v4

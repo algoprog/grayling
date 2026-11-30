@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Pictures of film.mjs (<dir>/timeline.json, f*.png) -> animated WebP (1600x900), GIF (800x450), and a still PNG.
+"""Pictures of film.mjs (<dir>/timeline.json, f*.png) -> animated GIF (1600x900, what the README shows at half size, sharp on dense screens), animated WebP
+(the same, lossless), and a still PNG.
 
 python3 assemble.py <film dir> <docs/images dir> <dark|light> [--still-take N]
 
@@ -56,12 +57,13 @@ imgs = [load(f) for f in files]
 imgs[0].save(f'{out}/demo-{theme}.webp', save_all=True, append_images=imgs[1:], duration=durs, loop=0, lossless=True, quality=100, method=4)
 print('webp', os.path.getsize(f'{out}/demo-{theme}.webp') / 1e6, 'MB')
 
-# GIF, 800x450, one palette for the whole film (the pictures are few colours)
-small = [im.resize((800, 450), Image.LANCZOS) for im in imgs]
-sample = Image.new('RGB', (800, 450 * min(len(small), 24)))
+# GIF, 1600x900, one palette for the whole film (the pictures are few colours: about 1 MB)
+small = imgs
+w, h = small[0].size
+sample = Image.new('RGB', (w, h * min(len(small), 24)))
 step = max(1, len(small) // 24)
 for k, im in enumerate(small[::step][:24]):
-    sample.paste(im, (0, 450 * k))
+    sample.paste(im, (0, h * k))
 pal = sample.quantize(colors=GIF_COLORS, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
 q = [im.quantize(palette=pal, dither=Image.Dither.NONE) for im in small]
 q[0].save(f'{out}/demo-{theme}.gif', save_all=True, append_images=q[1:], duration=durs, loop=0, optimize=False, disposal=1)

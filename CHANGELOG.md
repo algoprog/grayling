@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.1 · 30 November 2026
+
+- **Linux**: in a program that is slow to say what is in its box (Firefox on a slow computer), the grey word is never for an older text, and Tab
+  puts a word in only where it belongs.
+- **npm**: the first version there. The program comes in a package of the account's own scope for each system
+  (`@algoprog/grayling-linux-x64` and the others); install `grayling`, as before.
+
 ## 0.1.0 · 30 November 2026
 
 The first version.

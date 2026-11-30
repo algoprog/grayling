@@ -20,7 +20,7 @@ fn version_help_and_mistakes() {
     let h = home();
     let (c, out, _) = run(h.path(), &["version"]);
     assert_eq!(c, 0);
-    assert!(out.starts_with("grayling 0.1.0 (protocol 1)"), "{out}");
+    assert!(out.starts_with(concat!("grayling ", env!("CARGO_PKG_VERSION"), " (protocol 1)")), "{out}");
     let (c, out, _) = run(h.path(), &[]);
     assert_eq!(c, 0);
     assert!(out.contains("grayling serve") && out.contains("grayling suggest"));
@@ -55,7 +55,12 @@ fn status_info_and_stop_of_a_running_host() {
     assert!(until(Duration::from_secs(10), || Client::connect(&opts(&paths, "t"), |_| {}).ok()).is_some());
     let (c, out, _) = run(h.path(), &["status"]);
     assert_eq!(c, 0);
-    assert!(out.contains("Grayling 0.1.0 is waiting") && out.contains("Set up:") && out.contains("Connected:"), "{out}");
+    assert!(
+        out.contains(concat!("Grayling ", env!("CARGO_PKG_VERSION"), " is waiting"))
+            && out.contains("Set up:")
+            && out.contains("Connected:"),
+        "{out}"
+    );
     // The waiting text says what will be downloaded: the small model and the language model, or the small model alone.
     // (On: a computer too small for the language model, which `auto` would leave out, says the same.)
     assert_eq!(run(h.path(), &["settings", "llm", "on"]).0, 0);
@@ -68,7 +73,7 @@ fn status_info_and_stop_of_a_running_host() {
     let (c, out, _) = run(h.path(), &["status", "--json"]);
     assert_eq!(c, 0);
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["status"]["engine"], "0.1.0");
+    assert_eq!(v["status"]["engine"], env!("CARGO_PKG_VERSION"));
     assert!(v["settings"]["threads"].is_number());
     let (c, out, _) = run(h.path(), &["info"]);
     assert_eq!(c, 0);

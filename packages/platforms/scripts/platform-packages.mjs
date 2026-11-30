@@ -5,7 +5,7 @@
 //
 // Given a folder of built programs it writes
 //
-//   <out>/grayling-<platform>-<arch>/   six packages (package.json with os, cpu and libc, bin/grayling[.exe], LICENSE, README.md),
+//   <out>/grayling-<platform>-<arch>/   six packages, @algoprog/grayling-<platform>-<arch> (package.json with os, cpu and libc, bin/grayling[.exe], LICENSE, README.md),
 //                                       ready for `npm publish`; the main package finds its program in one of them;
 //   <main>/program.json                 what `installProgram()` downloads when no platform package was installed (npm skips
 //                                       them with --no-optional, on musl, and on systems with no package): for each target the
@@ -36,12 +36,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 /** The six targets and their packages. Kept in step with PLATFORM_PACKAGES in packages/grayling/src/node/program.ts (a test checks). */
 export const PLATFORMS = {
-  'x86_64-unknown-linux-gnu': { name: 'grayling-linux-x64', os: 'linux', cpu: 'x64', libc: 'glibc', title: 'Linux x64 (glibc)' },
-  'aarch64-unknown-linux-gnu': { name: 'grayling-linux-arm64', os: 'linux', cpu: 'arm64', libc: 'glibc', title: 'Linux arm64 (glibc)' },
-  'aarch64-apple-darwin': { name: 'grayling-darwin-arm64', os: 'darwin', cpu: 'arm64', title: 'macOS on Apple silicon' },
-  'x86_64-apple-darwin': { name: 'grayling-darwin-x64', os: 'darwin', cpu: 'x64', title: 'macOS on Intel' },
-  'x86_64-pc-windows-msvc': { name: 'grayling-win32-x64', os: 'win32', cpu: 'x64', title: 'Windows x64' },
-  'aarch64-pc-windows-msvc': { name: 'grayling-win32-arm64', os: 'win32', cpu: 'arm64', title: 'Windows arm64' },
+  'x86_64-unknown-linux-gnu': { name: '@algoprog/grayling-linux-x64', os: 'linux', cpu: 'x64', libc: 'glibc', title: 'Linux x64 (glibc)' },
+  'aarch64-unknown-linux-gnu': { name: '@algoprog/grayling-linux-arm64', os: 'linux', cpu: 'arm64', libc: 'glibc', title: 'Linux arm64 (glibc)' },
+  'aarch64-apple-darwin': { name: '@algoprog/grayling-darwin-arm64', os: 'darwin', cpu: 'arm64', title: 'macOS on Apple silicon' },
+  'x86_64-apple-darwin': { name: '@algoprog/grayling-darwin-x64', os: 'darwin', cpu: 'x64', title: 'macOS on Intel' },
+  'x86_64-pc-windows-msvc': { name: '@algoprog/grayling-win32-x64', os: 'win32', cpu: 'x64', title: 'Windows x64' },
+  'aarch64-pc-windows-msvc': { name: '@algoprog/grayling-win32-arm64', os: 'win32', cpu: 'arm64', title: 'Windows arm64' },
 };
 
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -66,7 +66,7 @@ export function build({ programs, version, out, main, license, setVersion = fals
       missing.push(`${target}: ${!existsSync(program) ? program : join(programs, archive)}`);
       continue;
     }
-    const dir = join(out, p.name);
+    const dir = join(out, p.name.slice(p.name.indexOf('/') + 1));
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(join(dir, 'bin'), { recursive: true });
     copyFileSync(program, join(dir, 'bin', exe));
@@ -93,6 +93,7 @@ export function build({ programs, version, out, main, license, setVersion = fals
           files: ['bin', 'LICENSE', 'README.md'],
           // Yarn Plug'n'Play must unpack it to run it.
           preferUnplugged: true,
+          publishConfig: { access: 'public' },
         },
         null,
         2,

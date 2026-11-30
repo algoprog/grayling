@@ -283,7 +283,7 @@ export class Grayling {
     if (!this.canStart) throw new GraylingError('not-running', 'the engine host is not running');
     const program = this.program;
     if (!program) {
-      throw new GraylingError('no-program', 'The engine host is not running and no grayling program was found to start it. Install the package for this system (grayling-<platform>-<arch>), call installProgram(), or set GRAYLING_BIN.');
+      throw new GraylingError('no-program', 'The engine host is not running and no grayling program was found to start it. Install the package for this system (@algoprog/grayling-<platform>-<arch>), call installProgram(), or set GRAYLING_BIN.');
     }
     // Windows: not out of node_modules (a running program locks its folder); a copy in the data folder.
     const toStart = await startableProgram(program, { env: this.env });
