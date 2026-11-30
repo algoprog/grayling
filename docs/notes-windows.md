@@ -102,8 +102,12 @@ Threads:
   A RichEdit counts a line end as one character while its text may be given with `\r\n`: a RichEdit whose text holds a line end before the
   caret is not read by messages. `WM_GETFONT` is below `WM_USER`, and Windows lets `GetObject` read the returned font handle of another
   program.
-- **The read limit is 400 ms**, not the loop's 250 ms default (`WinSystem::read_limit`): a WPF box that answered slowly once made the loop
-  take the program for hung at the moment Tab was pressed, and Tab went to the program. The UI Automation calls keep their own 250 ms.
+- **The read limit is 800 ms**, not the loop's 250 ms default (`WinSystem::read_limit`): a read that takes longer is taken for a hung program, which hides
+  what shows, releases the keys and **passes the Tab that was pressed on to the program** (focus moves in a page). On a busy or emulated computer a
+  Firefox read took up to 650 ms (63 ms on average while typing), and a WPF box answered slowly once; at 400 ms both lost a Tab. The UI Automation
+  calls keep their own 250 ms. **A box that was read a moment ago and gives no text** is tried twice more, 12 ms apart, before it is believed: one
+  failed read of a WPF box (no text source, once, 340 ms after the grey text showed) hid the suggestion and released Tab. `GetFocusedElement` answering with the
+  timeout `0x80131505` (Edge, once, when Tab was pressed) is asked again once.
 
 ### Keys, typing and replacing
 
@@ -315,6 +319,8 @@ Plain layouts, dead keys, a closed input method and one in its ASCII mode are no
   (`IUIAutomationCacheRequest`) or fewer calls per read are the next thing to try. About two of the three percent of the app's CPU while
   typing is not in the loop's, the reader's, the overlay's or the hub's thread: the engine link, the Tauri side and the callbacks of the
   WinEvent hooks (86 a second) were not told apart.
+- **Firefox is slow to read on a busy computer** (63–170 ms a read while typing on Server 2025 and the arm runner; `GetFocusedElement` alone up to 106 ms). Letters typed faster than a read
+  arrive together, which the loop takes for text that was pasted: nothing shows until the next letter. The element of a web box is not kept between reads as a classic control's is.
 - **A RichEdit's zoom** is not read (`EM_GETZOOM` cannot cross programs): at a zoom other than 100 % the grey text is the unzoomed size.
 - **A WPF box at 150 %** was not measured: the test box wraps its text while Windows tells it the scale, and what it reports then is not where
   its text is. A real WPF program that follows the scale should be tried.

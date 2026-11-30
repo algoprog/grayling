@@ -125,7 +125,7 @@ impl WinSystem {
             native_fact: String::new(),
             screens: Mutex::new(None),
             cap: Arc::new(Mutex::new("Tab".to_string())),
-            limit: Duration::from_millis(400),
+            limit: Duration::from_millis(800),
         }
     }
 

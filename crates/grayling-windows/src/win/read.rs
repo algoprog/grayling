@@ -326,7 +326,13 @@ impl Worker {
             Some(r) => r,
             None => {
                 // SAFETY: COM call on the automation object this thread owns.
-                let focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+                let mut focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+                // A .NET-style timeout (0x80131505: the program was too busy for 250 ms, as Edge was when Tab was pressed) is asked again once: believed at the first
+                // time it hides what shows and lets Tab go to the program.
+                if focused.as_ref().is_err_and(|e| e.code().0 as u32 == 0x8013_1505) {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
+                }
                 let t_props = std::time::Instant::now();
                 let el = match focused {
                     Ok(e) => e,
@@ -415,7 +421,19 @@ impl Worker {
         }
         crate::win::perf::R_FOCUS.add(t_focus.elapsed());
         // The text.
-        let got = crate::win::perf::R_TEXT.time(|| self.read_text(&el, &cls, focus_hwnd));
+        let mut got = crate::win::perf::R_TEXT.time(|| self.read_text(&el, &cls, focus_hwnd));
+        // A box that was read a moment ago and gives no text now has most likely answered late or in the middle of a change (a slow WPF box): a read that finds no
+        // box hides what shows and lets Tab go to the program, so it is tried twice more, 12 ms apart, before it is believed.
+        if got.is_none() && self.ctx.as_ref().is_some_and(|c| c.id == id) {
+            for _ in 0..2 {
+                std::thread::sleep(std::time::Duration::from_millis(12));
+                got = crate::win::perf::R_TEXT.time(|| self.read_text(&el, &cls, focus_hwnd));
+                if got.is_some() {
+                    self.fact_once(&format!("focus {kind} the text came on a second try"));
+                    break;
+                }
+            }
+        }
         let Some(got) = got else {
             self.ctx = None;
             self.fact_once(&format!("focus {kind} no-text-source"));
