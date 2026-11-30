@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.2 · 30 November 2026
+
+- **Linux**: Firefox on a slow or busy computer no longer gets a grey word meant for the text of a moment before, and grey words keep
+  showing as you type there.
+
 ## 0.1.1 · 30 November 2026
 
 - **Linux**: in a program that is slow to say what is in its box (Firefox on a slow computer), the grey word is never for an older text, and Tab
