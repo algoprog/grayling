@@ -11,6 +11,11 @@ name: e2e-once
 
 on:
   workflow_dispatch:
+    inputs:
+      only_box:
+        description: "Run only the Linux job that puts one suggestion in a box (Firefox, IBus)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -41,6 +46,7 @@ env:
 jobs:
   once:
     name: once (${{ matrix.os }})
+    if: ${{ !inputs.only_box }}
     strategy:
       fail-fast: false
       matrix:
@@ -175,7 +181,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ibus ibus-gtk3 xvfb xdotool x11-apps x11-xkb-utils xkb-data xauth openbox \
+          sudo apt-get install -y --no-install-recommends ibus ibus-gtk3 xvfb xdotool xclip x11-apps x11-xkb-utils xkb-data xauth openbox \
             dbus dbus-x11 libglib2.0-bin fonts-dejavu-core adwaita-icon-theme
           # Firefox from Mozilla's own repository (the distribution's is a snap).
           sudo install -d -m 0755 /etc/apt/keyrings
@@ -197,8 +203,9 @@ jobs:
           npm run build
       - name: End to end
         run: |
+          mkdir -p once-ibus-out
           xvfb-run -a -s "-screen 0 1100x800x24" dbus-run-session -- \
-            node tools/e2e/once-ibus.mjs --program target/release/grayling --ibus target/release/grayling-ibus --out once-ibus-out
+            node tools/e2e/once-ibus.mjs --program target/release/grayling --ibus target/release/grayling-ibus --out once-ibus-out --trace once-ibus-out/engine-trace.txt
       - name: Logs
         if: always()
         uses: actions/upload-artifact@v4

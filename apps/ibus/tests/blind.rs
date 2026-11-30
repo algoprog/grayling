@@ -270,6 +270,8 @@ impl World {
     fn click(&mut self, at: u64) {
         self.caret = if self.text.is_empty() { 0 } else { (at as usize) % (self.text.len() + 1) };
         self.pre = None;
+        // (a click comes a moment after the last key: a Reset right after a key is the toolkit's own, not a click)
+        self.advance(400);
         self.hub.reset(self.eid);
         self.hub.set_cursor_location(self.eid, 10 + self.caret as i32 * 8, 10, 1, 16);
         self.pump();

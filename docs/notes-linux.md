@@ -66,7 +66,7 @@ D-Bus objects, the IBus version, the menu, `grayling-ibus setup`, the screen-rea
 - **Firefox**: sends its text before each key, not on request, and does not answer `RequireSurroundingText`; it calls `Reset` on almost
   every key. It ends its composition when it handles a letter typed through the grey text (the page sees `compositionupdate` with the rest
   of the word, then the letter as a composition, then `compositionend`). Firefox sends the keys of a password field with purpose 8, and a
-  private-window hint.
+  private-window hint. On a slow computer its first text comes seconds after its first letters, and is the text of a moment long gone.
 - **Chrome and Electron** (client `gtk3-im:google-chrome`, `gtk3-im:electron`): no surrounding-text capability, so no text at all. `Reset`
   comes on a click. For `<input type=password>` they take a context **without IBus**: no key reaches the engine. They commit the pre-edit on
   a focus change or a click (below). Chrome's popup comes at the top left of the window, not at the caret (its cursor rectangle is not in
@@ -122,8 +122,12 @@ the loop):
   → and Esc are held only while something is shown, so a key after the grey text was hidden is the program's.
 - `System::key_serial` (`crates/grayling-app`): a counter of the keys passed on. The loop notes it before each read and drops an answer
   whose request was made at an older number. Tab takes a word only when it fits the text as it is after the last key.
+- **The loop and the keys are different threads**, so a suggestion worked out before a key could be drawn after it. `System::show_for(v, serial)`
+  is checked under the hub's lock (the keys are passed on with it held): a suggestion for an older serial is not drawn (`false`), and the loop
+  looks again.
 - **Firefox's composition end**: the engine sends the cut grey text again 40 ms after the letter (`Out::Again`, only if still wanted) and
-  after a `Reset`; GTK is sent the same text twice and shows it once. Without it the grey text was gone while Tab was still held for it.
+  after a `Reset`, and twice more (250 ms, 800 ms: `REPEAT_LATER_MS`), because a slow toolkit handles the letter later and ends its composition
+  after the first one; GTK is sent the same text twice and shows it once. Without it the grey text was gone while Tab was still held for it.
 - **`elsewhere` per box, not per context.** A browser has one input context for all the boxes of a page. A text with no beginning in common
   with the last one (or the same text with the caret more than 200 characters away) is another box: the hub gives it a new id, so the loop
   forgets `elsewhere` and asks again. A plain textarea next to a `grayling/web` box gets the input method's grey text without the window
@@ -136,7 +140,9 @@ the loop):
 ### A box whose program tells no text (Chrome, Electron): the text is put together from the keys
 
 A box is **blind** when the program has no `IBUS_CAP_SURROUNDING_TEXT`, or has it and sent no `SetSurroundingText` although four letters
-were passed on (`SILENT_LETTERS`). The engine then puts the text together from the keys it passes on (`typed.rs`):
+were passed on (`SILENT_LETTERS`) and 1.5 s have passed since the first of them (`SILENT_AFTER`: Firefox on a slow computer sends its first
+text long after its first letters, and must not be taken for a program that tells none: it would get the popup). The engine then puts the text
+together from the keys it passes on (`typed.rs`):
 
 - The model, `Typed`: the letters, spaces and Backspaces that passed, in memory only, at most 2,000 characters (older ones fall off the
   front), for the box that has the focus. It starts from nothing at `FocusIn`, and starts again after everything that changes the text or
@@ -183,10 +189,15 @@ which makes Tab a surprise; Chrome on Wayland loses a letter typed through the p
 keeps the word as text when the window loses the focus; Qt 6.10 on Fedora keeps the pre-edit drawn after the focus left. The popup is not in
 the text at all.
 
-**A click with no key before it.** A toolkit's `Reset` right after a key is its own (Firefox sends one on almost every key); one with no key
-in the last 250 ms (`RESET_IDLE`) is a click or another move of the caret that nobody tells. The engine then hides what shows and does not
+**A click with no key before it.** A toolkit's `Reset` right after a key is its own (Firefox sends one on almost every key, also while the
+engine takes it for blind: it does not restart the text put together); one with no key in the last 250 ms (`RESET_IDLE`) is a click or another
+move of the caret that nobody tells. The engine then hides what shows and does not
 know the box until the program says its text again. It cannot rescue Qt's or Chrome's pre-edit (they commit it on the mouse press, before
 the engine hears of it), which is why those use the popup.
+
+**The first text after the engine went blind** (a program that does send text, only late) is believed only if it ends with the letters put
+together since; an older one is ignored (`surrounding text ignored` in the trace) until one that has them comes. Believing it put the box back
+to the text of five letters in, and a word was shown for that.
 
 ### Trust
 
@@ -267,7 +278,11 @@ stays more than 10 ms.
   8, 4 and 0 ms between keys, `elsewhere`, and the scenario `leave` (a new window, another box, a click, Left, Home, Escape, a tab switch,
   Ctrl+A, Ctrl+Return: the page's text after a second). The host is warmed up before the first scenario (its first answers are `starting`),
   and a test that presses Tab for a `grayling/web` box waits for the page's word (up to 3 s) instead of pressing after a fixed time: the
-  page asks after the burst, and a slow answer leaves nothing to take.
+  page asks after the burst, and a slow answer leaves nothing to take. Every other wait for what a test checks is in the page's or the box's
+  own report, never a fixed time: the grey word after a burst (up to 15 s), the paste in the page's value and the clipboard in `xclip -o`
+  (xclip is installed in the job), the box's text before its pre-edit in `ibus.sh`; `check_events.py` allows a pre-edit that is ahead of the
+  box (GTK inserts the letters later, on a slow computer many later), never one behind it. The slow runner is reproduced with
+  `docker run --cpus 0.5` (six at once); the job passes `--trace` and keeps the engine's trace (counts and places, no text) in its logs.
 
 ## Plasma (not run)
 

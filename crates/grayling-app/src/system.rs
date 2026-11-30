@@ -287,6 +287,12 @@ pub trait System: Send {
     fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool;
     /// Draws what shows; [`Shown::default`] hides it all.
     fn show(&mut self, v: &Shown);
+    /// [`System::show`] for what was worked out from a box read when [`System::key_serial`] was `serial`: a system that sees a key that changes the text pass between that read and this
+    /// call (the loop and the keys are different threads) draws nothing of a suggestion and says false, and the loop works it out again. The default draws it.
+    fn show_for(&mut self, v: &Shown, _serial: u64) -> bool {
+        self.show(v);
+        true
+    }
     /// The hotkeys held now: `&[]` releases them all. Called only when the set changes.
     fn arm(&mut self, keys: &[Key]);
     /// Types the key into the program (added: it was held as a hotkey and swallowed, and the loop found it was not for the suggestion).
