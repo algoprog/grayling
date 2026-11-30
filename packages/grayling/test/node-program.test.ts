@@ -36,7 +36,7 @@ describe('which system', () => {
     assert.equal(currentTarget('linux', 'arm', false), null);
     assert.equal(currentTarget('freebsd', 'x64'), null);
     assert.equal(TARGETS.length, 6);
-    assert.deepEqual(Object.values(PLATFORM_PACKAGES).map((p) => p.name).sort(), ['grayling-darwin-arm64', 'grayling-darwin-x64', 'grayling-linux-arm64', 'grayling-linux-x64', 'grayling-win32-arm64', 'grayling-win32-x64']);
+    assert.deepEqual(Object.values(PLATFORM_PACKAGES).map((p) => p.name).sort(), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'].map((s) => `@algoprog/grayling-${s}`));
     // glibc only on Linux, so that npm leaves them off an Alpine.
     for (const p of Object.values(PLATFORM_PACKAGES)) assert.equal(p.libc, p.os === 'linux' ? 'glibc' : undefined);
   });
@@ -292,7 +292,7 @@ describe('installProgram', () => {
 describe('the program that is started (Windows: a copy outside node_modules)', () => {
   const setup = () => {
     const d = dir();
-    const pkg = join(d, 'app', 'node_modules', 'grayling-win32-x64', 'bin');
+    const pkg = join(d, 'app', 'node_modules', '@algoprog', 'grayling-win32-x64', 'bin');
     mkdirSync(pkg, { recursive: true });
     const program = join(pkg, 'grayling.exe');
     writeFileSync(program, 'program bytes');

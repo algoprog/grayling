@@ -4,7 +4,7 @@ name: publish
 # release.yml made is published (by a person, after looking at it), and each job runs only when its token exists as a secret; a job whose token
 # is missing is skipped with a notice, and nothing else is affected.
 #
-#   npm        NPM_TOKEN (granular, read and write for `grayling` and the six `grayling-<system>-<arch>` packages, no bypass of two-factor
+#   npm        NPM_TOKEN (granular, read and write for `grayling` and the six `@algoprog/grayling-<system>-<arch>` packages, no bypass of two-factor
 #              authentication needed), or trusted publishing (the variable NPM_TRUSTED_PUBLISHING is `true`). The packages are staged: a
 #              maintainer approves them with two-factor authentication on npmjs.com (Staged Packages) before anyone can install them.
 #   PyPI       trusted publishing (the variable PYPI_TRUSTED_PUBLISHING is `true`; the environment `pypi`), or the secret PYPI_API_TOKEN: the wheels and
@@ -105,6 +105,10 @@ jobs:
             mkdir -p "programs/$t"; unzip -q -o "$a" grayling.exe -d "programs/$t"
           done
           cp archives/* programs/
+      - name: Build the main package
+        # Before the next step: that one names the platform packages in its package.json, and npm ci wants the lock file to agree.
+        working-directory: packages/grayling
+        run: npm ci && npm run build
       - name: Make the packages
         run: node packages/platforms/scripts/platform-packages.mjs --programs programs --version "$VERSION" --out npm-out --main packages/grayling
       - name: Stage the platform packages, then the main one
@@ -113,15 +117,20 @@ jobs:
           stage() { # the package in the folder it is called in
             name="$(node -p "require('./package.json').name")"
             if npm view "$name@$VERSION" version 2>/dev/null | grep -qx "$VERSION"; then echo "npm has $name $VERSION already"; return 0; fi
-            if npm stage list "$name" --json 2>/dev/null | grep -q "\"version\": \"$VERSION\""; then echo "$name $VERSION is staged already"; return 0; fi
-            npm stage publish --access public --provenance
+            for wait in 20 60 0; do # the registry answers some first stagings with an error of its own
+              if npm stage list "$name" --json 2>/dev/null | grep -q "\"version\": \"$VERSION\""; then echo "$name $VERSION is staged already"; return 0; fi
+              if npm stage publish --access public --provenance; then return 0; fi
+              sleep "$wait"
+            done
+            echo "::error::$name could not be staged"
+            failed="$failed $name"
           }
+          failed=""
           top="$PWD"
           for p in npm-out/*/; do cd "$top/$p"; stage; done
           cd "$top/packages/grayling"
-          npm ci
-          npm run build
           stage
+          [ -z "$failed" ] || exit 1
           echo "::notice title=npm::grayling $VERSION is staged. Approve it and its six platform packages on npmjs.com, Staged Packages."
 
   pypi:

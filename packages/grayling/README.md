@@ -167,8 +167,8 @@ Names are camelCase here and snake_case on the wire (one table, in `src/node/wir
 `where`, `precision`, `nextWord`, `midText`, `fixTypos`, `typedWords`, `contextWords`, `switchByLanguage`, `sessionCache` and `sources`
 are the app's own and are not in the engine's settings; `suggestState(state, ownSettings)` puts the two together as a `SuggestState`.
 
-**The program.** `findProgram()` looks for it in the option, `GRAYLING_BIN`, the platform package (`grayling-linux-x64`,
-`grayling-darwin-arm64`, `grayling-win32-x64`, … installed with this package where the system fits), and
+**The program.** `findProgram()` looks for it in the option, `GRAYLING_BIN`, the platform package (`@algoprog/grayling-linux-x64`,
+`…-darwin-arm64`, `…-win32-x64`, installed with this package where the system fits), and
 `<data>/bin/<version>/grayling`; it gives `null` when it is nowhere. `installProgram({ signal, progress })` downloads it for this
 version from the [GitHub release](https://github.com/algoprog/grayling/releases) (resuming, checking its size and SHA-256 against the
 `program.json` that ships in this package, unpacking atomically into `<data>/bin/<version>`) and gives its path; where no program is
