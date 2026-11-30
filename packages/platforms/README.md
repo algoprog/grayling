@@ -10,8 +10,11 @@ Nothing here is published by hand. The release job builds the programs (a folder
 
 ```sh
 node scripts/platform-packages.mjs --programs ./built --version 0.1.0
-for p in dist/*; do (cd "$p" && npm stage publish --access public); done   # then packages/grayling; a maintainer approves them
+for p in dist/*; do (cd "$p" && npm publish --access public); done   # then packages/grayling
 ```
+
+`publish.yml` publishes them at once when its token may (one that bypasses two-factor authentication); with any other token it stages
+them (`npm stage publish`) for a maintainer to approve on npmjs.com (Staged Packages).
 
 See the comment at the top of `scripts/platform-packages.mjs` for the layout it reads, what it writes, and why the main package's
 `optionalDependencies` are added there and not kept in its `package.json`.
