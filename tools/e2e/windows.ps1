@@ -193,9 +193,13 @@ function Test-Completion($c, [bool]$Shorten = $false) {
         Send-Text 't'
         $e1 = Wait-Ev { param($e) Ev-GreyIs $e 'ions' } $m1 5
         Check "${name}: typing 't' shortens the grey text to 'ions'" ($e1 -ne $null) 'no show of ions'
-        Send-Text 'io'
-        $e2 = Wait-Ev { param($e) Ev-GreyIs $e 'ns' } $m1 5
-        Check "${name}: typing 'io' shortens it to 'ns'" ($e2 -ne $null) 'no show of ns'
+        # One letter at a time, each waited for: a program that is slow to answer (Firefox on a busy computer reads in 150-400 ms) may show two letters at once, and the loop takes that for
+        # text that was pasted: it shows nothing until the next letter, as it should; what is checked here is the shortening, not a person who types faster than the program answers.
+        Send-Text 'i'
+        $e2a = Wait-Ev { param($e) Ev-GreyIs $e 'ons' } $m1 8
+        Send-Text 'o'
+        $e2 = Wait-Ev { param($e) Ev-GreyIs $e 'ns' } $m1 8
+        Check "${name}: typing 'io' shortens it to 'ns'" ($e2 -ne $null) ("no show of ns (after 'i': " + $(if ($e2a) { "ons" } else { "nothing" }) + ")")
         Start-Sleep -Milliseconds 300
         Shot-Placed "$name-shortened"
     }

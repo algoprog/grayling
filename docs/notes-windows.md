@@ -319,6 +319,8 @@ Plain layouts, dead keys, a closed input method and one in its ASCII mode are no
   (`IUIAutomationCacheRequest`) or fewer calls per read are the next thing to try. About two of the three percent of the app's CPU while
   typing is not in the loop's, the reader's, the overlay's or the hub's thread: the engine link, the Tauri side and the callbacks of the
   WinEvent hooks (86 a second) were not told apart.
+- **Firefox is slow to read on a busy computer** (63–170 ms a read while typing on Server 2025 and the arm runner; `GetFocusedElement` alone up to 106 ms). Letters typed faster than a read
+  arrive together, which the loop takes for text that was pasted: nothing shows until the next letter. The element of a web box is not kept between reads as a classic control's is.
 - **A RichEdit's zoom** is not read (`EM_GETZOOM` cannot cross programs): at a zoom other than 100 % the grey text is the unzoomed size.
 - **A WPF box at 150 %** was not measured: the test box wraps its text while Windows tells it the scale, and what it reports then is not where
   its text is. A real WPF program that follows the scale should be tried.
