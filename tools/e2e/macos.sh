@@ -47,12 +47,12 @@ command -v jq >/dev/null 2>&1 || { say "installing jq"; brew install jq >/dev/nu
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== build"
-if ! (cd "$ROOT" && cargo build -p grayling-macos --example harness 2>&1 | tail -n 5); then
+if ! (cd "$ROOT" && cargo build -p grayling-macos --example macos-harness 2>&1 | tail -n 5); then
   say "failed: the harness did not build"
   exit 1
 fi
 HARNESS="$OUT/harness"
-cp "$ROOT/target/debug/examples/harness" "$HARNESS" 2>/dev/null || cp "${CARGO_TARGET_DIR:-$ROOT/target}/debug/examples/harness" "$HARNESS" || { say "failed: no harness binary"; exit 1; }
+cp "$ROOT/target/debug/examples/macos-harness" "$HARNESS" 2>/dev/null || cp "${CARGO_TARGET_DIR:-$ROOT/target}/debug/examples/macos-harness" "$HARNESS" || { say "failed: no harness binary"; exit 1; }
 chmod +x "$HARNESS"
 HARNESS="$(cd "$OUT" && pwd)/harness"
 say "harness: $HARNESS"

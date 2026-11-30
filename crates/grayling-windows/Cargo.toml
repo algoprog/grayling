@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 publish = false
+autoexamples = false
 
 [dependencies]
 grayling-app = { path = "../grayling-app" }
@@ -48,5 +49,5 @@ serde_json.workspace = true
 tempfile = "3"
 
 [[example]]
-name = "harness"
+name = "windows-harness"
 path = "examples/harness.rs"

@@ -16,7 +16,7 @@
   Texts of the tests are in the log (GRAYLING_E2E=1): they are test texts. Nothing else is.
 #>
 param(
-    [string]$Harness = "target\debug\examples\harness.exe",
+    [string]$Harness = "target\debug\examples\windows-harness.exe",
     [string]$Out = "e2e-out",
     [int]$HarnessSeconds = 600,
     [double]$Patience = 1.0

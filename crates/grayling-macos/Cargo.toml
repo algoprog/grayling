@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 publish = false
+autoexamples = false
 
 [dependencies]
 grayling-app = { path = "../grayling-app" }
@@ -32,5 +33,6 @@ grayling-app = { path = "../grayling-app", features = ["fake"] }
 tempfile = "3"
 
 [[example]]
-name = "harness"
+name = "macos-harness"
+path = "examples/harness.rs"
 required-features = []
