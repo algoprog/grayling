@@ -93,7 +93,11 @@ fn the_menu_and_its_updates() {
 #[test]
 fn the_engine_and_the_component() {
     let g = golden();
-    let (comp, desc) = grayling_ibus::setup::component_wire();
+    let (mut comp, mut desc) = grayling_ibus::setup::component_wire();
+    // The version the golden bytes were made with.
+    for v in [&mut comp.version, &mut comp.engines[0].version, &mut desc.version] {
+        *v = "0.1.0".into();
+    }
     g.check("engine_desc", "(v)", encode(&(wire::engine_desc(&desc),)));
     g.check("component", "(v)", encode(&(wire::component(&comp),)));
 }
