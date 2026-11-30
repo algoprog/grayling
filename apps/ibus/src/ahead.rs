@@ -6,21 +6,24 @@
 //! types is passed on the box is *ahead*: [`Ahead`] keeps the last text the program sent (`confirmed`), the edits made since (`ops`: the
 //! keys passed on, and what this engine committed itself), and the text they make (`model`), which is what the loop reads.
 //!
-//! A text that arrives ([`Ahead::confirm`]) may be older than some of the edits (a snapshot sent before a key), or newer than all of them,
-//! or none of the two (the program did something else). The states the edits make one after the other are tried against it: when it is
-//! one of them the edits up to it are done and the later ones stay (so an old text never takes the model back); when it is none the
-//! program's text is believed and the edits are forgotten. A text that is the one *before* the edits is taken for a late snapshot only
-//! while the edits are young ([`LATE`]); an older edit that the program's text does not show was not made (a box that took no letter).
+//! A text that arrives ([`Ahead::confirm`]) may be older than some of the edits (a snapshot sent before a key: a program that is behind, Firefox
+//! on a slow computer many letters), or newer than all of them, or none of the two (the program did something else). The states the edits make one
+//! after the other are tried against it **by their text** (the caret of a snapshot lags as well: Firefox sets its text and its caret apart): the
+//! latest state with that text is where the program is, the edits up to it are done, and the later ones stay. A text that is the one *before* the
+//! edits changes nothing: the edits stand, however long it takes (Firefox sends its text before each key, so its last letter is not confirmed until
+//! the next key, which may never come). A text that none of the states has is believed and the edits are forgotten. The model therefore comes to rest
+//! on a text the program has said and the engine's own edits after it, never on an older snapshot.
 //!
-//! The edits stay until the program's text says what became of them: Firefox, for one, sends its text before each key and does not answer a
-//! request for it, so after a burst of keys nothing confirms them for as long as the person does not type. An edit that cannot be worked out (an
-//! arrow, Return, a shortcut) makes the model unknown: the box is left alone until the next text.
+//! The edits stay until the program's text says what became of them. An edit that cannot be worked out (an arrow, Return, a shortcut) makes the model
+//! unknown: the box is left alone until the next text.
 
 use crate::surround::Surround;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// A text that is the one from before the edits is a late snapshot when the first edit is younger than this; else the edit was not made.
+/// Edits that stand against a text that is the one from before them: more than this many and the program has not taken them (a box that took no letter, a limit).
+pub const MOST_PENDING: usize = 32;
+/// An edit that cannot be worked out (an arrow, a click) is resolved by the next text, except a text from before it that comes within this long.
 pub const LATE: Duration = Duration::from_millis(150);
 
 /// What a key or the engine did to the text.
@@ -101,34 +104,44 @@ impl Ahead {
     pub fn confirm(&mut self, now: Instant, s: Surround) -> (bool, bool) {
         let was = self.model.clone();
         let jumped = self.confirmed.as_ref().is_some_and(|old| is_another_box(old, &s));
-        let mut keep = None;
+        let mut base = s;
         if !self.ops.is_empty()
             && let Some(old) = self.confirmed.clone()
         {
-            // The states the edits make, one after the other; the first that is the text just said.
-            let mut cur = Some(old);
-            if cur.as_ref() == Some(&s) {
-                // The text from before the edits: late, or the edits were not made.
-                if self.ops.front().is_some_and(|(t, _)| now.duration_since(*t) < LATE) {
-                    keep = Some(0);
-                }
-            } else {
-                for (i, (_, op)) in self.ops.iter().enumerate() {
-                    cur = cur.and_then(|c| apply(&c, op));
-                    if cur.as_ref() == Some(&s) {
-                        keep = Some(i + 1);
-                        break;
+            // The states the edits make, one after the other (the first is the text before them); the last that has the text just said.
+            let mut states = vec![Some(old)];
+            for (_, op) in &self.ops {
+                let next = states.last().and_then(|c| c.as_ref()).and_then(|c| apply(c, op));
+                states.push(next);
+            }
+            let hit = states.iter().rposition(|st| st.as_ref().is_some_and(|st| st.text == base.text));
+            match hit {
+                // None of them: the program did something else.
+                None => self.ops.clear(),
+                // The text from before an edit that cannot be worked out: late while that edit is young (the program is behind); else the text it left.
+                Some(0) if states.iter().any(Option::is_none) => {
+                    if self.ops.front().is_some_and(|(t, _)| now.duration_since(*t) < LATE) {
+                        base = states[0].clone().expect("the first state is the confirmed text");
+                    } else {
+                        self.ops.clear();
                     }
                 }
+                // The text from before the edits (late: the program has not taken them yet): they stand.
+                Some(0) if self.ops.len() <= MOST_PENDING => {
+                    base = states[0].clone().expect("the first state is the confirmed text");
+                }
+                Some(0) => self.ops.clear(),
+                Some(i) => {
+                    self.ops.drain(..i);
+                    // The caret of the state, not the snapshot's (it lags: a program sets its text and its caret apart). A caret that moved without a key the engine saw
+                    // is told by a Reset with no key before it (a click, `Op::Unknown`), and the next text with no edits waiting is believed whole.
+                    base = states[i].clone().expect("a state that matched");
+                }
             }
+        } else {
+            self.ops.clear();
         }
-        match keep {
-            Some(done) => {
-                self.ops.drain(..done);
-            }
-            None => self.ops.clear(),
-        }
-        self.confirmed = Some(s);
+        self.confirmed = Some(base);
         self.rebuild();
         (self.model != was, jumped)
     }
@@ -154,6 +167,7 @@ pub const FAR: usize = 200;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn s(t: &str) -> Surround {
         let n = t.chars().count();
@@ -223,18 +237,49 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_that_the_programs_text_does_not_show_was_not_made() {
+    fn an_edit_that_the_programs_text_does_not_show_stands_however_long_it_takes() {
         let (mut a, t0) = rig();
         a.push(t0, Op::Insert("x".into()));
-        // The same text soon after: the snapshot was late.
+        // The text from before the edit, soon after and long after: Firefox sends its text before each key, so its last letter is not confirmed until a next key.
         a.confirm(t0 + Duration::from_millis(50), s("ques"));
         assert_eq!(a.model().unwrap().text, "quesx");
-        // A long time after: the box took no letter.
-        a.confirm(t0 + LATE, s("ques"));
-        assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (0, "ques"));
+        a.confirm(t0 + Duration::from_secs(600), s("ques"));
+        assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (1, "quesx"));
+        // A text that has it confirms it.
+        a.confirm(t0 + Duration::from_secs(601), s("quesx"));
+        assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (0, "quesx"));
         // Without any text, the edits stay however long it takes.
         a.push(t0, Op::Insert("t".into()));
-        assert_eq!(a.model().unwrap().text, "quest");
+        assert_eq!(a.model().unwrap().text, "quesxt");
+        // A box that took none of very many letters is not believed to hold them.
+        let (mut a, t0) = rig();
+        for _ in 0..=MOST_PENDING {
+            a.push(t0, Op::Insert("x".into()));
+        }
+        a.confirm(t0, s("ques"));
+        assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (0, "ques"));
+    }
+
+    #[test]
+    fn a_snapshot_is_matched_by_its_text_the_caret_of_a_program_that_is_behind_lags_too() {
+        let (mut a, t0) = rig();
+        for c in ["t", "i", "o", "n"] {
+            a.push(t0, Op::Insert(c.into()));
+        }
+        assert_eq!(a.model().unwrap().text, "question");
+        // The text of two letters in, with the caret of one letter in (Firefox sets its text and its caret apart): it is a state of the edits, the later ones stay.
+        a.confirm(t0, Surround::new("questi", 4, 4));
+        assert_eq!((a.pending(), a.model().unwrap().text.as_str(), a.model().unwrap().cursor), (2, "question", 8));
+        // The latest state with that text wins (a letter typed and taken away comes back to the same text).
+        let (mut a, t0) = rig();
+        a.push(t0, Op::Insert("x".into()));
+        a.push(t0, Op::Backspace);
+        a.push(t0, Op::Insert("t".into()));
+        a.confirm(t0, s("ques"));
+        assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (1, "quest"));
+        // A text that is none of the states is believed.
+        a.confirm(t0, s("something else"));
+        assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (0, "something else"));
     }
 
     #[test]
