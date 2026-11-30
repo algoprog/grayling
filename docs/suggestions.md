@@ -5,6 +5,11 @@ port that gives the same answers (engine.md). Both models read the same Qwen3.5 
 
 ## The model release (one folder, one Hugging Face repo)
 
+The small model is [algoprog/hydor-suggest-49m](https://huggingface.co/algoprog/hydor-suggest-49m) (its card has the results and the
+training); the language model is [Qwen3.5-0.8B-Base](https://huggingface.co/Qwen/Qwen3.5-0.8B-Base), as the GGUF files of
+[ggml-org/Qwen3.5-0.8B-Base-GGUF](https://huggingface.co/ggml-org/Qwen3.5-0.8B-Base-GGUF). Both are pinned to one revision
+(crates/grayling-pins). The small model's release folder holds:
+
 - `config.json`: `{"format": "hydor-suggest/1", "slm": {SLMConfig fields: arch, vocab, d, n_layers, ffn, heads,
   kv_heads, kernel, window, sandwich, qk_norm, rotary, rope_theta, max_len, norm_eps, emb_rank}, "specials": ["<unk>",
   "<bos>", "<eos>", "<agent>", "<user>", "<doc>"], "llm_vocab": <rows of Qwen3.5's output>, "max_ctx_tokens": 256,
