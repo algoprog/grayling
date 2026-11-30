@@ -733,7 +733,8 @@ impl Hub {
             changed |= was.as_ref() != e.ahead.model();
         }
         let (pending, unknown) = (e.ahead.pending(), e.ahead.is_unknown());
-        self.trace(|| format!("surrounding chars={chars} cursor={cursor} anchor={anchor} changed={changed} jumped={jumped} pending={pending} unknown={unknown}"));
+        let flags = e.ahead.flags();
+        self.trace(|| format!("surrounding chars={chars} cursor={cursor} anchor={anchor} changed={changed} jumped={jumped} pending={pending} unknown={unknown} {flags}"));
         let mut outs = Vec::new();
         let mut renewed = false;
         if jumped && let Some(f) = e.focus.as_mut() {
@@ -1998,6 +1999,34 @@ mod tests {
             t.outs();
             assert!(!t.sys.insert("x"));
         }
+    }
+
+    #[test]
+    fn firefox_at_a_human_speed_says_its_text_after_the_keys_and_is_always_known() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:firefox");
+        t.hub.set_surrounding(t.eid, "", 0, 0);
+        t.advance(300);
+        type_str(&t, "H");
+        t.advance(7);
+        t.hub.reset(t.eid);
+        t.advance(4);
+        t.hub.set_surrounding(t.eid, "H", 1, 1);
+        assert_eq!(t.sys.read().unwrap().before, "H");
+        t.advance(9);
+        t.hub.reset(t.eid);
+        t.advance(5);
+        type_str(&t, "e");
+        t.advance(12);
+        // Its text before the second key is the text with the first only.
+        t.hub.set_surrounding(t.eid, "H", 1, 1);
+        let b = t.sys.read().unwrap();
+        assert!(b.editable, "known");
+        assert_eq!(b.before, "He");
+        t.advance(10);
+        t.hub.reset(t.eid);
+        t.hub.set_surrounding(t.eid, "He", 2, 2);
+        assert_eq!(t.sys.read().unwrap().before, "He");
     }
 
     #[test]

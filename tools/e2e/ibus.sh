@@ -102,9 +102,15 @@ if [ "$inner" = yes ]; then
     "$py" "$here/gtk_box.py" "$boxdir" "$@" >"$work/box.log" 2>&1 &
     boxpid=$!
     wait_for 15 test -f "$boxdir/ready" || { say "FAIL  the box did not start: $(tail -3 "$work/box.log")"; exit 1; }
-    wid=$(xdotool search --name "Grayling test box" | tail -1)
-    xdotool windowmove "$wid" 0 0 2>/dev/null || true
-    xdotool windowfocus "$wid"
+    # the window as the screen shows it (a window id found a moment too early may be gone by the time it is used: BadWindow, and the keys go nowhere)
+    wait_for 15 sh -c 'xdotool search --onlyvisible --name "Grayling test box" | grep -q .' || true
+    wid=$(xdotool search --onlyvisible --name "Grayling test box" | tail -1)
+    n=0
+    until xdotool windowmove "$wid" 0 0 2>/dev/null && xdotool windowfocus "$wid" 2>/dev/null; do
+      n=$((n + 1)); [ "$n" -lt 20 ] || break
+      sleep 0.2
+      wid=$(xdotool search --onlyvisible --name "Grayling test box" | tail -1)
+    done
     sleep 0.4
   }
   shot() { # name: a picture of the window and what is under it
