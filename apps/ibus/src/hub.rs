@@ -705,6 +705,7 @@ impl Hub {
         let next = g.next_box;
         let Some(e) = g.engines.get_mut(&eid) else { return };
         let mut s = Surround::new(text, cursor as usize, anchor as usize);
+        let mut switched = false;
         e.trail.retain(|(t, _)| now.duration_since(*t) < Duration::from_secs(1));
         s.without_preedit(e.trail.iter().map(|(_, p)| p.as_str()));
         if e.blind && e.caps.is_none_or(|c| c & content::CAP_SURROUNDING_TEXT != 0) {
@@ -715,6 +716,7 @@ impl Hub {
             if e.typed.is_empty() || before.ends_with(e.typed.text()) {
                 e.blind = false;
                 e.typed.restart();
+                switched = true;
             } else {
                 self.trace(|| "surrounding text ignored: older than the letters passed on".to_string());
                 e.requested = None;
@@ -723,7 +725,13 @@ impl Hub {
         }
         e.requested = None;
         let chars = text.chars().count();
-        let (changed, jumped) = e.ahead.confirm(now, s);
+        let (mut changed, jumped) = e.ahead.confirm(now, s);
+        if switched {
+            // It is as far on as the letters passed on since the engine went blind: the text it says is the box's.
+            let was = e.ahead.model().cloned();
+            e.ahead.trust();
+            changed |= was.as_ref() != e.ahead.model();
+        }
         let (pending, unknown) = (e.ahead.pending(), e.ahead.is_unknown());
         self.trace(|| format!("surrounding chars={chars} cursor={cursor} anchor={anchor} changed={changed} jumped={jumped} pending={pending} unknown={unknown}"));
         let mut outs = Vec::new();
@@ -793,6 +801,12 @@ impl Hub {
         }
         if focused {
             let release = state & keys::RELEASE != 0;
+            // A key after a quiet time: the program has caught up and the text it says before the key is the text it holds.
+            let promoted =
+                g.engines.get_mut(&eid).is_some_and(|e| e.focus.is_some() && !release && !is_modifier(keyval) && e.ahead.key(now));
+            if promoted {
+                Hub::tell(&g, Event::Changed);
+            }
             // Read already by the thread that began it, or now (the first dead key waits for it: a few milliseconds, once).
             let table = self.table.get_or_init(load_table).clone();
             if let Some(e) = g.engines.get_mut(&eid)

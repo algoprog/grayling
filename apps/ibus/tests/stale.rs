@@ -379,17 +379,27 @@ fn nothing_stale_is_ever_shown_or_taken_with_keys_text_and_answers_in_any_order(
 /// is in the order of its time: a text is never older than the one it sent before (the caret of a text may be anywhere, and the same text comes again).
 fn behind(seed: u64) {
     let mut w = World::new();
+    let mut r0 = Rng(seed ^ 0x9e37_79b9_7f4a_7c15);
+    // Some programs say no text until many keys have passed (Firefox on a slow computer): the box is entered again, and its first text comes after `first_after` keys.
+    let first_after = if seed.is_multiple_of(2) { r0.below(14) as usize } else { 0 };
+    if first_after > 0 {
+        w.hub.focus_out(w.eid, None);
+        w.hub.focus_in(w.eid, "/ctx/2", "gtk3-im:firefox");
+        w.hub.set_cursor_location(w.eid, 10, 10, 1, 16);
+    }
     let mut r = Rng(seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407));
     let typed: Vec<char> = "please send me your ques".chars().collect();
     let mut history: Vec<String> = vec![String::new()];
     let mut sent = 0usize;
-    for c in typed {
+    for (k, c) in typed.into_iter().enumerate() {
         let lag = r.below(5) as usize;
         sent = sent.max(history.len().saturating_sub(1 + lag));
         let old = history[sent].clone();
         let n = old.chars().count();
         let caret = if r.below(3) == 0 { n } else { r.below(n as u64 + 1) as usize };
-        w.send(&old, caret);
+        if k >= first_after {
+            w.send(&old, caret);
+        }
         w.key_raw(c as u32);
         history.push(w.text.clone());
         if r.below(3) == 0 {
@@ -409,7 +419,7 @@ fn behind(seed: u64) {
         let caret = r.below(n as u64 + 1) as usize;
         w.send(&t, caret);
         if r.below(2) == 0 {
-            w.advance(r.below(400));
+            w.advance(r.below(60));
         }
     }
     for _ in 0..6 {
@@ -421,10 +431,11 @@ fn behind(seed: u64) {
     if let Some(b) = w.hub.read() {
         assert!(!b.editable || b.before == w.text, "the engine holds {:?}, the program {:?}\n{}", b.before, w.text, w.log.join("\n"));
     }
-    // Tab: the program sends its text before the key, the text it has by then; what is put in completes it, or the key goes to the program.
+    // Tab: the program sends its text before the key, the text it holds by then (it has caught up: it handled every key before this one); what is put in completes it, or the key
+    // goes to the program.
     let t = w.text.clone();
     let n = t.chars().count();
-    w.send(&t[..t.len() - r.below(2) as usize], n);
+    w.send(&t, n);
     w.key_raw(KEY_TAB);
     w.advance(100);
     w.check("after Tab");

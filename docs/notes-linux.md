@@ -119,11 +119,18 @@ the loop):
   its caret apart): the latest state with that text is where the program is, the edits up to it are done, the later ones stay, and the caret
   is the state's. A text from before the edits changes nothing: **the edits stand, however long it takes** (Firefox sends its text before the
   next key only, so its last letter is not confirmed until a next key, which may never come), except when more than 32 are waiting (a box
-  that took none of them) or an edit that cannot be worked out is older than 150 ms (`LATE`). A text that none of the states has is believed
-  and the edits are forgotten. So after the last key the model rests on a text the program has said and the engine's own edits after it, never
-  on an older snapshot: believing one left the box a letter behind (`que` for `ques`) for good, and Tab put in `stion` (`quesstion`). The
-  property test `a_program_that_stays_behind_after_its_last_key_…` (old and late texts with a caret of their own after the last key, a wait,
-  Tab) fails without this.
+  that took none of them) or an edit that cannot be worked out is older than 150 ms (`LATE`). After an edit that cannot be worked out (an
+  arrow, a click) the next text is what the program holds.
+- **The model is known, or it is not.** A text that is none of the states of the edits, or a first text after keys that passed before it and
+  whose end does not say how far it is (`lost_position`: the letters typed end the text up to those not taken yet, one way only), means the
+  program is behind by more than the edits can tell (Firefox on a slow computer is, by many letters, and its caret too): the model is **not
+  known** (`Ahead::uncertain`: the box is left alone, nothing shows, Tab is the program's). The edits keep counting. It is known again with a
+  text that comes when no key has passed for 400 ms (`QUIET`: a program catches up when the keys stop), or with the text that came just
+  before a key that comes after 400 ms of quiet (`Ahead::key`: Firefox says its text just before a key, and by then has handled all the
+  earlier ones). So after the last key the model rests on a text the program has said and the engine's own edits after it, or it does not
+  stand at all, never on an older snapshot: believing one left the box a letter behind (`que` for `ques`) for good, and Tab put in `stion`
+  (`quesstion`). The property test `a_program_that_stays_behind_after_its_last_key_…` (old and late texts with a caret of their own, a first
+  text after many keys, a wait, Tab) fails without this.
 - **Tab is the last guard, twice.** The loop reads the box and brings the suggestion in line with it (`sync`) before it takes the key: a text that
   came since the last read, with the letter typed through the grey word or none of it, cuts the grey word or hides it. The hub keeps the text
   around the caret that the suggestion shown was worked out for, and the letters typed through it (`grey_basis`); `insert` puts a word in only

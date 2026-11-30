@@ -23,6 +23,10 @@ use std::time::{Duration, Instant};
 
 /// Edits that stand against a text that is the one from before them: more than this many and the program has not taken them (a box that took no letter, a limit).
 pub const MOST_PENDING: usize = 32;
+/// Keys that can be kept for the first text to be matched against.
+pub const LOST_MAX: usize = 64;
+/// A key that comes this long after the newest edit finds the program caught up: the text that came before it is the text it holds.
+pub const QUIET: Duration = Duration::from_millis(400);
 /// An edit that cannot be worked out (an arrow, a click) is resolved by the next text, except a text from before it that comes within this long.
 pub const LATE: Duration = Duration::from_millis(150);
 
@@ -59,6 +63,16 @@ pub struct Ahead {
     confirmed: Option<Surround>,
     ops: VecDeque<(Instant, Op)>,
     model: Option<Surround>,
+    /// Keys passed on before the program said any text: they are not in the edits, so the first text may be behind by them. `lost_dead`: too many, or one that cannot be worked
+    /// out (the first text is then not known to be right).
+    lost: Vec<Op>,
+    lost_dead: bool,
+    /// The text the program said is behind the keys by more than the edits can tell (it matches none of their states, or the first text came after keys): the model is not
+    /// known. It becomes known again with a text that comes when no key waits for it (a program that is behind catches up when the keys stop, and says its text before the next key).
+    uncertain: bool,
+    /// When the newest edit was made, and the last text that came while the model was not known with when it came (a text that a key brings comes before it: see [`Ahead::key`]).
+    last_op: Option<Instant>,
+    last_text: Option<(Instant, Surround)>,
 }
 
 impl Ahead {
@@ -82,20 +96,55 @@ impl Ahead {
         self.ops.len()
     }
 
+    /// A key that types is about to pass. A program that is behind catches up when the keys stop: Firefox sends its text just before a key, so a text that came after the
+    /// newest edit and this key long after it is the text the program holds, and the model is known again (`true`). Before that the model rests on the text it had.
+    pub fn key(&mut self, now: Instant) -> bool {
+        if !self.uncertain {
+            return false;
+        }
+        let quiet = self.last_op.is_none_or(|t| now.duration_since(t) >= QUIET);
+        let Some((at, s)) = self.last_text.clone().filter(|(at, _)| self.last_op.is_none_or(|t| *at >= t)) else { return false };
+        if !quiet || now.duration_since(at) > QUIET * 4 {
+            return false;
+        }
+        self.confirmed = Some(s);
+        self.ops.clear();
+        self.uncertain = false;
+        self.last_text = None;
+        self.rebuild();
+        true
+    }
+
+    /// The engine knows from something else that the text just said is the text the program holds (the letters it put together end it).
+    pub fn trust(&mut self) {
+        self.uncertain = false;
+        self.last_text = None;
+        self.rebuild();
+    }
+
     pub fn clear(&mut self) {
         *self = Ahead::default();
     }
 
     fn rebuild(&mut self) {
-        self.model = self.confirmed.clone().and_then(|c| self.ops.iter().try_fold(c, |s, (_, op)| apply(&s, op)));
+        self.model = if self.uncertain {
+            None
+        } else {
+            self.confirmed.clone().and_then(|c| self.ops.iter().try_fold(c, |s, (_, op)| apply(&s, op)))
+        };
     }
 
     /// An edit was made (a key was passed on, or the engine committed). Without a text to work on there is nothing to keep.
     pub fn push(&mut self, now: Instant, op: Op) {
         if self.confirmed.is_none() {
+            match op {
+                Op::Insert(_) | Op::Backspace if self.lost.len() < LOST_MAX => self.lost.push(op),
+                _ => self.lost_dead = true,
+            }
             return;
         }
         self.ops.push_back((now, op));
+        self.last_op = Some(now);
         self.rebuild();
     }
 
@@ -104,10 +153,39 @@ impl Ahead {
     pub fn confirm(&mut self, now: Instant, s: Surround) -> (bool, bool) {
         let was = self.model.clone();
         let jumped = self.confirmed.as_ref().is_some_and(|old| is_another_box(old, &s));
+        let said = s.clone();
+        // While the model is not known the keys that pass are still counted (the edits stay), and the text the program says is not believed (it may be behind by them), unless it comes
+        // when no key has passed for a good while: then the program has caught up.
+        if self.uncertain && self.confirmed.is_some() && self.last_op.is_some_and(|t| now.duration_since(t) < QUIET) {
+            self.last_text = Some((now, said));
+            return (false, jumped);
+        }
         let mut base = s;
-        if !self.ops.is_empty()
-            && let Some(old) = self.confirmed.clone()
-        {
+        let mut uncertain = self.uncertain;
+        if uncertain {
+            // Caught up: it says what it holds.
+            self.ops.clear();
+            uncertain = false;
+        }
+        if self.confirmed.is_none() {
+            // The first text, after keys that passed before it: it holds what the letters they typed made, or only the first of them (a program that is behind). Its end says how
+            // many: the letters typed make the end of the text, up to the ones the program has not taken yet; if that is one way only, the rest of them are edits waiting.
+            if self.lost_dead {
+                uncertain = true;
+            } else if !self.lost.is_empty() {
+                match lost_position(&base, &self.lost) {
+                    Some(k) => {
+                        for op in self.lost.drain(..).skip(k) {
+                            self.ops.push_back((now, op));
+                        }
+                    }
+                    None => uncertain = true,
+                }
+            }
+        } else if self.ops.is_empty() {
+            // No key waits for it: the program says what it holds.
+            uncertain = false;
+        } else if let Some(old) = self.confirmed.clone() {
             // The states the edits make, one after the other (the first is the text before them); the last that has the text just said.
             let mut states = vec![Some(old)];
             for (_, op) in &self.ops {
@@ -116,8 +194,14 @@ impl Ahead {
             }
             let hit = states.iter().rposition(|st| st.as_ref().is_some_and(|st| st.text == base.text));
             match hit {
-                // None of them: the program did something else.
-                None => self.ops.clear(),
+                // None of them: behind by more than the edits know, or the program did something else. The model is not known until a key comes after a quiet time, or a text when no
+                // key has passed for a good while; the edits stay (the keys have passed), and the text just said is not believed. (After an edit that cannot be worked out, a
+                // text is what the program holds: the next text resolves it.)
+                None if states.iter().any(Option::is_none) => self.ops.clear(),
+                None => {
+                    uncertain = true;
+                    base = states[0].clone().expect("the first state is the confirmed text");
+                }
                 // The text from before an edit that cannot be worked out: late while that edit is young (the program is behind); else the text it left.
                 Some(0) if states.iter().any(Option::is_none) => {
                     if self.ops.front().is_some_and(|(t, _)| now.duration_since(*t) < LATE) {
@@ -138,13 +222,45 @@ impl Ahead {
                     base = states[i].clone().expect("a state that matched");
                 }
             }
-        } else {
-            self.ops.clear();
         }
+        self.lost.clear();
+        self.lost_dead = false;
+        self.uncertain = uncertain;
+        self.last_text = if uncertain { Some((now, said)) } else { None };
         self.confirmed = Some(base);
         self.rebuild();
         (self.model != was, jumped)
     }
+}
+
+/// How many of the keys that passed before the first text (`ops`: typed letters and Backspaces, from an empty start) the text already holds: the letters they made end the text up to the
+/// ones not taken yet. `None` when that is not one way only (no end matches, or ends of different letters do).
+fn lost_position(s: &Surround, ops: &[Op]) -> Option<usize> {
+    if s.cursor != s.text.chars().count() || s.anchor != s.cursor {
+        return None;
+    }
+    let mut typed = String::new();
+    let mut seen: Vec<(usize, String)> = Vec::new();
+    for (i, op) in ops.iter().enumerate() {
+        match op {
+            Op::Insert(t) => typed.push_str(t),
+            Op::Backspace => {
+                typed.pop()?;
+            }
+            _ => return None,
+        }
+        if !typed.is_empty() && s.text.ends_with(&typed) {
+            seen.push((i + 1, typed.clone()));
+        }
+    }
+    // The text that holds none of them is not told by this (it ends with nothing of what was typed): not known.
+    let mut texts: Vec<&String> = seen.iter().map(|(_, t)| t).collect();
+    texts.sort();
+    texts.dedup();
+    if texts.len() != 1 {
+        return None;
+    }
+    seen.last().map(|(i, _)| *i)
 }
 
 /// Whether a text that came is not the box's text a moment ago but another box's: nothing of the beginning in common (a page's box and a
@@ -202,6 +318,11 @@ mod tests {
         // A text that is none of the states is believed.
         a.push(t0, Op::Insert("o".into()));
         a.confirm(t0, s("quest"));
+        // None of the states: the program is behind by more than the edits tell, or did something else: the model is not known until a key comes after a quiet time, and the
+        // text that came before it (a program says its text before a key) is the text it holds.
+        assert!(a.model().is_none() && a.is_unknown());
+        assert!(!a.key(t0 + Duration::from_millis(100)), "not yet quiet");
+        assert!(a.key(t0 + Duration::from_millis(500)));
         assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (0, "quest"));
     }
 
@@ -279,7 +400,37 @@ mod tests {
         assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (1, "quest"));
         // A text that is none of the states is believed.
         a.confirm(t0, s("something else"));
+        assert!(a.model().is_none());
+        // ... and a text that comes when no key waits for it is the text the program holds.
+        a.confirm(t0 + Duration::from_secs(1), s("something else"));
         assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (0, "something else"));
+    }
+
+    #[test]
+    fn the_first_text_after_keys_is_told_by_its_end_how_far_the_program_is() {
+        let mut a = Ahead::default();
+        let t0 = Instant::now();
+        for c in "Please sen".chars() {
+            a.push(t0, Op::Insert(c.to_string()));
+        }
+        assert!(!a.is_known());
+        // The program is behind by eight letters: its text ends with the first two. The rest are edits waiting.
+        a.confirm(t0, s("Pl"));
+        assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (8, "Please sen"));
+        // The same text, up to date.
+        let mut a = Ahead::default();
+        for c in "Please sen".chars() {
+            a.push(t0, Op::Insert(c.to_string()));
+        }
+        a.confirm(t0, s("Hi. Please sen"));
+        assert_eq!((a.pending(), a.model().unwrap().text.as_str()), (0, "Hi. Please sen"));
+        // A text that ends with none of what was typed is not known to be right.
+        let mut a = Ahead::default();
+        for c in "Please sen".chars() {
+            a.push(t0, Op::Insert(c.to_string()));
+        }
+        a.confirm(t0, s("something else"));
+        assert!(a.model().is_none());
     }
 
     #[test]
