@@ -1107,6 +1107,98 @@ fn key_event_of(key: Key) -> (u32, u32) {
     }
 }
 
+impl IbusSystem {
+    fn show_checked(&mut self, v: &Shown, serial: Option<u64>) -> bool {
+        let h = &self.hub;
+        let mut g = h.lock();
+        // The keys are passed on with this lock held: a suggestion worked out before one of them is not drawn after it (the grey word would be for text that is not the box's now).
+        if let Some(s) = serial
+            && s != h.keys_passed()
+            && (v.grey.is_some() || v.chip.is_some())
+        {
+            h.trace(|| "show dropped: a key passed after the read".to_string());
+            return false;
+        }
+        h.check_settings(&mut g);
+        let accept = g.accept;
+        let quiet = h.quiet(&g);
+        let Some(eid) = g.focused else { return true };
+        let box_now = Hub::focused_engine(&g).map(|(_, _, f)| f.id);
+        let client = Hub::focused_engine(&g).map(|(_, _, f)| f.client.clone()).unwrap_or_default();
+        let current = box_now == Some(v.box_id);
+        h.trace(|| {
+            format!(
+                "loop shows grey={} chip={} for_this_box={current}",
+                v.grey.as_ref().map_or(0, |g| g.word.chars().count() + g.next.chars().count()),
+                v.chip.is_some()
+            )
+        });
+        let Some(e) = g.engines.get_mut(&eid) else { return true };
+        let caps = e.caps.unwrap_or(u32::MAX);
+        let mut outs = Vec::new();
+        if e.compose.active() {
+            // The pre-edit is the sequence being composed; the grey text waits for it to end.
+            return true;
+        }
+
+        // Where the suggestion shows: in the text as pre-edit (grey where the toolkit allows), or in the popup of the input method, where a pre-edit would look like the
+        // person's own text (`Suggest::popup`).
+        let popup = h.config.suggest.popup(&client, caps, e.blind);
+
+        // The grey text: the pre-edit, with the caret before it.
+        let want = match (&v.grey, current && !quiet && !popup) {
+            (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => Some(preedit_of(&g.word, &g.next, h.config.hint)),
+            _ => None,
+        };
+        if want != e.preedit {
+            match &want {
+                Some((text, attrs)) => outs.push((eid, Out::Preedit { text: text.clone(), attrs: attrs.clone() })),
+                None => outs.push((eid, Out::HidePreedit)),
+            }
+            if let Some((t, _)) = &want {
+                Hub::sent_preedit(e, (h.now)(), t);
+            }
+            e.preedit = want;
+        }
+
+        // The chip of a word typed wrong: the auxiliary text. Whether the program draws it (it says so in its capabilities) or the panel does
+        // (the daemon sends it there when the program does not), it is sent. Where Tab is not held there is nothing to tell the person to press.
+        // A suggestion in the popup is the same text: the whole word and the key.
+        let fixes = !e.blind && content::fixes_allowed(&client);
+        let mut grey_rest = None;
+        let want_aux = match (&v.chip, current && !quiet && fixes) {
+            (Some(c), true) if c.tab => Some(chip_text(accept, &c.typed, &c.word)),
+            _ => match (&v.grey, popup && current && !quiet) {
+                (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => {
+                    let before =
+                        if e.blind { e.typed.text().to_string() } else { e.ahead.model().map(|s| s.split().before).unwrap_or_default() };
+                    let start: String = before
+                        .chars()
+                        .rev()
+                        .take_while(|c| c.is_alphanumeric() || *c == '\'')
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect();
+                    grey_rest = Some(format!("{}{}", g.word, g.next));
+                    Some(suggestion_text(accept, &format!("{start}{}", g.word), &g.next))
+                }
+                _ => None,
+            },
+        };
+        if want_aux != e.aux {
+            match &want_aux {
+                Some(t) => outs.push((eid, Out::Aux(t.clone()))),
+                None => outs.push((eid, Out::HideAux)),
+            }
+            e.aux = want_aux;
+        }
+        e.aux_grey = grey_rest;
+        h.flush(&mut g, outs);
+        true
+    }
+}
+
 impl System for IbusSystem {
     fn start(&mut self, events: Sender<Event>) -> Result<(), String> {
         self.hub.lock().events = Some(events);
@@ -1176,84 +1268,11 @@ impl System for IbusSystem {
     }
 
     fn show(&mut self, v: &Shown) {
-        let h = &self.hub;
-        let mut g = h.lock();
-        h.check_settings(&mut g);
-        let accept = g.accept;
-        let quiet = h.quiet(&g);
-        let Some(eid) = g.focused else { return };
-        let box_now = Hub::focused_engine(&g).map(|(_, _, f)| f.id);
-        let client = Hub::focused_engine(&g).map(|(_, _, f)| f.client.clone()).unwrap_or_default();
-        let current = box_now == Some(v.box_id);
-        h.trace(|| {
-            format!(
-                "loop shows grey={} chip={} for_this_box={current}",
-                v.grey.as_ref().map_or(0, |g| g.word.chars().count() + g.next.chars().count()),
-                v.chip.is_some()
-            )
-        });
-        let Some(e) = g.engines.get_mut(&eid) else { return };
-        let caps = e.caps.unwrap_or(u32::MAX);
-        let mut outs = Vec::new();
-        if e.compose.active() {
-            // The pre-edit is the sequence being composed; the grey text waits for it to end.
-            return;
-        }
+        self.show_checked(v, None);
+    }
 
-        // Where the suggestion shows: in the text as pre-edit (grey where the toolkit allows), or in the popup of the input method, where a pre-edit would look like the
-        // person's own text (`Suggest::popup`).
-        let popup = h.config.suggest.popup(&client, caps, e.blind);
-
-        // The grey text: the pre-edit, with the caret before it.
-        let want = match (&v.grey, current && !quiet && !popup) {
-            (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => Some(preedit_of(&g.word, &g.next, h.config.hint)),
-            _ => None,
-        };
-        if want != e.preedit {
-            match &want {
-                Some((text, attrs)) => outs.push((eid, Out::Preedit { text: text.clone(), attrs: attrs.clone() })),
-                None => outs.push((eid, Out::HidePreedit)),
-            }
-            if let Some((t, _)) = &want {
-                Hub::sent_preedit(e, (h.now)(), t);
-            }
-            e.preedit = want;
-        }
-
-        // The chip of a word typed wrong: the auxiliary text. Whether the program draws it (it says so in its capabilities) or the panel does
-        // (the daemon sends it there when the program does not), it is sent. Where Tab is not held there is nothing to tell the person to press.
-        // A suggestion in the popup is the same text: the whole word and the key.
-        let fixes = !e.blind && content::fixes_allowed(&client);
-        let mut grey_rest = None;
-        let want_aux = match (&v.chip, current && !quiet && fixes) {
-            (Some(c), true) if c.tab => Some(chip_text(accept, &c.typed, &c.word)),
-            _ => match (&v.grey, popup && current && !quiet) {
-                (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => {
-                    let before =
-                        if e.blind { e.typed.text().to_string() } else { e.ahead.model().map(|s| s.split().before).unwrap_or_default() };
-                    let start: String = before
-                        .chars()
-                        .rev()
-                        .take_while(|c| c.is_alphanumeric() || *c == '\'')
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
-                        .collect();
-                    grey_rest = Some(format!("{}{}", g.word, g.next));
-                    Some(suggestion_text(accept, &format!("{start}{}", g.word), &g.next))
-                }
-                _ => None,
-            },
-        };
-        if want_aux != e.aux {
-            match &want_aux {
-                Some(t) => outs.push((eid, Out::Aux(t.clone()))),
-                None => outs.push((eid, Out::HideAux)),
-            }
-            e.aux = want_aux;
-        }
-        e.aux_grey = grey_rest;
-        h.flush(&mut g, outs);
+    fn show_for(&mut self, v: &Shown, serial: u64) -> bool {
+        self.show_checked(v, Some(serial))
     }
 
     fn arm(&mut self, keys: &[Key]) {
@@ -1801,6 +1820,29 @@ mod tests {
             t.sur("Hello ques", 3);
             let b = t.sys.read().unwrap();
             assert!(b.editable && b.before == "Hel");
+        }
+    }
+
+    #[test]
+    fn what_was_worked_out_before_a_key_is_not_drawn_after_it() {
+        for suggest in [Suggest::Preedit, Suggest::Popup] {
+            let mut t = rig_in(suggest);
+            t.focus("/ctx/1", "gtk3-im:x");
+            t.sur("Hello que", 9);
+            t.outs();
+            let id = t.sys.read().unwrap().id;
+            let serial = t.sys.key_serial();
+            // The key `s` is passed on between the loop's read and its draw (they are different threads).
+            assert!(!t.hub.process_key(t.eid, 0x73, 39, 0));
+            t.outs();
+            assert!(!t.sys.show_for(&t.grey(id, "stion", " about"), serial));
+            assert!(t.outs().is_empty(), "{suggest:?}: nothing of the old suggestion is drawn");
+            // A suggestion worked out after it is.
+            let serial = t.sys.key_serial();
+            assert!(t.sys.show_for(&t.grey(id, "tion", " about"), serial));
+            assert!(!t.outs().is_empty());
+            // Hiding is always fine.
+            assert!(t.sys.show_for(&Shown::default(), 0));
         }
     }
 

@@ -778,8 +778,13 @@ impl Looper {
 
     fn draw(&mut self, s: Shown) {
         if s != self.shown {
-            self.sys.show(&s);
-            self.shown = s;
+            if self.sys.show_for(&s, self.read_serial) {
+                self.shown = s;
+            } else {
+                // A key passed on after the box was read: what was worked out is for text from before it. Nothing was drawn; look again.
+                self.shown = Shown::default();
+                self.dirty = true;
+            }
         }
         self.watch_speech();
     }

@@ -409,6 +409,7 @@ await scenario('blind-edit', async () => {
       if (r.stdout === t) return;
       await sleep(100);
     }
+    throw new Error('the clipboard did not take the text (is xclip installed?)');
   };
   const none = () => sleep(1500);
   await typeText('Hello there, please send me your ques', 70);
