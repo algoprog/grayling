@@ -105,6 +105,10 @@ jobs:
             mkdir -p "programs/$t"; unzip -q -o "$a" grayling.exe -d "programs/$t"
           done
           cp archives/* programs/
+      - name: Build the main package
+        # Before the next step: that one names the platform packages in its package.json, and npm ci wants the lock file to agree.
+        working-directory: packages/grayling
+        run: npm ci && npm run build
       - name: Make the packages
         run: node packages/platforms/scripts/platform-packages.mjs --programs programs --version "$VERSION" --out npm-out --main packages/grayling
       - name: Stage the platform packages, then the main one
@@ -125,8 +129,6 @@ jobs:
           top="$PWD"
           for p in npm-out/*/; do cd "$top/$p"; stage; done
           cd "$top/packages/grayling"
-          npm ci
-          npm run build
           stage
           [ -z "$failed" ] || exit 1
           echo "::notice title=npm::grayling $VERSION is staged. Approve it and its six platform packages on npmjs.com, Staged Packages."
