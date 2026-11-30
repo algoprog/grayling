@@ -9,10 +9,8 @@ Free, open source, about 200 languages, and nothing you type leaves your compute
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/demo-dark.png">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/demo-light.png">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.webp">
-    <img src="docs/images/demo-light.webp" width="800" alt="A mail being written: the rest of each word shows in grey and Tab takes it. A word typed wrong gets a dotted line and the right word on a label. Then the same in Japanese and Greek, and a word put inside a finished sentence.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.gif">
+    <img src="docs/images/demo-light.gif" width="800" alt="A mail being written: the rest of each word shows in grey and Tab takes it. A word typed wrong gets a dotted line and the right word on a label. Then the same in Japanese and Greek, and a word put inside a finished sentence.">
   </picture>
 </p>
 
