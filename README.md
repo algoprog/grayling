@@ -5,10 +5,36 @@
 <p align="center"><b>Small grey words that swim ahead of your cursor.</b><br>
 Free, open source, about 200 languages, and nothing you type leaves your computer.</p>
 
+<p align="center"><a href="#get-it">Get it</a> · <a href="#use-it-in-your-own-app">Use it in your own app</a> · <a href="PRIVACY.md">Privacy</a> · <a href="docs/accessibility.md">Accessibility</a> · <a href="docs/suggestions.md">How it works</a></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/demo-dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/demo-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.webp">
+    <img src="docs/images/demo-light.webp" width="800" alt="A mail being written: the rest of each word shows in grey and Tab takes it. A word typed wrong gets a dotted line and the right word on a label. Then the same in Japanese and Greek, and a word put inside a finished sentence.">
+  </picture>
+</p>
+
 Grayling finishes the word you are typing, and shows the next one, in grey. **Tab** takes it. It works in the text boxes of
 the programs you already use, on macOS, Windows and Linux, and it can be built into your own app.
 
-> **Status:** the engine and the parts for developers work; the apps are being tested. The first release is on its way.
+## Get it
+
+| | |
+|---|---|
+| **macOS** 12 or later | `brew install --cask algoprog/grayling/grayling`, or the download for [Apple silicon](https://github.com/algoprog/grayling/releases/latest/download/Grayling-macos-arm64.dmg) or [Intel](https://github.com/algoprog/grayling/releases/latest/download/Grayling-macos-x64.dmg) |
+| **Windows** 10 and 11 | The setup program for [x64](https://github.com/algoprog/grayling/releases/latest/download/Grayling-windows-x64-setup.exe) or [Arm](https://github.com/algoprog/grayling/releases/latest/download/Grayling-windows-arm64-setup.exe). It needs no administrator. It is not signed yet, so Windows asks before it runs it: More info → Run anyway |
+| **Linux** with IBus (GNOME, Cinnamon, Xfce…) | For x64: [deb](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-x64.deb), [rpm](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-x64.rpm) or [AppImage](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-x64.AppImage). For Arm: [deb](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-arm64.deb), [rpm](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-arm64.rpm) or [AppImage](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-arm64.AppImage) |
+
+The first start says what Grayling reads and keeps, and downloads the models once: about 0.3 GB, or 1.1 GB with the larger one, which
+suggests better and needs 8 GB of memory.
+
+**Where it works.** In most text boxes of most programs. Every version is tried in TextEdit, Notes, Safari and Chrome on macOS; in Notepad,
+WordPad, Chrome, Firefox and .NET programs on Windows; and in GTK and Qt programs, Firefox, Chrome, Electron programs and GNOME's
+editors on Linux (with IBus, on X11 and on GNOME with Wayland). It stays out of terminals, code editors, password managers, remote
+desktops and spreadsheets, and of programs that suggest words themselves (Edge, Word, Outlook, Google Docs), until you let it in.
+Not yet: Japanese, Chinese and Korean input methods on macOS and Windows while they are on, and fcitx5 on Linux.
 
 ## What it does
 
@@ -21,6 +47,8 @@ the programs you already use, on macOS, Windows and Linux, and it can be built i
 - **Quiet.** It shows a word only when it is sure enough, and you choose how sure.
 - **It learns how you write**, on your computer: the names, terms and phrases you use. One switch turns that off, and you can read
   and delete what it keeps.
+- **Once.** A box shows one set of suggestions: where an app or a page has Grayling in it, the desktop app stays out. Everything that uses
+  Grayling on your computer shares one engine, so it never runs twice.
 
 ## Your words stay yours
 
@@ -32,13 +60,10 @@ Reading what you type is what a keylogger does, so Grayling is built not to be o
 - **What it learns from** are sentences you finished: shuffled, encrypted, with no time, program or window, and without anything that
   looks like a number, an address, a link or a password.
 - **Offline.** Models are downloaded once, by a separate process. The part that sees your text opens no connection outside your computer.
-- **One copy.** Apps that use Grayling share one engine, so it never runs twice.
-- **Never twice in a box.** Where a program, a web page or the system already shows grey words of its own (Edge, Word, Outlook, Google
-  Docs, a box that says `aria-autocomplete="inline"`…), Grayling stays out of that box; spreadsheets and boxes nobody can see too. You can
-  let a program in again from the app's Programs page.
 
 [PRIVACY.md](PRIVACY.md) says all of it, with where to look in the code. How the downloads are signed, and by whom:
-[code signing policy](docs/code-signing.md).
+[code signing policy](docs/code-signing.md). While a screen reader is on, Grayling stays quiet unless you ask it to speak:
+[accessibility](docs/accessibility.md).
 
 ## How good is it?
 
@@ -59,11 +84,11 @@ How these were measured, and where it is weak, is in [docs/results.md](docs/resu
 
 | | |
 |---|---|
-| A web page | `npm install grayling`: `attach(textarea, { url })`, plain JavaScript, or `useTextareaSuggest` for React |
-| Node.js | `import { connect } from 'grayling/node'` |
-| Python | `pip install grayling`: [the engine in your process, and a client of the host](bindings/python/README.md) |
-| Rust | `cargo add grayling` |
-| Anything else | `grayling http`: a small HTTP API on your own computer |
+| A web page | `npm install grayling`: `attach(textarea, { url })`, plain JavaScript, or `useTextareaSuggest` for React: [how](packages/grayling/README.md) |
+| Node.js | `import { connect, handler } from 'grayling/node'`: [how](packages/grayling/README.md#with-the-grayling-engine-graylingnode) |
+| Python | `pip install grayling`: the engine in your process, and a client of the shared one: [how](bindings/python/README.md) |
+| Rust | `cargo add grayling`: [how](crates/grayling/README.md) |
+| Anything else | `grayling http`: a small HTTP API on your own computer: [how](docs/http-api.md) |
 | A terminal | `grayling try` |
 
 ```js
@@ -71,6 +96,13 @@ import { attach } from 'grayling/web';
 import 'grayling/web/style.css';
 
 attach(document.querySelector('textarea'), { url: '/api/suggest' });
+```
+
+```python
+from grayling import Engine, download
+
+engine = Engine.load(download())
+engine.suggest(text="Please let me know if you have any ques")["word"]   # 'tions.'
 ```
 
 [Hydor](https://github.com/algoprog/hydor) is built on it.

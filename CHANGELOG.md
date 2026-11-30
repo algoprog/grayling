@@ -1,0 +1,12 @@
+# Changes
+
+## 0.1.0 · 30 November 2026
+
+The first version.
+
+- **The desktop app** for macOS, Windows and Linux: the rest of the word you are typing, and the next one, in grey in the programs you
+  already use. Tab takes it. Words typed wrong get the right one on a label. In about 200 languages, on your own computer.
+- **It learns how you write**, on your computer: a switch on the first screen, and you can read and delete what it keeps.
+- **One engine** for everything that uses Grayling on a computer, and suggestions once in a box.
+- **For developers**: `npm install grayling` (web, React, Node), `pip install grayling`, `cargo add grayling`, a local HTTP API
+  (`grayling http`) and a command line (`grayling try`).
