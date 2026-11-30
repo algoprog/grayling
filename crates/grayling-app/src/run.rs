@@ -279,6 +279,8 @@ pub struct Looper {
     /// The system's [`System::key_serial`] as it was when the box a request was made for was read.
     ask_serial: HashMap<u64, u64>,
     read_serial: u64,
+    /// The key that was taken for the suggestion last (it goes to the program if what it took cannot be put in).
+    taken: Option<Key>,
     own: Own,
 
     // Counts.
@@ -336,6 +338,7 @@ impl Looper {
             asks: HashMap::new(),
             ask_serial: HashMap::new(),
             read_serial: 0,
+            taken: None,
             own: Own::Nothing,
             counts: Counts::default(),
             judged: Judged::default(),
@@ -916,10 +919,18 @@ impl Looper {
                     }
                 }
                 Effect::Insert(text) => {
-                    self.sys.insert(&text);
-                    self.own = Own::Inserted(text);
-                    let field = self.read_after_change();
-                    q.extend(self.sug.applied(now, field));
+                    if self.sys.insert(&text) {
+                        self.own = Own::Inserted(text);
+                        let field = self.read_after_change();
+                        q.extend(self.sug.applied(now, field));
+                    } else {
+                        // The system is not certain of the text this was worked out for: nothing goes in, and the key that took it goes to the program.
+                        if let Some(k) = self.taken.take() {
+                            self.sys.pass(k);
+                        }
+                        let field = self.read_after_change();
+                        q.extend(self.sug.apply_failed(now, field));
+                    }
                 }
                 Effect::Replace { start, end, word } => {
                     let ok = match self.box_now.clone() {
@@ -999,8 +1010,14 @@ impl Looper {
             return;
         };
         let now = self.clock.mono();
+        // The suggestion is judged against the box as it is this moment, before the key is: a text that came since the box was last read (Firefox sends its
+        // text just before a key) may have had a letter typed through the grey word, or none of it: Tab then takes the rest, or goes to the program.
+        let effects = self.sug.sync(now, Some(field.clone()));
+        self.apply(effects);
         let (taken, effects) = self.sug.key(now, tk, Some(field));
-        if !taken {
+        if taken {
+            self.taken = Some(k);
+        } else {
             self.sys.pass(k);
         }
         self.apply(effects);

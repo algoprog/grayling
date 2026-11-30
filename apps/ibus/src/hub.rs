@@ -161,6 +161,9 @@ struct Engine {
     caret: Option<Rect>,
     /// When the first key came while no surrounding text had.
     first_key: Option<Instant>,
+    /// The text around the caret (before it, after it) that the suggestion shown now was worked out for, and followed by the letters typed through it: what Tab puts in is put in only
+    /// against the same text now, with every key passed on since (`insert`); else it is not put in and the key goes to the program.
+    grey_basis: Option<(String, String)>,
     /// How many more times the cut grey text is sent again (see [`Hub::repeat_preedit`]).
     repeats_left: u8,
     /// When the last key that types was passed on (a `Reset` soon after one is the toolkit's own: Firefox calls it on almost every key; a `Reset` long after is a click).
@@ -206,6 +209,17 @@ impl Engine {
     }
 
     /// A letter passed on while the program has said nothing of its text: four of them and the program has no text to give.
+    /// The text around the caret as the engine holds it now (`None`: it does not know it).
+    fn text_now(&self) -> Option<(String, String)> {
+        if self.blind {
+            return Some((self.typed.text().to_string(), String::new()));
+        }
+        self.ahead.model().filter(|s| s.is_sane()).map(|s| {
+            let p = s.split();
+            (p.before, p.after)
+        })
+    }
+
     fn silent_letter(&mut self, now: Instant) {
         if !self.blind && !self.ahead.is_known() {
             self.silent_keys += 1;
@@ -860,6 +874,9 @@ impl Hub {
                                             .map(|a| Attr { start: a.start.saturating_sub(1), end: a.end - 1, ..*a })
                                             .collect();
                                         Hub::sent_preedit(e, now, &rest);
+                                        if let (Some(b), Some(t)) = (e.grey_basis.as_mut(), typed) {
+                                            b.0.push(t);
+                                        }
                                         e.preedit = Some((rest.clone(), shifted.clone()));
                                         outs.push((eid, Out::Preedit { text: rest, attrs: shifted }));
                                         e.repeats_left = REPEAT_LATER_MS.len() as u8;
@@ -881,6 +898,9 @@ impl Hub {
                             _ => None,
                         };
                         if let Some(rest) = follows {
+                            if let (Some(b), Some(t)) = (e.grey_basis.as_mut(), typed) {
+                                b.0.push(t);
+                            }
                             e.aux_grey = Some(rest);
                         } else if e.aux.take().is_some() {
                             e.aux_grey = None;
@@ -1220,6 +1240,8 @@ impl IbusSystem {
             e.aux = want_aux;
         }
         e.aux_grey = grey_rest;
+        // What is drawn is for the text the loop read, which is the text now (a key that passed since was refused above).
+        e.grey_basis = if e.preedit.is_some() || (e.aux.is_some() && e.aux_grey.is_some()) { e.text_now() } else { None };
         h.flush(&mut g, outs);
         true
     }
@@ -1245,6 +1267,23 @@ impl System for IbusSystem {
         let now = (h.now)();
         let mut outs = Vec::new();
         if let Some(e) = g.engines.get_mut(&eid) {
+            // What goes in was worked out for a text: it goes in only against that text with every key passed on since, which the engine must be certain of (the program's own text
+            // and its own edits after it). Else nothing goes in, what shows goes, and the key that took it goes to the program.
+            if let Some(basis) = e.grey_basis.take()
+                && e.text_now().as_ref() != Some(&basis)
+            {
+                h.trace(|| "insert refused: the text is not the one the suggestion was for".to_string());
+                if e.preedit.take().is_some() {
+                    outs.push((eid, Out::HidePreedit));
+                }
+                if e.aux.take().is_some() {
+                    outs.push((eid, Out::HideAux));
+                }
+                e.aux_grey = None;
+                h.flush(&mut g, outs);
+                Hub::tell(&g, Event::Changed);
+                return false;
+            }
             // The grey word is what is being committed: it goes before the text does.
             if e.preedit.take().is_some() {
                 outs.push((eid, Out::HidePreedit));
@@ -1912,6 +1951,38 @@ mod tests {
             assert!(!t.outs().is_empty());
             // Hiding is always fine.
             assert!(t.sys.show_for(&Shown::default(), 0));
+        }
+    }
+
+    #[test]
+    fn what_was_worked_out_for_another_text_is_not_put_in() {
+        for suggest in [Suggest::Preedit, Suggest::Popup] {
+            let mut t = rig_in(suggest);
+            t.focus("/ctx/1", "gtk3-im:firefox");
+            t.sur("Hello que", 9);
+            t.outs();
+            let id = t.sys.read().unwrap().id;
+            t.sys.show(&t.grey(id, "stion", " about"));
+            t.outs();
+            // The program's text moves on without a key the engine saw (Firefox sends its text just before a key): the letter was typed.
+            t.hub.set_surrounding(t.eid, "Hello ques", 10, 10);
+            assert!(!t.sys.insert("stion about"), "{suggest:?}: not for this text");
+            let o = t.outs();
+            assert!(o.contains(&if suggest == Suggest::Preedit { Out::HidePreedit } else { Out::HideAux }), "{o:?}");
+            assert!(!o.iter().any(|x| matches!(x, Out::Commit(_))));
+            // For the text it was worked out for (and the letters typed through it), it goes in.
+            t.sur("Hello que", 9);
+            t.sys.show(&t.grey(id, "stion", ""));
+            t.outs();
+            assert!(!t.hub.process_key(t.eid, 0x73, 39, 0));
+            t.outs();
+            assert!(t.sys.insert("tion"));
+            assert!(t.outs().iter().any(|x| matches!(x, Out::Commit(c) if c == "tion")));
+            // A box the engine does not know (a key it cannot work out passed): nothing goes in.
+            t.sys.show(&t.grey(id, "x", ""));
+            assert!(!t.hub.process_key(t.eid, 0xff51, 100, 0));
+            t.outs();
+            assert!(!t.sys.insert("x"));
         }
     }
 

@@ -115,9 +115,20 @@ the loop):
 - From the moment a key that types is passed on, the box is *ahead*. `Ahead` keeps the last text the program sent, the edits since (a
   letter, BackSpace, Delete, what this engine committed or deleted; Return, Tab, arrows and shortcuts are edits that cannot be worked out,
   so the box is left alone until the next text), and the text they make, which is what `read()` gives the loop. A text that arrives is
-  matched against the states the edits make one after the other: one of them (even an old one, a snapshot sent before a key) keeps the later
-  edits; none of them, and the program's text is believed. The edits stay until the program's text says what became of them; a text from
-  before the edits is taken for late for 150 ms (`LATE`), after that the edit was not made.
+  matched against the states the edits make one after the other, **by its text** (the caret of a snapshot lags too: Firefox sets its text and
+  its caret apart): the latest state with that text is where the program is, the edits up to it are done, the later ones stay, and the caret
+  is the state's. A text from before the edits changes nothing: **the edits stand, however long it takes** (Firefox sends its text before the
+  next key only, so its last letter is not confirmed until a next key, which may never come), except when more than 32 are waiting (a box
+  that took none of them) or an edit that cannot be worked out is older than 150 ms (`LATE`). A text that none of the states has is believed
+  and the edits are forgotten. So after the last key the model rests on a text the program has said and the engine's own edits after it, never
+  on an older snapshot: believing one left the box a letter behind (`que` for `ques`) for good, and Tab put in `stion` (`quesstion`). The
+  property test `a_program_that_stays_behind_after_its_last_key_…` (old and late texts with a caret of their own after the last key, a wait,
+  Tab) fails without this.
+- **Tab is the last guard, twice.** The loop reads the box and brings the suggestion in line with it (`sync`) before it takes the key: a text that
+  came since the last read, with the letter typed through the grey word or none of it, cuts the grey word or hides it. The hub keeps the text
+  around the caret that the suggestion shown was worked out for, and the letters typed through it (`grey_basis`); `insert` puts a word in only
+  against that same text now, from the program's text and the engine's own edits, and if the engine does not know the text (a key it could not
+  work out passed) nothing goes in: what shows goes, `insert` says false, and the loop gives the key to the program (`System::insert`).
 - What shows is advanced by the letter (the next one of the word: the grey text shortens before the key is answered) or hidden at once. Tab,
   → and Esc are held only while something is shown, so a key after the grey text was hidden is the program's.
 - `System::key_serial` (`crates/grayling-app`): a counter of the keys passed on. The loop notes it before each read and drops an answer

@@ -3,7 +3,9 @@
 //! (before each key as GTK does, and on request) while the host's answers come in any order and late. After every step:
 //!
 //! * what shows as grey text is a continuation of the word the program's text really ends with (never `stion` for `que`);
-//! * everything the engine types into the program (Tab) completes the word as it stands (never twice, never for other text).
+//! * everything the engine types into the program (Tab) completes the word as it stands (never twice, never for other text);
+//! * a program that stays behind after its last key (Firefox sends its text before the next key only, late and old texts, with a caret that lags too) never leaves the
+//!   engine with a text older than the program's own: after a wait the model is the program's text, and Tab puts in what completes it or goes to the program.
 #![cfg(target_os = "linux")]
 
 use grayling_app::SettingsFile;
@@ -258,6 +260,39 @@ impl World {
         self.pump();
     }
 
+    /// A key as `key` does, without the program's text before it (the test says what the program sent).
+    fn key_raw(&mut self, keyval: u32) {
+        let before = self.text.clone();
+        self.in_key = true;
+        let handled = self.hub.process_key(self.eid, keyval, 38, 0);
+        self.apply();
+        self.hub.process_key(self.eid, keyval, 38, RELEASE);
+        self.note(format!("key {keyval:#x} handled={handled} over {before:?} grey={:?}", self.pre));
+        if !handled {
+            match keyval {
+                0xff08 => {
+                    self.text.pop();
+                }
+                KEY_TAB => {}
+                k => self.text.push(char::from_u32(k).unwrap()),
+            }
+        }
+        self.in_key = false;
+        self.check("after a key");
+        self.pump();
+    }
+
+    /// The program sends a text of the past, with a caret anywhere in it.
+    fn send(&mut self, t: &str, caret: usize) {
+        let n = t.chars().count();
+        let c = caret.min(n);
+        self.note(format!("S {t:?} caret {c}"));
+        self.hub.set_surrounding(self.eid, t, c as u32, c as u32);
+        let m = self.hub.read().map(|b| (b.before, b.editable));
+        self.note(format!("  hub holds {m:?}"));
+        self.pump();
+    }
+
     fn answer_one(&mut self, which: u64) {
         let open: Vec<_> = self.link.asks().into_iter().filter(|(id, ..)| !self.answered.contains(id)).collect();
         if open.is_empty() {
@@ -336,5 +371,68 @@ fn run(seed: u64, steps: usize) {
 fn nothing_stale_is_ever_shown_or_taken_with_keys_text_and_answers_in_any_order() {
     for seed in 1..=300 {
         run(seed, 160);
+    }
+}
+
+/// A program that is behind: before each key it sends the text as it was a few letters ago (with a caret of its own), and after the last key it sends more old
+/// texts (never a newer one: its last letter is not confirmed until a next key, which does not come), then nothing, for a long time; then Tab. What a program sends
+/// is in the order of its time: a text is never older than the one it sent before (the caret of a text may be anywhere, and the same text comes again).
+fn behind(seed: u64) {
+    let mut w = World::new();
+    let mut r = Rng(seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407));
+    let typed: Vec<char> = "please send me your ques".chars().collect();
+    let mut history: Vec<String> = vec![String::new()];
+    let mut sent = 0usize;
+    for c in typed {
+        let lag = r.below(5) as usize;
+        sent = sent.max(history.len().saturating_sub(1 + lag));
+        let old = history[sent].clone();
+        let n = old.chars().count();
+        let caret = if r.below(3) == 0 { n } else { r.below(n as u64 + 1) as usize };
+        w.send(&old, caret);
+        w.key_raw(c as u32);
+        history.push(w.text.clone());
+        if r.below(3) == 0 {
+            w.advance(r.below(40));
+        }
+        if r.below(2) == 0 {
+            w.answer_one(r.next());
+        }
+    }
+    // After the last key: more old texts, in the order a program sends them, some of them late.
+    for _ in 0..r.below(5) {
+        // (never the newest: that is the one a next key brings)
+        let room = (history.len() - 1).saturating_sub(sent);
+        sent += r.below(room as u64 + 1) as usize;
+        let t = history[sent.min(history.len() - 2)].clone();
+        let n = t.chars().count();
+        let caret = r.below(n as u64 + 1) as usize;
+        w.send(&t, caret);
+        if r.below(2) == 0 {
+            w.advance(r.below(400));
+        }
+    }
+    for _ in 0..6 {
+        w.answer_one(r.next());
+        w.advance(1000);
+        w.check("while waiting");
+    }
+    // The model has come to rest on the program's text, or does not know it (then nothing is shown or taken).
+    if let Some(b) = w.hub.read() {
+        assert!(!b.editable || b.before == w.text, "the engine holds {:?}, the program {:?}\n{}", b.before, w.text, w.log.join("\n"));
+    }
+    // Tab: the program sends its text before the key, the text it has by then; what is put in completes it, or the key goes to the program.
+    let t = w.text.clone();
+    let n = t.chars().count();
+    w.send(&t[..t.len() - r.below(2) as usize], n);
+    w.key_raw(KEY_TAB);
+    w.advance(100);
+    w.check("after Tab");
+}
+
+#[test]
+fn a_program_that_stays_behind_after_its_last_key_never_leaves_the_engine_with_an_older_text() {
+    for seed in 1..=300 {
+        behind(seed);
     }
 }
