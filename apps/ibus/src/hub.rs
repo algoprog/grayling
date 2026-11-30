@@ -35,6 +35,8 @@ pub const DEAF_AFTER: Duration = Duration::from_millis(300);
 pub const REQUIRE_AFTER_KEY_MS: u64 = 20;
 /// After a letter was typed through the grey text, the grey text is sent again this much later (Firefox ends its composition when it handles the letter).
 pub const REPEAT_AFTER_KEY_MS: u64 = 40;
+/// After that, twice more, later: a toolkit that is behind (a slow computer) handles the letter, and ends its composition, after the first one.
+pub const REPEAT_LATER_MS: [u64; 2] = [250, 800];
 /// Another request for surrounding text is not made while one is out, unless it is this old.
 pub const REQUIRE_LAPSE: Duration = Duration::from_millis(150);
 
@@ -159,6 +161,8 @@ struct Engine {
     caret: Option<Rect>,
     /// When the first key came while no surrounding text had.
     first_key: Option<Instant>,
+    /// How many more times the cut grey text is sent again (see [`Hub::repeat_preedit`]).
+    repeats_left: u8,
     /// When the last key that types was passed on (a `Reset` soon after one is the toolkit's own: Firefox calls it on almost every key; a `Reset` long after is a click).
     last_key: Option<Instant>,
     /// What the program shows now of what was sent.
@@ -202,10 +206,12 @@ impl Engine {
     }
 
     /// A letter passed on while the program has said nothing of its text: four of them and the program has no text to give.
-    fn silent_letter(&mut self) {
+    fn silent_letter(&mut self, now: Instant) {
         if !self.blind && !self.ahead.is_known() {
             self.silent_keys += 1;
-            if self.silent_keys >= SILENT_LETTERS {
+            // Four letters and a good while with no text: Firefox on a slow computer sends its first text long after its first letters, and is not a program that tells none
+            // (which would give it the popup instead of the pre-edit until the text came).
+            if self.silent_keys >= SILENT_LETTERS && self.first_key.is_some_and(|t| now.duration_since(t) >= SILENT_AFTER) {
                 self.blind = true;
                 self.typed.restart();
             }
@@ -215,6 +221,8 @@ impl Engine {
 
 /// Letters passed on without a word of text from the program before the engine stops waiting for it.
 pub const SILENT_LETTERS: u32 = 4;
+/// ... for this long, since the first of them.
+pub const SILENT_AFTER: Duration = Duration::from_millis(1500);
 
 struct Inner {
     events: Option<Sender<Event>>,
@@ -593,12 +601,19 @@ impl Hub {
     /// ended its composition when it handled the letter (Firefox) shows it again, and one that did not (GTK) is sent what it shows.
     pub fn repeat_preedit(&self, eid: EngineId) {
         let mut g = self.lock();
-        let outs = match g.engines.get(&eid) {
-            Some(e) if e.focus.is_some() && !e.compose.active() => {
-                e.preedit.clone().map(|(text, attrs)| (eid, Out::Preedit { text, attrs })).into_iter().collect()
+        let mut outs = Vec::new();
+        if let Some(e) = g.engines.get_mut(&eid)
+            && e.focus.is_some()
+            && !e.compose.active()
+            && let Some((text, attrs)) = e.preedit.clone()
+        {
+            outs.push((eid, Out::Preedit { text, attrs }));
+            if e.repeats_left > 0 {
+                let i = REPEAT_LATER_MS.len() - e.repeats_left as usize;
+                e.repeats_left -= 1;
+                outs.push((eid, Out::Again { after_ms: REPEAT_LATER_MS[i] }));
             }
-            _ => Vec::new(),
-        };
+        }
         self.flush(&mut g, outs);
     }
 
@@ -615,8 +630,9 @@ impl Hub {
             e.compose_release = None;
             let had_aux = e.aux.take().is_some();
             let idle = e.last_key.is_none_or(|t| (self.now)().duration_since(t) > RESET_IDLE);
-            if e.blind {
-                // The toolkit sends it on a click (the caret may be anywhere now): a start. What showed was for text that is not the box's now.
+            if e.blind && idle {
+                // The toolkit sends it on a click (the caret may be anywhere now): a start. What showed was for text that is not the box's now. (One soon after a key is the toolkit's own:
+                // Firefox, taken for a program that tells no text on a slow computer, calls it on almost every key; it is given the grey text again, below.)
                 if !e.typed.is_empty() {
                     e.renew = true;
                 }
@@ -675,13 +691,22 @@ impl Hub {
         let next = g.next_box;
         let Some(e) = g.engines.get_mut(&eid) else { return };
         let mut s = Surround::new(text, cursor as usize, anchor as usize);
-        if e.blind && e.caps.is_none_or(|c| c & content::CAP_SURROUNDING_TEXT != 0) {
-            // It does send text after all: what it says is what is believed, from now on.
-            e.blind = false;
-            e.typed.restart();
-        }
         e.trail.retain(|(t, _)| now.duration_since(*t) < Duration::from_secs(1));
         s.without_preedit(e.trail.iter().map(|(_, p)| p.as_str()));
+        if e.blind && e.caps.is_none_or(|c| c & content::CAP_SURROUNDING_TEXT != 0) {
+            // It does send text after all. What it says is believed from now on, when it is as far on as the letters that were passed on since the engine went blind: on a slow computer
+            // the first text of Firefox comes many letters late (it is the text of a moment long gone), and believing it would put the box back to that moment. Else it is left, and
+            // the letters put together stay the box's text until a text that has them comes (Firefox sends one before each key).
+            let before = if s.is_sane() { s.split().before } else { String::new() };
+            if e.typed.is_empty() || before.ends_with(e.typed.text()) {
+                e.blind = false;
+                e.typed.restart();
+            } else {
+                self.trace(|| "surrounding text ignored: older than the letters passed on".to_string());
+                e.requested = None;
+                return;
+            }
+        }
         e.requested = None;
         let chars = text.chars().count();
         let (changed, jumped) = e.ahead.confirm(now, s);
@@ -813,7 +838,7 @@ impl Hub {
                         self.keys_passed.fetch_add(1, Ordering::SeqCst);
                         let op = op_of(keyval, state);
                         if matches!(op, Op::Insert(_)) {
-                            e.silent_letter();
+                            e.silent_letter(now);
                         }
                         e.edit(now, op);
                         changed = true;
@@ -837,6 +862,7 @@ impl Hub {
                                         Hub::sent_preedit(e, now, &rest);
                                         e.preedit = Some((rest.clone(), shifted.clone()));
                                         outs.push((eid, Out::Preedit { text: rest, attrs: shifted }));
+                                        e.repeats_left = REPEAT_LATER_MS.len() as u8;
                                         outs.push((eid, Out::Again { after_ms: REPEAT_AFTER_KEY_MS }));
                                     }
                                 }
@@ -1596,9 +1622,10 @@ mod tests {
             assert_eq!((b.before.as_str(), b.editable), ("", false), "{key:#x}");
             assert_ne!(b.id, id, "a start is a new box for the loop");
         }
-        // A click: the toolkit's Reset.
+        // A click: the toolkit's Reset, with no key just before it.
         type_str(&t, "one two");
         let id = t.sys.read().unwrap().id;
+        t.advance(1_000);
         t.hub.reset(t.eid);
         let b = t.sys.read().unwrap();
         assert_eq!((b.before.as_str(), b.editable), ("", false));
@@ -1644,8 +1671,10 @@ mod tests {
         assert!(!t.sys.partial());
         type_str(&t, "abc");
         assert!(!t.sys.partial());
+        // (four letters in a moment are not enough: a slow program may be about to send its text)
+        t.advance(2_000);
         type_str(&t, "d");
-        assert!(t.sys.partial(), "four letters and no text");
+        assert!(t.sys.partial(), "four letters and no text for a good while");
         // What is known begins with the letter that made it blind (the ones before it were not kept).
         type_str(&t, "e fg");
         assert_eq!(t.sys.read().unwrap().before, "de fg");
@@ -1653,6 +1682,46 @@ mod tests {
         t.hub.set_surrounding(t.eid, "abcde fg", 8, 8);
         assert!(!t.sys.partial());
         assert_eq!(t.sys.read().unwrap().before, "abcde fg");
+    }
+
+    #[test]
+    fn a_first_text_that_is_older_than_the_letters_passed_on_is_not_believed() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:firefox");
+        t.hub.set_cursor_location(t.eid, 10, 20, 1, 16);
+        // A slow computer: eleven letters and a space are passed on before Firefox has sent a word of text (blind from the fourth letter).
+        type_str(&t, "Plea");
+        t.advance(2_000);
+        type_str(&t, "se send me");
+        assert!(t.sys.partial());
+        // Its first text is the one from five letters in: not the box's text now. The letters put together stay, and the engine does not go back to it.
+        t.hub.set_surrounding(t.eid, "Pleas", 5, 5);
+        assert!(t.sys.partial(), "still putting the text together");
+        let before = t.sys.read().unwrap().before;
+        assert!(before.ends_with("send me"), "{before:?}");
+        // A text that has the letters is believed.
+        t.hub.set_surrounding(t.eid, "Please send me", 14, 14);
+        assert!(!t.sys.partial());
+        assert_eq!(t.sys.read().unwrap().before, "Please send me");
+    }
+
+    #[test]
+    fn a_reset_right_after_a_key_does_not_restart_the_text_put_together() {
+        let mut t = rig();
+        t.focus("/ctx/1", "gtk3-im:firefox");
+        t.hub.set_cursor_location(t.eid, 10, 20, 1, 16);
+        type_str(&t, "Plea");
+        t.advance(2_000);
+        type_str(&t, "se send me");
+        assert!(t.sys.partial());
+        // Firefox's reset after a key: the letters stay.
+        t.advance(40);
+        t.hub.reset(t.eid);
+        assert!(t.sys.read().unwrap().before.ends_with("send me"));
+        // A reset long after a key is a click: a start.
+        t.advance(2_000);
+        t.hub.reset(t.eid);
+        assert_eq!(t.sys.read().unwrap().before, "");
     }
 
     #[test]
@@ -1935,7 +2004,12 @@ mod tests {
         assert_eq!(outs[2], Out::Require { after_ms: REQUIRE_AFTER_KEY_MS });
         // Sent again when it is due, if it is still wanted; not after it was hidden.
         t.hub.repeat_preedit(t.eid);
-        assert!(matches!(&t.outs()[..], [Out::Preedit { text, .. }] if text == "ions about"));
+        assert!(matches!(&t.outs()[..], [Out::Preedit { text, .. }, Out::Again { after_ms: 250 }] if text == "ions about"));
+        // Twice more, later (a slow toolkit ends its composition after the first); then no more.
+        t.hub.repeat_preedit(t.eid);
+        assert!(matches!(&t.outs()[..], [Out::Preedit { .. }, Out::Again { after_ms: 800 }]));
+        t.hub.repeat_preedit(t.eid);
+        assert!(matches!(&t.outs()[..], [Out::Preedit { .. }]));
         // The release changes nothing; another letter that does not fit hides it.
         assert!(!t.hub.process_key(t.eid, 't' as u32, 28, keys::RELEASE));
         assert!(t.outs().is_empty());

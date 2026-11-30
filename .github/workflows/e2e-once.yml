@@ -203,6 +203,7 @@ jobs:
           npm run build
       - name: End to end
         run: |
+          mkdir -p once-ibus-out
           xvfb-run -a -s "-screen 0 1100x800x24" dbus-run-session -- \
             node tools/e2e/once-ibus.mjs --program target/release/grayling --ibus target/release/grayling-ibus --out once-ibus-out --trace once-ibus-out/engine-trace.txt
       - name: Logs

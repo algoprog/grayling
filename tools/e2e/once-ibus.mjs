@@ -325,10 +325,17 @@ const record = (name, ok, detail) => {
 };
 
 /** Type `text` into `box` at `delay` ms between keys; wait; return what the box holds and what showed. */
-async function typeInto(box, text, delay, settle = 1500) {
+// `want`: what is to show after the burst, `im` (the input method's grey text) or `page` (the page's): it is waited for in the page's own report (up to 15 s: on a slow computer the host's answer
+// comes late), never a fixed time. Nothing is waited for where nothing is to show.
+async function typeInto(box, text, delay, settle = 1500, want = '') {
   const since = Date.now();
   await typeText(text, delay);
   await sleep(settle);
+  if (want) {
+    const t0 = Date.now();
+    const shown = () => (want === 'im' ? analyse(box, since).finalIm : analyse(box, since).finalPage);
+    while (!shown() && Date.now() - t0 < 15_000) await sleep(100);
+  }
   return { ...analyse(box, since), since };
 }
 
@@ -353,7 +360,7 @@ await openBrowser();
 await scenario('plain', async () => {
   // A plain box: the input method's grey text shows, and Tab puts the word in once.
   await focusBox('plain');
-  const a = await typeInto('plain', WORD, 130);
+  const a = await typeInto('plain', WORD, 130, 1500, 'im');
   if (process.env.ONCE_DEBUG) log(`      focus window ${xdo('getwindowfocus').stdout.trim()}; events ${JSON.stringify(events.reduce((m, e) => ((m[e.k] = (m[e.k] ?? 0) + 1), m), {}))}`);
   if (process.env.ONCE_SHOT) sh('sh', ['-c', `xwd -root -display ${display} > ${process.env.ONCE_SHOT}`]);
   const ok1 = (popupMode || (a.imEver && a.finalIm.startsWith(GREY)));
@@ -370,7 +377,7 @@ for (const [name, delay] of [['plain-160', 160], ['plain-70', 70], ['plain-quick
   await scenario(name, async () => {
     await openBrowser();
     await focusBox('plain');
-    const a = await typeInto('plain', WORD, delay, 2000);
+    const a = await typeInto('plain', WORD, delay, 2000, 'im');
     const all = committedValues('plain', 10);
     const odd = all.filter((v) => v !== '' && !WORD.startsWith(v) && v !== TAKEN);
     if (process.env.ONCE_DEBUG && odd.length) {
@@ -412,15 +419,22 @@ await scenario('blind-edit', async () => {
     throw new Error('the clipboard did not take the text (is xclip installed?)');
   };
   const none = () => sleep(1500);
+  // Where the grey text is to show (the pre-edit: not in the popup mode, where the page sees nothing), wait for it in the page's own report, up to 15 s, never a fixed time.
+  const greyWait = async () => {
+    await sleep(300);
+    if (popupMode) return;
+    const t0 = Date.now();
+    while (!state('plain').im && Date.now() - t0 < 15_000) await sleep(100);
+  };
   await typeText('Hello there, please send me your ques', 70);
-  await sleep(1500);
+  await greyWait();
   let st = state('plain');
   record(`${browserName}: the grey text shows after words typed`, (popupMode || st.im.startsWith(GREY)), `pre-edit [${st.im}]`);
   // Backspaces, then the letters again.
   for (let i = 0; i < 3; i++) await key('BackSpace');
   await sleep(300);
   await typeText('ues', 70);
-  await sleep(1500);
+  await greyWait();
   st = state('plain');
   record(`${browserName}: after Backspaces the grey text shows again, right`, st.value.endsWith('your ques') && (popupMode || st.im.startsWith(GREY)), `[${st.value}] pre-edit [${st.im}]`);
   await key('Tab');
@@ -435,7 +449,7 @@ await scenario('blind-edit', async () => {
   st = state('plain');
   record(`${browserName}: after Return the first letters get no grey text${blind ? '' : ' (not required here: this program tells its text)'}`, !blind || st.im === '', `pre-edit [${st.im}]`);
   await typeText(' ques', 70);
-  await sleep(1500);
+  await greyWait();
   st = state('plain');
   record(`${browserName}: after Return and a space the grey text shows, right`, (popupMode || st.im.startsWith(GREY)), `pre-edit [${st.im}]`);
   await key('Tab');
@@ -453,7 +467,7 @@ await scenario('blind-edit', async () => {
   st = state('plain');
   record(`${browserName}: after a paste the first letters get no grey text${blind ? '' : ' (not required here)'}`, !blind || st.im === '', `pre-edit [${st.im}]`);
   await typeText(' ques', 70);
-  await sleep(1500);
+  await greyWait();
   st = state('plain');
   record(`${browserName}: after a paste and a space the grey text shows, right`, (popupMode || st.im.startsWith(GREY)) && st.value.includes('zz qq ques ques'), `[${st.value.slice(-30)}] pre-edit [${st.im}]`);
   await key('Escape');
@@ -473,7 +487,7 @@ await scenario('blind-edit', async () => {
   st = state('plain');
   record(`${browserName}: after a click in the text the first letters get no grey text${blind ? '' : ' (not required here)'}`, !blind || st.im === '', `pre-edit [${st.im}]`);
   await typeText(' ques', 70);
-  await sleep(1500);
+  await greyWait();
   st = state('plain');
   record(`${browserName}: after a click and a space the grey text shows`, (popupMode || st.im.startsWith(GREY)), `pre-edit [${st.im}]`);
   await key('Tab');
@@ -529,7 +543,7 @@ for (const [name, delay] of [['slow', 160], ['normal', 70], ['quick', 25], ['fas
   await scenario(`gbox-${name}`, async () => {
     await openBrowser();
     await focusBox('gbox');
-    const a = await typeInto('gbox', WORD, delay);
+    const a = await typeInto('gbox', WORD, delay, 1500, 'page');
     record(`grayling/web box, typed at ${delay} ms: only the page's grey text shows`, a.pageEver && !a.imEver && a.bothMs === 0, `page ${a.pageEver ? `[${a.finalPage}]` : 'never'}, input method ${a.imEver ? `showed (${a.bothText || `[${a.finalIm}]`}, both ${a.bothMs} ms)` : 'never'}`);
     // Tab is for a word that shows: the page asks the host after the burst and the answer may take a moment (a loaded machine, the host's first answers): wait for it (up to 3 s) and say how long.
     const t0 = Date.now();
@@ -547,7 +561,7 @@ await scenario('first', async () => {
   // The very first letters, at once, before the page has had any answer (a fresh page and a fresh host: no request has been made).
   await openBrowser();
   await focusBox('gbox');
-  const a = await typeInto('gbox', WORD, 20, 2000);
+  const a = await typeInto('gbox', WORD, 20, 2000, 'page');
   record('grayling/web box, the first letters typed at once: only the page shows', a.pageEver && !a.imEver && a.bothMs === 0, `page ${a.pageEver ? `[${a.finalPage}]` : 'never'}, input method ${a.imEver ? `showed (${a.bothText}, both ${a.bothMs} ms)` : 'never'}`);
   await key('Tab');
   await sleep(700);
@@ -583,7 +597,7 @@ await scenario('elsewhere', async () => {
   await key('Tab');
   await sleep(700);
   await focusBox('plain');
-  const a = await typeInto('plain', 'Dear Anna, thank you for your ques', 70, 2000);
+  const a = await typeInto('plain', 'Dear Anna, thank you for your ques', 70, 2000, 'im');
   record('elsewhere: the plain box of the same page, next: the input method shows its grey text', (popupMode || (a.imEver && a.finalIm.startsWith(GREY))), `pre-edit [${a.finalIm}]`);
   await key('Tab');
   await sleep(700);
@@ -597,7 +611,7 @@ await scenario('claim', async () => {
   await g.claim([{ bundle: 'com.hydor.app', exe: 'Hydor', wmClass: 'hydor' }]);
   await openBrowser(browser === 'firefox' ? ['--class', 'hydor', '--name', 'hydor'] : ['--class=hydor'], '?bare=1');
   await focusBox('plain');
-  const a = await typeInto('plain', WORD, 130);
+  const a = await typeInto('plain', WORD, 130, 1500, 'im');
   record("a window of a program that claimed its boxes (WM_CLASS hydor): nothing from the input method", !a.imEver, a.imEver ? `showed [${a.finalIm}]` : 'never');
   await g.close();
 });
