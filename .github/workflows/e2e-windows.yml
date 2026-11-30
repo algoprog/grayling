@@ -7,6 +7,7 @@ name: e2e-windows
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - "crates/grayling-windows/**"
       - "crates/grayling-app/**"

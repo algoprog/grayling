@@ -15,6 +15,7 @@ on:
         type: boolean
         default: false
   push:
+    branches: [main]
     paths:
       - "apps/desktop/**"
       - "crates/grayling-windows/**"
