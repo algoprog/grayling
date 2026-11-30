@@ -3,8 +3,9 @@
   python3 check_events.py <events.log> <typed text> [<word the grey text completes>]
 
 * every text the box held is the beginning of the typed text (or, after Tab, of the typed text and the word): no letter twice, none lost;
-* every pre-edit that showed is the rest of the word for the text of that moment, or for the text one letter on (the input method cuts the
-  pre-edit just before the program inserts the letter).
+* every pre-edit that showed is the rest of the word for the text of that moment, or for a text that is further on in what was typed: the input
+  method knows the keys it passed on before the program has put them in the box (GTK inserts them later, and on a slow computer many letters later), so
+  a pre-edit may be ahead of the box, never behind it (a grey word for a text that the box already left is stale).
 Prints the first thing that is wrong and exits 1, or `ok` and exits 0.
 """
 import json
@@ -39,7 +40,8 @@ for i, e in enumerate(log):
         cur = e['v']
     elif e['k'] == 'P':
         nxt = next((x['v'] for x in log[i + 1:] if x['k'] == 'T'), cur)
-        if not (completes(cur, e['v']) or completes(nxt, e['v'])):
+        ahead = [t for t in (typed[:k] for k in range(len(typed) + 1)) if t.startswith(cur)] + [full]
+        if not (completes(cur, e['v']) or completes(nxt, e['v']) or any(completes(t, e['v']) for t in ahead)):
             print(f"the pre-edit {e['v']!r} showed over {cur!r} (next text {nxt!r})")
             sys.exit(1)
 print('ok')

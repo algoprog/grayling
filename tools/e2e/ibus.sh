@@ -163,11 +163,14 @@ if [ "$inner" = yes ]; then
   type_slowly "Hello ques"
   wait_for 6 pre_is "tions about" || true
   xdotool type --delay 150 "tio"
-  wait_for 4 pre_is "ns about" || true
+  # (what is checked is waited for in the box's own report: the program's text lags behind the keys on a slow computer, and the grey text is cut at once)
+  wait_for 6 pre_is "ns about" || true
+  wait_for 6 text_is "Hello questio" || true
   check "typed-through letters shorten the grey text" "ns about" "$(box_pre)"
   check "and are in the box" "Hello questio" "$(box_text)"
   xdotool type --delay 150 "x"
-  wait_for 4 pre_is "" || true
+  wait_for 6 pre_is "" || true
+  wait_for 6 text_is "Hello questiox" || true
   check "a letter that does not continue it hides it" "" "$(box_pre)"
   check "and is typed" "Hello questiox" "$(box_text)"
 
@@ -178,6 +181,8 @@ if [ "$inner" = yes ]; then
     for round in 1 2 3; do
       start_box
       xdotool type --delay "$d" "Hello ques"
+      # the box's own report of the text first: on a slow computer it is behind the keys, and a grey text over older text must not end this wait
+      wait_for 10 text_is "Hello ques" || true
       wait_for 6 pre_is "tions about" || true
       check "burst at $d ms ($round): the text is what was typed" "Hello ques" "$(box_text)"
       check "burst at $d ms ($round): the grey text shows after it" "tions about" "$(box_pre)"
