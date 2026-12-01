@@ -243,6 +243,18 @@ d('settings: what each control does', () => {
       await context.close();
     }
   });
+  it('has a switch for the space after a word Tab takes: on by default, and it is saved', async () => {
+    const { page, context } = await open({ scenario: 'ready', page: 'suggestions' });
+    try {
+      const space = sw(page, 'Space after a word Tab takes');
+      await ex(space).attr('aria-checked', 'true');
+      await space.click();
+      await ex(space).attr('aria-checked', 'false');
+      expect(await page.evaluate(() => (globalThis as any).__graylingMock.state().settings.space_after)).toBe(false);
+    } finally {
+      await context.close();
+    }
+  });
   it('pauses and goes on', async () => {
     const { page, context } = await open({ scenario: 'ready' });
     try {
@@ -741,7 +753,8 @@ d('welcome: the four steps', () => {
       await page.keyboard.type('mu', { delay: 120 });
       await ex(page.locator('.grayling-mirror')).contains('ch');
       await page.keyboard.press('Tab');
-      await ex(box).value('Thank you very much');
+      // (With a space after it, as a phone's keyboard puts one: the setting is on in the mock.)
+      await ex(box).value('Thank you very much ');
       // a typo
       await page.getByRole('button', { name: 'A typo', exact: true }).click();
       await page.keyboard.type(' ');

@@ -226,6 +226,8 @@
  "A word that fits shows on a small label over the cursor, so your text does not move.": "Μια λέξη που ταιριάζει εμφανίζεται σε μια μικρή ετικέτα πάνω από τον δρομέα, ώστε το κείμενό σας να μη μετακινείται.",
  "Words typed wrong": "Λέξεις με λάθος πληκτρολόγηση",
  "They get a dotted line, and the right word shows on a label.": "Παίρνουν μια διακεκομμένη γραμμή και η σωστή λέξη εμφανίζεται σε μια ετικέτα.",
+ "Space after a word Tab takes": "Κενό μετά από λέξη που παίρνει το Tab",
+ "Adds the space a phone keyboard adds. A comma or period typed next takes it back.": "Προσθέτει το κενό που προσθέτει το πληκτρολόγιο του κινητού. Ένα κόμμα ή μια τελεία που θα πληκτρολογήσετε μετά το αφαιρεί.",
  "Esc hides a word. The key is only taken while a word shows; every other key goes to your program untouched.": "Το Esc κρύβει μια λέξη. Το πλήκτρο το παίρνει μόνο όσο εμφανίζεται μια λέξη· όλα τα άλλα πλήκτρα πηγαίνουν αμετάβλητα στο πρόγραμμά σας.",
  "The key that takes a word": "Το πλήκτρο που παίρνει μια λέξη",
  "The grey words": "Οι γκρι λέξεις",

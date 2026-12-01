@@ -413,6 +413,7 @@ try {
             Send-Keys '{TAB}'
             $t = Wait-Text { param($x) $x.TrimEnd().EndsWith('any question') } 8
             Check 'notepad: Tab takes the word' ($t -ne $null -and $t.TrimEnd().EndsWith('any question')) ("text: '" + $t + "'")
+            Check 'notepad: and puts a space after it (as a phone keyboard does)' ($t -ne $null -and $t.EndsWith('any question ')) ("text: '" + $t + "'")
             Check 'notepad: nothing shows after' (Wait-NoOverlay 4) 'the overlay stays'
         }
         # a typo

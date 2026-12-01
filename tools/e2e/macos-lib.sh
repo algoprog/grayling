@@ -293,7 +293,8 @@ make_pages() {
 cat >"$OUT/pages/common.js" <<'EOF'
 function wire(id) {
   var el = document.getElementById(id);
-  function show() { document.title = 'v:' + (el.value !== undefined ? el.value : el.innerText); }
+  // (A browser drops the trailing space of a title: a text that ends in a space (or the no-break space an editable puts there) ends in _ here, so that the space Tab adds after a word can be seen.)
+  function show() { document.title = 'v:' + (el.value !== undefined ? el.value : el.innerText).replace(/[ \u00a0]$/, '_'); }
   el.addEventListener('input', show);
   el.focus();
 }

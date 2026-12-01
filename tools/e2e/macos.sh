@@ -171,9 +171,20 @@ M=$(mark)
 press 48
 sleep 1.5
 GOT="$(doc)"
-if [ "$GOT" = "Please let me know if you have any questions" ]; then ok "Tab took the word: the document reads '…any questions'"; else fail "after Tab the document reads: '$GOT'" "wanted: 'Please let me know if you have any questions'"; fi
+if [ "$GOT" = "Please let me know if you have any questions " ]; then ok "Tab took the word and put a space after it: the document reads '…any questions '"; else fail "after Tab the document reads: '$GOT'" "wanted: 'Please let me know if you have any questions '"; fi
 if wait_for "$M" '.kind=="hotkey" and .key=="tab"' 1; then ok "the Tab hotkey fired"; else fail "the Tab hotkey did not fire" "hotkey_refused: $(jq -c 'select(.kind=="hotkey_refused")' "$LOG" | tail -n 1)"; fi
 pic textedit-after-tab
+
+# -- the space Tab added is taken back when punctuation is typed next ('questions ,' becomes 'questions,'); Backspace then leaves 'questions'
+M=$(mark)
+type_text ","
+sleep 2
+GOT="$(doc)"
+if [ "$GOT" = "Please let me know if you have any questions," ]; then ok "a comma typed after the space Tab added took it back: the document reads '…questions,'"; else fail "after the comma the document reads: '$GOT'" "wanted: 'Please let me know if you have any questions,'"; fi
+press 51
+sleep 1
+GOT="$(doc)"
+if [ "$GOT" = "Please let me know if you have any questions" ]; then ok "Backspace removed the comma (the text is '…questions' again)"; else fail "after Backspace the document reads: '$GOT'" "wanted: 'Please let me know if you have any questions'"; fi
 
 # -- a word typed wrong: chip, Tab
 M=$(mark)
@@ -229,6 +240,25 @@ else
   fail "no chip for a typo before the caret" "the doc reads: $(doc)"
 fi
 
+# -- the setting "Space after a word Tab takes" off: Tab puts in the word and nothing after it (the harness looks at desktop.json every second)
+echo '{"space_after": false}' >"$OUT/data/desktop.json"
+sleep 2.5
+osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
+osa -e 'tell application "TextEdit" to activate' >/dev/null
+sleep 1.5
+M=$(mark)
+type_text "Please let me know if you have any ques"
+if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 8; then
+  press 48
+  sleep 1.5
+  GOT="$(doc)"
+  if [ "$GOT" = "Please let me know if you have any questions" ]; then ok "with the setting off Tab puts in no space: the document reads '…questions'"; else fail "with the space setting off Tab gave: '$GOT'" "wanted: 'Please let me know if you have any questions'"; fi
+else
+  fail "no grey text with the space setting off" "the doc reads: $(doc)"
+fi
+rm -f "$OUT/data/desktop.json"
+sleep 2.5
+
 # -- dark appearance: the grey text and the chip again
 osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' >/dev/null
 sleep 2
@@ -248,7 +278,7 @@ else
 fi
 press 48
 sleep 1.5
-type_slow " I definately "
+type_slow "I definately "
 if wait_for "$M" '.kind=="tap_show" and .chip==true' 8; then
   sleep 0.7
   pic textedit-chip-dark
@@ -282,13 +312,13 @@ if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true and .caret==n
   press 48
   sleep 1.5
   GOT="$(doc)"
-  if [ "$GOT" = "Please let me know if you have any questions" ]; then ok "Tab took the word from the chip at the box"; else fail "after Tab on the chip at the box the document reads: '$GOT'"; fi
+  if [ "$GOT" = "Please let me know if you have any questions " ]; then ok "Tab took the word (and put a space after it) from the chip at the box"; else fail "after Tab on the chip at the box the document reads: '$GOT'"; fi
 else
   fail "with no caret nothing shows" "$(since "$M" | jq -c 'select(.kind=="tap_show")' | tail -n 2 | tr '\n' ' ')"
 fi
 # (A fix is shown once per word and place in a session: a word of its own for each place that shows it.)
 M=$(mark)
-type_slow " I seperate "
+type_slow "I seperate "
 if wait_for "$M" '.kind=="tap_show" and .chip==true and .caret==null' 8; then
   ok "with no caret the typo chip shows at the box"
   sleep 0.7
@@ -557,7 +587,7 @@ if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
   press 48
   sleep 2
   T="$(title)"
-  if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab took the word in the Safari textarea"; else fail "the Safari textarea reads: '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
+  if [ "$T" = "v:Please let me know if you have any questions_" ]; then ok "Tab took the word in the Safari textarea"; else fail "the Safari textarea reads: '$T'" "wanted 'v:Please let me know if you have any questions_'"; fi
 else
   fail "no grey text in the Safari textarea" "the page title says: $(title)"
   pic safari-textarea-nothing
@@ -582,7 +612,7 @@ if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
   press 48
   sleep 2
   T="$(title)"
-  if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab took the word in the Safari contenteditable"; else fail "the Safari contenteditable reads: '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
+  if [ "$T" = "v:Please let me know if you have any questions_" ]; then ok "Tab took the word in the Safari contenteditable"; else fail "the Safari contenteditable reads: '$T'" "wanted 'v:Please let me know if you have any questions_'"; fi
 else
   fail "no grey text in the Safari contenteditable" "the page title says: $(title)"
   pic safari-editable-nothing
@@ -656,7 +686,7 @@ if [ -d "$CHROME" ]; then
     press 48
     sleep 2
     T="$(ctitle)"
-    if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab took the word in the Chrome textarea"; else fail "the Chrome textarea reads: '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
+    if [ "$T" = "v:Please let me know if you have any questions_" ]; then ok "Tab took the word in the Chrome textarea"; else fail "the Chrome textarea reads: '$T'" "wanted 'v:Please let me know if you have any questions_'"; fi
   else
     fail "no grey text in the Chrome textarea" "the page title says: $(ctitle)"
     pic chrome-textarea-nothing
@@ -673,7 +703,7 @@ if [ -d "$CHROME" ]; then
     press 48
     sleep 2
     T="$(ctitle)"
-    if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab took the word in the Chrome contenteditable"; else fail "the Chrome contenteditable reads: '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
+    if [ "$T" = "v:Please let me know if you have any questions_" ]; then ok "Tab took the word in the Chrome contenteditable"; else fail "the Chrome contenteditable reads: '$T'" "wanted 'v:Please let me know if you have any questions_'"; fi
   else
     fail "no grey text in the Chrome contenteditable" "the page title says: $(ctitle)"
     pic chrome-editable-nothing
@@ -723,7 +753,7 @@ if [ -d "$CHROME" ]; then
     press 48
     sleep 2
     T="$(ctitle)"
-    if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab inserted the word in Chrome without the flag (textarea)"; else fail "Chrome without the flag: the textarea reads '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
+    if [ "$T" = "v:Please let me know if you have any questions_" ]; then ok "Tab inserted the word in Chrome without the flag (textarea)"; else fail "Chrome without the flag: the textarea reads '$T'" "wanted 'v:Please let me know if you have any questions_'"; fi
   else
     fail "no chip in Chrome without the flag (textarea)" "$(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="tap_show")' | tail -n 3 | tr '\n' ' ')"
     pic chrome-plain-nothing
@@ -738,7 +768,7 @@ if [ -d "$CHROME" ]; then
     press 48
     sleep 2
     T="$(ctitle)"
-    if [ "$T" = "v:Please let me know if you have any questions" ]; then ok "Tab inserted the word in Chrome without the flag (contenteditable)"; else fail "Chrome without the flag: the contenteditable reads '$T'" "wanted 'v:Please let me know if you have any questions'"; fi
+    if [ "$T" = "v:Please let me know if you have any questions_" ]; then ok "Tab inserted the word in Chrome without the flag (contenteditable)"; else fail "Chrome without the flag: the contenteditable reads '$T'" "wanted 'v:Please let me know if you have any questions_'"; fi
   else
     fail "no chip in Chrome without the flag (contenteditable)" "$(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="tap_show")' | tail -n 3 | tr '\n' ' ')"
     pic chrome-plain-nothing-editable
@@ -755,8 +785,8 @@ if [ -d "$CHROME" ]; then
     press 48
     sleep 2
     T="$(ctitle)"
-    # (Chrome's document.title drops the trailing space.)
-    if [ "$T" = "v:I receive" ]; then ok "Tab put the fix in Chrome without the flag"; else fail "Chrome without the flag: after the fix the textarea reads '$T'" "wanted 'v:I receive'"; fi
+    # (The page shows a trailing space as _: a browser drops the trailing space of a title.)
+    if [ "$T" = "v:I receive_" ]; then ok "Tab put the fix in Chrome without the flag"; else fail "Chrome without the flag: after the fix the textarea reads '$T'" "wanted 'v:I receive_'"; fi
   else
     fail "no typo chip in Chrome without the flag" "$(since "$M" | jq -c 'select(.kind=="brain" or .kind=="tap_show")' | tail -n 6 | tr '\n' ' ')"
     pic chrome-plain-typo-nothing

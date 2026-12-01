@@ -189,11 +189,11 @@ fn what_is_taken() {
     let g = |w: &str, n: &str| Grey::new(w, n);
     assert_eq!(
         take_word(&g("orld", " is")),
-        Taken { insert: "orld".into(), grey: Some(g(" is", "")) },
+        Taken { insert: "orld".into(), grey: Some(g(" is", "")), space: false },
         "Tab takes the word; the next becomes the word"
     );
-    assert_eq!(take_word(&g("orld", "")), Taken { insert: "orld".into(), grey: None }, "Tab, no next");
-    assert_eq!(take_word(&g("", " is")), Taken { insert: " is".into(), grey: None }, "Tab on only the next word");
+    assert_eq!(take_word(&g("orld", "")), Taken { insert: "orld".into(), grey: None, space: false }, "Tab, no next");
+    assert_eq!(take_word(&g("", " is")), Taken { insert: " is".into(), grey: None, space: false }, "Tab on only the next word");
     assert_eq!(take_all(&g("orld", " is")), "orld is", "the arrow takes both");
 }
 
@@ -817,4 +817,49 @@ fn a_fixs_back_counts_utf16_units_and_lands_on_a_character() {
     assert_eq!(back_to_byte("😀teh", 6), None, "past the start");
     assert_eq!(back_to_byte("a😀", 1), None, "inside an emoji");
     assert_eq!(back_to_byte("café", 2), Some(2), "é is one unit and two bytes");
+}
+
+// ---- a space after a word that Tab takes (the TypeScript's `the rules as functions` test)
+
+fn ctx<'a>(before: &'a str, after: &'a str, lang: Option<&'a str>, space_after: bool) -> TakeCtx<'a> {
+    TakeCtx { before, after, lang, space_after }
+}
+
+#[test]
+fn the_space_rules_as_functions() {
+    let g = |w: &str, n: &str| Grey::new(w, n);
+    let c = |b, a| ctx(b, a, None, true);
+    assert!(wants_space("lo", &c("Hel", "")), "a first word");
+    assert!(!wants_space("lo", &ctx("Hel", "", None, false)), "the setting off");
+    assert!(!wants_space("", &c("Hel", "")), "nothing put in");
+    assert!(!wants_space("lo", &c("Hel", "'s")), "before an apostrophe");
+    assert!(!wants_space("lo", &c("Hel", "’s")), "before a right single quote");
+    assert!(!wants_space("lo", &c("Hel", " more")), "before a space");
+    assert!(wants_space("lo", &c("Hel", "\nmore")), "before a line break: nothing on the line");
+    assert!(wants_space("lo", &c("Hel", "more")), "before a letter");
+    assert!(!wants_space("lo", &ctx("Hello wor", "", Some("jpn_Jpan"), true)), "a language without spaces");
+    assert!(!wants_space("lo", &ctx("Hello wor", "", Some("THA"), true)), "a language without spaces, in capitals");
+    assert!(wants_space("lo", &ctx("Hello wor", "", Some("msa"), true)), "Malay is written with spaces (not Burmese my)");
+    assert!(!wants_space("lo", &c("日本語wo", "")), "no space before it and not the first word");
+    assert!(!wants_space("(", &c("Hello ", "")), "an opening bracket");
+    assert!(wants_space("end.", &c("Hello ", "")), "a period");
+    assert!(spaced_lang(None) && !spaced_lang(Some("zho")));
+    assert!(takes_back(",", None) && !takes_back(";", Some("fra_Latn")) && takes_back(",", Some("fra_Latn")) && !takes_back(",,", None));
+    let q = "Please let me know if you have any ques";
+    assert_eq!(
+        take(&g("tions", " about"), false, None),
+        Taken { insert: "tions".into(), grey: Some(g(" about", "")), space: false },
+        "without a box: no space"
+    );
+    assert_eq!(
+        take(&g("tions", " about"), false, Some(&c(q, ""))),
+        Taken { insert: "tions ".into(), grey: Some(g("about", "")), space: true },
+        "Tab"
+    );
+    assert_eq!(take(&g("tions", " about"), true, Some(&c(q, ""))), Taken { insert: "tions about ".into(), grey: None, space: true }, "→");
+    assert_eq!(
+        take(&g("", " about"), false, Some(&c("Hello", ""))),
+        Taken { insert: " about ".into(), grey: None, space: true },
+        "only the next word"
+    );
 }

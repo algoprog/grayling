@@ -28,7 +28,7 @@ Linux job with Firefox and IBus.
 - **`tools/e2e/once-ibus.mjs`** (with `once-ibus.html`, image `tools/e2e/once.Dockerfile`; `--browser firefox|google-chrome|electron`): a
   real browser, IBus, a plain textarea and a `grayling/web` box served with `grayling http` behind a small proxy; xdotool types; the page
   reports every composition (the input method's grey text is the browser's composition), its own grey text and every insertion. Plain box:
-  the input method's grey text, Tab inserts once. `grayling/web` box: only the page's, Tab inserts once, at 160, 70, 25 and 8 ms between
+  the input method's grey text, Tab inserts once (with the space after the word, which a comma typed next takes back; in a blind box (Chromium, Electron) there is none, and in a `grayling/web` box the page's own code adds it). `grayling/web` box: only the page's, Tab inserts once, at 160, 70, 25 and 8 ms between
   keys, with the first letters typed before the page's first answer, and with the focus lost and back. A window of a program that claimed
   its boxes (WM_CLASS `hydor`): nothing from the input method.
 - **`tools/e2e/once-real.mjs`** needs the real models and runs on a developer's computer only: one scratch Hydor, the desktop app in a

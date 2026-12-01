@@ -237,6 +237,11 @@ Plain layouts, dead keys, a closed input method and one in its ASCII mode are no
 
 ## Why it is done this way
 
+- **The space after a word Tab takes** (`space_after`, docs/suggestions.md) is part of what the loop inserts, and the punctuation typed next takes it
+  back through `replace` (the typo fix's path). `tools/e2e/windows.ps1` `Test-SpaceAfter` types `x` after Tab (`any questions x`), `,` (`any questions,`)
+  and, with the setting off in `desktop.json`, `x` (`any questionsx`): the space is read in the middle of the text, because a browser page's
+  title drops a trailing one. It runs for Notepad (UI Automation) and the textarea of each browser (the title).
+
 - **The grey text is placed by the program's baseline, not by the middle of its line**, because the lines' own heights differ between fonts
   and between programs: GDI's ascent is not DirectWrite's, and the room a program leaves in a tall line goes above, below or both.
 - **Reads are made cheap by not using UI Automation where a message does.** The draws were never the cost (Direct2D into a DIB, 0.6 ms).

@@ -132,6 +132,30 @@ the checks (86 without them), 119 at the 90th percentile (113); the small model 
 The answer's `fix` says where the word begins, how it stands in the text, and the right word; the host leaves out words the person kept.
 
 
+## The space after a word Tab takes
+
+A phone's keyboard puts a space after a word it puts in, and a comparison of keys saved showed that this space is most of its lead over Grayling
+in English. Tab and → do the same (the setting `space_after`, on by default; `spaceAfter` in `grayling/web` and `grayling/react`). The rules are
+the same in `crates/grayling-typing` and in `packages/grayling/src/web` (`logic.ts`: `take`, `wantsSpace`, `takesBack`); one table of cases
+(`crates/grayling-typing/tests/golden/space_after_cases.json`, 130 steps) is run by the tests of both, and random scenarios that the
+TypeScript ran (`typing_traces_space.json`) are replayed by the Rust one event for event.
+
+- **Added** when Tab or → puts in text, the setting is on, and all of these hold: what is put in ends in a letter, a digit or one of `. , ! ? ; :`
+  (not in a space, an opening bracket or a quote); the character right after the caret, if there is one on the line, is not whitespace and not
+  one of `. , ; : ! ? ) ] } … % ' ’ -` (so a word put in before ` is Berlin.` gets none, one put in before `Berlin` gets one); the text is written
+  with spaces between words: the language the engine answered with (`lang`) is not Chinese, Japanese, Thai, Lao, Khmer or Burmese, what is put in
+  does not end in a character of those scripts, and the text before the caret has a space in it (with the word put in) unless the word is the first
+  of the box.
+- **The next word** then shows without the space it begins with (`questions ` and grey `about`), and Tab takes it with the same rule. → takes the
+  word, a single space, the next word, and the space after it.
+- **Taken back**: when the very next character typed, with the caret still right after the added space and nothing else changed, is one of
+  `. , ; : ! ? ) ] } … % ' ’ -`, the space is removed (`questions ,` becomes `questions,`), through the path a typo's fix takes
+  (`Effect::Replace`; `adapter.replace` in TypeScript). In French (`lang` begins with `fra`) the space stays before `; : ! ?`. Backspace right
+  after the space removes the space only. Where nothing can be deleted safely (the Linux input method's boxes whose text it puts together from keys,
+  and programs whose deleting around the caret is wrong) no space is added.
+- **Counts**: the added space counts as a character the suggestion put in (keystrokes saved) once it has stayed, that is when anything but a
+  taking back comes next; a space taken back is never counted.
+
 ## What it counts 
 
 - A **suggestion** is one grey word shown at the caret (the `word` part; the next word becoming the grey word, after a
@@ -139,7 +163,7 @@ The answer's `fix` says where the word begins, how it stands in the text, and th
 - **Taken**: inserted with Tab or → (→ with a next word: two). **Typed through**: the person typed the whole grey word
   (its last letter, or the space after it) without Tab. **Right** = taken + typed through. **Wrong**: something else
   typed while it showed (a letter that differs, Backspace). Hidden with Esc, a blur, a caret move or sending: neither.
-- **Keystrokes saved**: for each Tab or →, the characters it inserted minus 1. **Characters typed**: the growth of the
+- **Keystrokes saved**: for each Tab or →, the characters it inserted (with the space after the word, once it has stayed) minus 1. **Characters typed**: the growth of the
   text before the caret in boxes where suggestions are on, only for growth of 1 to 4 characters at once (more is a paste
   or dictation), never what Tab or → inserted, and not an input method's text. **Share saved** = saved / (typed + saved).
 - The controller counts (`suggester.ts`, with the pure rules in `logic.ts`); `usage.ts` batches them for the tab and

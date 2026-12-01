@@ -42,6 +42,8 @@ export interface Gate {
   midText: boolean;
   /** Mark a word typed wrong and show the right one. */
   fixTypos: boolean;
+  /** Put a space after a word that Tab or → takes, as a phone's keyboard does, and take it back when punctuation is typed next (default true). */
+  spaceAfter?: boolean;
 }
 
 /** Whether suggestions show in `place` at all: on, set up (or loading), the place on in the settings, and this browser's switch on. */
@@ -205,8 +207,83 @@ export function takeWord(g: Grey): { insert: string; grey: Grey | null } {
   return { insert: g.next, grey: null };
 }
 
-/** What → at the end of the text takes: the word and the next one. */
-export const takeAll = (g: Grey): string => g.word + g.next;
+/** What → at the end of the text takes: the word, a single space, the next word. */
+export const takeAll = (g: Grey): string => g.word + (/^\s/.test(g.next) ? ' ' + g.next.replace(/^\s+/, '') : g.next);
+
+// ---- a space after a word that Tab takes
+
+/** The languages written without spaces between words (the engine's `lang` begins with one of these, as ISO 639-3 or 639-1). */
+const UNSPACED_LANGS = /^(zho|cmn|yue|jpn|tha|lao|khm|mya|zh|ja|th|lo|km|my)(?![a-z])/i;
+
+/** Whether text in the language the engine answered with (`lang`, when it gave one) is written with spaces between words. */
+export const spacedLang = (lang?: string): boolean => !lang || !UNSPACED_LANGS.test(lang);
+
+/** French puts a space before `; : ! ?`. */
+export const isFrench = (lang?: string): boolean => !!lang && /^(fra|fr)(?![a-z])/i.test(lang);
+
+/** Whether a character belongs to a script written without spaces (Han, kana, Thai, Lao, Khmer, Burmese). */
+const unspacedScript = (c: string): boolean => {
+  const n = c.codePointAt(0) ?? 0;
+  return (n >= 0x1000 && n <= 0x109f) || (n >= 0x0e00 && n <= 0x0eff) || (n >= 0x1780 && n <= 0x17ff) || (n >= 0x3040 && n <= 0x30ff) || (n >= 0x3400 && n <= 0x4dbf) || (n >= 0x4e00 && n <= 0x9fff) || (n >= 0xf900 && n <= 0xfaff) || (n >= 0x20000 && n <= 0x2fa1f);
+};
+
+/** What is known where Tab or → takes text: the box (the text before and after the caret), the language of the answer, and the setting. */
+export interface TakeCtx {
+  before: string;
+  after: string;
+  lang?: string;
+  spaceAfter: boolean;
+}
+
+/** The characters that end a text a space was added after: typing one of them takes the space back. */
+const TAKE_BACK = ['.', ',', ';', ':', '!', '?', ')', ']', '}', '…', '%', "'", '’', '-'];
+
+/** Whether a character after the caret is one that closes or ends a word, so that no space goes before it. */
+const closesWord = (c: string): boolean => /\s/.test(c) || TAKE_BACK.includes(c);
+
+/**
+ * Whether one space goes after the text `inserted` that Tab or → puts in at the caret: the setting is on; it ends in a letter, a
+ * digit or one of `. , ! ? ; :`; what follows the caret on its line is not whitespace or a closing character; the text is written
+ * with spaces (the language, and a space before the caret once the word is in, unless it is the first word of the box).
+ */
+export function wantsSpace(inserted: string, c: TakeCtx): boolean {
+  if (!c.spaceAfter || !inserted) return false;
+  const last = lastChar(inserted);
+  if (!(/[\p{L}\p{N}\p{M}]/u.test(last) || '.,!?;:'.includes(last)) || unspacedScript(last)) return false;
+  const next = firstChar(c.after);
+  if (next && !/[\r\n]/.test(next) && closesWord(next)) return false;
+  if (!spacedLang(c.lang)) return false;
+  // The word being typed (letters of a script written with spaces) is the first of the box when only whitespace stands before it.
+  const chars = Array.from(c.before);
+  let i = chars.length;
+  while (i > 0 && WORD.test(chars[i - 1]) && !unspacedScript(chars[i - 1])) i--;
+  const first = !chars.slice(0, i).some((x) => /\S/.test(x));
+  return first || /\s/.test(c.before + inserted);
+}
+
+/** What Tab or → takes, and what shows after it. */
+export interface Taken {
+  /** The text to put in, with the space after it when `space`. */
+  insert: string;
+  grey: Grey | null;
+  /** The last character of `insert` is the space added after the word. */
+  space: boolean;
+}
+
+/**
+ * What Tab (`all` false: the word, and the next word becomes the one shown) or → at the end of the text (`all`: the word, the next
+ * word, nothing left to show) takes, with a space after it when `c` says so; the next word then shows without the space it begins
+ * with, as it does after a space that was typed. Without `c`, no space is added.
+ */
+export function take(g: Grey, all: boolean, c?: TakeCtx): Taken {
+  const t = all ? { insert: takeAll(g), grey: null } : takeWord(g);
+  if (!c || !wantsSpace(t.insert, c)) return { ...t, space: false };
+  const grey = t.grey ? afterSpace(t.grey, ' ') : null;
+  return { insert: t.insert + ' ', grey, space: true };
+}
+
+/** Whether the characters typed right after an added space take it back (`;`, `:`, `!` and `?` do not in French, which puts a space before them). */
+export const takesBack = (typed: string, lang?: string): boolean => TAKE_BACK.includes(typed) && !(isFrench(lang) && ';:!?'.includes(typed));
 
 /**
  * What was typed between two states of a box, when the text after the caret did not change and the text before it

@@ -15,7 +15,7 @@
 # then missing, which this script copes with: it names its component folder itself and leaves --xim out when ibus-x11 is not found.
 #
 # The engine host is replaced by the small brain of the harness (GRAYLING_FAKE_LINK=1): `ques` becomes `questions about`, `tomor` becomes
-# `tomorrow at`, `definately ` is a typo for `definitely`.
+# `tomorrow at`, `definately ` is a typo for `definitely`, and after `questions` comes `about` (with Tab's space after the word or without).
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -158,11 +158,40 @@ if [ "$inner" = yes ]; then
   sleep 0.5
   shot 01-grey-text
   xdotool key Tab
-  wait_for 4 text_is "Hello questions" || true
-  check "Tab takes the word" "Hello questions" "$(box_text)"
-  # The word after it (" about") is now the suggestion: Tab again takes that.
-  check "the next word is what is grey after Tab" " about" "$(box_pre)"
+  wait_for 4 text_is "Hello questions " || true
+  check "Tab takes the word, with a space after it as a phone's keyboard puts one" "Hello questions " "$(box_text)"
+  # The word after it ("about", without the space it begins with) is now the suggestion: Tab again takes that.
+  check "the next word is what is grey after Tab" "about" "$(box_pre)"
   shot 02-after-tab
+
+  # 1b. The space after the word: the comma typed next takes it back ('questions ,' becomes 'questions,'); Backspace right after the space removes the space only;
+  # a letter typed next stays after it; with "Space after a word Tab takes" off in desktop.json (looked at every second) there is no space.
+  for what in comma period letter backspace; do
+    start_box
+    type_slowly "Hello ques"
+    wait_for 6 pre_is "tions about" || true
+    xdotool key Tab
+    wait_for 4 text_is "Hello questions " || true
+    case $what in
+      comma) xdotool type --delay 150 ","; want="Hello questions," ;;
+      period) xdotool type --delay 150 "."; want="Hello questions." ;;
+      letter) xdotool type --delay 150 "x"; want="Hello questions x" ;;
+      backspace) xdotool key BackSpace; want="Hello questions" ;;
+    esac
+    wait_for 6 text_is "$want" || true
+    check "the space Tab added: $what typed next gives [$want]" "$want" "$(box_text)"
+  done
+  printf '{"space_after": false}' >"$work/grayling/desktop.json"
+  sleep 1.8
+  start_box
+  type_slowly "Hello ques"
+  wait_for 6 pre_is "tions about" || true
+  xdotool key Tab
+  wait_for 4 text_is "Hello questions" || true
+  check "with the setting off Tab puts in no space" "Hello questions" "$(box_text)"
+  check "and the next word keeps its space" " about" "$(box_pre)"
+  rm -f "$work/grayling/desktop.json"
+  sleep 1.8
 
   # 2. Letters that continue the grey text, typed through.
   start_box
@@ -193,8 +222,8 @@ if [ "$inner" = yes ]; then
       check "burst at $d ms ($round): the text is what was typed" "Hello ques" "$(box_text)"
       check "burst at $d ms ($round): the grey text shows after it" "tions about" "$(box_pre)"
       xdotool key Tab
-      wait_for 4 text_is "Hello questions" || true
-      check "burst at $d ms ($round): Tab puts the word in once" "Hello questions" "$(box_text)"
+      wait_for 4 text_is "Hello questions " || true
+      check "burst at $d ms ($round): Tab puts the word in once" "Hello questions " "$(box_text)"
       check "burst at $d ms ($round): nothing doubled or stale in any moment" ok "$("$py" "$here/check_events.py" "$boxdir/events.log" "Hello ques" questions 2>&1)"
     done
   done

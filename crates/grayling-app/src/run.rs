@@ -299,7 +299,15 @@ impl Looper {
         let mut policy = Policy::new();
         policy.set_lists(c.settings.get());
         let mut sug = Suggester::new(Place::Other, "desktop");
-        sug.set_gate(Gate { enabled: false, state: None, places: Where::ALL, browser: true, mid_text: false, fix_typos: false });
+        sug.set_gate(Gate {
+            enabled: false,
+            state: None,
+            places: Where::ALL,
+            browser: true,
+            mid_text: false,
+            fix_typos: false,
+            space_after: false,
+        });
         Looper {
             sys: c.system,
             link: c.link,
@@ -441,6 +449,8 @@ impl Looper {
             browser: true,
             mid_text: s.mid_text,
             fix_typos: s.fix_typos,
+            // (A space that cannot be taken back is not added: where nothing can be deleted safely, there is none.)
+            space_after: s.space_after && !self.sys.partial() && self.sys.fixes(),
         }
     }
 

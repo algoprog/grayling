@@ -244,6 +244,13 @@ await check('Suggestions: the switches and the sliders', async () => {
   await until('next_word', async () => kept().next_word === false);
   await click(el);
   await until('next_word back', async () => kept().next_word !== false);
+  // The space after a word Tab takes: on by default (nothing written), off writes `space_after`.
+  const space = await sw('Space after a word Tab takes');
+  if (!(await checked(space))) throw new Error('the space switch should be on by default');
+  await click(space);
+  await until('space_after', async () => kept().space_after === false);
+  await click(space);
+  await until('space_after back', async () => kept().space_after !== false);
   const slider = await xp("//input[@type='range'][1]");
   await keys(slider, RIGHT + RIGHT + RIGHT);
   await until('size', async () => kept().size > 1);

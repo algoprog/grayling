@@ -32,6 +32,8 @@ export interface AttachOptions {
   enabled?: boolean | (() => boolean);
   midText?: boolean;
   fixTypos?: boolean;
+  /** A space after a word that Tab or → takes, as a phone's keyboard puts one, taken back when punctuation is typed next (default true). */
+  spaceAfter?: boolean | (() => boolean);
   /** Called when the switches change from outside (return what stops it): the box looks again. */
   subscribe?: (cb: () => void) => () => void;
   /** Called when the box gets the focus (to start the engine, say). */
@@ -76,7 +78,7 @@ export function postTo(url: string, o: { headers?: Record<string, string>; crede
 }
 
 /** The switches when none were given: everything on, in every place. */
-export function simpleGate(o: { enabled?: boolean | (() => boolean); midText?: boolean; fixTypos?: boolean } = {}): () => Gate {
+export function simpleGate(o: { enabled?: boolean | (() => boolean); midText?: boolean; fixTypos?: boolean; spaceAfter?: boolean | (() => boolean) } = {}): () => Gate {
   return () => ({
     enabled: typeof o.enabled === 'function' ? o.enabled() : (o.enabled ?? true),
     state: 'ready',
@@ -84,6 +86,7 @@ export function simpleGate(o: { enabled?: boolean | (() => boolean); midText?: b
     browser: true,
     midText: o.midText ?? true,
     fixTypos: o.fixTypos ?? true,
+    spaceAfter: typeof o.spaceAfter === 'function' ? o.spaceAfter() : (o.spaceAfter ?? true),
   });
 }
 

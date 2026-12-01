@@ -7,7 +7,7 @@
 // Two more things live here: a suggestion inside a text (a chip over the caret, only after typing there), and the words typed
 // wrong: each is a mark kept by its words, and the one at the caret shows its fix (Tab puts it in, Esc keeps the word).
 import type { SuggestCounts, SuggestPlan, SuggestRequest, SuggestResponse } from '../index.js';
-import { MARKS_MAX, TYPED_MAX, afterSpace, allowed, askedKey, backspaced, caretAtWord, charCount, consume, currentMark, findMark, fixOwnsTab, fixRequestOf, greyOf, guessOf, intoWord, judgeTyped, leftBehind, leftOf, midRequestOf, placeMarks, placeOf, punctAfterWord, requestOf, sameGrey, spaceAfterWord, spotOf, startsWord, takeAll, takeWord, takenCounts, textOf, toMid, typedBetween, typedChars, verdictOf, wordAround, wordEnded, type Field, type Gate, type Grey, type Guess, type Mark, type Place, type PlaceState, type Placed, type View } from './logic.js';
+import { MARKS_MAX, TYPED_MAX, afterSpace, allowed, askedKey, backspaced, caretAtWord, charCount, consume, currentMark, findMark, fixOwnsTab, fixRequestOf, greyOf, guessOf, intoWord, judgeTyped, leftBehind, leftOf, midRequestOf, placeMarks, placeOf, punctAfterWord, requestOf, sameGrey, spaceAfterWord, spotOf, startsWord, take, takenCounts, takesBack, textOf, toMid, typedBetween, typedChars, verdictOf, wordAround, wordEnded, type Field, type Gate, type Grey, type Guess, type Mark, type Place, type PlaceState, type Placed, type Taken, type TakeCtx, type View } from './logic.js';
 
 /** What the box is to the suggester. */
 export interface Adapter {
@@ -123,6 +123,10 @@ export class Suggester {
   private asked: string[] = [];
   private seq = 0;
   private told = '';
+  /** The language the engine answered with, for the grey word showing (it says how words are spaced). */
+  private lang: string | undefined;
+  /** A space was added after a word Tab or → took, and nothing has happened since: the next punctuation typed takes it back. */
+  private added: { before: string; after: string; id?: string; lang?: string; mid: boolean } | null = null;
 
   constructor(
     private ad: Adapter,
@@ -252,6 +256,16 @@ export class Suggester {
     if (fl.key) this.asked = this.asked.filter((k) => k !== fl.key);
   }
 
+  /**
+   * The space added after a word has stayed (anything but a taking back came next): it counts as a character a suggestion put in. A
+   * space taken back is never counted.
+   */
+  private settle() {
+    const a = this.added;
+    this.added = null;
+    if (a) this.out.count?.(a.mid ? toMid({ saved: 1 }) : { saved: 1 });
+  }
+
   /** Every mark goes (the switch was turned off). */
   private dropMarks() {
     this.marks = [];
@@ -260,6 +274,7 @@ export class Suggester {
 
   /** Stop what is under way and show nothing (a blur, a switch turned off, the box gone). The marks stay: they show again when the box has the focus. */
   reset() {
+    this.settle();
     clearTimeout(this.timer);
     clearTimeout(this.fixTimer);
     this.waiting = false;
@@ -277,15 +292,18 @@ export class Suggester {
   /** The box may have changed: keep what shows if the person typed exactly its letters, else ask again. */
   sync() {
     if (this.inserting) return;
-    const f = this.ad.read();
+    let f = this.ad.read();
     const gate = this.out.gate();
     const ok = allowed(gate, this.ad.place);
     if (!ok || !gate.fixTypos) this.dropMarks();
     if (!f || !ok) return this.reset();
     // Suggest inside a text turned off while one shows.
     if (this.mid && this.grey && !gate.midText) this.show(null);
-    const prev = this.last;
+    let prev = this.last;
     if (same(prev, f)) return this.publish();
+    const back = this.takeBack(prev, f);
+    // Punctuation typed right after the added space: the box now has the space gone, as if the punctuation were typed after the word.
+    if (back) [prev, f] = back;
     this.last = f;
     if (this.hidden && startsWord(f)) this.hidden = false;
     // The request under way stays while the box only grows from what it was asked about.
@@ -330,6 +348,35 @@ export class Suggester {
       }
     }
     this.ask(f, false);
+  }
+
+  /**
+   * The box changed after a space was added after a word. When the person typed one character that ends a word (`, . ; : ! ? ) ] }
+   * … % ' ’ -`; not `; : ! ?` in French) right after it, with the caret after it and nothing else changed, the space goes, through the
+   * path a typo's fix takes: the box then, and the box before it as if only the word had stood there. null when it stays (and it counts).
+   */
+  private takeBack(prev: Field | null, f: Field): [Field, Field] | null {
+    const a = this.added;
+    if (!a) return null;
+    const typed = prev && !prev.selected && !prev.composing && !f.selected && !f.composing && prev.before === a.before && prev.after === a.after && prev.id === a.id ? typedBetween(prev, f) : null;
+    if (!prev || !typed || !takesBack(typed, a.lang)) return this.settle(), null;
+    this.added = null;
+    const start = prev.before.length - 1;
+    this.inserting = true;
+    let done: boolean | void;
+    try {
+      done = this.ad.replace(start, start + 1 + typed.length, typed);
+    } finally {
+      this.inserting = false;
+    }
+    const f2 = this.ad.read();
+    const word = prev.before.slice(0, start);
+    if (done === false || !f2 || f2.before !== word + typed || f2.after !== f.after || f2.id !== f.id || f2.selected || f2.composing) {
+      // (It could not be done: the space stays.)
+      this.out.count?.(a.mid ? toMid({ saved: 1 }) : { saved: 1 });
+      return f2 && done !== false ? [prev, f2] : null;
+    }
+    return [{ ...prev, before: word }, f2];
   }
 
   /**
@@ -472,6 +519,7 @@ export class Suggester {
         // A guess inside a text is never judged: the thresholds are fitted to the words at the end of a text.
         const guess = fl.mid ? null : this.note(asked, r);
         let g = afterSpace(greyOf(r), asked.before);
+        if (g) this.lang = r?.lang;
         // Inside a text one chip shows at a time, and a word typed wrong comes first.
         if (fl.mid) g = g?.word && !this.fixHere(now) ? { word: g.word, next: '' } : null;
         if (!typed) this.apply(g, guess, fl.mid);
@@ -570,6 +618,7 @@ export class Suggester {
     const caret = f.before.length;
     // An open mark's word was still being typed: it is replaced from its start to the caret.
     const end = mark.open && caret >= spot.start && caret <= spot.end ? caret : spot.end;
+    this.settle();
     clearTimeout(this.timer);
     clearTimeout(this.fixTimer);
     this.waiting = false;
@@ -657,8 +706,7 @@ export class Suggester {
       // Inside a text → is the box's own: the caret moves.
       if (!f || f.after.length) return false;
       e.preventDefault();
-      const insert = takeAll(g);
-      this.take({ insert, grey: null }, takenCounts(g, insert, true));
+      this.take(g, true, f);
       return true;
     }
     return false;
@@ -668,14 +716,18 @@ export class Suggester {
   tab() {
     const g = this.grey;
     if (!g) return;
-    const t = takeWord(g);
-    this.take(t, takenCounts(g, t.insert, false));
+    this.take(g, false, this.ad.read());
   }
 
-  /** Put what was taken in the box, and show what follows it. */
-  private take(t: { insert: string; grey: Grey | null }, counts: Partial<SuggestCounts>) {
-    // Right, and the keystrokes it saved; what it inserts is read as the box's state now, so it is never counted as typed.
-    this.count(counts);
+  /** Put what was taken in the box (`all`: → took the word and the next one), with a space after it when the rules say so, and show what follows it. */
+  private take(g: Grey, all: boolean, at: Field | null) {
+    this.settle();
+    const gate = this.out.gate();
+    const ctx: TakeCtx | undefined = at ? { before: at.before, after: at.after, lang: this.lang, spaceAfter: gate.spaceAfter !== false } : undefined;
+    const t: Taken = take(g, all, ctx);
+    const mid = this.mid;
+    // Right, and the keystrokes it saved (the added space counts once it has stayed); what it inserts is read as the box's state now, so it is never counted as typed.
+    this.count(takenCounts(g, t.space ? t.insert.slice(0, -1) : t.insert, all));
     if (this.grey?.word) this.verdict(true);
     this.live = false;
     this.shownGuess = null;
@@ -691,6 +743,7 @@ export class Suggester {
     }
     const f = this.ad.read();
     this.last = f;
+    if (f && t.space && f.before.endsWith(' ')) this.added = { before: f.before, after: f.after, id: f.id, lang: this.lang, mid };
     if (f) {
       // Taking a suggestion is typing there: a word may be suggested inside a text from here on.
       this.place = placeOf(this.place, prev, f, { grown: false, tab: true });

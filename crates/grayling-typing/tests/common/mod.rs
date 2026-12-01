@@ -25,6 +25,7 @@ pub fn on() -> Gate {
         browser: true,
         mid_text: false,
         fix_typos: false,
+        space_after: false,
     }
 }
 

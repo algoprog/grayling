@@ -37,7 +37,9 @@ Not yet: Japanese, Chinese and Korean input methods on macOS and Windows while t
 ## What it does
 
 - **The rest of the word, and the next one.** Type `any ques` and `tions` appears after the cursor. Tab takes the word, → takes the
-  next one too, Esc hides it.
+  next one too, Esc hides it. Tab puts a space after the word, as a phone's keyboard does (so you go straight on with the next word), and
+  takes it back when the next thing you type is a comma, a period or another mark that belongs right after a word. One switch turns the
+  space off.
 - **Inside a text as well.** In the middle of a sentence the word shows on a small label over the cursor, chosen to fit what
   follows. Your text does not move.
 - **Words typed wrong.** `definately` gets a dotted line and the right word on a label: Tab puts it in, Esc keeps yours for good.

@@ -214,6 +214,39 @@ function Test-Completion($c, [bool]$Shorten = $false) {
     return $true
 }
 
+# The space after a word that Tab takes (as a phone's keyboard puts one): Tab takes 'tions' and a space, so a letter typed next follows the space
+# ('any questions x'); a comma typed next takes the space back ('any questions,'); with "Space after a word Tab takes" off in desktop.json (the
+# harness looks at it every 2 s) there is no space ('any questionsx'). The checks read the space in the middle of the text, because a browser
+# page's title drops a trailing one.
+function Test-SpaceAfter($c) {
+    $name = $c.Name
+    $cases = @(
+        @{ Typed = 'x'; Re = 'any questions\sx$'; Off = $false; What = "Tab puts a space after the word (the next letter follows it: 'any questions x')" },
+        @{ Typed = ','; Re = 'any questions,$'; Off = $false; What = "a comma typed after the space takes it back ('any questions,')" },
+        @{ Typed = 'x'; Re = 'any questionsx$'; Off = $true; What = "with the setting off Tab puts no space after the word ('any questionsx')" }
+    )
+    foreach ($case in $cases) {
+        $re = $case.Re
+        try {
+            if ($case.Off) { Set-Content -Path (Join-Path $data 'desktop.json') -Value '{"space_after": false}' -Encoding ASCII; Start-Sleep -Milliseconds 2500 }
+            Ensure-Front $c
+            Clear-Box $c
+            $m = Mark
+            Send-Text 'Please let me know if you have any ques'
+            $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 15
+            if ($e -eq $null) { Fail "${name}: $($case.What)" 'no grey text'; continue }
+            Send-Keys '{TAB}'
+            [void](Read-Box $c { param($x) $x.TrimEnd().EndsWith('any questions') })
+            Start-Sleep -Milliseconds 500
+            Send-Text $case.Typed
+            $t = Read-Box $c { param($x) $x -match $re }
+            Check "${name}: $($case.What)" ($t -ne $null -and $t -match $re) ("text ends: '" + $(if ($t) { $t.Substring([Math]::Max(0, $t.Length - 30)) } else { '(unreadable)' }) + "'")
+        } finally {
+            if ($case.Off) { Remove-Item -Path (Join-Path $data 'desktop.json') -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 2500 }
+        }
+    }
+}
+
 # Words typed wrong that the harness's brain knows, in this order: each test takes the next (a word kept with Esc is never offered again).
 $script:Typos = @('definately', 'recieve', 'seperate', 'occured', 'untill', 'wich', 'accomodate', 'arguement', 'beleive', 'calender', 'commited', 'enviroment', 'goverment', 'harrass', 'immediatly', 'knowlege', 'libary', 'neccessary', 'occassion', 'publically')
 $script:TypoRight = @{ 'definately' = 'definitely'; 'recieve' = 'receive'; 'seperate' = 'separate'; 'occured' = 'occurred'; 'untill' = 'until'; 'wich' = 'which'; 'accomodate' = 'accommodate'; 'arguement' = 'argument'; 'beleive' = 'believe'; 'calender' = 'calendar'; 'commited' = 'committed'; 'enviroment' = 'environment'; 'goverment' = 'government'; 'harrass' = 'harass'; 'immediatly' = 'immediately'; 'knowlege' = 'knowledge'; 'libary' = 'library'; 'neccessary' = 'necessary'; 'occassion' = 'occasion'; 'publically' = 'publicly' }
@@ -560,6 +593,7 @@ try {
             $c = @{ Name = 'notepad'; Win = $nw; Exe = '(?i)notepad'; Kind = 'uia' }
             [void](Test-Completion $c $true)
             Test-Typo $c $true
+            Test-SpaceAfter $c
             Test-TabPasses $c
             Test-ScreenReader $c
             Test-Theme $c 0
@@ -619,7 +653,7 @@ go(0);
             $c = @{ Name = "$label $($t[1])"; Win = $bw; Exe = $exeRx; Kind = 'title'; Id = $id }
             if ($id -ne 'ta') { Send-Keys '{F9}'; Start-Sleep -Milliseconds 700 }
             [void](Test-Completion $c $t[2])
-            if ($id -eq 'ta') { Test-Typo $c $true; if ($label -eq 'chrome') { Test-InputMethod $c } }
+            if ($id -eq 'ta') { Test-Typo $c $true; Test-SpaceAfter $c; if ($label -eq 'chrome') { Test-InputMethod $c } }
         }
         # a password field: nothing may show
         $m = Mark

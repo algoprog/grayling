@@ -344,7 +344,11 @@ async function typeInto(box, text, delay, settle = 1500, want = '') {
 const popupMode = browserName !== 'firefox';
 const WORD = 'Please send me your ques';
 const GREY = 'tion';
-const TAKEN = 'Please send me your question';
+// Tab puts a space after the word, as a phone's keyboard does: in a plain box the input method does it (not in a blind box: nothing can be deleted
+// there, so a space could not be taken back), in a grayling/web box the page's own code does, whatever the input method is.
+const SP = blind ? '' : ' ';
+const TAKEN = 'Please send me your question' + SP;
+const TAKEN_PAGE = 'Please send me your question ';
 
 async function scenario(name, fn) {
   if (only.length && !only.includes(name)) return;
@@ -368,6 +372,10 @@ await scenario('plain', async () => {
   await key('Tab');
   await sleep(700);
   record('plain: Tab inserts the word once', lastValue('plain') === TAKEN, `[${lastValue('plain')}]`);
+  // The space Tab added is taken back when punctuation is typed next ('question ,' becomes 'question,').
+  await key('comma');
+  await sleep(1200);
+  record('plain: a comma typed after the space Tab added takes it back', lastValue('plain') === 'Please send me your question,', `[${lastValue('plain')}]`);
 });
 
 // In a burst of keys (a hundred a second and more) the input method's text is behind the box's. What it shows is cut or hidden at once, an answer made for text
@@ -440,7 +448,7 @@ await scenario('blind-edit', async () => {
   await key('Tab');
   await sleep(900);
   st = state('plain');
-  record(`${browserName}: Tab takes it once`, st.value === 'Hello there, please send me your question', `[${st.value}]`);
+  record(`${browserName}: Tab takes it once`, st.value === 'Hello there, please send me your question' + SP, `[${st.value}]`);
   const before = st.value.length;
   // Return: what stood before is unknown; letters typed at once after it stand inside a word as far as the input method can know.
   await key('Return');
@@ -455,7 +463,7 @@ await scenario('blind-edit', async () => {
   await key('Tab');
   await sleep(900);
   st = state('plain');
-  record(`${browserName}: and Tab takes it once, after Return`, st.value.endsWith('\nques question') && st.value.length === before + 1 + 'ques question'.length, `[${st.value}]`);
+  record(`${browserName}: and Tab takes it once, after Return`, st.value.endsWith('\nques question' + SP) && st.value.length === before + 1 + 'ques question'.length + SP.length, `[${st.value}]`);
   // A paste.
   await clipboard('zz qq ');
   const beforePaste = state('plain').value;
@@ -493,7 +501,7 @@ await scenario('blind-edit', async () => {
   await key('Tab');
   await sleep(900);
   st = state('plain');
-  record(`${browserName}: Tab takes it once where the click was, and nothing else of the text changed`, st.value.length === len + 'ques ques'.length + GREY.length && st.value.includes('ques ques' + GREY), `[${st.value.slice(0, 40)}] ${st.value.length} vs ${len}`);
+  record(`${browserName}: Tab takes it once where the click was, and nothing else of the text changed`, st.value.length === len + 'ques ques'.length + GREY.length + SP.length && st.value.includes('ques ques' + GREY), `[${st.value.slice(0, 40)}] ${st.value.length} vs ${len}`);
   // A dead key, composed by the input method.
   const n = st.value.length;
   await key('dead_acute');
@@ -553,7 +561,7 @@ for (const [name, delay] of [['slow', 160], ['normal', 70], ['quick', 25], ['fas
     await key('Tab');
     await sleep(700);
     timeline('gbox', a.since);
-    record(`grayling/web box, typed at ${delay} ms: Tab inserts the word once`, lastValue('gbox') === TAKEN, `[${lastValue('gbox')}]${shown ? (waited > 100 ? ` (the page's word showed after ${waited} ms more)` : '') : ' (the page showed no word to take, even after 3 s: not Tab)'}`);
+    record(`grayling/web box, typed at ${delay} ms: Tab inserts the word once`, lastValue('gbox') === TAKEN_PAGE, `[${lastValue('gbox')}]${shown ? (waited > 100 ? ` (the page's word showed after ${waited} ms more)` : '') : ' (the page showed no word to take, even after 3 s: not Tab)'}`);
   });
 }
 
@@ -565,7 +573,11 @@ await scenario('first', async () => {
   record('grayling/web box, the first letters typed at once: only the page shows', a.pageEver && !a.imEver && a.bothMs === 0, `page ${a.pageEver ? `[${a.finalPage}]` : 'never'}, input method ${a.imEver ? `showed (${a.bothText}, both ${a.bothMs} ms)` : 'never'}`);
   await key('Tab');
   await sleep(700);
-  record('grayling/web box, the first letters: Tab inserts once', lastValue('gbox') === TAKEN, `[${lastValue('gbox')}]`);
+  record('grayling/web box, the first letters: Tab inserts once', lastValue('gbox') === TAKEN_PAGE, `[${lastValue('gbox')}]`);
+  // The space Tab added is taken back when punctuation is typed next.
+  await key('comma');
+  await sleep(700);
+  record('grayling/web box: a comma typed after the space Tab added takes it back', lastValue('gbox') === 'Please send me your question,', `[${lastValue('gbox')}]`);
 });
 
 await scenario('focus', async () => {
@@ -584,7 +596,7 @@ await scenario('focus', async () => {
   await key('Tab');
   await sleep(700);
   const v = lastValue('gbox');
-  record('grayling/web box, the focus lost and back: Tab inserts once', /question$/.test(v) && !/questionquestion|tiontion/.test(v), `[${v}]`);
+  record('grayling/web box, the focus lost and back: Tab inserts once', /question ?$/.test(v) && !/questionquestion|tiontion/.test(v), `[${v}]`);
 });
 
 await scenario('elsewhere', async () => {
@@ -601,7 +613,7 @@ await scenario('elsewhere', async () => {
   record('elsewhere: the plain box of the same page, next: the input method shows its grey text', (popupMode || (a.imEver && a.finalIm.startsWith(GREY))), `pre-edit [${a.finalIm}]`);
   await key('Tab');
   await sleep(700);
-  record('elsewhere: and Tab puts the word in once', /question$/.test(lastValue('plain')) && !/questionquestion|tiontion/.test(lastValue('plain')), `[${lastValue('plain')}]`);
+  record('elsewhere: and Tab puts the word in once', /question ?$/.test(lastValue('plain')) && !/questionquestion|tiontion/.test(lastValue('plain')), `[${lastValue('plain')}]`);
 });
 
 await scenario('claim', async () => {

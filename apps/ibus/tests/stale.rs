@@ -36,12 +36,14 @@ fn completes(text: &str, rest: &str) -> bool {
 
 /// Whether `pre` (the pre-edit now) goes with `text` (the program's text).
 fn valid_display(text: &str, pre: &str) -> bool {
-    completes(text, pre)
+    // (After the space that Tab added after a word, the next word shows without the space it begins with.)
+    completes(text, pre) || text.strip_suffix(' ').is_some_and(|t| WORDS.iter().any(|(w, n)| t.ends_with(w) && pre == n.trim_start()))
 }
 
 /// Whether committing `c` after `text` is what Tab is for: it makes the word (and maybe the next).
 fn valid_commit(text: &str, c: &str) -> bool {
-    completes(text, c)
+    // (A space goes in after it, as a phone's keyboard puts one.)
+    completes(text, c.strip_suffix(' ').unwrap_or(c))
 }
 
 struct Rng(u64);

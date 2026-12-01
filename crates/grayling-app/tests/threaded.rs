@@ -48,7 +48,7 @@ fn the_loop_on_a_thread_of_its_own() {
     until("the grey word shows", || sys.shown().grey.is_some_and(|g| g.word == "orld"));
     assert!(sys.armed().contains(&Key::Tab));
     sys.press(Key::Tab);
-    until("the word is put in", || sys.text() == "Hello world");
+    until("the word is put in", || sys.text() == "Hello world ");
     // The focus leaves: everything goes at once.
     sys.blur();
     until("hidden", || sys.shown().is_empty() && sys.armed().is_empty());

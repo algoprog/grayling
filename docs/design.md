@@ -1,6 +1,6 @@
 # Grayling: how it is built
 
-Grayling shows the rest of the word you are typing, and the next one, in grey; Tab takes it. It also suggests inside a text
+Grayling shows the rest of the word you are typing, and the next one, in grey; Tab takes it (with a space after it, as a phone's keyboard puts one). It also suggests inside a text
 and marks words typed wrong. Everything runs on the person's own computer. It is used in three ways:
 
 - **The desktop app** (macOS, Windows, Linux): suggestions in the text boxes of any program.

@@ -119,7 +119,7 @@ The app is a provider (protocol.md): asked for texts it decrypts the bags and wr
 
 ## Settings (`<data>/desktop.json`, only what differs)
 
-`enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `learn` true · `with_screen_reader` false (suggest while a screen reader runs, and say each suggestion aloud; off: the app is quiet then) ·
+`enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `space_after` true (a space after a word that Tab or → takes, taken back when punctuation is typed next; not where nothing can be deleted safely) · `learn` true · `with_screen_reader` false (suggest while a screen reader runs, and say each suggestion aloud; off: the app is quiet then) ·
 `accept` "tab" ("tab", "right", "ctrl+space": which key takes the word) · `left_out` [] and `let_in` [] (programs by bundle or exe, over
 the list that comes with the app) · `size` 1.0 and `opacity` 0.55 (the grey text) · `autostart` true · `check_updates` true (the updater looks once a day, only where the app updates itself) · `language` "" (the settings
 window's) · `welcomed` false. The host's own settings (model, learning schedule…) go through the host.

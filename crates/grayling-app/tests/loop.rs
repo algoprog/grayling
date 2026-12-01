@@ -114,15 +114,54 @@ fn tab_takes_the_word_and_the_next_one_shows() {
     hello(&mut r);
     r.answer_last("orld", " and");
     r.press(Key::Tab);
-    assert_eq!(r.sys.text(), "Hello world");
-    assert_eq!(r.sys.inserted(), vec!["orld".to_string()]);
+    assert_eq!(r.sys.text(), "Hello world ", "a space after the word, as a phone puts one");
+    assert_eq!(r.sys.inserted(), vec!["orld ".to_string()]);
     assert!(r.sys.passed().is_empty(), "the key was the suggestion's");
-    // The next word is now the grey one.
-    assert_eq!(r.sys.shown().grey.unwrap().word, " and");
+    // The next word is now the grey one, without the space it begins with.
+    assert_eq!(r.sys.shown().grey.unwrap().word, "and");
     r.advance(15_000);
     let c = r.link.counts();
     assert_eq!((c.shown, c.taken), (2, 1), "the next word becoming the grey one is a suggestion shown");
     assert!(c.saved >= 3);
+}
+
+#[test]
+fn punctuation_typed_after_the_added_space_takes_it_back() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    r.answer_last("orld", " and");
+    r.press(Key::Tab);
+    assert_eq!(r.sys.text(), "Hello world ");
+    r.type_str(",", 20);
+    r.advance(100);
+    assert_eq!(r.sys.text(), "Hello world,", "the space went: the word and the comma");
+    assert_eq!(r.sys.replaced().len(), 1, "taken back as a typo's fix goes in");
+    r.advance(15_000);
+    let c = r.link.counts();
+    assert_eq!((c.taken, c.saved), (1, 3), "the 'orld' it put in saved 3 keys; the space taken back saved none");
+}
+
+#[test]
+fn a_space_that_stays_counts_as_a_character_put_in() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    r.answer_last("orld", "");
+    r.press(Key::Tab);
+    r.type_str("a", 20);
+    r.advance(15_000);
+    assert_eq!(r.sys.text(), "Hello world a");
+    assert_eq!(r.link.counts().saved, 4, "orld and the space, less the key");
+}
+
+#[test]
+fn no_space_is_added_when_the_setting_is_off() {
+    let (mut r, _d) = rig();
+    r.change_settings(json!({ "space_after": false }));
+    hello(&mut r);
+    r.answer_last("orld", " and");
+    r.press(Key::Tab);
+    assert_eq!(r.sys.text(), "Hello world");
+    assert_eq!(r.sys.shown().grey.unwrap().word, " and");
 }
 
 #[test]
@@ -131,7 +170,7 @@ fn right_takes_the_word_and_the_next_and_esc_hides() {
     hello(&mut r);
     r.answer_last("orld", " and");
     r.press(Key::Right);
-    assert_eq!(r.sys.text(), "Hello world and");
+    assert_eq!(r.sys.text(), "Hello world and ");
     r.advance(200);
     let (mut r, _d) = rig();
     hello(&mut r);
@@ -475,7 +514,7 @@ fn the_accept_key_is_the_settings() {
         assert!(armed.contains(&Key::Escape));
         assert!(!armed.contains(&other), "{accept}: {armed:?}");
         r.press(key);
-        assert_eq!(r.sys.text(), "Hello world", "{accept}");
+        assert_eq!(r.sys.text(), "Hello world ", "{accept}");
     }
 }
 
@@ -677,7 +716,7 @@ fn a_system_that_anchors_at_the_box_gets_the_suggestion_without_a_caret_and_keys
     assert!(!r.sys.armed().is_empty(), "keys are held while it shows");
     // Tab still takes it.
     r.press(Key::Tab);
-    assert!(r.sys.text().ends_with("world"));
+    assert!(r.sys.text().ends_with("world "));
 }
 
 #[test]

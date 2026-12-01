@@ -173,12 +173,21 @@ pub struct Gate {
     pub mid_text: bool,
     /// Mark a word typed wrong and show the right one.
     pub fix_typos: bool,
+    /// Put a space after a word that Tab or → takes, as a phone's keyboard does, and take it back when punctuation is typed next.
+    pub space_after: bool,
 }
 
 impl Gate {
     /// Everything on, the engine ready.
-    pub const ON: Gate =
-        Gate { enabled: true, state: Some(State::Ready), places: Where::ALL, browser: true, mid_text: true, fix_typos: true };
+    pub const ON: Gate = Gate {
+        enabled: true,
+        state: Some(State::Ready),
+        places: Where::ALL,
+        browser: true,
+        mid_text: true,
+        fix_typos: true,
+        space_after: true,
+    };
 }
 
 /// Whether suggestions show in `place` at all: on, set up (or loading), the place on in the settings, and the host's switch on.
@@ -411,8 +420,11 @@ pub fn consume(g: &Grey, typed: &str) -> Consumed {
 /// What Tab takes: the text to put in, and what shows after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Taken {
+    /// The text to put in, with the space after it when `space`.
     pub insert: String,
     pub grey: Option<Grey>,
+    /// The last character of `insert` is the space added after the word.
+    pub space: bool,
 }
 
 /// What Tab takes: the word, and the next word becomes the one shown (the word's grey); with no word left, the next word.
@@ -421,14 +433,103 @@ pub fn take_word(g: &Grey) -> Taken {
         return Taken {
             insert: g.word.clone(),
             grey: if g.next.is_empty() { None } else { Some(Grey { word: g.next.clone(), next: String::new() }) },
+            space: false,
         };
     }
-    Taken { insert: g.next.clone(), grey: None }
+    Taken { insert: g.next.clone(), grey: None, space: false }
 }
 
-/// What → at the end of the text takes: the word and the next one.
+/// What → at the end of the text takes: the word, a single space, the next word.
 pub fn take_all(g: &Grey) -> String {
-    format!("{}{}", g.word, g.next)
+    if g.next.starts_with(is_space) {
+        format!("{} {}", g.word, g.next.trim_start_matches(is_space))
+    } else {
+        format!("{}{}", g.word, g.next)
+    }
+}
+
+// ---- a space after a word that Tab takes
+
+/// Whether `lang` (the engine's, as ISO 639-3 or 639-1) is one of the languages written without spaces between words: `zho`, `cmn`,
+/// `yue`, `jpn`, `tha`, `lao`, `khm`, `mya` and their two-letter forms.
+fn lang_is(lang: &str, codes: &[&str]) -> bool {
+    let l = lang.to_ascii_lowercase();
+    codes.iter().any(|c| l.strip_prefix(c).is_some_and(|rest| !rest.starts_with(|x: char| x.is_ascii_lowercase())))
+}
+
+/// Whether text in the language the engine answered with (`lang`, when it gave one) is written with spaces between words.
+pub fn spaced_lang(lang: Option<&str>) -> bool {
+    !lang.is_some_and(|l| lang_is(l, &["zho", "cmn", "yue", "jpn", "tha", "lao", "khm", "mya", "zh", "ja", "th", "lo", "km", "my"]))
+}
+
+/// French puts a space before `; : ! ?`.
+pub fn is_french(lang: Option<&str>) -> bool {
+    lang.is_some_and(|l| lang_is(l, &["fra", "fr"]))
+}
+
+/// Whether a character belongs to a script written without spaces (Han, kana, Thai, Lao, Khmer, Burmese).
+fn unspaced_script(c: char) -> bool {
+    matches!(c as u32,
+        0x1000..=0x109f | 0x0e00..=0x0eff | 0x1780..=0x17ff | 0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff | 0x20000..=0x2fa1f)
+}
+
+/// What is known where Tab or → takes text: the box (the text before and after the caret), the language of the answer, and the setting.
+#[derive(Debug, Clone, Copy)]
+pub struct TakeCtx<'a> {
+    pub before: &'a str,
+    pub after: &'a str,
+    pub lang: Option<&'a str>,
+    pub space_after: bool,
+}
+
+/// The characters that end a text a space was added after: typing one of them takes the space back.
+const TAKE_BACK: [char; 14] = ['.', ',', ';', ':', '!', '?', ')', ']', '}', '…', '%', '\'', '’', '-'];
+
+/// Whether a character after the caret is one that closes or ends a word, so that no space goes before it.
+fn closes_word(c: char) -> bool {
+    is_space(c) || TAKE_BACK.contains(&c)
+}
+
+/// Whether one space goes after the text `inserted` that Tab or → puts in at the caret: the setting is on; it ends in a letter, a digit
+/// or one of `. , ! ? ; :`; what follows the caret on its line is not whitespace or a closing character; the text is written with
+/// spaces (the language, and a space before the caret once the word is in, unless it is the first word of the box).
+pub fn wants_space(inserted: &str, c: &TakeCtx) -> bool {
+    let Some(last) = last_char(inserted).filter(|_| c.space_after) else { return false };
+    if !(is_lnm(last) || ".,!?;:".contains(last)) || unspaced_script(last) {
+        return false;
+    }
+    if let Some(next) = first_char(c.after)
+        && !matches!(next, '\r' | '\n')
+        && closes_word(next)
+    {
+        return false;
+    }
+    if !spaced_lang(c.lang) {
+        return false;
+    }
+    // The word being typed (letters of a script written with spaces) is the first of the box when only whitespace stands before it.
+    let stem = c.before.len() - c.before.trim_end_matches(|x| is_word(x) && !unspaced_script(x)).len();
+    let first = !c.before[..c.before.len() - stem].chars().any(|x| !is_space(x));
+    first || c.before.chars().chain(inserted.chars()).any(is_space)
+}
+
+/// What Tab (`all` false: the word, and the next word becomes the one shown) or → at the end of the text (`all`: the word, the next
+/// word, nothing left to show) takes, with a space after it when `c` says so; the next word then shows without the space it begins
+/// with, as it does after a space that was typed. Without `c`, no space is added.
+pub fn take(g: &Grey, all: bool, c: Option<&TakeCtx>) -> Taken {
+    let t = if all { Taken { insert: take_all(g), grey: None, space: false } } else { take_word(g) };
+    match c {
+        Some(c) if wants_space(&t.insert, c) => Taken { grey: after_space(t.grey, " "), insert: format!("{} ", t.insert), space: true },
+        _ => t,
+    }
+}
+
+/// Whether the characters typed right after an added space take it back (`;`, `:`, `!` and `?` do not in French, which puts a space
+/// before them).
+pub fn takes_back(typed: &str, lang: Option<&str>) -> bool {
+    let mut it = typed.chars();
+    let (Some(c), None) = (it.next(), it.next()) else { return false };
+    TAKE_BACK.contains(&c) && !(is_french(lang) && ";:!?".contains(c))
 }
 
 /// What was typed between two states of a box, when the text after the caret did not change and the text before it only grew: that

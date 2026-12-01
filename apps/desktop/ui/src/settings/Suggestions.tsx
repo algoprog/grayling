@@ -73,6 +73,11 @@ export function Suggestions() {
           <Switch on={st.fix_typos} onChange={(fix_typos) => void setSetting({ fix_typos })} />
         </Row>
       </Group>
+      <Group>
+        <Row label={t('Space after a word Tab takes')} hint={t('Adds the space a phone keyboard adds. A comma or period typed next takes it back.')}>
+          <Switch on={st.space_after} onChange={(space_after) => void setSetting({ space_after })} />
+        </Row>
+      </Group>
       <Group note={t('Esc hides a word. The key is only taken while a word shows; every other key goes to your program untouched.')}>
         <Row label={t('The key that takes a word')} stack>
           <Segmented value={st.accept} onChange={(accept) => void setSetting({ accept })} options={keys} />

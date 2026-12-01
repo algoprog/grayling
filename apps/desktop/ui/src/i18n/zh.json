@@ -226,6 +226,8 @@
  "A word that fits shows on a small label over the cursor, so your text does not move.": "合适的词会显示在光标上方的小标签里，所以你的文字不会移动。",
  "Words typed wrong": "输错的词",
  "They get a dotted line, and the right word shows on a label.": "它们会带上虚线，正确的词显示在标签里。",
+ "Space after a word Tab takes": "Tab 补全的词后加空格",
+ "Adds the space a phone keyboard adds. A comma or period typed next takes it back.": "像手机键盘一样在词后加一个空格。接着输入逗号或句号时，这个空格会被去掉。",
  "Esc hides a word. The key is only taken while a word shows; every other key goes to your program untouched.": "按 Esc 隐藏建议词。只有在显示建议词时才会接管这个键；其他按键都原样交给你的程序。",
  "The key that takes a word": "采纳建议词的按键",
  "The grey words": "灰色字",

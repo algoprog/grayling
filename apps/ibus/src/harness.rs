@@ -15,6 +15,8 @@ use grayling_typing::types::{Answer, Fix, Request};
 /// | `teh ` | the fix `the` |
 /// | `wrold ` | the fix `world` (a typo that no program's own autocorrect knows) |
 /// | `thank ` | nothing for the word, the next word `you` |
+/// | `questions ` | the word `about` (what comes after `questions`, once Tab has put it in with the space after it) |
+/// | `questions` | nothing for the word, the next word ` about` (the same, with the setting of the space off) |
 ///
 /// Anything else has no answer.
 pub fn brain(r: &Request) -> Reply {
@@ -34,6 +36,10 @@ pub fn brain(r: &Request) -> Reply {
         fix("wrold", "world")
     } else if t.ends_with("thank ") {
         Reply::Answer(Box::new(answer("", "you")))
+    } else if t.ends_with("questions ") {
+        Reply::Answer(Box::new(answer("about", "")))
+    } else if t.ends_with("questions") {
+        Reply::Answer(Box::new(answer("", " about")))
     } else if t.ends_with("ques") {
         Reply::Answer(Box::new(answer("tions", " about")))
     } else if t.ends_with("tomor") {
@@ -71,6 +77,10 @@ mod tests {
         assert_eq!(a.fix.unwrap().word, "world");
         let Reply::Answer(a) = ask("Please thank ") else { panic!() };
         assert_eq!((a.word.as_str(), a.next.as_str()), ("", "you"));
+        let Reply::Answer(a) = ask("Hello questions ") else { panic!() };
+        assert_eq!((a.word.as_str(), a.next.as_str()), ("about", ""));
+        let Reply::Answer(a) = ask("Hello questions") else { panic!() };
+        assert_eq!((a.word.as_str(), a.next.as_str()), ("", " about"));
         assert!(matches!(ask("nothing"), Reply::None(_)));
     }
 }

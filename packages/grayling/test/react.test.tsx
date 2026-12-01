@@ -27,7 +27,7 @@ const send = (log: SuggestRequest[] = []) => async (req: SuggestRequest): Promis
   if (/Hellox$/.test(req.text)) return ans({ word: 'es', showNext: false });
   return null;
 };
-const gateOn: Gate = { enabled: true, state: 'ready', where: { chat: true, docs: true, notes: true, other: true }, browser: true, midText: true, fixTypos: true };
+const gateOn: Gate = { enabled: true, state: 'ready', where: { chat: true, docs: true, notes: true, other: true }, browser: true, midText: true, fixTypos: true, spaceAfter: false };
 const settle = (ms = DEBOUNCE_MS + 40) => act(async () => void (await sleep(ms)));
 
 let host: HTMLElement;

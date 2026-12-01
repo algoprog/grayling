@@ -1,7 +1,8 @@
 # grayling (npm)
 
 Word suggestions for text boxes. The rest of the word you are typing shows in grey after the caret, and the next word
-a little dimmer. **Tab** takes it, **→** at the end takes it and the next word, **Esc** hides it. Inside a text, the
+a little dimmer. **Tab** takes it (with a space after it, as a phone's keyboard puts one: a comma or period typed next takes the space back),
+**→** at the end takes it and the next word, **Esc** hides it. Inside a text, the
 word shows on a small chip over the caret. A word typed wrong gets a mark and a chip with the right one.
 
 This package is the text-box part: the code that draws and handles the keys. It asks an engine for the words
@@ -44,8 +45,8 @@ Options (all optional, but you need `url` or `send`):
 | `send(req, signal)` | Your own way to get an answer (instead of `url`). Return a `SuggestResponse` or `null`. `signal` aborts when the answer is no longer wanted. |
 | `place` | `'other'` (default), `'chat'`, `'docs'` or `'notes'`. Decides what is sent and which switch of `gate` counts. |
 | `context()` | What goes with the text: `{ reply, prev, doc, session }`. Read when a request goes out. |
-| `midText`, `fixTypos`, `enabled` | Simple switches (all on by default): words inside a text, words typed wrong, on or off (a boolean or a function). |
-| `gate()` | Instead of the simple switches: a function that returns a `Gate` (enabled, state, where, midText, fixTypos). `subscribe(cb)` tells the box the switches changed; `refresh()` on the result does the same by hand. |
+| `midText`, `fixTypos`, `spaceAfter`, `enabled` | Simple switches (all on by default): words inside a text, words typed wrong, the space after a word that Tab or → takes (taken back when punctuation is typed next), on or off (a boolean or a function). |
+| `gate()` | Instead of the simple switches: a function that returns a `Gate` (enabled, state, where, midText, fixTypos, and `spaceAfter`, true when left out). `subscribe(cb)` tells the box the switches changed; `refresh()` on the result does the same by hand. |
 | `warm()` | Called when the box gets the focus (start your engine here). |
 | `announce` | Tell a screen reader about a suggestion that has stood for 1.2 s, in a polite live region (default `true`; `false` turns it off). See "Labels and theming". |
 | `labels`, `classes`, `attributes`, `kbd` | Words, class names, extra attributes, and the key element. See "Labels and theming". |
@@ -78,7 +79,7 @@ function Note() {
 }
 ```
 
-`onKeyDown` returns `true` when it took the key (Tab, → or Esc), so your own handling can skip it. `createSuggest` also takes
+`onKeyDown` returns `true` when it took the key (Tab, → or Esc), so your own handling can skip it. The `gate` may carry `spaceAfter: false` to leave out the space that Tab and → put after a word (it is on when left out). `createSuggest` also takes
 `subscribe(cb)` (your switches changed; return what unsubscribes), `warm()`, `count`, `judge` and `keep`, and gives back
 `makeSuggester(adapter, onView)` for a box that is not a plain textarea (an editor: write the adapter, draw the view) and the chips with
 your look already on them (`FixChip`, `MidChip`, for the editor's own view). `icons: { close }` draws the × that keeps a word with

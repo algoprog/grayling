@@ -1,0 +1,1344 @@
+{
+ "about": "Cases for the space after a word that Tab or → takes (docs/suggestions.md). The box is `before` | `after` (the caret between them); the engine answers `answer` for it; `key` is pressed (setting `setting`, default on). `insert` is what the key puts in ('' : the key was not taken), `grey` what shows after it. Each `then` starts again from the state after the key: `type` types characters one by one, `paste` puts them in at once, `back` presses Backspace, `key` presses another key; `before` is the text before the caret then, `saved` the keystrokes saved so far (the added space counts once it has stayed). The Rust (crates/grayling-typing/tests/space_after.rs) and the TypeScript (packages/grayling/test/space-after.test.ts) both run all of them.",
+ "cases": [
+  {
+   "name": "Tab after a word being typed puts in the rest and a space; the next word shows without its space",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": {
+    "word": "about",
+    "next": ""
+   },
+   "then": [
+    {
+     "type": ",",
+     "before": "Please let me know if you have any questions,",
+     "saved": 4
+    },
+    {
+     "type": ".",
+     "before": "Please let me know if you have any questions."
+    },
+    {
+     "type": "x",
+     "before": "Please let me know if you have any questions x",
+     "saved": 5
+    },
+    {
+     "key": "tab",
+     "before": "Please let me know if you have any questions about "
+    },
+    {
+     "key": "right",
+     "before": "Please let me know if you have any questions about "
+    }
+   ]
+  },
+  {
+   "name": "a comma typed next takes the space back, and so does every closing character",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": {
+    "word": "about",
+    "next": ""
+   },
+   "then": [
+    {
+     "type": ".",
+     "before": "Please let me know if you have any questions."
+    },
+    {
+     "type": ",",
+     "before": "Please let me know if you have any questions,"
+    },
+    {
+     "type": ";",
+     "before": "Please let me know if you have any questions;"
+    },
+    {
+     "type": ":",
+     "before": "Please let me know if you have any questions:"
+    },
+    {
+     "type": "!",
+     "before": "Please let me know if you have any questions!"
+    },
+    {
+     "type": "?",
+     "before": "Please let me know if you have any questions?"
+    },
+    {
+     "type": ")",
+     "before": "Please let me know if you have any questions)"
+    },
+    {
+     "type": "]",
+     "before": "Please let me know if you have any questions]"
+    },
+    {
+     "type": "}",
+     "before": "Please let me know if you have any questions}"
+    },
+    {
+     "type": "…",
+     "before": "Please let me know if you have any questions…"
+    },
+    {
+     "type": "%",
+     "before": "Please let me know if you have any questions%"
+    },
+    {
+     "type": "'",
+     "before": "Please let me know if you have any questions'"
+    },
+    {
+     "type": "’",
+     "before": "Please let me know if you have any questions’"
+    },
+    {
+     "type": "-",
+     "before": "Please let me know if you have any questions-"
+    }
+   ]
+  },
+  {
+   "name": "what is not a closing character leaves the space",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": {
+    "word": "about",
+    "next": ""
+   },
+   "then": [
+    {
+     "type": "(",
+     "before": "Please let me know if you have any questions ("
+    },
+    {
+     "type": "a",
+     "before": "Please let me know if you have any questions a"
+    },
+    {
+     "type": "1",
+     "before": "Please let me know if you have any questions 1"
+    },
+    {
+     "type": " ",
+     "before": "Please let me know if you have any questions  "
+    },
+    {
+     "type": "\"",
+     "before": "Please let me know if you have any questions \""
+    },
+    {
+     "type": "/",
+     "before": "Please let me know if you have any questions /"
+    },
+    {
+     "type": "@",
+     "before": "Please let me know if you have any questions @"
+    },
+    {
+     "type": "*",
+     "before": "Please let me know if you have any questions *"
+    },
+    {
+     "type": "\n",
+     "before": "Please let me know if you have any questions \n"
+    },
+    {
+     "type": "&",
+     "before": "Please let me know if you have any questions &"
+    }
+   ]
+  },
+  {
+   "name": "two characters typed after the space leave it (a paste, a word)",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": {
+    "word": "about",
+    "next": ""
+   },
+   "then": [
+    {
+     "paste": ",,",
+     "before": "Please let me know if you have any questions ,,"
+    },
+    {
+     "paste": ".a",
+     "before": "Please let me know if you have any questions .a"
+    }
+   ]
+  },
+  {
+   "name": "Backspace right after the space removes the space only",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": {
+    "word": "about",
+    "next": ""
+   },
+   "then": [
+    {
+     "back": true,
+     "before": "Please let me know if you have any questions"
+    }
+   ]
+  },
+  {
+   "name": "the next word typed through, then a comma: the comma follows the word",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": {
+    "word": "about",
+    "next": ""
+   },
+   "then": [
+    {
+     "type": "about,",
+     "before": "Please let me know if you have any questions about,"
+    }
+   ]
+  },
+  {
+   "name": "with only a word and no next word, nothing shows after Tab",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": null,
+   "then": [
+    {
+     "type": ",",
+     "before": "Please let me know if you have any questions,"
+    }
+   ]
+  },
+  {
+   "name": "→ takes the word, a single space, the next word, and the space after it",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "right",
+   "insert": "tions about ",
+   "grey": null,
+   "then": [
+    {
+     "type": ",",
+     "before": "Please let me know if you have any questions about,"
+    },
+    {
+     "type": "x",
+     "before": "Please let me know if you have any questions about x"
+    }
+   ]
+  },
+  {
+   "name": "→ with no next word takes the word and a space",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": ""
+   },
+   "key": "right",
+   "insert": "tions ",
+   "grey": null
+  },
+  {
+   "name": "a second Tab takes the next word with a space again",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": {
+    "word": "about",
+    "next": ""
+   },
+   "then": [
+    {
+     "key": "tab",
+     "before": "Please let me know if you have any questions about "
+    }
+   ]
+  },
+  {
+   "name": "the setting off: no space, the next word shows with its space, a comma stays where it is typed",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "tab",
+   "insert": "tions",
+   "grey": {
+    "word": " about",
+    "next": ""
+   },
+   "setting": false,
+   "then": [
+    {
+     "type": ",",
+     "before": "Please let me know if you have any questions,"
+    },
+    {
+     "type": " ",
+     "before": "Please let me know if you have any questions "
+    }
+   ]
+  },
+  {
+   "name": "the setting off: → takes the word and the next, no space after",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about"
+   },
+   "key": "right",
+   "insert": "tions about",
+   "grey": null,
+   "setting": false
+  },
+  {
+   "name": "a word ending in a digit gets a space",
+   "before": "Room 1",
+   "after": "",
+   "answer": {
+    "word": "0",
+    "next": " next"
+   },
+   "key": "tab",
+   "insert": "0 ",
+   "grey": {
+    "word": "next",
+    "next": ""
+   }
+  },
+  {
+   "name": "a word ending in a period gets a space",
+   "before": "Thanks",
+   "after": "",
+   "answer": {
+    "word": ".",
+    "next": " Then"
+   },
+   "key": "tab",
+   "insert": ". ",
+   "grey": {
+    "word": "Then",
+    "next": ""
+   }
+  },
+  {
+   "name": "a word ending in an exclamation mark gets a space",
+   "before": "Thanks",
+   "after": "",
+   "answer": {
+    "word": "!",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "! ",
+   "grey": null
+  },
+  {
+   "name": "a word ending in a question mark gets a space",
+   "before": "Why",
+   "after": "",
+   "answer": {
+    "word": "?",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "? ",
+   "grey": null
+  },
+  {
+   "name": "a word ending in a semicolon gets a space",
+   "before": "One thing",
+   "after": "",
+   "answer": {
+    "word": "ing;",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ing; ",
+   "grey": null
+  },
+  {
+   "name": "a word ending in a colon gets a space",
+   "before": "Note",
+   "after": "",
+   "answer": {
+    "word": "s:",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "s: ",
+   "grey": null
+  },
+  {
+   "name": "a word with an accent gets a space",
+   "before": "Il était une fo",
+   "after": "",
+   "answer": {
+    "word": "is",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "is ",
+   "grey": null
+  },
+  {
+   "name": "a Greek word gets a space",
+   "before": "Καλη",
+   "after": "",
+   "answer": {
+    "word": "μέρα",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "μέρα ",
+   "grey": null
+  },
+  {
+   "name": "a word ending in a closing quote gets no space",
+   "before": "He said \"hel",
+   "after": "",
+   "answer": {
+    "word": "lo\"",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "lo\"",
+   "grey": null
+  },
+  {
+   "name": "a word ending in a closing bracket gets no space",
+   "before": "See (the pap",
+   "after": "",
+   "answer": {
+    "word": "er)",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "er)",
+   "grey": null
+  },
+  {
+   "name": "a word ending in an opening bracket gets no space",
+   "before": "Call fo",
+   "after": "",
+   "answer": {
+    "word": "o(",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "o(",
+   "grey": null
+  },
+  {
+   "name": "a word ending in an emoji gets no space",
+   "before": "Have a nice da",
+   "after": "",
+   "answer": {
+    "word": "y 🙂",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "y 🙂",
+   "grey": null
+  },
+  {
+   "name": "a word with an apostrophe inside gets a space",
+   "before": "I wouldn",
+   "after": "",
+   "answer": {
+    "word": "'t",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "'t ",
+   "grey": null
+  },
+  {
+   "name": "a word put in before a space and more text: no space",
+   "before": "The capital is Ber",
+   "after": " is nice.",
+   "answer": {
+    "word": "lin",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "lin",
+   "grey": null
+  },
+  {
+   "name": "a word put in before a letter (a new word before the next one): a space",
+   "before": "I live in P",
+   "after": "Berlin",
+   "answer": {
+    "word": "aris",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "aris ",
+   "grey": null
+  },
+  {
+   "name": "a word put in before a comma: no space",
+   "before": "Hello wor",
+   "after": ", you",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before a period: no space",
+   "before": "Hello wor",
+   "after": ".",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before ';': no space",
+   "before": "Hello wor",
+   "after": "; more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before ':': no space",
+   "before": "Hello wor",
+   "after": ": more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before '!': no space",
+   "before": "Hello wor",
+   "after": "! more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before '?': no space",
+   "before": "Hello wor",
+   "after": "? more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before ')': no space",
+   "before": "Hello wor",
+   "after": ") more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before ']': no space",
+   "before": "Hello wor",
+   "after": "] more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before '}': no space",
+   "before": "Hello wor",
+   "after": "} more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before '…': no space",
+   "before": "Hello wor",
+   "after": "… more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before '%': no space",
+   "before": "Hello wor",
+   "after": "% more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in before '-': no space",
+   "before": "Hello wor",
+   "after": "- more",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "a word put in at the end of a line with more lines after it: a space",
+   "before": "Hello wor",
+   "after": "\nNext line",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld ",
+   "grey": null
+  },
+  {
+   "name": "a word put in before a tab: no space",
+   "before": "Hello wor",
+   "after": "\tmore",
+   "answer": {
+    "word": "ld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "ld",
+   "grey": null
+  },
+  {
+   "name": "the engine's language zho_Hans: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "zho_Hans"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language cmn_Hans: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "cmn_Hans"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language yue_Hant: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "yue_Hant"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language jpn_Jpan: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "jpn_Jpan"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language tha_Thai: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "tha_Thai"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language lao_Laoo: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "lao_Laoo"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language khm_Khmr: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "khm_Khmr"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language mya_Mymr: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "mya_Mymr"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language zh: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "zh"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language ja: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "ja"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language th: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "th"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language lo: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "lo"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language km: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "km"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language my: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "my"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language ZHO: written without spaces, so none is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "ZHO"
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": {
+    "word": " again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language eng_Latn: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "eng_Latn"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language fra_Latn: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "fra_Latn"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language deu_Latn: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "deu_Latn"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language ell_Grek: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "ell_Grek"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language spa_Latn: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "spa_Latn"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language msa_Latn: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "msa_Latn"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language en: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "en"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language fr: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "fr"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language kor_Hang: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "kor_Hang"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language hin_Deva: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "hin_Deva"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language tam_Taml: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "tam_Taml"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "the engine's language mal_Mlym: written with spaces, so one is added",
+   "before": "Hello wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": " again",
+    "lang": "mal_Mlym"
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": {
+    "word": "again",
+    "next": ""
+   }
+  },
+  {
+   "name": "no language and no space in the text before: the word is not the first of the box (Han before it)",
+   "before": "日本語wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "rld",
+   "grey": null
+  },
+  {
+   "name": "the first word of the box gets a space",
+   "before": "Hel",
+   "after": "",
+   "answer": {
+    "word": "lo",
+    "next": " there"
+   },
+   "key": "tab",
+   "insert": "lo ",
+   "grey": {
+    "word": "there",
+    "next": ""
+   }
+  },
+  {
+   "name": "the first word after leading whitespace gets a space",
+   "before": "  Hel",
+   "after": "",
+   "answer": {
+    "word": "lo",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "lo ",
+   "grey": null
+  },
+  {
+   "name": "a word that ends in Han has no space even with no language",
+   "before": "今日は天",
+   "after": "",
+   "answer": {
+    "word": "気",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "気",
+   "grey": null
+  },
+  {
+   "name": "a word that ends in Thai has no space even with no language",
+   "before": "สวัสดี ครั",
+   "after": "",
+   "answer": {
+    "word": "บ",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "บ",
+   "grey": null
+  },
+  {
+   "name": "a word in Hiragana has no space",
+   "before": "これは ペン",
+   "after": "",
+   "answer": {
+    "word": "です",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "です",
+   "grey": null
+  },
+  {
+   "name": "a Latin word after Han text with a space before: a space",
+   "before": "日本語 and wo",
+   "after": "",
+   "answer": {
+    "word": "rld",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "rld ",
+   "grey": null
+  },
+  {
+   "name": "the grey is only the next word (the word was typed through): its space and a space after",
+   "before": "Hello",
+   "after": "",
+   "answer": {
+    "word": "",
+    "next": " world"
+   },
+   "key": "tab",
+   "insert": " world ",
+   "grey": null
+  },
+  {
+   "name": "French: , . ) take the space back but ; : ! ? keep it",
+   "before": "Pouvez-vous me dire si vous avez des ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " sur",
+    "lang": "fra_Latn"
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": {
+    "word": "sur",
+    "next": ""
+   },
+   "then": [
+    {
+     "type": ",",
+     "before": "Pouvez-vous me dire si vous avez des questions,"
+    },
+    {
+     "type": ".",
+     "before": "Pouvez-vous me dire si vous avez des questions."
+    },
+    {
+     "type": ")",
+     "before": "Pouvez-vous me dire si vous avez des questions)"
+    },
+    {
+     "type": "%",
+     "before": "Pouvez-vous me dire si vous avez des questions%"
+    },
+    {
+     "type": "-",
+     "before": "Pouvez-vous me dire si vous avez des questions-"
+    },
+    {
+     "type": ";",
+     "before": "Pouvez-vous me dire si vous avez des questions ;"
+    },
+    {
+     "type": ":",
+     "before": "Pouvez-vous me dire si vous avez des questions :"
+    },
+    {
+     "type": "!",
+     "before": "Pouvez-vous me dire si vous avez des questions !"
+    },
+    {
+     "type": "?",
+     "before": "Pouvez-vous me dire si vous avez des questions ?"
+    }
+   ]
+  },
+  {
+   "name": "other languages: ; : ! ? take the space back",
+   "before": "Please let me know if you have any ques",
+   "after": "",
+   "answer": {
+    "word": "tions",
+    "next": " about",
+    "lang": "deu_Latn"
+   },
+   "key": "tab",
+   "insert": "tions ",
+   "grey": {
+    "word": "about",
+    "next": ""
+   },
+   "then": [
+    {
+     "type": ";",
+     "before": "Please let me know if you have any questions;"
+    },
+    {
+     "type": ":",
+     "before": "Please let me know if you have any questions:"
+    },
+    {
+     "type": "!",
+     "before": "Please let me know if you have any questions!"
+    },
+    {
+     "type": "?",
+     "before": "Please let me know if you have any questions?"
+    }
+   ]
+  },
+  {
+   "name": "inside a text a word put in before the next word: a space and nothing shows",
+   "before": "I live in P",
+   "after": "Berlin and Rome",
+   "answer": {
+    "word": "aris",
+    "next": ""
+   },
+   "key": "tab",
+   "insert": "aris ",
+   "grey": null,
+   "then": [
+    {
+     "type": ",",
+     "before": "I live in Paris,"
+    }
+   ]
+  }
+ ]
+}

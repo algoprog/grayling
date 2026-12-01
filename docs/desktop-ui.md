@@ -107,7 +107,7 @@ A left click opens Settings on Windows and Linux, the menu on macOS. While `scre
 - **General**: on/off; paused; start when I sign in; the state (one line and a bar while something is under way; "Quiet while a screen reader is on" with a button that opens the switch on Suggestions and focuses it); today's numbers (words taken,
   keystrokes saved, right of shown); updates.
 - **Suggestions**: how sure before showing (More · Balanced · Surer, with a line on what each means); the next word; inside a text; words
-  typed wrong; the key that takes a word (Tab · → · Ctrl+Space); **Screen reader**: the switch "Suggest while a screen reader is on" (`with_screen_reader`, off) with its one line; size and opacity of the grey words with a live preview; words I kept
+  typed wrong; "Space after a word Tab takes" (`space_after`, on) with its one line; the key that takes a word (Tab · → · Ctrl+Space); **Screen reader**: the switch "Suggest while a screen reader is on" (`with_screen_reader`, off) with its one line; size and opacity of the grey words with a live preview; words I kept
   (how many, Forget).
 - **Programs**: the programs running and those left out, each with a switch and why it is off; Add a program…; what is always left alone.
 - **Learning**: the switch; what is kept (how many sentences, where the key is), **Show the sentences** (a list with search and delete, by

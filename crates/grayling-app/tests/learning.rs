@@ -70,6 +70,7 @@ fn pasted_text_and_text_that_was_there_are_not_kept() {
 #[test]
 fn words_put_in_by_tab_and_by_a_fix_are_kept() {
     let (mut r, _d) = rig();
+    r.change_settings(json!({ "space_after": false }));
     r.sys.focus(editor(), 1, "");
     r.advance(20);
     r.type_then_ask("Hello w", 100);

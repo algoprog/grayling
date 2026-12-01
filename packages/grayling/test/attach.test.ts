@@ -66,7 +66,7 @@ describe('attach: a textarea', () => {
   it('Tab takes the word (and the next word becomes the grey word), → at the end takes both', async () => {
     const el = make('textarea', 'Hello ');
     const events: string[] = [];
-    at = attach(el, { send: fake() });
+    at = attach(el, { send: fake(), spaceAfter: false });
     el.addEventListener('keydown', (e) => events.push(`own:${e.defaultPrevented}`));
     typeInto(el, 'wor');
     await settle();
@@ -82,7 +82,7 @@ describe('attach: a textarea', () => {
 
   it('→ takes the word and the next', async () => {
     const el = make('textarea', 'Hello wor');
-    at = attach(el, { send: fake() });
+    at = attach(el, { send: fake(), spaceAfter: false });
     typeInto(el, '');
     el.dispatchEvent(new Event('focus'));
     await settle();
@@ -413,7 +413,7 @@ describe('attach: a textarea', () => {
 describe('attach: a one-line input', () => {
   it('draws the grey words after the caret too, on one line', async () => {
     const el = make('input', 'Hello ');
-    at = attach(el, { send: fake() });
+    at = attach(el, { send: fake(), spaceAfter: false });
     typeInto(el, 'wor');
     await settle();
     assert.deepEqual(greyOf(el), ['ld', ' is']);

@@ -39,6 +39,7 @@ const defaults = (): DesktopSettings => ({
   next_word: true,
   mid_text: true,
   fix_typos: true,
+  space_after: true,
   learn: true,
   with_screen_reader: false,
   accept: 'tab',

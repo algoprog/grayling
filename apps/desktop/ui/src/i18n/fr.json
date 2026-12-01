@@ -226,6 +226,8 @@
  "A word that fits shows on a small label over the cursor, so your text does not move.": "Un mot qui convient s’affiche sur une petite étiquette au-dessus du curseur : votre texte ne bouge pas.",
  "Words typed wrong": "Mots mal saisis",
  "They get a dotted line, and the right word shows on a label.": "Ils reçoivent un trait en pointillé, et le bon mot s’affiche sur une étiquette.",
+ "Space after a word Tab takes": "Espace après un mot pris avec Tab",
+ "Adds the space a phone keyboard adds. A comma or period typed next takes it back.": "Ajoute l’espace qu’ajoute un clavier de téléphone. Une virgule ou un point saisi ensuite le retire.",
  "Esc hides a word. The key is only taken while a word shows; every other key goes to your program untouched.": "Échap masque un mot. La touche n’est prise que tant qu’un mot s’affiche ; toutes les autres touches vont à votre programme sans être modifiées.",
  "The key that takes a word": "La touche qui prend un mot",
  "The grey words": "Les mots gris",

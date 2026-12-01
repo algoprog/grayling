@@ -56,6 +56,8 @@ pub struct Settings {
     pub next_word: bool,
     pub mid_text: bool,
     pub fix_typos: bool,
+    /// Put a space after a word that Tab or → takes, as a phone's keyboard does (taken back when punctuation is typed next).
+    pub space_after: bool,
     pub learn: bool,
     /// Suggest while a screen reader runs, and say each suggestion aloud (docs/accessibility.md). Off: the app stays quiet then.
     pub with_screen_reader: bool,
@@ -87,6 +89,7 @@ impl Default for Settings {
             next_word: true,
             mid_text: true,
             fix_typos: true,
+            space_after: true,
             learn: true,
             with_screen_reader: false,
             accept: Accept::Tab,
@@ -103,13 +106,14 @@ impl Default for Settings {
     }
 }
 
-const NAMES: [&str; 17] = [
+const NAMES: [&str; 18] = [
     "enabled",
     "paused_until",
     "precision",
     "next_word",
     "mid_text",
     "fix_typos",
+    "space_after",
     "learn",
     "with_screen_reader",
     "accept",
@@ -167,6 +171,7 @@ impl Settings {
             "next_word" => self.next_word = boolean(v, name)?,
             "mid_text" => self.mid_text = boolean(v, name)?,
             "fix_typos" => self.fix_typos = boolean(v, name)?,
+            "space_after" => self.space_after = boolean(v, name)?,
             "learn" => self.learn = boolean(v, name)?,
             "with_screen_reader" => self.with_screen_reader = boolean(v, name)?,
             "accept" => {
@@ -236,6 +241,7 @@ impl Settings {
         put!(next_word, json!(self.next_word));
         put!(mid_text, json!(self.mid_text));
         put!(fix_typos, json!(self.fix_typos));
+        put!(space_after, json!(self.space_after));
         put!(learn, json!(self.learn));
         put!(with_screen_reader, json!(self.with_screen_reader));
         put!(accept, json!(self.accept.name()));
@@ -259,6 +265,7 @@ impl Settings {
         m.insert("next_word".into(), json!(self.next_word));
         m.insert("mid_text".into(), json!(self.mid_text));
         m.insert("fix_typos".into(), json!(self.fix_typos));
+        m.insert("space_after".into(), json!(self.space_after));
         m.insert("learn".into(), json!(self.learn));
         m.insert("with_screen_reader".into(), json!(self.with_screen_reader));
         m.insert("accept".into(), json!(self.accept.name()));

@@ -33,6 +33,7 @@ fn gate_of(v: &Value) -> Gate {
         browser: v["browser"].as_bool().unwrap(),
         mid_text: v["midText"].as_bool().unwrap(),
         fix_typos: v["fixTypos"].as_bool().unwrap(),
+        space_after: v["spaceAfter"].as_bool().unwrap_or(false),
     }
 }
 
@@ -312,9 +313,16 @@ fn run(sc: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The traces of the first TypeScript suggester (no space after a word Tab takes), and those of this repository's, with the space.
 fn scenarios() -> Vec<Value> {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/typing_traces.json")).expect("the golden traces");
-    serde_json::from_str::<Value>(&text).unwrap().as_array().unwrap().clone()
+    ["typing_traces.json", "typing_traces_space.json"]
+        .iter()
+        .flat_map(|name| {
+            let path = format!("{}/tests/golden/{name}", env!("CARGO_MANIFEST_DIR"));
+            let text = std::fs::read_to_string(path).expect("the golden traces");
+            serde_json::from_str::<Value>(&text).unwrap().as_array().unwrap().clone()
+        })
+        .collect()
 }
 
 #[test]

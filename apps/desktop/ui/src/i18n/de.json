@@ -226,6 +226,8 @@
  "A word that fits shows on a small label over the cursor, so your text does not move.": "Ein passendes Wort erscheint auf einem kleinen Label über dem Cursor, sodass sich dein Text nicht verschiebt.",
  "Words typed wrong": "Falsch getippte Wörter",
  "They get a dotted line, and the right word shows on a label.": "Sie bekommen eine gepunktete Linie, und das richtige Wort erscheint auf einem Label.",
+ "Space after a word Tab takes": "Leerzeichen nach einem Wort, das Tab übernimmt",
+ "Adds the space a phone keyboard adds. A comma or period typed next takes it back.": "Fügt das Leerzeichen ein, das auch eine Handytastatur einfügt. Ein Komma oder Punkt als Nächstes nimmt es wieder weg.",
  "Esc hides a word. The key is only taken while a word shows; every other key goes to your program untouched.": "Esc blendet ein Wort aus. Die Taste wird nur genommen, solange ein Wort angezeigt wird; alle anderen Tasten gehen unverändert an dein Programm.",
  "The key that takes a word": "Die Taste, die ein Wort übernimmt",
  "The grey words": "Die grauen Wörter",

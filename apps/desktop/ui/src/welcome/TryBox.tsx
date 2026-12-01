@@ -4,7 +4,7 @@ import { useSignal } from '@preact/signals';
 import { attach } from 'grayling/web';
 import { Button } from '../components/ui';
 import { t } from '../i18n';
-import { ipc } from '../ipc';
+import { appState, ipc } from '../ipc';
 
 type Example = 'word' | 'inside' | 'typo';
 
@@ -38,6 +38,7 @@ export function TryBox({ ready }: { ready: boolean }) {
     if (!el) return;
     attached.current?.detach();
     attached.current = attach(el, {
+      spaceAfter: () => appState.value?.settings.space_after ?? true,
       send: async (req) => {
         try {
           return await ipc.trySuggest(req);

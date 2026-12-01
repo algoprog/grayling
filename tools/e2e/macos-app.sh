@@ -259,11 +259,11 @@ M=$(mark)
 press 48
 sleep 1.5
 GOT="$(doc)"
-if [ "$GOT" = "Please let me know if you have any question" ]; then ok "Tab took the word in the app's suggestion (…any question)"; else fail "after Tab the document reads: '$GOT'" "wanted: 'Please let me know if you have any question'"; fi
+if [ "$GOT" = "Please let me know if you have any question " ]; then ok "Tab took the word in the app's suggestion, with a space after it (…any question )"; else fail "after Tab the document reads: '$GOT'" "wanted: 'Please let me know if you have any question '"; fi
 if wait_for "$M" '.kind=="hotkey" and .key=="tab"' 1; then ok "the app's Tab hotkey fired"; else fail "the app's Tab hotkey did not fire"; fi
 
 M=$(mark)
-type_slow " I definately "
+type_slow "I definately "
 if wait_for "$M" '.kind=="shown" and .chip==true' 10; then
   ok "the app shows the chip for a word typed wrong"
   sleep 0.7

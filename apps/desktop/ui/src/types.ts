@@ -12,6 +12,8 @@ export interface DesktopSettings {
   next_word: boolean;
   mid_text: boolean;
   fix_typos: boolean;
+  /** A space after a word that Tab or → takes, taken back when punctuation is typed next. */
+  space_after: boolean;
   learn: boolean;
   /** Suggest while a screen reader is on, and say each suggestion aloud (off: the app stays quiet then). */
   with_screen_reader: boolean;

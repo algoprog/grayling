@@ -226,6 +226,8 @@
  "A word that fits shows on a small label over the cursor, so your text does not move.": "Una palabra que encaja aparece en una pequeña etiqueta sobre el cursor, así tu texto no se mueve.",
  "Words typed wrong": "Palabras mal escritas",
  "They get a dotted line, and the right word shows on a label.": "Reciben una línea punteada y la palabra correcta aparece en una etiqueta.",
+ "Space after a word Tab takes": "Espacio después de una palabra que toma Tab",
+ "Adds the space a phone keyboard adds. A comma or period typed next takes it back.": "Añade el espacio que añade un teclado de móvil. Si escribes después una coma o un punto, lo quita.",
  "Esc hides a word. The key is only taken while a word shows; every other key goes to your program untouched.": "Esc oculta una palabra. La tecla solo se toma mientras se muestra una palabra; las demás teclas llegan intactas a tu programa.",
  "The key that takes a word": "La tecla que acepta una palabra",
  "The grey words": "Las palabras grises",

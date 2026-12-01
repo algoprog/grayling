@@ -7,7 +7,7 @@ import { check, eq, ok, report, sleep } from './harness.js';
 
 const f = (before: string, after = '', more: Partial<Field> = {}): Field => ({ before, after, ...more });
 // What the rules file declares at its top, which the controller's checks use too.
-const on: Gate = { enabled: true, state: 'ready', where: { chat: true, docs: false, notes: true, other: true }, browser: true, midText: false, fixTypos: false };
+const on: Gate = { enabled: true, state: 'ready', where: { chat: true, docs: false, notes: true, other: true }, browser: true, midText: false, fixTypos: false, spaceAfter: false };
 /** Everything on: suggestions inside a text, and words typed wrong. */
 const all: Gate = { ...on, midText: true, fixTypos: true };
 const ans = (p: Partial<SuggestResponse>): SuggestResponse => ({ word: '', next: '', conf: 0.5, confNext: 0.5, show: true, showNext: true, ...p });

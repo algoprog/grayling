@@ -136,6 +136,11 @@ when the loop gets to them. Text Input Sources are called on the main thread onl
 
 ## Why it is done this way
 
+- **The space after a word Tab takes** (`space_after`, docs/suggestions.md) is part of what the loop inserts (`insert("tions ")`), and the punctuation
+  typed next takes it back through `replace` (the typo fix's path: AX selected range and text). `tools/e2e/macos.sh` reads it in TextEdit (`…questions `,
+  then `,` gives `…questions,` and Backspace `…questions`; the setting off through `desktop.json` gives no space) and in the browsers' pages, whose
+  title shows a trailing space as `_` (a browser drops the trailing space of a title, and an editable puts a no-break space there).
+
 - **Insert** is key events with a Unicode string (`CGEventKeyboardSetUnicodeString`, key code 0, no flags, pieces of ≤20 UTF-16 units, down
   and up) from a private event source tagged `kCGEventSourceUserData` = `'GRAY'`, posted with `CGEventPostToPid`. To the program this *is*
   typing: Undo takes it out as typing, a page gets `beforeinput`/`input`, an input method or autocorrect sees ordinary characters. Setting

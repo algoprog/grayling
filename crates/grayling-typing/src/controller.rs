@@ -162,10 +162,23 @@ struct Held {
 /// What an effect that changes the box waits for.
 #[derive(Debug, Clone)]
 enum Pending {
-    /// Tab or →: the box before, and what shows after the insertion.
-    Insert { prev: Option<Field>, grey: Option<Grey> },
+    /// Tab or →: the box before, what shows after the insertion, and whether a space was added after the word (the language it was in,
+    /// and whether the suggestion was inside a text).
+    Insert { prev: Option<Field>, grey: Option<Grey>, space: Option<(Option<String>, bool)> },
+    /// Punctuation was typed right after an added space, which is being taken back: the box as it was before and as it was read, and the
+    /// box before as if only the word had stood there, and whether the suggestion was inside a text.
+    TakeBack { prev: Option<Field>, read: Field, word_only: Field, mid: bool },
     /// The chip's accept: the mark replaced (by its `at`).
     Replace { mark_at: u64 },
+}
+
+/// A space added after a word that Tab or → took, with nothing done since: the next punctuation typed takes it back.
+#[derive(Debug, Clone)]
+struct Added {
+    /// The box after the insertion.
+    field: Field,
+    lang: Option<String>,
+    mid: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -247,6 +260,9 @@ pub struct Suggester {
     asked: Vec<String>,
     seq: u64,
     told: Option<View>,
+    /// The language the engine answered with, for the grey word showing (it says how words are spaced).
+    lang: Option<String>,
+    added: Option<Added>,
 
     // The call that is running.
     now: Millis,
@@ -266,7 +282,15 @@ impl Suggester {
             place_kind: place,
             client: client.into(),
             ctx: Context::default(),
-            gate: Gate { enabled: false, state: None, places: crate::types::Where::ALL, browser: true, mid_text: false, fix_typos: false },
+            gate: Gate {
+                enabled: false,
+                state: None,
+                places: crate::types::Where::ALL,
+                browser: true,
+                mid_text: false,
+                fix_typos: false,
+                space_after: false,
+            },
             rest: REST_MS,
             grey: None,
             mid: false,
@@ -296,6 +320,8 @@ impl Suggester {
             asked: Vec::new(),
             seq: 0,
             told: None,
+            lang: None,
+            added: None,
             now: 0,
             cur: None,
             out: Vec::new(),
@@ -684,7 +710,21 @@ impl Suggester {
         self.passed.clear();
     }
 
+    /// The space added after a word has stayed (anything but a taking back came next): it counts as a character a suggestion put in. A
+    /// space taken back is never counted.
+    fn settle(&mut self) {
+        if let Some(a) = self.added.take() {
+            self.out.push(Effect::Count(Self::added_count(a.mid)));
+        }
+    }
+
+    fn added_count(mid: bool) -> Counts {
+        let c = Counts { saved: 1, ..Counts::default() };
+        if mid { to_mid(&c) } else { c }
+    }
+
     fn reset_inner(&mut self) {
+        self.settle();
         self.timer = None;
         self.fix_timer = None;
         self.waiting = false;
@@ -722,6 +762,33 @@ impl Suggester {
         if same(prev.as_ref(), Some(&f)) {
             return self.publish();
         }
+        if let Some(a) = self.added.take() {
+            // Punctuation typed right after the added space, with the caret after it and nothing else changed: the space goes, as a
+            // typo's fix goes in (the box is read again when it is done, and the rest of this call is done then).
+            let typed = typed_between(prev.as_ref(), &f)
+                .filter(|_| {
+                    let p = prev.as_ref();
+                    !f.selected && !f.composing && p.is_some_and(|p| !p.selected && !p.composing && same(Some(p), Some(&a.field)))
+                })
+                .filter(|t| takes_back(t, a.lang.as_deref()))
+                .map(str::to_string);
+            match (typed, &prev) {
+                (Some(typed), Some(p)) => {
+                    let start = p.before.len() - 1;
+                    let word_only = Field { before: p.before[..start].to_string(), ..p.clone() };
+                    self.pending = Some(Pending::TakeBack { prev: prev.clone(), read: f.clone(), word_only, mid: a.mid });
+                    self.out.push(Effect::Replace { start, end: start + 1 + typed.len(), word: typed });
+                    return;
+                }
+                _ => self.out.push(Effect::Count(Self::added_count(a.mid))),
+            }
+        }
+        self.sync_body(prev, f);
+    }
+
+    /// The rest of `sync_inner`: the box changed from `prev` to `f`.
+    fn sync_body(&mut self, prev: Option<Field>, f: Field) {
+        let gate = self.gate;
         self.last = Some(f.clone());
         if self.hidden && starts_word(&f) {
             self.hidden = false;
@@ -995,6 +1062,9 @@ impl Suggester {
                 // A guess inside a text is never judged: the thresholds are fitted to the words at the end of a text.
                 let guess = if fl.mid { None } else { self.note(asked, r.as_ref()) };
                 let mut g = after_space(grey_of(r.as_ref()), &asked.before);
+                if g.is_some() {
+                    self.lang = r.as_ref().and_then(|r| r.lang.clone());
+                }
                 // Inside a text one chip shows at a time, and a word typed wrong comes first.
                 if fl.mid {
                     g = match g {
@@ -1149,6 +1219,7 @@ impl Suggester {
         let Some((mark_at, spot, open, word)) = self.current(&f).map(|c| (c.mark.at, c.spot, c.mark.open, c.mark.word.clone())) else {
             return;
         };
+        self.settle();
         let caret = f.before.len();
         // An open mark's word was still being typed: it is replaced from its start to the caret.
         let end = if open && caret >= spot.start && caret <= spot.end { caret } else { spot.end };
@@ -1222,9 +1293,7 @@ impl Suggester {
                     Some(f) if f.after.is_empty() => {}
                     _ => return false,
                 }
-                let insert = take_all(&g);
-                let counts = taken_counts(&g, &insert, true);
-                self.take(Taken { insert, grey: None }, counts);
+                self.take_with(&g, true);
                 true
             }
         }
@@ -1232,14 +1301,29 @@ impl Suggester {
 
     fn tab_inner(&mut self) {
         let Some(g) = self.grey.clone() else { return };
-        let t = take_word(&g);
-        let counts = taken_counts(&g, &t.insert, false);
+        self.take_with(&g, false);
+    }
+
+    /// Tab (`all` false) or → (`all`: the word and the next one) takes the grey word, with a space after it when the rules say so.
+    fn take_with(&mut self, g: &Grey, all: bool) {
+        self.settle();
+        let ctx = self.cur.as_ref().map(|f| TakeCtx {
+            before: &f.before,
+            after: &f.after,
+            lang: self.lang.as_deref(),
+            space_after: self.gate.space_after,
+        });
+        let t = take(g, all, ctx.as_ref());
+        // The added space counts once it has stayed (`settle`).
+        let plain = if t.space { &t.insert[..t.insert.len() - 1] } else { &t.insert[..] };
+        let counts = taken_counts(g, plain, all);
         self.take(t, counts);
     }
 
     /// Put what was taken in the box (the program does it), and show what follows it (`finish`).
     fn take(&mut self, t: Taken, counts: Counts) {
         // Right, and the keystrokes it saved; what it inserts is read as the box's state now, so it is never counted as typed.
+        let mid = self.mid;
         self.count(counts);
         if self.grey.as_ref().is_some_and(|g| !g.word.is_empty()) {
             self.verdict(true);
@@ -1249,7 +1333,8 @@ impl Suggester {
         self.confirmed = false;
         self.cancel();
         self.fix_timer = None;
-        self.pending = Some(Pending::Insert { prev: self.last.clone(), grey: t.grey });
+        let space = t.space.then(|| (self.lang.clone(), mid));
+        self.pending = Some(Pending::Insert { prev: self.last.clone(), grey: t.grey, space });
         self.out.push(Effect::Insert(t.insert));
     }
 
@@ -1257,9 +1342,14 @@ impl Suggester {
     fn finish(&mut self, done: bool) {
         match self.pending.take() {
             None => {}
-            Some(Pending::Insert { prev, grey }) => {
+            Some(Pending::Insert { prev, grey, space }) => {
                 let f = self.cur.clone();
                 self.last = f.clone();
+                if let (Some((lang, mid)), Some(f)) = (space, &f)
+                    && f.before.ends_with(' ')
+                {
+                    self.added = Some(Added { field: f.clone(), lang, mid });
+                }
                 if let Some(f) = &f {
                     // Taking a suggestion is typing there: a word may be suggested inside a text from here on.
                     self.place = Some(place_of(self.place.as_ref(), prev.as_ref(), f, false, true));
@@ -1273,6 +1363,27 @@ impl Suggester {
                 self.show(grey, false);
                 if let Some(f) = &f {
                     self.ask(f, some);
+                }
+            }
+            Some(Pending::TakeBack { prev, read, word_only, mid }) => {
+                let f2 = self.cur.clone();
+                let typed = &read.before[word_only.before.len() + 1..];
+                let expected = format!("{}{}", word_only.before, typed);
+                match f2 {
+                    // Done: as if the punctuation had been typed right after the word.
+                    Some(f2)
+                        if done && f2.before == expected && f2.after == read.after && f2.id == read.id && !f2.selected && !f2.composing =>
+                    {
+                        self.sync_body(Some(word_only), f2)
+                    }
+                    // It could not be done: the space stays.
+                    f2 => {
+                        self.out.push(Effect::Count(Self::added_count(mid)));
+                        match f2.filter(|_| done) {
+                            Some(f2) => self.sync_body(prev, f2),
+                            None => self.sync_body(prev, read),
+                        }
+                    }
                 }
             }
             Some(Pending::Replace { mark_at }) => {

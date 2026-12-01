@@ -226,6 +226,8 @@
  "A word that fits shows on a small label over the cursor, so your text does not move.": "合う単語が、カーソルの上の小さなラベルに表示されるので、文章がずれません。",
  "Words typed wrong": "入力ミスの単語",
  "They get a dotted line, and the right word shows on a label.": "点線が付き、正しい単語がラベルに表示されます。",
+ "Space after a word Tab takes": "Tab で入れた単語のあとのスペース",
+ "Adds the space a phone keyboard adds. A comma or period typed next takes it back.": "スマートフォンのキーボードのように、単語のあとにスペースを入れます。続けて句読点を入力すると、そのスペースは取り除かれます。",
  "Esc hides a word. The key is only taken while a word shows; every other key goes to your program untouched.": "Escで候補を隠せます。このキーは候補が表示されている間だけ使い、ほかのキーはそのままプログラムに渡されます。",
  "The key that takes a word": "単語を採用するキー",
  "The grey words": "グレーの単語",
