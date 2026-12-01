@@ -36,7 +36,7 @@
    "ops": [
     "Thank ",
     "TAB",
-    " so ",
+    "so ",
     "TAB",
     ", I really app",
     "TAB"
@@ -54,6 +54,9 @@
    },
    "ops": [
     "I definately ",
+    {
+     "wait": 1400
+    },
     "FIX",
     "think we sh",
     "TAB"
@@ -74,6 +77,9 @@
     "TAB",
     "\n",
     "Θα σε δω αύριο στο σπητι ",
+    {
+     "wait": 1400
+    },
     "FIX"
    ],
    "hold_in": 200,
@@ -92,9 +98,14 @@
     "at": 22
    },
    "ops": [
+    {
+     "wait": 300
+    },
     "upd",
-    "MID",
-    " "
+    {
+     "wait": 1200
+    },
+    "MID"
    ],
    "hold_in": 200,
    "hold_out": 300

@@ -5,38 +5,32 @@
    "kind": "word",
    "at": 1479,
    "typed": "Thank ",
-   "took": "you",
+   "took": "you ",
    "grey": "you",
-   "next": "",
-   "conf": 0.8285245312298882,
-   "plan": "mix"
+   "next": ""
   },
   {
    "scene": "mail",
    "kind": "word",
-   "at": 2485,
+   "at": 2344,
    "typed": "Thank you so ",
-   "took": "much",
+   "took": "much ",
    "grey": "much",
-   "next": "",
-   "conf": 0.8048219612110081,
-   "plan": "mix"
+   "next": ""
   },
   {
    "scene": "mail",
    "kind": "word",
-   "at": 4258,
+   "at": 4189,
    "typed": "Thank you so much, I really app",
-   "took": "reciate",
+   "took": "reciate ",
    "grey": "reciate",
-   "next": "",
-   "conf": 0.5698431110316853,
-   "plan": "mix"
+   "next": ""
   },
   {
    "scene": "chat",
    "kind": "fix",
-   "at": 6943,
+   "at": 8178,
    "typed": "I definately ",
    "took": "definitelyTab",
    "grey": "",
@@ -47,18 +41,16 @@
   {
    "scene": "chat",
    "kind": "word",
-   "at": 8476,
+   "at": 9757,
    "typed": "I definitely think we sh",
-   "took": "ould",
+   "took": "ould ",
    "grey": "ould",
-   "next": "",
-   "conf": 0.6760738409604786,
-   "plan": "llm"
+   "next": ""
   },
   {
    "scene": "note",
    "kind": "word",
-   "at": 10193,
+   "at": 11405,
    "typed": "おは",
    "took": "ようございます。",
    "grey": "ようございます。",
@@ -69,7 +61,7 @@
   {
    "scene": "note",
    "kind": "fix",
-   "at": 13289,
+   "at": 15884,
    "typed": "おはようございます。\nΘα σε δω αύριο στο σπητι ",
    "took": "σπίτιTab",
    "grey": "",
@@ -80,13 +72,11 @@
   {
    "scene": "mid",
    "kind": "mid",
-   "at": 15008,
+   "at": 19138,
    "typed": "ou send me the updschedule when you can?",
-   "took": "ated",
+   "took": "ated ",
    "grey": "",
-   "next": "",
-   "conf": 0.4741250806827742,
-   "plan": "mix"
+   "next": ""
   }
  ],
  "stills": [
@@ -230,8 +220,8 @@
    "still": "social",
    "text": "Thank you so much, I really app",
    "grey": "reciate",
-   "conf": 0.9362623991241884,
-   "plan": "mix"
+   "conf": 0.9788441937800252,
+   "plan": "slm"
   }
  ]
 }

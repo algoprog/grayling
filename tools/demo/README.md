@@ -1,6 +1,6 @@
 # The pictures of the GitHub page
 
-`docs/images/demo-*.{webp,gif,png}` (the film, 16 s, dark and light), `docs/images/{grey,middle,typo,greek,japanese,spanish}-*.png` and `brand/social.png` come from here.
+`docs/images/demo-*.{webp,gif,png}` (the film, 20 s, dark and light), `docs/images/{grey,middle,typo,greek,japanese,spanish}-*.png` and `brand/social.png` come from here.
 Nothing in them is drawn by hand: `index.html` + `demo.js` hold the real `grayling/web` text box, and what it shows is what the real engine answered for that very text.
 1. Build the engine and the web package: `cargo build --release -p grayling-host`; `cd packages/grayling && npm ci && npm run build`. Learning off (`grayling settings personalise false`).
 2. Start `grayling http --port 8831 --no-token --origin http://127.0.0.1:8832` (docs/host.md has the environment: models, llama-server; check with `grayling suggest "Please let me know if you have any ques"`).
