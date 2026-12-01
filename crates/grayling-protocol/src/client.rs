@@ -289,7 +289,12 @@ fn spawn_host(opts: &Options) -> Result<Spawned, ClientError> {
         // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
         cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
     }
-    let mut child = cmd.spawn().map_err(|e| ClientError::Start(format!("cannot start {}: {e}", program.display())))?;
+    #[cfg(windows)]
+    let held = windows_std_handles::uninherit();
+    let spawned = cmd.spawn();
+    #[cfg(windows)]
+    windows_std_handles::restore(held);
+    let mut child = spawned.map_err(|e| ClientError::Start(format!("cannot start {}: {e}", program.display())))?;
     let exit = Arc::new(Mutex::new(None));
     let e2 = exit.clone();
     // Waited for, so that it does not stay a zombie when it ends while this process goes on.
@@ -299,6 +304,47 @@ fn spawn_host(opts: &Options) -> Result<Spawned, ClientError> {
         }
     });
     Ok(Spawned { exit })
+}
+
+/// Windows starts a child with every inheritable handle of this process, not only the three it is given. This process's own standard
+/// handles may be the ends of a pipe that whoever started it reads (`grayling suggest | jq`): a host that holds one keeps the reader
+/// from ever seeing the end of the pipe, until the host ends. So that the host does not get them, they are made not inheritable for
+/// the time of the start, and put back after it (a program that uses this library keeps its handles as they were).
+#[cfg(windows)]
+mod windows_std_handles {
+    use windows_sys::Win32::Foundation::{GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+
+    /// Clears the inherit flag of the standard handles that have it, and returns those, to be given back to `restore`.
+    #[allow(unsafe_code)]
+    pub fn uninherit() -> Vec<HANDLE> {
+        let mut cleared: Vec<HANDLE> = Vec::new();
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: `GetStdHandle` only reads the process's table of standard handles.
+            let h = unsafe { GetStdHandle(id) };
+            // No handle (a program without a console or streams), or none that can be used; and the same handle for two of the ids.
+            if h.is_null() || h == INVALID_HANDLE_VALUE || cleared.contains(&h) {
+                continue;
+            }
+            let mut flags = 0u32;
+            // SAFETY: `h` was given by `GetStdHandle`, and `flags` is a place for one u32. A handle that is not valid makes the call
+            // fail, and it is then left alone. Clearing the flag changes no data of this program.
+            let inheritable = unsafe { GetHandleInformation(h, &mut flags) } != 0 && flags & HANDLE_FLAG_INHERIT != 0;
+            if inheritable && unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0) } != 0 {
+                cleared.push(h);
+            }
+        }
+        cleared
+    }
+
+    /// Makes the handles inheritable again, exactly the ones `uninherit` changed.
+    #[allow(unsafe_code)]
+    pub fn restore(cleared: Vec<HANDLE>) {
+        for h in cleared {
+            // SAFETY: the handle was valid in `uninherit` a moment ago; if it has been closed since, the call fails, and nothing is done.
+            unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+        }
+    }
 }
 
 fn paths_of(opts: &Options) -> Result<Paths, ClientError> {
