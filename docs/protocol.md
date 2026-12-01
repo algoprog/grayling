@@ -65,7 +65,9 @@ stopped by the installer's hooks (`grayling.exe stop`) before the files are repl
 - `warm` → the state. A text box got the focus: what is set up is loaded. The first `warm` or `suggest` ever starts the set-up
   (about 1.1 GB of downloads, 0.3 GB without the language model).
 - `suggest`: the fields of `Request` (crates/grayling/src/api.rs), and `"tab"` (a text box or browser tab: a newer request of the
-  tab drops the one before). The host adds `theta`, fitted for this client, and gives the client's sessions names of their own.
+  tab drops the one before). The host adds `theta`, fitted for this client, and gives the client's sessions names of their own. It also
+  finishes the word from its word list (docs/suggestions.md, "Finishing the word from a word list") when it has one and the request is not
+  inside a text; `"words": false` leaves that out for a request (the engine's own `words` holds the settings, and is not a field here).
   → `Answer`, or `{"id", "none": "<why>"}`: `starting` (loading or setting up: it starts now), `dropped` (a newer request of the
   tab, a cancel, or it waited 2 s), `memory`, `failed`, `off` (`GRAYLING=off`), `elsewhere` (to `desktop` only: another client asked
   about the same text in the last 2 s: the last 40 characters before the caret are the same, or one is the other with up to six letters

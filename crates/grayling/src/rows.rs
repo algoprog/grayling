@@ -10,6 +10,22 @@ pub type Row = Arc<[f32]>;
 /// The rows after the text before the caret. `path`: the tokens decoded so far (the language model's ids).
 pub trait Rows {
     fn row(&mut self, path: &[u32]) -> Result<Row>;
+
+    /// The rows after several paths, in the order of `paths`: a source that can make several together does (the small model reads its
+    /// weights once for a few), the others one after the other.
+    fn rows(&mut self, paths: &[Vec<u32>]) -> Result<Vec<Row>> {
+        paths.iter().map(|p| self.row(p)).collect()
+    }
+
+    /// Whether the row after this path is made already (asking for it costs nothing).
+    fn cached(&self, _path: &[u32]) -> bool {
+        false
+    }
+
+    /// The paths whose rows are made already.
+    fn cached_paths(&self) -> Vec<Vec<u32>> {
+        Vec::new()
+    }
 }
 
 impl<F: FnMut(&[u32]) -> Result<Row>> Rows for F {

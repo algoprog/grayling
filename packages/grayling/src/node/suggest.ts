@@ -13,7 +13,7 @@ export function suggestToWire(req: GraylingSuggestRequest, tab?: string): Wire {
   if (req.want) w.want = req.want;
   w.fix = req.fix ?? true;
   w.precision = req.precision ?? 0.2;
-  for (const k of ['next', 'cache', 'switch', 'typedWords', 'contextWords'] as const) if (req[k] !== undefined) w[snake(k)] = req[k];
+  for (const k of ['next', 'cache', 'switch', 'words', 'typedWords', 'contextWords'] as const) if (req[k] !== undefined) w[snake(k)] = req[k];
   const t = tab ?? req.client;
   if (t) w.tab = t;
   return w;

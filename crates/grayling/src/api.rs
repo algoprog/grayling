@@ -88,6 +88,10 @@ pub struct Request {
     /// Thresholds fitted to the person's writing, used for their plan in place of the release's ("mix", "llm", "slm").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theta: Option<BTreeMap<String, f64>>,
+    /// Choose the word among the listed words that begin with the letters typed (a word list is loaded: `Engine::load_word_list`). Off
+    /// when left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words: Option<crate::words::WordsOptions>,
 }
 
 /// A word typed wrong, and the right one.

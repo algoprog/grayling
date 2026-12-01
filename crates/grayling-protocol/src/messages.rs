@@ -212,6 +212,10 @@ pub struct SuggestRequest {
     pub typed_words: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_words: Option<i64>,
+    /// `false`: the word is chosen by the models alone, not also among the commonest words of the language that begin with the letters
+    /// typed (the host has the word list and uses it unless told not to; inside a text it is not used).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words: Option<bool>,
     /// Added by the host (fitted for the client); a client's own is replaced.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theta: Option<BTreeMap<String, f64>>,

@@ -185,6 +185,23 @@ pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
         sha256: "fe000e3ed39ed12b8d2481d527d44f93c65d37e87645d2dcc80d1bf9d50d2927",
     },
 ];
+/// The word list (`words.bin`, made by `training/scripts/build_wordlist.py`): the commonest words of each language with how often they
+/// are used, which the engine completes the word being typed from. It is a file of the small model's repository on Hugging Face, at the
+/// revision that added it (not the model's: nothing else changes, so the model is not downloaded again), and it is a help, not a need:
+/// suggestions run without it. Until the revision is filled in ([`words_published`]) it is not downloaded.
+pub const WORDS_REVISION: &str = "bc27b489a6380f1fadd22d23d28edf40087ae7e0";
+pub const WORDS_FILE: PinnedFile = PinnedFile {
+    from: "words.bin",
+    name: "words.bin",
+    bytes: 23_022_034,
+    sha256: "c6d22419bc3323967c8f63259644e3c3c8e5d49b7d4b544b19337318555343b1",
+};
+
+/// Whether a revision is a commit's full id (40 hexadecimal digits): the word list's is empty until it is on Hugging Face.
+pub fn words_published(revision: &str) -> bool {
+    revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 /// The folders of the cache: `suggest-49m-<the first 12 digits of the revision>` and `qwen3.5-0.8b-base-<…>`. (A release folder holds a
 /// `.complete` file with the whole revision once every file is there.)
 pub const RELEASE_PREFIX: &str = "suggest-49m-";
@@ -362,6 +379,9 @@ pub struct Pins {
     pub small_revision: String,
     pub small_files: Vec<PinFile>,
     pub small_needs: Vec<String>,
+    /// The word list (optional) and the revision of the small model's repository it is at (empty: not published yet).
+    pub words: PinFile,
+    pub words_revision: String,
     pub uv_version: String,
     pub uv_assets: BTreeMap<String, Archive>,
     pub uv_url_base: String,
@@ -390,6 +410,8 @@ impl Pins {
             small_revision: SMALL_MODEL_REVISION.into(),
             small_files: SMALL_MODEL_FILES.iter().map(PinFile::from).collect(),
             small_needs: SMALL_MODEL_NEEDS.iter().map(|s| s.to_string()).collect(),
+            words: (&WORDS_FILE).into(),
+            words_revision: WORDS_REVISION.into(),
             uv_version: UV_VERSION.into(),
             uv_assets,
             uv_url_base: UV_URL_BASE.into(),
@@ -447,6 +469,16 @@ mod tests {
                 + 4_555
                 + 12_807_196
         );
+    }
+
+    #[test]
+    fn the_word_list_is_pinned_and_not_a_need() {
+        assert_eq!((WORDS_FILE.name, WORDS_FILE.from), ("words.bin", "words.bin"));
+        assert_eq!(WORDS_FILE.sha256.len(), 64);
+        assert!(!SMALL_MODEL_NEEDS.contains(&"words.bin") && !SMALL_MODEL_FILES.iter().any(|f| f.name == "words.bin"));
+        assert!(WORDS_REVISION.is_empty() || words_published(WORDS_REVISION));
+        assert!(words_published("db7f41395e51501c99b8896bf63c98e7e445a18b"));
+        assert!(!words_published("") && !words_published("db7f41395e51") && !words_published(&"g".repeat(40)));
     }
 
     #[test]

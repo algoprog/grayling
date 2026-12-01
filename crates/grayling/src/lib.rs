@@ -24,6 +24,7 @@ pub mod slm;
 pub mod text;
 pub mod tokbytes;
 pub mod vocab;
+pub mod words;
 
 pub use api::{Answer, FixAnswer, LoadOptions, Loaded, Millis, Plan, Request, Surface, Want};
 pub use engine::Engine;

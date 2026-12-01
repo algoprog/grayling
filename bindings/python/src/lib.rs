@@ -116,6 +116,7 @@ const REQUEST_FIELDS: &[&str] = &[
     "typed_words",
     "context_words",
     "theta",
+    "words",
     "tab",
 ];
 
@@ -160,8 +161,12 @@ impl Engine {
     ///
     /// On the pinned release the thresholds are the ones measured for it. For another folder `word_conf="marg"` has no thresholds of
     /// its own: give `calibration_marg` (plan -> precision -> threshold), or use `word_conf="greedy"`.
+    ///
+    /// `words` is a word list file (`training/scripts/build_wordlist.py` makes one): a request with `words={"min_prefix": 2, "m": 20,
+    /// "lam": 1.0}` then chooses the word among the listed words that begin with the letters typed, by what the models say of each
+    /// and how common each is. Without the file, or without `words` in the request, the models alone choose.
     #[staticmethod]
-    #[pyo3(signature = (path, personal=None, llm_url=None, threads=0, fix=true, word_conf="marg", *, calibration=None, calibration_marg=None))]
+    #[pyo3(signature = (path, personal=None, llm_url=None, threads=0, fix=true, word_conf="marg", *, calibration=None, calibration_marg=None, words=None))]
     #[allow(clippy::too_many_arguments)]
     fn load(
         py: Python<'_>,
@@ -173,6 +178,7 @@ impl Engine {
         word_conf: &str,
         calibration: Option<&Bound<'_, PyAny>>,
         calibration_marg: Option<&Bound<'_, PyAny>>,
+        words: Option<PathBuf>,
     ) -> PyResult<Engine> {
         let word_conf = match word_conf {
             "marg" => WordConf::Marg,
@@ -199,6 +205,7 @@ impl Engine {
             let mut engine = grayling::Engine::new();
             let llm = llm_from(llm_url.as_deref())?;
             let loaded = engine.load(&path, personal.as_deref(), llm, &options, cal.as_ref(), marg.as_ref())?;
+            engine.load_word_list(words.as_deref())?;
             Ok((engine, loaded, pinned))
         });
         let (engine, loaded, pinned) = done.map_err(|e| engine_error(py, e, true))?;
@@ -220,6 +227,11 @@ impl Engine {
     #[pyo3(signature = (session, texts, own=None))]
     fn session(&self, py: Python<'_>, session: &str, texts: Vec<String>, own: Option<Vec<bool>>) {
         py.detach(|| lock(&self.inner).session(session, &texts, own.as_deref()));
+    }
+
+    /// Forgets the rows kept for the next request of the same context (for measurements): the next request makes them again.
+    fn forget_rows(&self, py: Python<'_>) {
+        py.detach(|| lock(&self.inner).forget_rows());
     }
 
     /// The token ids of a text (Qwen's tokenizer, as the language model sees it).

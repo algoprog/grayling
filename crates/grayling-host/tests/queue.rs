@@ -395,3 +395,43 @@ fn loading_shows_as_starting_and_a_failed_load_as_failed() {
     assert_eq!(none(c.suggest(&req("a")).unwrap()), "failed");
     let _ = Arc::new(0);
 }
+
+#[test]
+fn a_word_list_that_is_published_and_missing_is_fetched_and_loaded_and_not_asked_for_again() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.setup.words_published.store(true, std::sync::atomic::Ordering::SeqCst);
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    wait_loaded(&c, &host);
+    // fetched once the engine is up, and the engine loads again with the list named in what it is given
+    assert!(until(SECS, || (fakes.setup.words_prepares.load(std::sync::atomic::Ordering::SeqCst) == 1).then_some(())).is_some());
+    assert_eq!(word(c.suggest(&req("a")).unwrap()), "ans:a");
+    assert!(until(SECS, || (fakes.script.count("load") == 2).then_some(())).is_some());
+    assert!(fakes.setup.words.lock().unwrap().is_some());
+    // it is there now: not fetched again, not loaded again
+    for t in ["b", "c"] {
+        assert_eq!(word(c.suggest(&req(t)).unwrap()), format!("ans:{t}"));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(fakes.setup.words_prepares.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(fakes.script.count("load"), 2);
+}
+
+#[test]
+fn a_word_list_that_cannot_be_fetched_stops_nothing_and_is_not_asked_for_at_every_request() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.setup.words_published.store(true, std::sync::atomic::Ordering::SeqCst);
+    *fakes.setup.prepare_error.lock().unwrap() = Some("offline".into()); // (the small model is there: only the list is asked for)
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    wait_loaded(&c, &host);
+    assert!(until(SECS, || (fakes.setup.words_prepares.load(std::sync::atomic::Ordering::SeqCst) >= 1).then_some(())).is_some());
+    for t in ["a", "b", "c"] {
+        assert_eq!(word(c.suggest(&req(t)).unwrap()), format!("ans:{t}"));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(fakes.setup.words_prepares.load(std::sync::atomic::Ordering::SeqCst) <= 1);
+    assert_eq!(fakes.script.count("load"), 1);
+}

@@ -199,12 +199,12 @@ describe('the ops, with names mapped both ways', () => {
 describe('suggest', () => {
   it('sends the request in the host’s names, with the tab, and gives the response a text box takes', async () => {
     const { g, host } = await setup();
-    const r = await g.suggest({ surface: 'chat', text: 'Hello wor', reply: 'r', prev: 'p', session: 's', after: ' x', apart: true, client: 'tab-1', typedWords: 50, contextWords: 80, next: true, cache: true, switch: false });
+    const r = await g.suggest({ surface: 'chat', text: 'Hello wor', reply: 'r', prev: 'p', session: 's', after: ' x', apart: true, client: 'tab-1', typedWords: 50, contextWords: 80, next: true, cache: true, switch: false, words: false });
     assert.deepEqual(r, { word: 'ld', next: ' is', conf: 0.9, confNext: 0.6, show: true, showNext: true, plan: 'mix', lang: 'eng_Latn', model: 'base', ms: 12 });
     const f = host.frames('suggest')[0];
     assert.deepEqual({ ...f, id: 0 }, {
       id: 0, op: 'suggest', surface: 'chat', text: 'Hello wor', reply: 'r', prev: 'p', session: 's', after: ' x', apart: true, fix: true, precision: 0.2, next: true,
-      cache: true, switch: false, typed_words: 50, context_words: 80, tab: 'tab-1',
+      cache: true, switch: false, words: false, typed_words: 50, context_words: 80, tab: 'tab-1',
     });
   });
 

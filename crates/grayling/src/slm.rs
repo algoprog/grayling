@@ -37,6 +37,10 @@ const GROUP: usize = 16;
 const MAX_KEPT_SCRATCH: usize = 4 << 20;
 /// Rows of the output table one task reads at least.
 const OUT_CHUNK_MIN: usize = 2048;
+/// Steps a runner keeps for the context it has (past this the paths are made again as asked for).
+const MAX_STEPS: usize = 24;
+/// Sequences one batched step takes at most.
+const MANY_MAX: usize = 6;
 
 // ---- threads -------------------------------------------------------------------------------------------------------------------
 
@@ -573,6 +577,35 @@ impl Slm {
         Ok((row.into(), st))
     }
 
+    /// One token after each of several states at once (`toks[i]` after `states[i]`): the log-probabilities of the next token after each, and
+    /// the new states. The sequences share the products over the weights (the output table is read once for every four of them), so a few
+    /// cost little more than one. The same numbers as one call each, within rounding.
+    pub fn step_many(&self, toks: &[u32], states: &[&State]) -> Result<Vec<(Arc<[f32]>, State)>> {
+        if toks.len() != states.len() {
+            return Err(Error::Request("a token for each state".into()));
+        }
+        match toks.len() {
+            0 => return Ok(Vec::new()),
+            1 => return self.last_logprobs_arc(toks, Some(states[0])).map(|r| vec![r]),
+            _ => {}
+        }
+        let (z, new_states) = self.body_many(toks, states)?;
+        let (bn, vocab) = (toks.len(), self.cfg.vocab);
+        let mut out = vec![0f32; bn * vocab];
+        self.output_many(&z, bn, &mut out);
+        Ok(out
+            .chunks_exact_mut(vocab)
+            .zip(new_states)
+            .map(|(row, st)| {
+                for i in NEVER_PREDICT {
+                    row[i] = f32::NEG_INFINITY;
+                }
+                log_softmax(row);
+                (Arc::from(&*row), st)
+            })
+            .collect())
+    }
+
     /// The body and the output layer of one call timed apart (for the benchmark): `(body, output layer, new state)`.
     #[doc(hidden)]
     pub fn timed_step(&self, ids: &[u32], state: Option<&State>) -> Result<(std::time::Duration, std::time::Duration, State)> {
@@ -665,6 +698,44 @@ impl Slm {
             // SAFETY: rows r0..r0+n are inside the table and `out`; each task writes its own
             unsafe { simd::dot_rows_multi(table.at(r0 * cols), n, cols, z.as_ptr(), cols, 1, dst.get().add(r0), n) };
         });
+    }
+
+    /// The output layer for `bn` vectors (`z`: `[bn, cols]`) into `out` (`[bn, vocab]`): each part of the table is read once for every four.
+    fn output_many(&self, z: &[f32], bn: usize, out: &mut [f32]) {
+        let table = self.net.embed;
+        let cols = z.len() / bn;
+        let rows = out.len() / bn;
+        let dst = Sharable(out.as_mut_ptr());
+        // a part of the table small enough to stay in the cache while the other groups of four read it
+        let chunk = if bn > 4 { OUT_CHUNK_MIN } else { rows.div_ceil(self.threads.max(1) * 4).max(OUT_CHUNK_MIN) }.next_multiple_of(8);
+        let tasks = rows.div_ceil(chunk);
+        let run = |i: usize| {
+            let r0 = i * chunk;
+            let n = chunk.min(rows - r0);
+            let mut v0 = 0;
+            while v0 < bn {
+                let nv = (bn - v0).min(4);
+                // SAFETY: rows r0..r0+n of the table and of each of the vectors' outputs are inside their buffers; each task writes its own
+                unsafe {
+                    simd::dot_rows_multi(
+                        table.at(r0 * cols),
+                        n,
+                        cols,
+                        z.as_ptr().add(v0 * cols),
+                        cols,
+                        nv,
+                        dst.get().add(v0 * rows + r0),
+                        rows,
+                    )
+                };
+                v0 += nv;
+            }
+        };
+        if self.threads < 2 || rows * cols * bn < 4 * OUT_CHUNK_MIN * 16 {
+            (0..tasks).for_each(run);
+        } else {
+            self.pool.run(tasks, &run);
+        }
     }
 
     fn norm_rows(&self, x: &[f32], w: Tensor, rows: usize, out: &mut [f32]) {
@@ -761,6 +832,166 @@ impl Slm {
             };
             Ok((z, State { pos: pos + t, layers: new_layers.into() }))
         })
+    }
+
+    /// As [`Slm::body`] for several sequences of one token each: `toks[i]` after `states[i]`. What the sequences share (the norms, the
+    /// projections, the MLPs, the output factor) is computed for all of them at once; what is theirs (the convolution's last values, the
+    /// attention's keys and values) one by one. Returns `[bn, e]` (the output layer's first factor of each) and the new states.
+    fn body_many(&self, toks: &[u32], states: &[&State]) -> Result<(Vec<f32>, Vec<State>)> {
+        let cfg = &self.cfg;
+        let bn = toks.len();
+        for st in states {
+            self.check_state(st)?;
+            if st.pos + 1 > cfg.max_len {
+                return Err(Error::Request(format!("sequence longer than max_len ({})", cfg.max_len)));
+            }
+        }
+        let (d, e) = (cfg.d, if cfg.emb_rank > 0 { cfg.emb_rank } else { cfg.d });
+        let mut emb = vec![0f32; bn * e];
+        for (row, &id) in emb.chunks_exact_mut(e).zip(toks) {
+            let id = id as usize;
+            if id >= cfg.vocab {
+                return Err(Error::Request(format!("token id {id} is outside the vocabulary ({})", cfg.vocab)));
+            }
+            row.copy_from_slice(&self.net.embed.s()[id * e..(id + 1) * e]);
+        }
+        with_scratch(|sc| {
+            let mut x = match self.net.emb_proj {
+                Some(proj) => {
+                    let mut x = vec![0f32; bn * d];
+                    self.linears(&emb, bn, e, [(proj, d, &mut x)]);
+                    x
+                }
+                None => emb,
+            };
+            let mut new_layers: Vec<Vec<LayerState>> = (0..bn).map(|_| Vec::with_capacity(self.net.layers.len())).collect();
+            let ffn = cfg.ffn;
+            for (li, layer) in self.net.layers.iter().enumerate() {
+                self.norm_rows(&x, layer.n1, bn, buf(&mut sc.h, bn * d));
+                let layer_states: Vec<&LayerState> = states.iter().map(|s| &s.layers[li]).collect();
+                let produced = match &layer.mixer {
+                    Mixer::Conv { in_proj, conv, out_proj } => self.conv_many(sc, bn, [*in_proj, *conv, *out_proj], &layer_states),
+                    Mixer::Attn { q, k, v, o, q_norm, k_norm, window } => {
+                        let pos: Vec<usize> = states.iter().map(|s| s.pos).collect();
+                        self.attention_many(sc, bn, &pos, [*q, *k, *v, *o], [*q_norm, *k_norm], *window, &layer_states)
+                    }
+                };
+                for (nl, ls) in new_layers.iter_mut().zip(produced) {
+                    nl.push(ls);
+                }
+                match layer.p1 {
+                    Some(p1) => {
+                        self.norm_rows(&sc.m, p1, bn, buf(&mut sc.tmp, bn * d));
+                        simd::add_assign(&mut x, &sc.tmp[..bn * d]);
+                    }
+                    None => simd::add_assign(&mut x, &sc.m[..bn * d]),
+                }
+                self.norm_rows(&x, layer.n2, bn, buf(&mut sc.h, bn * d));
+                let (gate, up) = (buf(&mut sc.gate, bn * ffn), buf(&mut sc.up, bn * ffn));
+                self.linears(&sc.h, bn, d, [(layer.gate, ffn, gate), (layer.up, ffn, up)]);
+                simd::silu_mul(&sc.gate[..bn * ffn], &sc.up[..bn * ffn], buf(&mut sc.act, bn * ffn));
+                self.linears(&sc.act, bn, ffn, [(layer.down, d, buf(&mut sc.m, bn * d))]);
+                match layer.p2 {
+                    Some(p2) => {
+                        self.norm_rows(&sc.m, p2, bn, buf(&mut sc.tmp, bn * d));
+                        simd::add_assign(&mut x, &sc.tmp[..bn * d]);
+                    }
+                    None => simd::add_assign(&mut x, &sc.m[..bn * d]),
+                }
+            }
+            let mut z = vec![0f32; bn * e];
+            let mut z0 = vec![0f32; d];
+            for b in 0..bn {
+                simd::rms_norm(&x[b * d..(b + 1) * d], self.net.norm.s(), cfg.norm_eps as f32, &mut z0);
+                let zb = &mut z[b * e..(b + 1) * e];
+                match self.net.emb_proj {
+                    Some(proj) => {
+                        for (i, &zi) in z0.iter().enumerate() {
+                            simd::axpy(zi, &proj.s()[i * e..(i + 1) * e], zb);
+                        }
+                    }
+                    None => zb.copy_from_slice(&z0),
+                }
+            }
+            let states = new_layers.into_iter().zip(states).map(|(l, st)| State { pos: st.pos + 1, layers: l.into() }).collect();
+            Ok((z, states))
+        })
+    }
+
+    /// [`Slm::conv`] for `bn` sequences of one token each (`sc.h`: `[bn, d]`): the outputs go to `sc.m`; returns each one's new state.
+    fn conv_many(&self, sc: &mut Scratch, bn: usize, w: [Tensor; 3], ls: &[&LayerState]) -> Vec<LayerState> {
+        let (d, kk) = (self.cfg.d, self.cfg.kernel);
+        let bcx = buf(&mut sc.bcx, bn * 3 * d);
+        self.linears(&sc.h, bn, d, [(w[0], 3 * d, bcx)]);
+        let wk = w[1].s();
+        let cy = buf(&mut sc.cy, bn * d);
+        let mut y = vec![0f32; d];
+        let mut out = Vec::with_capacity(bn);
+        for b in 0..bn {
+            let row = &sc.bcx[b * 3 * d..(b + 1) * 3 * d];
+            // the last `kernel - 1` values of the sequence, then this token's
+            let mut full = vec![0f32; kk * d];
+            if let LayerState::Conv(prev) = ls[b] {
+                full[..(kk - 1) * d].copy_from_slice(&prev[..(kk - 1) * d]);
+            }
+            simd::mul(&mut full[(kk - 1) * d..kk * d], &row[..d], &row[2 * d..]);
+            y.fill(0.0);
+            for k in 0..kk {
+                simd::mul_acc(&mut y, &full[k * d..(k + 1) * d], &wk[k * d..(k + 1) * d]);
+            }
+            simd::mul(&mut cy[b * d..(b + 1) * d], &row[d..2 * d], &y);
+            out.push(if kk > 1 { LayerState::Conv(full[d..kk * d].into()) } else { LayerState::None });
+        }
+        self.linears(&sc.cy, bn, d, [(w[2], d, buf(&mut sc.m, bn * d))]);
+        out
+    }
+
+    /// [`Slm::attention`] for `bn` sequences of one token each (`sc.h`: `[bn, d]`, the token of sequence `b` at position `pos[b]`).
+    #[allow(clippy::too_many_arguments)]
+    fn attention_many(
+        &self,
+        sc: &mut Scratch,
+        bn: usize,
+        pos: &[usize],
+        w: [Tensor; 4],
+        norms: [Option<Tensor>; 2],
+        window: usize,
+        ls: &[&LayerState],
+    ) -> Vec<LayerState> {
+        let cfg = &self.cfg;
+        let (d, heads, kvh, hd) = (cfg.d, cfg.heads, cfg.kv_heads, cfg.head_dim());
+        let rot = cfg.rot_dim();
+        let eps = cfg.norm_eps as f32;
+        let (qw, kw) = (heads * hd, kvh * hd);
+        let q = buf(&mut sc.q, bn * qw);
+        let k = buf(&mut sc.k, bn * kw);
+        let v = buf(&mut sc.v, bn * kw);
+        self.linears(&sc.h, bn, d, [(w[0], qw, q), (w[1], kw, k), (w[2], kw, v)]);
+        let tmp = buf(&mut sc.tmp, hd);
+        for (x, norm) in [(&mut *q, norms[0]), (&mut *k, norms[1])] {
+            if let Some(nw) = norm {
+                for head in x.chunks_exact_mut(hd) {
+                    tmp.copy_from_slice(head);
+                    simd::rms_norm(tmp, nw.s(), eps, head);
+                }
+            }
+        }
+        if rot > 0 {
+            for b in 0..bn {
+                self.rope(&mut q[b * qw..(b + 1) * qw], 1, heads, hd, rot, pos[b]);
+                self.rope(&mut k[b * kw..(b + 1) * kw], 1, kvh, hd, rot, pos[b]);
+            }
+        }
+        let ctx = buf(&mut sc.ctx, bn * qw);
+        let mut out = Vec::with_capacity(bn);
+        for b in 0..bn {
+            let LayerState::Attn(old) = ls[b] else { unreachable!("the state was checked") };
+            let all = old.extended(kvh, hd, &k[b * kw..(b + 1) * kw], &v[b * kw..(b + 1) * kw], 1);
+            self.attend(&all, window, &q[b * qw..(b + 1) * qw], 1, pos[b], &mut ctx[b * qw..(b + 1) * qw]);
+            out.push(LayerState::Attn(if window > 0 { all.trimmed(window - 1, pos[b] + 1) } else { all }));
+        }
+        self.linears(&sc.ctx, bn, qw, [(w[3], d, buf(&mut sc.m, bn * d))]);
+        out
     }
 
     /// The short convolution on `sc.h` (`[t, d]`): the output for rows `ro..t` goes to `sc.m`; returns the new layer state.
@@ -1190,10 +1421,25 @@ impl SlmRunner {
         }
     }
 
+    /// Forgets the steps made after the context (what the next request of the same context would have found made).
+    pub fn forget_steps(&mut self) {
+        self.start_steps();
+    }
+
+    /// Keeps the steps within `MAX_STEPS` (a row is a megabyte): past that only the context's own is left.
+    fn trim_steps(&mut self) {
+        if self.steps.len() > MAX_STEPS {
+            self.start_steps();
+        }
+    }
+
     /// Makes `ids` the context: reads only what the kept contexts do not already cover.
     pub fn prepare(&mut self, ids: &[u32]) -> Result<()> {
         if self.state.is_some() && ids == self.ids.as_slice() {
-            self.start_steps();
+            // the same context (the next letter of the word being typed): the rows after the paths already stepped are still right
+            if self.steps.is_empty() {
+                self.start_steps();
+            }
             return Ok(());
         }
         self.keep();
@@ -1254,8 +1500,48 @@ impl SlmRunner {
         Ok(other)
     }
 
+    /// [`SlmRunner::logprobs`] of several paths: the steps they need and the runner has not made are made together, one depth at a time
+    /// (a batch of at most `MANY_MAX` sequences reads the weights once). The rows come back in the order of `paths`.
+    pub fn logprobs_many(&mut self, paths: &[Vec<u32>]) -> Result<Vec<Arc<[f32]>>> {
+        self.trim_steps();
+        let mut need: Vec<Vec<u32>> = Vec::new();
+        let mut seen: std::collections::HashSet<&[u32]> = std::collections::HashSet::new();
+        for p in paths {
+            for end in 1..=p.len() {
+                if !self.steps.contains_key(&p[..end]) && seen.insert(&p[..end]) {
+                    need.push(p[..end].to_vec());
+                }
+            }
+        }
+        need.sort_by_key(|p| p.len());
+        if !need.is_empty() && !self.steps.contains_key(&[][..]) {
+            return Err(Error::Request("no context has been prepared".into()));
+        }
+        let mut i = 0;
+        while i < need.len() {
+            let depth = need[i].len();
+            let mut j = i;
+            while j < need.len() && need[j].len() == depth {
+                j += 1;
+            }
+            for batch in need[i..j].chunks(MANY_MAX) {
+                let toks: Vec<u32> = batch.iter().map(|p| p[depth - 1]).collect();
+                let parents: Vec<State> = batch.iter().map(|p| self.steps[&p[..depth - 1]].state.clone()).collect();
+                let refs: Vec<&State> = parents.iter().collect();
+                let done = self.model.step_many(&toks, &refs)?;
+                for (p, (row, state)) in batch.iter().zip(done) {
+                    self.steps.insert(p.clone(), Kept { row, state });
+                    self.fed += 1;
+                }
+            }
+            i = j;
+        }
+        Ok(paths.iter().map(|p| self.steps[p].row.clone()).collect())
+    }
+
     /// The log-probabilities of the next token after the context and the tokens of `path` (the small model's ids).
     pub fn logprobs(&mut self, path: &[u32]) -> Result<Arc<[f32]>> {
+        self.trim_steps();
         if let Some(hit) = self.steps.get(path) {
             return Ok(hit.row.clone());
         }

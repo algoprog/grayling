@@ -53,13 +53,15 @@ pub struct SetupPaths {
     pub personal: Option<Personal>,
     /// What the personal model is learnt from: the release's revision, or `dir:<path>` for a folder of one's own.
     pub base: String,
+    /// The word list, when it is there (the engine finishes the word being typed from it; suggestions run without it).
+    pub words: Option<PathBuf>,
 }
 
 impl SetupPaths {
     /// A release folder with nothing else known of it.
     pub fn new(model_dir: PathBuf) -> SetupPaths {
         let base = format!("dir:{}", model_dir.display());
-        SetupPaths { model_dir, calibration: None, calibration_marg: None, personal: None, base }
+        SetupPaths { model_dir, calibration: None, calibration_marg: None, personal: None, base, words: None }
     }
 
     /// The release the judged guesses are kept under (`local` for a folder of one's own).
@@ -92,6 +94,8 @@ pub enum Prepare {
     Small,
     /// llama.cpp and the language model's file of this size (a help, not a need).
     Llm(Quant),
+    /// The word list beside the small model (a help, not a need).
+    Words,
 }
 
 /// Progress text, shown as the status's detail.
@@ -104,6 +108,10 @@ pub trait Setup: Send + Sync + 'static {
     fn llm_files(&self, quant: Quant) -> Option<LlmFiles>;
     /// Downloads what is missing, reporting progress. The future is dropped to stop it (so it must end what it started then).
     fn prepare(&self, what: Prepare, progress: Progress) -> BoxFuture<Result<(), String>>;
+    /// The word list is published and not here yet.
+    fn words_missing(&self) -> bool {
+        false
+    }
     /// Why this system cannot run suggestions at all (checked before anything is downloaded).
     fn unsupported(&self) -> Option<String> {
         None

@@ -411,16 +411,30 @@ mod tests {
     use super::*;
     use std::process::{Command, Stdio};
 
+    /// Waits until the process shows `marker` in its command line: `spawn` returns when the child is forked, and until it has run `sh`
+    /// its command line is still this test program's (a moment on an idle computer, much longer on a busy one).
+    fn shows(c: &std::process::Child, marker: &str) {
+        for _ in 0..400 {
+            if command_line(c.id()).is_some_and(|l| l.contains(marker)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        panic!("the command line never showed {marker}");
+    }
+
     fn sleeper(marker: &str) -> std::process::Child {
         // `sh -c 'sleep 300; :' marker`: the marker is in its command line. (With one command only, sh execs it on some systems, such as
         // macOS's, and the command line then is `sleep 300`: the `:` keeps sh as the process.)
-        Command::new("sh")
+        let c = Command::new("sh")
             .args(["-c", "sleep 300; :", marker])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .unwrap()
+            .unwrap();
+        shows(&c, marker);
+        c
     }
 
     fn gone(c: &mut std::process::Child) -> bool {
@@ -492,7 +506,8 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        std::thread::sleep(Duration::from_millis(200));
+        shows(&stubborn, "marker-stubborn");
+        std::thread::sleep(Duration::from_millis(200)); // (and the trap is set)
         fs::write(&file, serde_json::json!([{"pid": stubborn.id(), "kind": "llama", "marker": "marker-stubborn"}]).to_string()).unwrap();
         let p = Procs::new(&file);
         assert_eq!(p.reap_leftovers(Duration::from_millis(300), Duration::from_secs(1)), 1);

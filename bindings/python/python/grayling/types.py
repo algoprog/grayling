@@ -9,6 +9,20 @@ Surface = Literal["chat", "doc", "text"]
 Plan = Literal["mix", "llm", "slm"]
 
 
+class WordsOptions(TypedDict, total=False):
+    """Choose the word among the listed words that begin with the typed letters (needs `Engine.load(..., words=FILE)`)."""
+
+    #: Used when at least this many letters of the word are typed (2).
+    min_prefix: int
+    #: How many of the commonest listed words that begin with them are weighed (20).
+    m: int
+    #: The weight of the word's share of the listed frequency beside the models' chance: log P + lam * log f (0.25).
+    lam: float
+    #: At most this many words are read in full by the models (4), and the rows their other spellings may cost (0).
+    weigh: int
+    budget: int
+
+
 class Request(TypedDict, total=False):
     """What is wanted. Only `text` is needed."""
 
@@ -39,6 +53,8 @@ class Request(TypedDict, total=False):
     context_words: Optional[int]
     #: Thresholds fitted to the person's writing, by plan.
     theta: Optional[Dict[str, float]]
+    #: Choose among the words of a loaded word list (off when left out).
+    words: Optional[WordsOptions]
     #: A text box (Client only): a newer request of the same tab drops the one before.
     tab: Optional[str]
 

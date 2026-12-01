@@ -30,6 +30,8 @@ pub struct LoadSpec {
     pub calibration: Option<Calibration>,
     /// The app's thresholds for the whole-word confidence; none: the confidence is along the decoded tokens (greedy).
     pub calibration_marg: Option<Calibration>,
+    /// The word list (a file), when there is one.
+    pub words: Option<std::path::PathBuf>,
 }
 
 /// What a load answers (the engine's `Loaded`).

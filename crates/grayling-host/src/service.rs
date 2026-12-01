@@ -29,6 +29,8 @@ pub const WORKER_NEED_MB: u64 = 1024;
 pub const LLM_NEED_MB: u64 = 2560;
 pub const LLM_TOTAL_MB: u64 = 7680;
 const MB: u64 = 1024 * 1024;
+/// How long after a try to fetch the word list the next one waits.
+const WORDS_RETRY: Duration = Duration::from_secs(30 * 60);
 
 /// How long the n-th failure in a row waits to be tried again: ten minutes, doubled each time, at most a day.
 pub fn retry_after(n: u32) -> Duration {
@@ -201,6 +203,8 @@ struct Inner {
     llm_starting: bool,
     llm_epoch: u64,
     llm_prep_failed: HashMap<Quant, (Instant, u32)>,
+    /// When the word list was last fetched for (it is tried again after a while, not at every request).
+    words_tried: Option<Instant>,
     llm_given: Option<String>,
     notify_pending: bool,
     requests: u64,
@@ -358,6 +362,7 @@ impl Service {
                     llm_starting: false,
                     llm_epoch: 0,
                     llm_prep_failed: HashMap::new(),
+                    words_tried: None,
                     llm_given: None,
                     notify_pending: false,
                     requests: 0,
@@ -760,7 +765,8 @@ impl Service {
     // ---- setting up and loading --------------------------------------------------------------------------------------------
 
     fn load_key(&self, paths: &SetupPaths, s: &Settings) -> String {
-        json!([paths.personal.as_ref().map(|p| p.trained_at.max(1)).unwrap_or(0), engine_threads(s), paths.model_dir]).to_string()
+        json!([paths.personal.as_ref().map(|p| p.trained_at.max(1)).unwrap_or(0), engine_threads(s), paths.model_dir, paths.words])
+            .to_string()
     }
 
     fn load_spec(&self, paths: &SetupPaths, s: &Settings) -> LoadSpec {
@@ -771,6 +777,7 @@ impl Service {
             threads: engine_threads(s),
             calibration: paths.calibration.clone(),
             calibration_marg: paths.calibration_marg.clone(),
+            words: paths.words.clone(),
         }
     }
 
@@ -879,6 +886,7 @@ impl Service {
                     g.llm_given = if self.llama.running() { self.llama.url() } else { None };
                 }
                 log::line("the engine is loaded");
+                self.kick_words();
                 // (The language model may have come up, or gone, while it loaded.)
                 self.sync_llm();
             }
@@ -889,6 +897,33 @@ impl Service {
                 self.worker.unload();
             }
         }
+    }
+
+    /// The word list is fetched when it is published and not here (an install that has the model without it), once in a while; the engine
+    /// loads it when it is there (`check_reload`: the load key names it). A failure is only logged: suggestions run without it.
+    fn kick_words(self: &Arc<Self>) {
+        if !self.setup.words_missing() {
+            return;
+        }
+        {
+            let mut g = self.lock();
+            if g.words_tried.is_some_and(|t| t.elapsed() < WORDS_RETRY) {
+                return;
+            }
+            g.words_tried = Some(Instant::now());
+        }
+        let me = self.clone();
+        self.handle.spawn(async move {
+            let progress: Progress = Arc::new(|_| {});
+            match me.setup.prepare(Prepare::Words, progress).await {
+                Ok(()) => {
+                    log::line("the word list is downloaded");
+                    me.check_reload();
+                    me.changed();
+                }
+                Err(e) => log::line(&format!("the word list could not be downloaded: {e}")),
+            }
+        });
     }
 
     /// Lets go of the engine's models and starts over at the next request (a setting changed, or a new personal model is coming).

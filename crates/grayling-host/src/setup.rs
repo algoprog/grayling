@@ -80,6 +80,7 @@ impl Setup for RealSetup {
             calibration_marg: (!own).then(pins::calibration_marg),
             personal: self.personal(),
             base: self.fetcher.base_id(),
+            words: self.fetcher.words_path(),
         })
     }
 
@@ -96,6 +97,7 @@ impl Setup for RealSetup {
                 let say = move |d: &str| progress(d.to_string());
                 match what {
                     Prepare::Small => f.prepare_release(say, &cancel),
+                    Prepare::Words => f.prepare_words(say, &cancel),
                     Prepare::Llm(q) => {
                         let (a, b) = (say.clone(), say);
                         f.prepare_llama(a, &cancel).and_then(|()| f.prepare_gguf(quant_of(q), b, &cancel))
@@ -106,6 +108,10 @@ impl Setup for RealSetup {
             .await
             .unwrap_or_else(|e| Err(format!("set-up stopped: {e}")))
         })
+    }
+
+    fn words_missing(&self) -> bool {
+        self.fetcher.words_missing()
     }
 
     fn llm_unsupported(&self) -> Option<String> {

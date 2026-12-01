@@ -78,6 +78,65 @@ training); the language model is [Qwen3.5-0.8B-Base](https://huggingface.co/Qwen
 A suggestion takes about 100–150 ms with the LLM at 4 threads; with the small model alone, median 20 ms and 90th percentile 53 ms at 4 threads
 (32 and 80 ms at 1; PyTorch took 59 and 150 ms), a worker of about 610 MB (PyTorch: 905 MB) that is ready to answer in about 2 s. With a personal model both small models stay loaded (a second set of weights, 250 MB): the worker is then about 830 MB, as against about 575 MB with one.
 
+## Finishing the word from a word list (`words.rs`)
+
+The models have no dictionary: they find the words the typed letters allow by reading, and a rare word they have not read often is
+never among them. A phone keyboard completes from a list of words with their frequencies, and its first suggestion climbs from about 30%
+right to 60% once a letter or two are typed (the comparison in `evals/`); Grayling's stayed at about 30%. So the engine can be given a
+list (`Engine::load_word_list`, `Engine.load(..., words=FILE)` in Python) and a request can ask for it (`words`). The host has the list
+beside the small model (`words.bin`, fetched with it, the pin in `crates/grayling-pins`) and asks for it in every request that is not inside a
+text, unless the request says `words: false`; the engine alone does nothing with a list unless the request asks.
+
+1. **The lists** (`training/scripts/build_wordlist.py`): for each language the commonest words of the pretraining text, counted by their
+   lower-case form with the casing seen most often, kept from a count that is the same for all languages, at most 150,000 a language, in one
+   file of 23 MB for 183 languages (a language's words are sorted and front-coded, one byte of log-frequency each). It is made, not committed.
+2. **The choice**: once `min_prefix` (2) letters of the word are typed, the `m` (20) commonest listed words that begin with them (without
+   regard to case; the typed letters keep the person's case), and the word the models decoded, are weighed by `ln P(word) + lam * ln f(word)`
+   (`lam` 0.25): P is the models' chance of the whole word after the context over all its spellings (`decode::spelled_many`, the search of
+   `marginal` for words nobody decoded), and f is the word's share of the frequency of all listed words with these letters. The `weigh` (4)
+   likeliest words by what the first row allows them at most are read, together: their rows are made in one batch (the small model reads its
+   weights once for a few: 4 rows cost about what 2 do alone), and a word that cannot beat the decoded one is not read. Each word may follow
+   `budget` (3) spellings beyond those already made, counted the same for every word whoever made a row first, so that the picks do not depend on
+   the order. The language is the one guessed (else the likeliest, whatever its chance).
+3. **The confidence stays the models'**: the chosen word's whole-word chance is `conf`, so the thresholds keep their meaning (the next word
+   is decoded after the chosen word's likeliest spelling). Not used inside a text. A time guard (`cap_ms` 25 and `cap_ratio` 1: as long as the
+   rest of the request took, at least 25 ms) stops reading words on a slow computer.
+4. **Rows kept across keystrokes**: the rows after a path do not depend on the letters typed, so while the text before the word is the same
+   (the next letter of the word) the small model keeps its steps (at most 24) and the engine the language model's answers (at most 64):
+   the candidates of the next letter that were weighed already, and the rows the decoding of the word asks for, cost nothing. Exact (the answers
+   are the same, place by place, with and without), and it halves the time of a suggestion with or without the list.
+
+Settings (`WordsOptions`) were tuned on FLORES-200 dev and typed development messages only (280 texts, the comparison's counts and filter).
+`lam` 0.5 and 1, `m` 10 and 50, `min_prefix` 1 and 3 differ by 1 point of keys saved at most. Against a budget of 8 (the first version's, on a third of the development texts) 3 loses 0.0 to 0.2 points of keys saved, 2 loses
+0.1 to 0.5, 1 loses 0.2 to 0.8, and none 2.6 to 3.2. Tried and not kept: ranking the words by the small model alone when both models run (0.5 to 1 point of keys
+saved lost for 8 to 17% of the time), an early exit when the decoded word is sure (nothing measurable), and concurrent requests to
+llama-server with 2 or 4 slots (no change in the engine's time, 70 MB more memory a slot).
+
+On the comparison's own texts (held out; keys saved at precision 0.2 with the space after Tab, messages / English sentences / the 8 other
+languages; the same pipeline with and without the list; the language model answered in both-models runs):
+
+| | without | with the list |
+|---|---|---|
+| small model alone | 29.4 / 25.3 / 15.1 | 34.2 / 30.9 / 20.2 |
+| both models | 40.8 / 41.4 / 31.2 | 43.4 / 45.1 / 35.0 |
+
+The differences are +4.8 / +5.6 / +5.2 and +2.7 / +3.7 / +3.8 points (95% intervals over texts, all above zero; at precision 0.5 +1.5 / +0.9 /
++0.7 and +1.2 / +1.1 / +1.0). `first@4` (the first suggestion right after four letters) goes from 41 / 30 / 17% to 61 / 44 / 27% (small model) and
+from 59 / 54 / 41% to 68 / 64 / 49% (both). The precision targets hold: at 0.5 the first suggestion is right 58 to 76% of the time it is
+shown (before: 57 to 75%), at 0.2 26 to 31%.
+
+Time for a suggestion at two letters or more, typing a text a key at a time (one engine, 4 threads, a computer under load of 7 to 8; median
+and 90th percentile in ms):
+
+| | no list, rows made again each time | no list, rows kept | list, rows made again | list, rows kept |
+|---|---|---|---|---|
+| small model alone | 19.5 / 53 | 8.9 / 29 | 35.6 / 75 | 19.1 / 55 |
+| both models | 144 / 275 | 5.3 / 136 | 247 / 451 | 40.6 / 244 |
+
+So the list's gain costs about what a suggestion took before (small model alone), or far less (both models: the words' rows of the first
+letters are the language model's, and are made once for a context). With the host's 2 threads the small model alone takes 26.9 ms with the list
+(30.5 before, without it), with 8 threads 17.4.
+
 ## Inside a text (`infill.py`)
 
 The request carries `after` (the text after the caret) when something stands there on the caret's line. Both models read left to right

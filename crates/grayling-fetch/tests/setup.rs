@@ -736,3 +736,66 @@ fn llama_cpp_is_copied_from_an_earlier_hydors_folder_never_moved_whatever_it_is_
     assert_eq!(g.setup.adopt_llama(&other), Ok(false));
     assert!(g.setup.llama_binary().is_none());
 }
+
+#[test]
+fn the_word_list_comes_with_the_small_model_and_a_failure_to_get_it_stops_nothing() {
+    let f = fixture_with("r1111111111111111", true);
+    let s = &f.setup;
+    assert!(s.words_path().is_none() && s.words_missing());
+    s.prepare_release(|_| {}, &Cancel::new()).unwrap();
+    assert!(s.ready());
+    assert_eq!(s.words_path(), Some(s.release_dir().join("words.bin")));
+    assert_eq!(fs::read(s.release_dir().join("words.bin")).unwrap(), words_body());
+    assert!(!s.words_missing());
+    assert!(f.server.hits().iter().any(|h| h.path.ends_with(&format!("{WORDS_REV}/words.bin"))));
+    // not on the server: the model is whole and ready all the same, and the list is told as missing
+    let g = fixture_with("r2222222222222222", true);
+    g.server.set(&format!("/test/small/resolve/{WORDS_REV}/words.bin"), Route::Status(404));
+    g.setup.prepare_release(|_| {}, &Cancel::new()).unwrap();
+    assert!(g.setup.ready());
+    assert!(g.setup.words_path().is_none() && g.setup.words_missing());
+}
+
+#[test]
+fn a_model_that_is_there_without_the_word_list_gets_it_later_and_a_new_release_takes_the_old_ones_copy() {
+    // a model downloaded before the list was published
+    let f = fixture("r1111111111111111");
+    f.setup.prepare_release(|_| {}, &Cancel::new()).unwrap();
+    assert!(f.setup.ready());
+    let dir = f.setup.release_dir();
+    // the list is published now: the same folder, and the model is not downloaded again
+    let mut pins = f.setup.pins().clone();
+    pins.words = pin("words.bin", &words_body());
+    pins.words_revision = WORDS_REV.into();
+    f.server.set(&format!("/test/small/resolve/{WORDS_REV}/words.bin"), Route::File(words_body()));
+    let later = f.setup.clone().with_pins(pins.clone());
+    assert!(later.ready() && later.words_missing());
+    f.server.clear();
+    later.prepare_words(|_| {}, &Cancel::new()).unwrap();
+    assert_eq!(fs::read(dir.join("words.bin")).unwrap(), words_body());
+    assert_eq!(f.server.hits().len(), 1, "only the list is downloaded");
+    // a newer release folder links the file of the older one: no request
+    let mut newer = pins;
+    newer.small_revision = "r3333333333333333".into();
+    let (files3, bodies3) = small_pins("r3333333333333333");
+    newer.small_files = files3;
+    newer.small_needs = newer.small_files.iter().map(|f| f.name.clone()).collect();
+    for (n, b) in bodies3 {
+        f.server.set(&format!("/test/small/resolve/r3333333333333333/{n}"), Route::File(b));
+    }
+    let n3 = f.setup.clone().with_pins(newer);
+    f.server.clear();
+    n3.prepare_release(|_| {}, &Cancel::new()).unwrap();
+    assert!(n3.ready() && n3.words_path().is_some());
+    assert!(!f.server.hits().iter().any(|h| h.path.ends_with("words.bin")), "taken from the older folder");
+}
+
+#[test]
+fn nothing_is_asked_for_a_word_list_that_is_not_published() {
+    let f = fixture("r1111111111111111");
+    assert!(!f.setup.words_missing());
+    f.setup.prepare_release(|_| {}, &Cancel::new()).unwrap();
+    assert!(f.server.hits().iter().all(|h| !h.path.ends_with("words.bin")));
+    assert!(f.setup.words_path().is_none());
+    f.setup.prepare_words(|_| {}, &Cancel::new()).unwrap();
+}

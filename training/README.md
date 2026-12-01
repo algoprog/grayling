@@ -58,6 +58,8 @@ The pipeline steps in `scripts/`:
 - `build_vocab.py`: a smaller vocabulary (48,000 ids) from the most used tokens; the early experiments used it. The
   release has the full one.
 - `build_lid.py`: the language guess (`lid.json`, `lid.bin`) from token counts per language.
+- `build_wordlist.py`: the word lists (`words.bin`, option `words` of the engine): the commonest words of each language counted in the pretraining
+  text, with how often each is used (see "The word lists" below).
 - `build_replay.py`: the 20 million tokens of public text the app replays when it learns from a person.
 - `fit_gate.py`: fits the mixing gate, and with `--lang-switch` the per-language switch.
 - `eval.py`: scores models and mixes on a test set and writes the metrics.
@@ -234,6 +236,20 @@ python scripts/build_replay.py --out release/grayling-49m/replay --tokens 200000
 FLORES-200 dev, and writes `lid.json` and `lid.bin`. `build_replay.py` samples 20 million tokens of the corpus, only
 from sources that may be redistributed (FineWeb-2, FineWeb-Edu, OpenAssistant, Aya), and writes `replay.u32` and
 `index.json`.
+
+### The word lists (optional, for finishing the word being typed)
+
+```bash
+python scripts/build_wordlist.py count --data data/pretrain200b --tokenizer release/grayling-49m/tokenizer.json --counts release/_work/words --threads 8
+python scripts/build_wordlist.py pack  --counts release/_work/words --out release/words.bin --min-count 5 --max-words 150000 --budget-mb 25
+```
+
+`count` decodes every document of the web shards of `data/pretrain200b` (all of it: 4.2 billion tokens, about 7 minutes with 8 processes) and counts
+the words: runs of letters and marks with an apostrophe or a hyphen inside, at most 24 characters, only letters of the language's script, by their
+lower-case form with the casing seen most often; Chinese, Japanese, Thai, Lao, Khmer, Burmese and Tibetan (no spaces) get no list. `pack` keeps the
+words seen at least `--min-count` times (raised, the same for every language, until the file is under `--budget-mb`) and at most `--max-words` per
+language, and writes one file the engine searches by prefix (format at the top of the script and in `crates/grayling/src/words.rs`; sorted keys,
+front-coded, one byte of log-frequency per word, about 6 bytes a word). The file is not committed: it is made from the pretraining text.
 
 ### 4. The gate, the switch and the thresholds
 

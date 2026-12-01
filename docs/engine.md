@@ -8,7 +8,7 @@ them); `dev/real/` (not in git) holds them for the real models (`tools/golden/re
 | Rust | Python | What |
 |---|---|---|
 | `api.rs` | `worker.py` (the protocol) | requests and answers |
-| `rows.rs` | | `Row`, `Rows`, `Cancel`, small helpers |
+| `rows.rs` | | `Row`, `Rows` (`row`, and `rows` for several paths made together, `cached`, `cached_paths`), `Cancel`, small helpers |
 | `text.rs` | | Python's string rules that the port relies on (`str.isspace`, `rstrip`, categories, NFC) |
 | `vocab.rs` | `vocab.py` | the small model's ids, prefixes, the cut of a typed text, `spread` |
 | `tokbytes.rs` | `tokbytes.py` | the bytes of every token; `PrefixIndex` |
@@ -23,6 +23,7 @@ them); `dev/real/` (not in git) holds them for the real models (`tools/golden/re
 | `llm.rs` | `llm.py` | the language model's client |
 | `chars.rs` | `chars.py` | letters and edit distances |
 | `fixes.rs` | `fixes.py` | words typed wrong |
+| `words.rs` | | the word list: lists by language, the words that begin with some letters, the choice among them (`pick`), its options (`WordsOptions`) |
 | `engine.rs` | `engine.py` | `Engine`: load, suggest, session |
 
 ## Signatures
@@ -74,6 +75,8 @@ pub struct Decoded { pub produced: Vec<u8>, pub conf: f64, pub ended: bool, pub 
 pub fn decode(rows: &mut dyn Rows, index: &PrefixIndex, r: &[u8], path: &[u32], max_tokens: usize, cancel: Option<Cancel>) -> Result<Decoded>;
 pub struct Marg { pub theta: Option<f64>, pub budget: usize, pub min_mass: f64, pub max_tokens: usize }
 pub fn marginal(rows: &mut dyn Rows, index: &PrefixIndex, d: &Decoded, r: &[u8], path: &[u32], m: &Marg, cancel: Option<Cancel>) -> Result<f64>;
+pub fn spelled_many(rows, index, ts: &[&[u8]], r, m, known, cancel, stop) -> Result<Vec<Spelled>>;   // the chances of given words over their spellings, their rows made together (Rows::rows)
+pub fn first_step_bound(rows, index, t, r) -> Result<f64>;                                          // the most a word can have, from the first row
 pub fn text_after(produced: &[u8], r: &[u8]) -> String;
 pub fn next_word_text(produced: &[u8]) -> String;
 
@@ -96,6 +99,7 @@ impl Slm {
     pub fn init_state(&self) -> State;
     pub fn last_logits(&self, ids: &[u32], state: Option<&State>) -> Result<(Vec<f32>, State)>;   // the specials never predicted at -inf
     pub fn last_logprobs(&self, ids: &[u32], state: Option<&State>) -> Result<(Vec<f32>, State)>; // their log-softmax
+    pub fn step_many(&self, toks: &[u32], states: &[&State]) -> Result<Vec<(Arc<[f32]>, State)>>;  // one token after each of several states: the weights are read once for a few (examples/bench_batch.rs)
 }
 #[derive(Clone)] pub struct State;                                    // never changed in place; cheap to clone
 pub fn log_softmax(row: &mut [f32]);
@@ -104,7 +108,8 @@ impl SlmRunner {
     pub fn new(model: Arc<Slm>) -> Self;
     pub fn prepare(&mut self, ids: &[u32]) -> Result<()>;
     pub fn at(&mut self, ids: &[u32]) -> Result<SlmRunner>;
-    pub fn logprobs(&mut self, path: &[u32]) -> Result<Arc<[f32]>>;   // path in the small model's ids
+    pub fn logprobs(&mut self, path: &[u32]) -> Result<Arc<[f32]>>;   // path in the small model's ids; the steps stay while the context does (at most 24)
+    pub fn logprobs_many(&mut self, paths: &[Vec<u32>]) -> Result<Vec<Arc<[f32]>>>;   // the steps they need made together, a depth at a time
 }
 
 // mix.rs
@@ -158,6 +163,12 @@ pub struct Words<'a> { pub table: &'a CharTable, pub index: &'a PrefixIndex, pub
 pub fn check_word(small: &mut dyn Rows, large: Option<&mut dyn Rows>, w: &mut Words, t: &Target) -> Result<Option<Fix>>;
 pub fn check_open(small: &mut dyn Rows, large: Option<&mut dyn Rows>, w: &mut Words, t: &Target) -> Result<Option<Fix>>;
 
+// words.rs
+pub struct WordList; impl WordList { pub fn open(path: &Path) -> Result<WordList>; pub fn from_bytes(b: Vec<u8>) -> Result<WordList>; pub fn lang(&mut self, code: &str) -> Result<Option<Arc<Lang>>>; }
+pub struct WordsOptions { pub min_prefix: usize, pub m: usize, pub lam: f64, pub weigh: usize, pub budget: usize, pub cap_ms: f64, pub cap_ratio: f64 }   // Request.words
+impl Lang { pub fn beginning(&self, lower_prefix: &str, m: usize) -> Begin; pub fn frequency(&self, key: &str) -> Option<f64>; }
+pub fn pick(rows, index, r, typed_at, lang, begin, own, o, marg, cancel, stop) -> Result<Option<Picked>>;   // ln P + lam ln f over the listed words and the decoded one
+
 // engine.rs
 pub struct Engine;                                                    // Send; one request at a time
 impl Engine {
@@ -174,6 +185,8 @@ impl Engine {
     pub fn load_bytes(&mut self, files: Files, personal: Option<Files>, llm: Option<Box<dyn LargeModel>>, options: &LoadOptions,
                       calibration: Option<&Calibration>, calibration_marg: Option<&Calibration>) -> Result<Loaded>;
     pub fn set_llm(&mut self, llm: Option<Box<dyn LargeModel>>);      // the language model came up, or went; no load
+    pub fn load_word_list(&mut self, path: Option<&Path>) -> Result<()>;
+    pub fn forget_rows(&mut self);                                    // the rows kept for the next request of the same context (tests, measurements)   // words.bin (training/scripts/build_wordlist.py); None takes it away
     pub fn suggest(&mut self, req: &Request, cancel: Option<Cancel>) -> Result<Answer>;
     pub fn session(&mut self, session: &str, texts: &[String], own: Option<&[bool]>);
     pub fn is_loaded(&self) -> bool;

@@ -33,6 +33,7 @@ use crate::slm::{Slm, SlmRunner};
 use crate::text::{is_nfc, lstrip, nfc, rstrip, utf16_len};
 use crate::tokbytes::{PrefixIndex, TokenBytes, end_token_ids};
 use crate::vocab::{self, NSPEC};
+use crate::words::{self, Lang, WordList, WordsOptions};
 use crate::{Error, Result};
 
 #[cfg(test)]
@@ -53,6 +54,8 @@ pub const MAX_TYPED_BYTES: usize = 128;
 pub const LOOKED: usize = 256;
 /// A word inside a text must be at least as sure as this precision asks (it interrupts more than grey text at the end).
 pub const INSIDE_PRECISION: f64 = 0.4;
+/// The language model's tops kept for the next request of the same context (the paths of a word's candidates come again with the next letter).
+pub const TOPS_KEPT: usize = 64;
 /// The answers kept for the percentiles.
 const DURATIONS: usize = 500;
 
@@ -552,6 +555,9 @@ fn session_id(req: &Request) -> Option<&str> {
     req.session.as_deref().filter(|s| !s.is_empty())
 }
 
+/// The language model's top list after a prompt, kept.
+type Tops = Lru<Vec<u32>, Arc<[(u32, f32)]>>;
+
 // ---- the rows of one request --------------------------------------------------------------------------------------------------------
 
 /// What a request measures of itself.
@@ -587,6 +593,7 @@ struct PlanRows<'a> {
     rel: &'a Release,
     runner: Option<&'a mut SlmRunner>,
     llm: Option<&'a mut dyn LargeModel>,
+    tops: &'a mut Tops,
     prompt: &'a [u32],
     n_target: usize,
     gate: Option<&'a Gate>,
@@ -598,31 +605,55 @@ struct PlanRows<'a> {
     ms_llm: f64,
 }
 
-impl Rows for PlanRows<'_> {
-    fn row(&mut self, path: &[u32]) -> Result<Row> {
-        if let Some(hit) = self.memo.get(path) {
-            return Ok(hit.clone());
+impl PlanRows<'_> {
+    /// The small model's row after a path, with the chance of `<unk>`.
+    fn small_row(&mut self, path: &[u32]) -> Result<(Row, f64)> {
+        let t = (self.timer)();
+        let runner = self.runner.as_mut().ok_or_else(|| Error::Request("no context has been prepared".into()))?;
+        let sp: Vec<u32> = path.iter().map(|x| x + NSPEC).collect();
+        let lp = runner.logprobs(&sp)?;
+        let small = vocab::spread(&lp, self.rel.eos);
+        self.ms_slm += ((self.timer)() - t) * 1000.0;
+        Ok(small)
+    }
+
+    fn keep_top(&mut self, prompt: Vec<u32>, top: &Arc<[(u32, f32)]>) {
+        self.tops.insert(prompt, top.clone());
+        while self.tops.len() > TOPS_KEPT {
+            self.tops.pop_oldest();
         }
-        let mut small: Option<(Row, f64)> = None;
-        if self.plan != Plan::Llm {
-            let t = (self.timer)();
-            let runner = self.runner.as_mut().ok_or_else(|| Error::Request("no context has been prepared".into()))?;
-            let sp: Vec<u32> = path.iter().map(|x| x + NSPEC).collect();
-            let lp = runner.logprobs(&sp)?;
-            small = Some(vocab::spread(&lp, self.rel.eos));
-            self.ms_slm += ((self.timer)() - t) * 1000.0;
-        }
+    }
+
+    fn prompt_of(&self, path: &[u32]) -> Vec<u32> {
+        let mut prompt = Vec::with_capacity(self.prompt.len() + path.len());
+        prompt.extend_from_slice(self.prompt);
+        prompt.extend_from_slice(path);
+        prompt
+    }
+
+    /// The row of the plan after a path, from the small model's (when the plan reads it): the language model's, the mix, the session cache.
+    fn finish(&mut self, path: &[u32], small: Option<(Row, f64)>, top: Option<Arc<[(u32, f32)]>>) -> Result<Row> {
         let mut p: Row = match (self.plan, small) {
             (Plan::Slm, Some((p, _))) => p,
             (plan, small) => {
-                let t = (self.timer)();
-                let mut prompt = Vec::with_capacity(self.prompt.len() + path.len());
-                prompt.extend_from_slice(self.prompt);
-                prompt.extend_from_slice(path);
-                let llm = self.llm.as_mut().ok_or_else(|| Error::LlmUnavailable("no language model".into()))?;
-                let top = llm.top_logprobs(&prompt);
-                self.ms_llm += ((self.timer)() - t) * 1000.0;
-                let top = top?;
+                let top = match top {
+                    Some(top) => top,
+                    None => {
+                        let prompt = self.prompt_of(path);
+                        match self.tops.get(&prompt) {
+                            Some(hit) => hit.clone(),
+                            None => {
+                                let t = (self.timer)();
+                                let llm = self.llm.as_mut().ok_or_else(|| Error::LlmUnavailable("no language model".into()))?;
+                                let top = llm.top_logprobs(&prompt);
+                                self.ms_llm += ((self.timer)() - t) * 1000.0;
+                                let top: Arc<[(u32, f32)]> = top?.into();
+                                self.keep_top(prompt, &top);
+                                top
+                            }
+                        }
+                    }
+                };
                 let tail = small.as_ref().map(|(p, _)| &p[..]);
                 let p = dense_from_top(&top, self.rel.v, tail);
                 match (plan, small) {
@@ -646,6 +677,52 @@ impl Rows for PlanRows<'_> {
         }
         self.memo.insert(path.to_vec(), p.clone());
         Ok(p)
+    }
+}
+
+impl Rows for PlanRows<'_> {
+    fn row(&mut self, path: &[u32]) -> Result<Row> {
+        if let Some(hit) = self.memo.get(path) {
+            return Ok(hit.clone());
+        }
+        let small = if self.plan != Plan::Llm { Some(self.small_row(path)?) } else { None };
+        self.finish(path, small, None)
+    }
+
+    fn rows(&mut self, paths: &[Vec<u32>]) -> Result<Vec<Row>> {
+        let mut missing: Vec<&Vec<u32>> = Vec::new();
+        for p in paths {
+            if !self.memo.contains_key(p) && !missing.contains(&p) {
+                missing.push(p);
+            }
+        }
+        if missing.len() > 1 {
+            let missing: Vec<Vec<u32>> = missing.into_iter().cloned().collect();
+            // the small model makes its rows together; the rest of each row (the language model's, the mix) is made one at a time
+            let smalls: Vec<Option<(Row, f64)>> = if self.plan != Plan::Llm {
+                let t = (self.timer)();
+                let runner = self.runner.as_mut().ok_or_else(|| Error::Request("no context has been prepared".into()))?;
+                let sp: Vec<Vec<u32>> = missing.iter().map(|p| p.iter().map(|x| x + NSPEC).collect()).collect();
+                let lps = runner.logprobs_many(&sp)?;
+                let smalls = lps.iter().map(|lp| Some(vocab::spread(lp, self.rel.eos))).collect();
+                self.ms_slm += ((self.timer)() - t) * 1000.0;
+                smalls
+            } else {
+                vec![None; missing.len()]
+            };
+            for (p, small) in missing.iter().zip(smalls) {
+                self.finish(p, small, None)?;
+            }
+        }
+        paths.iter().map(|p| self.row(p)).collect()
+    }
+
+    fn cached(&self, path: &[u32]) -> bool {
+        self.memo.contains_key(path)
+    }
+
+    fn cached_paths(&self) -> Vec<Vec<u32>> {
+        self.memo.keys().cloned().collect()
     }
 }
 
@@ -749,7 +826,10 @@ pub struct Engine {
     /// session -> (what the agents wrote, what the person wrote), in lower case
     session_low: HashMap<String, (String, String)>,
     scorer: Option<Scorer>,
+    /// The word list, when one is loaded (a request that asks for it chooses among its words).
+    words: Option<WordList>,
     looked: Lru<LookKey, Found>,
+    tops: Tops,
     enc: Encoder,
     clock: Box<dyn Fn() -> f64 + Send + Sync>,
     timer: Box<dyn Fn() -> f64 + Send + Sync>,
@@ -799,7 +879,9 @@ impl Engine {
             session_texts: Lru::new(),
             session_low: HashMap::new(),
             scorer: None,
+            words: None,
             looked: Lru::new(),
+            tops: Lru::new(),
             enc: Encoder::new(),
             clock: Box::new(mono),
             timer: Box::new(mono),
@@ -869,9 +951,32 @@ impl Engine {
         self.timer = Box::new(timer);
     }
 
+    /// Loads a word list (the file `training/scripts/build_wordlist.py` makes); a request with `words` set then chooses the word among the
+    /// listed words that begin with the letters typed. None takes the list away.
+    #[cfg(feature = "native")]
+    pub fn load_word_list(&mut self, path: Option<&std::path::Path>) -> Result<()> {
+        self.words = path.map(WordList::open).transpose()?;
+        Ok(())
+    }
+
+    /// The same from the bytes of the file (a web page).
+    pub fn set_word_list(&mut self, list: Option<WordList>) {
+        self.words = list;
+    }
+
+    /// Forgets the rows kept for the next request of the same context (the small model's steps and the language model's answers): the
+    /// next request makes them again. For tests and measurements.
+    pub fn forget_rows(&mut self) {
+        self.tops.clear();
+        for slot in [self.base.as_mut(), self.personal.as_mut()].into_iter().flatten() {
+            slot.runner.forget_steps();
+        }
+    }
+
     /// The language model came up, or went (None). The back-off of an earlier failure is forgotten.
     pub fn set_llm(&mut self, llm: Option<Box<dyn LargeModel>>) {
         self.llm = llm;
+        self.tops.clear();
         self.llm_error = None;
         self.llm_down_until = 0.0;
     }
@@ -1024,6 +1129,7 @@ impl Engine {
         self.personal = personal;
         self.opts = opts;
         self.llm = llm;
+        self.tops.clear();
         self.llm_error = None;
         self.llm_down_until = 0.0;
         self.caches = Some(SessionCaches::new(rel.v as u32, self.opts.sessions));
@@ -1276,8 +1382,20 @@ impl Engine {
         }
         let precision = req.precision.filter(|&p| p != 0.0).unwrap_or(0.2);
         let want_next = req.next.unwrap_or(true);
-        let job =
-            Job { plan, kind, pr: &pr, req, extras: &extras, extra_key, want_cache, precision, want_next, after: after_ids.as_deref() };
+        let lex = self.lexicon_for(rel, req, &pr, lang.as_deref(), after_ids.is_some());
+        let job = Job {
+            plan,
+            kind,
+            pr: &pr,
+            req,
+            extras: &extras,
+            extra_key,
+            want_cache,
+            precision,
+            want_next,
+            after: after_ids.as_deref(),
+            lex: lex.as_ref(),
+        };
         let mut used = plan;
         let result = match self.decode_plan(rel, &job, stats, cancel) {
             Err(e) if e.is_llm() && plan != Plan::Slm => {
@@ -1313,6 +1431,69 @@ impl Engine {
         })
     }
 
+    /// The words of the language of the text, with the request's options, when the request asks for the list and one is loaded. The
+    /// language is the one guessed, else the likeliest one whatever its chance (English for no text at all).
+    fn lexicon_for(
+        &mut self,
+        rel: &Release,
+        req: &Request,
+        pr: &Prepared,
+        lang: Option<&str>,
+        inside: bool,
+    ) -> Option<(Arc<Lang>, WordsOptions)> {
+        let o = req.words?;
+        if inside || self.words.is_none() {
+            return None;
+        }
+        let guessed;
+        let code = match lang {
+            Some(l) => l,
+            None => {
+                let ids: Vec<u32> = pr.agent_ids.iter().chain(pr.doc_ids.iter()).chain(pr.target_ids.iter()).copied().collect();
+                guessed = rel.lid.as_ref().and_then(|l| l.best(&ids)).map(str::to_string);
+                guessed.as_deref().unwrap_or("eng_Latn")
+            }
+        };
+        let list = self.words.as_mut()?;
+        let lang = list.lang(code).ok().flatten().or_else(|| list.lang("eng_Latn").ok().flatten().filter(|_| lang.is_none()))?;
+        Some((lang, o))
+    }
+
+    /// The word the list and the models choose together, once enough letters of the word are typed and the list has words that begin with
+    /// them (`words::pick`); None leaves the word the models decoded.
+    #[allow(clippy::too_many_arguments)]
+    fn from_list(
+        rows: &mut dyn Rows,
+        index: &PrefixIndex,
+        pr: &Prepared,
+        d: &Decoded,
+        conf: f64,
+        lang: &Lang,
+        o: &WordsOptions,
+        marg: &Marg,
+        cancel: Option<Cancel>,
+        timer: &dyn Fn() -> f64,
+        base_ms: f64,
+    ) -> Result<Option<words::Picked>> {
+        let Ok(r) = std::str::from_utf8(&pr.r) else { return Ok(None) };
+        let Some((at, n)) = words::typed_letters(r) else { return Ok(None) };
+        let Some(key) = words::key_of(&r[at..]) else { return Ok(None) };
+        if n < o.min_prefix.max(1) {
+            return Ok(None);
+        }
+        let begin = lang.beginning(&key, o.m);
+        if begin.words.is_empty() {
+            return Ok(None);
+        }
+        // the list's work may take as long as the rest of the request did, and at least `cap_ms`
+        let t0 = timer();
+        let cap = if o.cap_ms > 0.0 { o.cap_ms.max(o.cap_ratio * base_ms) } else { 0.0 };
+        let stop = move || cap > 0.0 && (timer() - t0) * 1000.0 > cap;
+        let own = (d.ended && d.conf > 0.0 && crate::tokbytes::has_content(&d.produced))
+            .then(|| (crate::tokbytes::rstrip_ws_end(&d.produced), conf, &d.path[..]));
+        words::pick(rows, index, &pr.r, at, lang, &begin, own, o, marg, cancel, Some(&stop))
+    }
+
     /// Decodes the word (and the next) from the plan's distribution: (word, next, confidence, confidence of the next).
     fn decode_plan(
         &mut self,
@@ -1321,7 +1502,7 @@ impl Engine {
         stats: &mut Stats,
         cancel: Option<Cancel>,
     ) -> Result<(String, String, f64, f64)> {
-        let Job { plan, kind, pr, req, extras, extra_key, want_cache, precision, want_next, after } = *job;
+        let Job { plan, kind, pr, req, extras, extra_key, want_cache, precision, want_next, after, lex } = *job;
         let theta = self.theta_of(req, plan, precision);
         let max_tokens = self.opts.max_tokens;
         let (word_conf, marg_budget, marg_min_mass) = (self.opts.word_conf, self.opts.marg_budget, self.opts.marg_min_mass);
@@ -1340,7 +1521,7 @@ impl Engine {
         } else {
             None
         };
-        let Engine { base, personal, llm, timer, .. } = self;
+        let Engine { base, personal, llm, timer, tops, .. } = self;
         let slot = match kind {
             Kind::Personal => personal.as_mut().or(base.as_mut()),
             Kind::Base => base.as_mut(),
@@ -1357,6 +1538,7 @@ impl Engine {
             rel,
             runner: (plan != Plan::Llm).then_some(runner),
             llm: if plan != Plan::Slm { as_dyn(llm) } else { None },
+            tops,
             prompt: &pr.llm_prompt,
             n_target: pr.target_ids.len(),
             gate: gate.as_ref(),
@@ -1385,9 +1567,23 @@ impl Engine {
                     WordConf::Marg => marginal(rows, index, d, r, path, &marg, cancel),
                 }
             };
-            let d = decode(&mut rows, index, &pr.r, &[], max_tokens, cancel)?;
-            let word = text_after(&d.produced, &pr.r);
-            let conf = confidence(&mut rows, &d, &pr.r, &[])?;
+            let t_dp0 = timer();
+            let mut d = decode(&mut rows, index, &pr.r, &[], max_tokens, cancel)?;
+            let mut word = text_after(&d.produced, &pr.r);
+            let mut conf = confidence(&mut rows, &d, &pr.r, &[])?;
+            if let Some((lang, o)) = lex
+                && let Some(p) =
+                    Self::from_list(&mut rows, index, pr, &d, conf, lang, o, &marg, cancel, &**timer, (timer() - t_dp0) * 1000.0)?
+            {
+                if p.own {
+                    conf = conf.max(p.chance);
+                } else {
+                    // another word of the list: its chance is the confidence, and the next word follows it
+                    word = text_after(&p.t, &pr.r);
+                    conf = p.chance;
+                    d = Decoded { produced: p.t, conf: p.chance, ended: true, path: p.path, tokens: 0, eot: false };
+                }
+            }
             let (mut next, mut conf_next) = (String::new(), 0.0);
             if want_next && d.ended && !d.eot && conf >= theta {
                 let d2 = decode(&mut rows, index, b"", &d.path, max_tokens, cancel)?;
@@ -1582,6 +1778,8 @@ struct Job<'a> {
     precision: f64,
     want_next: bool,
     after: Option<&'a [u32]>,
+    /// The word list's words for the language and what to do with them (a request that asks for them).
+    lex: Option<&'a (Arc<Lang>, WordsOptions)>,
 }
 
 /// The answer to a request that has nothing to say (or only a fix to look for).

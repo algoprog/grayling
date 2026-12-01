@@ -41,7 +41,7 @@ field that does not exist (`presicion`) is an error, not ignored.
 
 | | |
 |---|---|
-| `Engine.load(path, personal=None, llm_url=None, threads=0, fix=True, word_conf="marg")` | loads a release folder. `personal`: a personal model's folder, loaded beside it. `llm_url`: llama.cpp's `llama-server` with Qwen3.5-0.8B-Base (`http://127.0.0.1:8080`), mixed in word piece by word piece; without it the small model answers alone (about 30 ms). `threads=0`: from the computer's cores |
+| `Engine.load(path, personal=None, llm_url=None, threads=0, fix=True, word_conf="marg")` | loads a release folder. `personal`: a personal model's folder, loaded beside it. `llm_url`: llama.cpp's `llama-server` with Qwen3.5-0.8B-Base (`http://127.0.0.1:8080`), mixed in word piece by word piece; without it the small model answers alone (about 30 ms). `threads=0`: from the computer's cores. `words=FILE`: a word list (`training/scripts/build_wordlist.py`); a request with `words={}` then chooses the word among the listed words that begin with the letters typed (`min_prefix`, `m`, `lam`, `weigh`, `budget`; docs/suggestions.md) |
 | `engine.suggest(request=None, /, **fields)` | the suggestion |
 | `engine.session("chat-1", ["earlier text", …], own=[True, …])` | the earlier texts of a chat, for requests with `"session": "chat-1"` (`surface="chat"`) |
 | `engine.encode(text)`, `engine.percentile(0.5)`, `engine.set_llm(url)` | Qwen token ids; the median request time in ms; another language model |

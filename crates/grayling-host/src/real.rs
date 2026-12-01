@@ -21,11 +21,13 @@ const LLM_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct RealBrain {
     engine: Engine,
+    /// The engine has a word list.
+    words: bool,
 }
 
 impl RealBrain {
     pub fn new() -> RealBrain {
-        RealBrain { engine: Engine::new() }
+        RealBrain { engine: Engine::new(), words: false }
     }
 }
 
@@ -59,6 +61,11 @@ impl Brain for RealBrain {
                 spec.calibration_marg.as_ref(),
             )
             .map_err(|e| e.to_string())?;
+        // (A list that cannot be read is left out: the words are chosen by the models alone.)
+        self.words = spec.words.as_deref().is_some_and(|p| self.engine.load_word_list(Some(p)).is_ok());
+        if !self.words {
+            let _ = self.engine.load_word_list(None);
+        }
         Ok(BrainLoaded { model: loaded.model, languages: loaded.languages, personal_error: loaded.personal_error })
     }
 
@@ -68,7 +75,14 @@ impl Brain for RealBrain {
 
     fn suggest(&mut self, req: &SuggestRequest, cancel: &AtomicBool) -> Result<Answer, BrainError> {
         let failed = |e: serde_json::Error| BrainError::Failed(e.to_string());
-        let request: grayling::Request = serde_json::from_value(serde_json::to_value(req).map_err(failed)?).map_err(failed)?;
+        let mut wire = serde_json::to_value(req).map_err(failed)?;
+        if let Some(o) = wire.as_object_mut() {
+            o.remove("words"); // (the protocol's is a yes or no; the engine's holds the settings)
+        }
+        let mut request: grayling::Request = serde_json::from_value(wire).map_err(failed)?;
+        if self.words && req.words != Some(false) {
+            request.words = Some(grayling::words::WordsOptions::default());
+        }
         let stop = || cancel.load(Ordering::Relaxed);
         match self.engine.suggest(&request, Some(&stop)) {
             Ok(a) => serde_json::from_value(serde_json::to_value(a).map_err(failed)?).map_err(failed),
@@ -83,6 +97,7 @@ impl Brain for RealBrain {
 
     fn unload(&mut self) {
         self.engine = Engine::new();
+        self.words = false;
         give_back_memory();
     }
 }

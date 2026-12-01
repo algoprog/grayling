@@ -338,6 +338,8 @@ pub fn test_pins(rev: &str, llama: Option<(&str, &[u8])>, uv: Option<(&str, &[u8
     let mut p = Pins::real();
     p.small_repo = "test/small".into();
     p.small_revision = rev.into();
+    // No word list unless a test asks for one (the real pins name the published list's revision).
+    p.words_revision = String::new();
     p.small_needs = small_files.iter().map(|f| f.name.clone()).collect();
     p.small_files = small_files;
     p.gguf_repo = "test/gguf".into();
@@ -375,7 +377,19 @@ pub struct Fixture {
     pub uv_archive: Vec<u8>,
 }
 
+/// The word list the tests' small model has, at this revision of its repository.
+pub const WORDS_REV: &str = "0123456789abcdef0123456789abcdef01234567";
+
+pub fn words_body() -> Vec<u8> {
+    data(7000, 9)
+}
+
 pub fn fixture(rev: &str) -> Fixture {
+    fixture_with(rev, false)
+}
+
+/// `fixture`, and with `words` the small model's repository has a word list (at `WORDS_REV`), which the pins name.
+pub fn fixture_with(rev: &str, words: bool) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let (data, cache) = (dir.path().join("data"), dir.path().join("cache"));
     let llama_name = format!("llama-b1/{}", exe("llama-server"));
@@ -393,7 +407,12 @@ pub fn fixture(rev: &str) -> Fixture {
     }
     server.set("/llama/b1/llama-x.tar.gz", Route::File(llama_archive.clone()));
     server.set("/uv/9.9.9/uv-x.tar.gz", Route::File(uv_archive.clone()));
-    let pins = test_pins(rev, Some(("llama-x.tar.gz", &llama_archive)), Some(("uv-x.tar.gz", &uv_archive)), &server.base());
+    let mut pins = test_pins(rev, Some(("llama-x.tar.gz", &llama_archive)), Some(("uv-x.tar.gz", &uv_archive)), &server.base());
+    if words {
+        pins.words = pin("words.bin", &words_body());
+        pins.words_revision = WORDS_REV.into();
+        server.set(&format!("/test/small/resolve/{WORDS_REV}/words.bin"), Route::File(words_body()));
+    }
     let setup = Setup::new(&data, &cache)
         .with_fetch(FetchCommand::new(BIN))
         .with_pins(pins)

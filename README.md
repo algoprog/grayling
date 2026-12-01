@@ -43,7 +43,7 @@ Not yet: Japanese, Chinese and Korean input methods on macOS and Windows while t
 - **Inside a text as well.** In the middle of a sentence the word shows on a small label over the cursor, chosen to fit what
   follows. Your text does not move.
 - **Words typed wrong.** `definately` gets a dotted line and the right word on a label: Tab puts it in, Esc keeps yours for good.
-  There is no dictionary; the same models judge from the context, in any language they know.
+  There is no spelling dictionary; the same models judge from the context, in any language they know.
 - **Quiet.** It shows a word only when it is sure enough, and you choose how sure.
 - **It learns how you write**, on your computer: the names, terms and phrases you use. One switch turns that off, and you can read
   and delete what it keeps.
@@ -114,7 +114,9 @@ Two models read the text before the cursor: a small one of our own,
 kept learning from you; its card has the results and how it was trained), and, when the computer has the memory,
 [Qwen3.5-0.8B-Base](https://huggingface.co/Qwen/Qwen3.5-0.8B-Base) ([the GGUF files](https://huggingface.co/ggml-org/Qwen3.5-0.8B-Base-GGUF))
 through [llama.cpp](https://github.com/ggml-org/llama.cpp). Their guesses are mixed word piece by word piece, decoded inside the letters
-you have typed, and shown when the chance of the whole word is high enough. The engine is written in Rust and runs on an ordinary
+you have typed, and shown when the chance of the whole word is high enough. From the second letter of a word on, the commonest words of
+the language that begin with the letters typed (a word list counted in the pretraining text, 23 MB for 183 languages) are weighed too, by what
+the models say of each and how common each is. The engine is written in Rust and runs on an ordinary
 processor. [docs/suggestions.md](docs/suggestions.md) is the whole story; [docs/design.md](docs/design.md) is how the parts fit.
 
 ## Build it

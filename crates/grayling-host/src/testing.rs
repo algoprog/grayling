@@ -169,6 +169,10 @@ pub struct FakeSetup {
     pub personal: Mutex<Option<Personal>>,
     /// What `prepare` is downloading now, in bytes (set while it runs).
     pub bytes: Arc<Mutex<Option<(grayling_protocol::messages::SetupWhat, u64, u64)>>>,
+    /// The word list the set-up has (a `Prepare::Words` brings it), whether it is published, and how often it was asked for.
+    pub words: Arc<Mutex<Option<PathBuf>>>,
+    pub words_published: AtomicBool,
+    pub words_prepares: AtomicU64,
 }
 
 impl FakeSetup {
@@ -183,6 +187,9 @@ impl FakeSetup {
             llm_prepares: AtomicU64::new(0),
             personal: Mutex::new(None),
             bytes: Arc::default(),
+            words: Arc::default(),
+            words_published: AtomicBool::new(false),
+            words_prepares: AtomicU64::new(0),
         })
     }
 }
@@ -190,7 +197,11 @@ impl FakeSetup {
 impl Setup for FakeSetup {
     fn ready(&self) -> Result<SetupPaths, Why> {
         if self.ready.load(Ordering::SeqCst) {
-            Ok(SetupPaths { personal: self.personal.lock().unwrap().clone(), ..SetupPaths::new(self.dir.clone()) })
+            Ok(SetupPaths {
+                personal: self.personal.lock().unwrap().clone(),
+                words: self.words.lock().unwrap().clone(),
+                ..SetupPaths::new(self.dir.clone())
+            })
         } else {
             Err(Why("the small model is not set up".into()))
         }
@@ -198,6 +209,10 @@ impl Setup for FakeSetup {
 
     fn downloading(&self) -> Option<(grayling_protocol::messages::SetupWhat, u64, u64)> {
         *self.bytes.lock().unwrap()
+    }
+
+    fn words_missing(&self) -> bool {
+        self.words_published.load(Ordering::SeqCst) && self.words.lock().unwrap().is_none()
     }
 
     fn llm_files(&self, _quant: Quant) -> Option<LlmFiles> {
@@ -210,11 +225,14 @@ impl Setup for FakeSetup {
         match what {
             Prepare::Small => self.prepares.fetch_add(1, Ordering::SeqCst),
             Prepare::Llm(_) => self.llm_prepares.fetch_add(1, Ordering::SeqCst),
+            Prepare::Words => self.words_prepares.fetch_add(1, Ordering::SeqCst),
         };
         let ready = self.ready.clone();
+        let words_file = self.dir.join("words.bin");
+        let words = self.words.clone();
         let bytes = self.bytes.clone();
         let which = match what {
-            Prepare::Small => grayling_protocol::messages::SetupWhat::Small,
+            Prepare::Small | Prepare::Words => grayling_protocol::messages::SetupWhat::Small,
             Prepare::Llm(_) => grayling_protocol::messages::SetupWhat::Llm,
         };
         Box::pin(async move {
@@ -230,6 +248,9 @@ impl Setup for FakeSetup {
                     // What `Small` fetched is there from now on.
                     if what == Prepare::Small {
                         ready.store(true, Ordering::SeqCst);
+                    }
+                    if what == Prepare::Words {
+                        *words.lock().unwrap() = Some(words_file);
                     }
                     Ok(())
                 }

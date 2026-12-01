@@ -475,6 +475,23 @@ impl Setup {
         self.problem().is_none()
     }
 
+    /// The word list, when it is there: the release folder's `words.bin` (of the pinned size; in a folder of one's own, any file of that name).
+    pub fn words_path(&self) -> Option<PathBuf> {
+        let p = self.release_dir().join(&self.pins.words.name);
+        let fits = if self.env.model_dir.is_some() {
+            p.is_file()
+        } else {
+            fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == self.pins.words.bytes)
+        };
+        fits.then_some(p)
+    }
+
+    /// Whether the word list is to be fetched: it is published (its revision is known), not there, and the small model is not a folder of
+    /// one's own.
+    pub fn words_missing(&self) -> bool {
+        self.env.model_dir.is_none() && crate::pins::words_published(&self.pins.words_revision) && self.words_path().is_none()
+    }
+
     pub fn gguf_dir(&self) -> PathBuf {
         self.cache.join(folder_name(GGUF_PREFIX, &self.pins.gguf_revision))
     }
@@ -578,6 +595,9 @@ impl Setup {
         if self.env.model_dir.is_none() {
             let dir = self.release_dir();
             n += self.pins.small_files.iter().filter(|f| !dir.join(&f.name).exists()).map(|f| f.bytes).sum::<u64>();
+            if self.words_missing() {
+                n += self.pins.words.bytes;
+            }
         }
         if let Some(q) = llm {
             if self.gguf_path(q).is_none() {
@@ -728,7 +748,7 @@ impl Setup {
     fn make_release(&self, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
         let Some(problem) = self.problem() else {
             self.tidy();
-            return Ok(());
+            return self.words_after(report, cancel);
         };
         if self.env.model_dir.is_some() {
             return Err(SetupError::Failed(problem));
@@ -796,7 +816,64 @@ impl Setup {
         fs::write(dir.join(".complete"), &self.pins.small_revision)
             .map_err(|e| SetupError::failed(format!("Could not write in {}: {e}", dir.display())))?;
         self.tidy();
-        Ok(())
+        self.words_after(report, cancel)
+    }
+
+    /// The word list after the small model: a failure does not stop the set-up (only being stopped does).
+    fn words_after(&self, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
+        match self.make_words(report, cancel) {
+            Err(SetupError::Stopped) => Err(SetupError::Stopped),
+            _ => Ok(()),
+        }
+    }
+
+    /// The word list beside the small model (a help: suggestions run without it, so a failure here is only reported to the caller, which
+    /// goes on).
+    pub fn prepare_words(&self, report: impl Fn(&str) + Send + Sync + 'static, cancel: &Cancel) -> Result<(), SetupError> {
+        let r = self.single("words", report, cancel, |r| self.make_words(r, cancel));
+        self.clear_bytes();
+        r
+    }
+
+    fn make_words(&self, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
+        if !self.words_missing() {
+            return Ok(());
+        }
+        let f = &self.pins.words;
+        let dir = self.release_dir();
+        fs::create_dir_all(&dir).map_err(|e| SetupError::failed(format!("Could not make the folder {}: {e}", dir.display())))?;
+        // the same file in the folder of an older release
+        let sources = self.other_releases(&dir);
+        if let Some(from) = same_file_in(&sources, f, cancel, &self.verified)
+            && bring_in(&from, &dir.join(&f.name))
+        {
+            return Ok(());
+        }
+        if cancel.is_cancelled() {
+            return Err(SetupError::Stopped);
+        }
+        if free_bytes(&self.cache) < f.bytes.saturating_add(DISK_MARGIN) {
+            return Err(SetupError::failed(format!("Not enough disk space for the word list ({} MB).", mb(f.bytes))));
+        }
+        let dest = dir.join(&f.name);
+        let plan = self.plan(vec![PlanFile {
+            url: self.hf_url(&self.pins.small_repo, &self.pins.words_revision, &f.from),
+            dest: dest.to_string_lossy().into_owned(),
+            bytes: Some(f.bytes),
+            sha256: Some(f.sha256.clone()),
+            unpack: None,
+        }]);
+        let mut tally = Tally::new(0);
+        run_child(&self.fetch, &plan, cancel, &mut |p| {
+            if let Some((done, _)) = tally.update(p) {
+                report(&if done >= f.bytes {
+                    "Checking the word list".to_string()
+                } else {
+                    format!("Downloading the word list: {} of {} MB", mb(done), mb(f.bytes))
+                });
+            }
+        })?;
+        if self.words_path().is_some() { Ok(()) } else { Err(SetupError::failed("The word list is missing after the download")) }
     }
 
     /// The language model's GGUF file for a size.

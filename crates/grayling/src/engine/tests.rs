@@ -166,6 +166,11 @@ fn suggest(e: &mut Engine, r: &Request) -> Answer {
     e.suggest(r, None).unwrap()
 }
 
+/// The language model's answers the engine kept for the next request are forgotten (a test that counts what the model is asked).
+fn forget(e: &mut Engine) {
+    e.tops.clear();
+}
+
 fn prep(e: &mut Engine, r: &Request) -> Prepared {
     let rel = e.rel.clone().unwrap();
     prepare(&rel, &e.opts, &mut e.enc, r, &r.text).unwrap()
@@ -451,6 +456,7 @@ fn without_next_the_next_word_is_not_decoded() {
     let a = suggest(&mut e, &Request { next: Some(false), switch: Some(false), ..text("the quick bro") });
     assert_eq!(a.next, "");
     let n_without = fake.count();
+    forget(&mut e);
     suggest(&mut e, &Request { next: Some(true), switch: Some(false), ..text("the quick bro") });
     assert!(fake.count() - n_without > n_without);
 }
@@ -500,6 +506,7 @@ fn a_language_model_that_stops_answering_falls_back_to_the_small_model() {
     let mut e = engine_with(&fake, opts());
     let r = Request { switch: Some(false), ..text("we write a mess") };
     assert_eq!(suggest(&mut e, &r).plan, Plan::Mix);
+    forget(&mut e);
     fake.fail(Some(Failure::Unavailable));
     let out = suggest(&mut e, &r);
     assert_eq!((out.plan, out.model.as_deref()), (Plan::Slm, Some("base")));
@@ -515,6 +522,7 @@ fn a_language_model_that_failed_is_left_alone_for_a_while() {
     e.set_clock(move || *n2.lock().unwrap());
     let r = Request { switch: Some(false), ..text("we write a mess") };
     suggest(&mut e, &r);
+    forget(&mut e);
     fake.fail(Some(Failure::Unavailable));
     assert_eq!(suggest(&mut e, &r).plan, Plan::Slm, "fell back, and noted it");
     fake.fail(None);
@@ -724,12 +732,14 @@ fn a_threshold_of_the_request_is_used_for_its_plan_to_show_and_to_decode_on() {
     assert_eq!(plain.plan, Plan::Llm);
     assert!(near(plain.theta, 0.35) && plain.show && !plain.next.is_empty());
     // one over the word's confidence: hidden (the word is still answered), and no next word is decoded
+    forget(&mut e);
     let n = fake.count();
     let high = suggest(&mut e, &Request { theta: theta("llm", 1.01), ..ask.clone() });
     let n_high = fake.count() - n;
     assert!(near(high.theta, 1.01));
     assert_eq!((high.show, high.next.as_str(), high.show_next), (false, "", false));
     assert_eq!((&high.word, high.conf), (&plain.word, plain.conf));
+    forget(&mut e);
     let n = fake.count();
     let low = suggest(&mut e, &Request { theta: theta("llm", 0.0), ..ask.clone() });
     assert!(near(low.theta, 0.0) && low.show);
@@ -1541,4 +1551,34 @@ fn the_lru_forgets_the_oldest_and_a_use_makes_an_entry_the_newest() {
     assert_eq!((l.len(), l.peek(&2)), (1, Some(&"bb")));
     l.clear();
     assert_eq!(l.len(), 0);
+}
+
+#[test]
+fn a_request_for_the_word_list_does_nothing_without_one_and_a_bad_list_is_refused() {
+    let mut e = engine();
+    let plain = suggest(&mut e, &text("The quick brown fox jumps over the la"));
+    let asked = suggest(&mut e, &Request { words: Some(WordsOptions::default()), ..text("The quick brown fox jumps over the la") });
+    assert_eq!((plain.word.clone(), plain.conf), (asked.word, asked.conf));
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("words.bin");
+    std::fs::write(&bad, b"not a list").unwrap();
+    assert!(e.load_word_list(Some(&bad)).is_err());
+    assert!(e.words.is_none(), "a list that cannot be read leaves none");
+    e.load_word_list(None).unwrap();
+}
+
+#[test]
+fn the_language_models_answers_are_kept_for_the_next_request_of_the_same_context() {
+    let fake = Fake::new();
+    let mut e = engine_with(&fake, opts());
+    let r = Request { switch: Some(false), ..text("we write a mess") };
+    let a = suggest(&mut e, &r);
+    let n = fake.count();
+    assert!(n > 0);
+    let b = suggest(&mut e, &r);
+    assert_eq!(fake.count(), n, "the same prompts again are not asked");
+    assert_eq!((a.word.clone(), a.conf), (b.word, b.conf));
+    assert!(e.tops.len() <= TOPS_KEPT);
+    e.set_llm(fake.boxed());
+    assert_eq!(e.tops.len(), 0, "another language model: nothing of the old one's is kept");
 }

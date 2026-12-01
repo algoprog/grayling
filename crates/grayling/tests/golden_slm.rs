@@ -337,7 +337,7 @@ fn a_context_is_read_once_whatever_comes_after() {
 }
 
 #[test]
-fn the_same_context_again_reads_nothing_and_starts_the_steps_again() {
+fn the_same_context_again_reads_nothing_and_keeps_the_steps() {
     let (mut r, _) = runner();
     r.prepare(&ctx_a()).unwrap();
     r.logprobs(&[SPECIALS + 30]).unwrap();
@@ -345,7 +345,22 @@ fn the_same_context_again_reads_nothing_and_starts_the_steps_again() {
     let fed = r.fed;
     r.prepare(&ctx_a()).unwrap();
     assert_eq!(r.fed, fed);
+    assert_eq!(r.step_paths().len(), 2, "the next letter of a word asks for the same paths again");
+    r.logprobs(&[SPECIALS + 30]).unwrap();
+    assert_eq!(r.fed, fed, "and finds them made");
+    // another context starts them again
+    r.prepare(&ctx_c()).unwrap();
     assert_eq!(r.step_paths(), vec![Vec::<u32>::new()]);
+}
+
+#[test]
+fn the_steps_kept_are_bounded() {
+    let (mut r, _) = runner();
+    r.prepare(&ctx_a()).unwrap();
+    for i in 0..40u32 {
+        r.logprobs(&[SPECIALS + i]).unwrap();
+    }
+    assert!(r.step_paths().len() <= 26, "{}", r.step_paths().len());
 }
 
 #[test]
@@ -498,4 +513,54 @@ fn the_pool_does_not_spin() {
     std::thread::sleep(std::time::Duration::from_millis(600));
     let spent = cpu_ticks() - before; // 1/100 s units; other tests of this binary may run, so the limit is loose
     assert!(spent < 30, "{spent} ticks of CPU in 0.6 s of waiting");
+}
+
+#[test]
+fn a_batch_of_steps_gives_what_one_step_each_gives() {
+    for folder in folders() {
+        for threads in [1, 3] {
+            let slm = load(&folder, threads);
+            let vocab = config_of(&folder).vocab as u32;
+            // contexts of different lengths, so that the sequences' positions and states differ
+            let contexts: Vec<Vec<u32>> =
+                (0..7u32).map(|i| (0..(3 + 5 * i)).map(|j| SPECIALS + (i * 7 + j * 3) % (vocab - SPECIALS)).collect()).collect();
+            let states: Vec<State> = contexts.iter().map(|c| slm.last_logprobs(c, None).unwrap().1).collect();
+            let toks: Vec<u32> = (0..7u32).map(|i| SPECIALS + (i * 11 + 2) % (vocab - SPECIALS)).collect();
+            for n in [2usize, 3, 5, 7] {
+                let refs: Vec<&State> = states[..n].iter().collect();
+                let many = slm.step_many(&toks[..n], &refs).unwrap();
+                assert_eq!(many.len(), n);
+                for (i, (row, st)) in many.iter().enumerate() {
+                    let (one, st1) = slm.last_logprobs(&toks[i..i + 1], Some(&states[i])).unwrap();
+                    assert!(max_diff(row, &one) < 2e-5, "{folder} threads {threads} n {n} row {i}: {}", max_diff(row, &one));
+                    assert_eq!(st.len(), st1.len());
+                    // the new states carry on the same way
+                    let next = SPECIALS + 5;
+                    let a = slm.last_logprobs(&[next], Some(st)).unwrap().0;
+                    let b = slm.last_logprobs(&[next], Some(&st1)).unwrap().0;
+                    assert!(
+                        max_diff(&a, &b) < 2e-5,
+                        "{folder} threads {threads} n {n}: the state after row {i} differs: {}",
+                        max_diff(&a, &b)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_runner_makes_many_paths_alike() {
+    let slm = Arc::new(load("tiny", 2));
+    let ctx: Vec<u32> = (0..12).map(|i| SPECIALS + (i * 5) % 40).collect();
+    let paths: Vec<Vec<u32>> = vec![vec![], vec![9], vec![9, 12], vec![20], vec![9, 12, 30], vec![21, 4], vec![9]];
+    let mut a = SlmRunner::new(slm.clone());
+    a.prepare(&ctx).unwrap();
+    let many = a.logprobs_many(&paths).unwrap();
+    let mut b = SlmRunner::new(slm);
+    b.prepare(&ctx).unwrap();
+    for (p, row) in paths.iter().zip(&many) {
+        let one = b.logprobs(p).unwrap();
+        assert!(max_diff(row, &one) < 2e-5, "{p:?}: {}", max_diff(row, &one));
+    }
 }

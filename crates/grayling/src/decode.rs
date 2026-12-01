@@ -123,6 +123,9 @@ impl Default for Marg {
     }
 }
 
+/// The rows made before the search began: they cost no budget (the others do, for every word that needs them, whoever made them first).
+type Known<'a> = Option<&'a HashSet<Vec<u32>>>;
+
 /// A spelling waiting to be followed, best first by path mass, then in the order it was found.
 struct Pending {
     neg_mass: f64,
@@ -150,7 +153,6 @@ impl Ord for Pending {
 }
 
 struct Search<'a> {
-    rows: &'a mut dyn Rows,
     index: &'a PrefixIndex,
     r: &'a [u8],
     /// What every spelling must write, the typed bytes included.
@@ -164,37 +166,37 @@ struct Search<'a> {
     acc: f64,
     seq: u64,
     heap: BinaryHeap<Pending>,
+    /// The spelling that ends the word with the most chance (what it adds to the sum, the tokens written): where a following word is decoded.
+    best: (f64, Vec<u32>),
 }
 
-impl Search<'_> {
-    fn is_free(&self, p: &[u32]) -> bool {
-        p.len() <= self.free_len && self.greedy.starts_with(p)
-    }
+/// What the next token may be for a spelling that has written `done` bytes of `t` (`r` the bytes typed), as shares of `mass`: the chance
+/// that one token writes the rest and the whitespace after it (with the likeliest such token), and the tokens that write a beginning
+/// of the rest, each with its share (how many bytes, whitespace-only tokens only where the step allows them). None: the step has no mass.
+struct Next {
+    closing: f64,
+    closing_best: Option<u32>,
+    tokens: Vec<(u32, usize, f64)>,
+}
 
-    fn expand(&mut self, p: &[u32], done: usize, mass: f64) -> Result<()> {
-        let index = self.index;
-        let rest = &self.t[done.min(self.t.len())..];
-        let row = self.rows.row(p)?;
-        if rest.is_empty() {
-            // all spelled: does the word end here?
-            self.acc += mass * sum_at(&row, &index.ends_ids);
-            return Ok(());
+fn next_tokens(row: &[f32], index: &PrefixIndex, t: &[u8], r: &[u8], done: usize, mass: f64, want_tokens: bool) -> Option<Next> {
+    let rest = &t[done.min(t.len())..];
+    let typed = if done < r.len() { &r[done..] } else { &[] };
+    let allowed = index.step_allowed(typed, has_content(&t[..done.min(t.len())]));
+    let total = sum_at(row, &allowed);
+    if total.is_nan() || total <= 0.0 {
+        return None;
+    }
+    let closing_ids = index.closing(rest);
+    let closing = if closing_ids.is_empty() { 0.0 } else { mass * sum_at(row, &closing_ids) / total };
+    let mut closing_best: Option<u32> = None;
+    for &c in &closing_ids {
+        if closing_best.is_none_or(|b| row[c as usize] > row[b as usize]) {
+            closing_best = Some(c);
         }
-        let typed = if done < self.r.len() { &self.r[done..] } else { &[] };
-        let allowed = index.step_allowed(typed, has_content(&self.t[..done]));
-        let total = sum_at(&row, &allowed);
-        if total.is_nan() || total <= 0.0 {
-            return Ok(());
-        }
-        let closing = index.closing(rest);
-        if !closing.is_empty() {
-            // a token that writes the rest and the whitespace after it
-            self.acc += mass * sum_at(&row, &closing) / total;
-        }
-        if p.len() - self.start + 1 >= self.max_tokens {
-            // the row after the last allowed token is not read
-            return Ok(());
-        }
+    }
+    let mut tokens = Vec::new();
+    if want_tokens {
         let mut spaces: Option<HashSet<u32>> = None; // the whitespace-only tokens this step may take
         for n in 1..=rest.len().min(index.max_len) {
             for &t in index.by_bytes(&rest[..n]) {
@@ -204,15 +206,52 @@ impl Search<'_> {
                         continue;
                     }
                 }
-                let m = mass * row[t as usize] as f64 / total;
-                let mut child = p.to_vec();
-                child.push(t);
-                if self.is_free(&child) {
-                    self.expand(&child, done + n, m)?;
-                } else if m >= self.min_mass {
-                    self.seq += 1;
-                    self.heap.push(Pending { neg_mass: -m, seq: self.seq, path: child, done: done + n });
-                }
+                tokens.push((t, n, mass * row[t as usize] as f64 / total));
+            }
+        }
+    }
+    Some(Next { closing, closing_best, tokens })
+}
+
+impl Search<'_> {
+    fn is_free(&self, known: Known, p: &[u32]) -> bool {
+        (p.len() <= self.free_len && self.greedy.starts_with(p)) || known.is_some_and(|k| k.contains(p))
+    }
+
+    fn expand(&mut self, rows: &mut dyn Rows, known: Known, p: &[u32], done: usize, mass: f64) -> Result<()> {
+        let index = self.index;
+        let rest = &self.t[done.min(self.t.len())..];
+        let row = rows.row(p)?;
+        if rest.is_empty() {
+            // all spelled: does the word end here?
+            let add = mass * sum_at(&row, &index.ends_ids);
+            self.acc += add;
+            if add > self.best.0 {
+                self.best = (add, p.to_vec());
+            }
+            return Ok(());
+        }
+        // (the tokens that write a beginning of the rest are only needed while the token limit is not reached: the row after the last
+        // allowed token is not read)
+        let want = p.len() - self.start + 1 < self.max_tokens;
+        let Some(next) = next_tokens(&row, index, self.t, self.r, done, mass, want) else { return Ok(()) };
+        if next.closing > 0.0 {
+            // a token that writes the rest and the whitespace after it
+            self.acc += next.closing;
+            if next.closing > self.best.0 {
+                let mut path = p.to_vec();
+                path.extend(next.closing_best);
+                self.best = (next.closing, path);
+            }
+        }
+        for (t, n, m) in next.tokens {
+            let mut child = p.to_vec();
+            child.push(t);
+            if self.is_free(known, &child) {
+                self.expand(rows, known, &child, done + n, m)?;
+            } else if m >= self.min_mass {
+                self.seq += 1;
+                self.heap.push(Pending { neg_mass: -m, seq: self.seq, path: child, done: done + n });
             }
         }
         Ok(())
@@ -248,7 +287,6 @@ pub fn marginal(
         d.path.get(path.len()..).and_then(|g| g.last()).is_some_and(|&last| index.bytes(last).last().is_some_and(|&c| is_ws_end(c)));
     let free_len = if carries || greedy.len() == path.len() { greedy.len().saturating_sub(1) } else { greedy.len() };
     let mut s = Search {
-        rows,
         index,
         r,
         t,
@@ -260,8 +298,9 @@ pub fn marginal(
         acc: 0.0,
         seq: 0,
         heap: BinaryHeap::new(),
+        best: (0.0, Vec::new()),
     };
-    s.expand(path, 0, 1.0)?;
+    s.expand(rows, None, path, 0, 1.0)?;
     let mut extra = 0;
     while extra < m.budget && !s.heap.is_empty() {
         if let Some(theta) = m.theta {
@@ -273,9 +312,108 @@ pub fn marginal(
         cancelled(cancel)?;
         let Some(top) = s.heap.pop() else { break };
         extra += 1;
-        s.expand(&top.path, top.done, -top.neg_mass)?;
+        s.expand(rows, None, &top.path, top.done, -top.neg_mass)?;
     }
     Ok(s.acc.max(d.conf).min(1.0))
+}
+
+/// The most a word can have, from the first row alone: the chance that the first token (or the first tokens, for a spelling in several)
+/// of any spelling of `t` is the one the model gives, with the tokens that write the whole word and its whitespace. The word's whole
+/// chance never exceeds it, and it costs no row beyond the one after the typed text (`rows.row(&[])`, which decoding asked for).
+pub fn first_step_bound(rows: &mut dyn Rows, index: &PrefixIndex, t: &[u8], r: &[u8]) -> Result<f64> {
+    let row = rows.row(&[])?;
+    let Some(n) = next_tokens(&row, index, t, r, 0, 1.0, true) else { return Ok(0.0) };
+    Ok((n.closing + n.tokens.iter().map(|x| x.2).sum::<f64>()).min(1.0))
+}
+
+/// What `spelled` finds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spelled {
+    /// The chance of the word `t` over its spellings (a lower bound, as `marginal`'s).
+    pub chance: f64,
+    /// The tokens of the spelling that ends the word with the most chance: a following word is decoded after them.
+    pub path: Vec<u32>,
+}
+
+/// The chance of each of several given words (the bytes the person has typed, `r`, and the rest of the word; the whitespace before it
+/// included) over all its spellings, as `marginal` counts it but for words nobody decoded. Every spelling's row that is not made yet
+/// costs one of `m.budget` for its word; the rows asked for are added to `known`. The words are searched together, a spelling of each in
+/// turn, so that the rows they need in one round are made in one batch (`Rows::rows`): the chances are the same as one word at a time.
+#[allow(clippy::too_many_arguments)]
+pub fn spelled_many(
+    rows: &mut dyn Rows,
+    index: &PrefixIndex,
+    ts: &[&[u8]],
+    r: &[u8],
+    m: &Marg,
+    known: &HashSet<Vec<u32>>,
+    cancel: Option<Cancel>,
+    stop: Option<&dyn Fn() -> bool>,
+) -> Result<Vec<Spelled>> {
+    let known = Some(known);
+    let mut searches: Vec<Search> = ts
+        .iter()
+        .map(|&t| Search {
+            index,
+            r,
+            t,
+            start: 0,
+            max_tokens: m.max_tokens,
+            min_mass: m.min_mass,
+            greedy: Vec::new(),
+            free_len: 0,
+            acc: 0.0,
+            seq: 0,
+            heap: BinaryHeap::new(),
+            best: (0.0, Vec::new()),
+        })
+        .collect();
+    for s in &mut searches {
+        s.expand(rows, known, &[], 0, 1.0)?;
+    }
+    let mut extra = vec![0usize; searches.len()];
+    loop {
+        cancelled(cancel)?;
+        if stop.is_some_and(|f| f()) {
+            break; // out of time: what is summed so far is a lower bound
+        }
+        // the next spelling of each word that may still have one
+        let mut round: Vec<(usize, Pending)> = Vec::new();
+        for (i, s) in searches.iter_mut().enumerate() {
+            if extra[i] < m.budget
+                && let Some(top) = s.heap.pop()
+            {
+                if !s.is_free(known, &top.path) {
+                    extra[i] += 1;
+                }
+                round.push((i, top));
+            }
+        }
+        if round.is_empty() {
+            break;
+        }
+        let want: Vec<Vec<u32>> = round.iter().map(|(_, t)| t.path.clone()).filter(|p| !rows.cached(p)).collect();
+        if want.len() > 1 {
+            rows.rows(&want)?; // made together; the expansions below find them
+        }
+        for (i, top) in round {
+            searches[i].expand(rows, known, &top.path, top.done, -top.neg_mass)?;
+        }
+    }
+    Ok(searches.into_iter().map(|s| Spelled { chance: s.acc.min(1.0), path: s.best.1 }).collect())
+}
+
+/// [`spelled_many`] for one word.
+pub fn spelled(
+    rows: &mut dyn Rows,
+    index: &PrefixIndex,
+    t: &[u8],
+    r: &[u8],
+    m: &Marg,
+    known: &HashSet<Vec<u32>>,
+    cancel: Option<Cancel>,
+) -> Result<Spelled> {
+    Ok(spelled_many(rows, index, &[t], r, m, known, cancel, None)?.remove(0))
 }
 
 /// What was decoded past the typed bytes, as text, without the whitespace that ended it.

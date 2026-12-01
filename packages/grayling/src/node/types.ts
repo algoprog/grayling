@@ -54,6 +54,9 @@ export interface GraylingRequestOptions {
   cache?: boolean;
   /** Choose per language between the language model alone and the mix. */
   switch?: boolean;
+  /** `false`: the word is not also chosen among the commonest words of the language that begin with the letters typed (default: the host's, which
+   * does when it has its word list). */
+  words?: boolean;
   /** Words of the typed text read before the caret. */
   typedWords?: number;
   /** Words of the reply or the document read. */

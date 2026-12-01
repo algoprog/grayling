@@ -103,6 +103,21 @@ impl Lid {
         s
     }
 
+    /// The likeliest language of some token ids, sure or not (None for no tokens).
+    pub fn best(&self, ids: &[u32]) -> Option<&str> {
+        if ids.is_empty() || self.languages.is_empty() {
+            return None;
+        }
+        let s = self.scores(ids);
+        let mut best = 0;
+        for (i, &x) in s.iter().enumerate() {
+            if x > s[best] {
+                best = i;
+            }
+        }
+        Some(&self.languages[best])
+    }
+
     /// The language of a context of token ids: None when there are fewer than 8 tokens or the best language's posterior is under 0.9.
     pub fn guess(&self, ids: &[u32]) -> Guess {
         self.guess_with(ids, MIN_TOKENS, MIN_POSTERIOR)

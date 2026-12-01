@@ -106,3 +106,16 @@ def test_the_errors_are_in_the_package():
     for name in ("GraylingError", "ModelError", "RequestError", "LlmError", "DownloadError", "HostError", "HostUnavailable"):
         assert issubclass(getattr(grayling, name), GraylingError)
     assert issubclass(grayling.HostUnavailable, grayling.HostError)
+
+
+def test_a_word_list_that_is_not_one_is_refused_and_a_words_request_without_a_list_changes_nothing(tmp_path):
+    bad = tmp_path / "words.bin"
+    bad.write_bytes(b"not a word list")
+    with pytest.raises(ModelError):
+        Engine.load(GOLDEN / "tiny", threads=1, word_conf="greedy", words=bad)
+    e = Engine.load(GOLDEN / "tiny", threads=1, word_conf="greedy")
+    plain = e.suggest(text="the qu")
+    asked = e.suggest(text="the qu", words={"min_prefix": 1, "m": 5, "lam": 1.0})
+    assert (plain["word"], plain["conf"]) == (asked["word"], asked["conf"])
+    with pytest.raises(RequestError):
+        e.suggest(text="the qu", words={"m": "many"})
