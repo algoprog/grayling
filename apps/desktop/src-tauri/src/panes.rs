@@ -41,6 +41,10 @@ fn console_to_output(w: &tauri::WebviewWindow) {
 
 fn bring_front(w: &tauri::WebviewWindow) {
     console_to_output(w);
+    // On macOS an open window puts the app in the Dock and in Cmd+Tab, as any app with windows is; `window_destroyed` puts it back in the
+    // menu bar when the last one closes. Set before the window is shown, so that it comes to the front as an app of the Dock.
+    #[cfg(target_os = "macos")]
+    let _ = w.app_handle().set_activation_policy(tauri::ActivationPolicy::Regular);
     let _ = w.unminimize();
     let _ = w.show();
     let _ = w.set_focus();
@@ -106,6 +110,15 @@ pub fn close(app: &AppHandle, label: &str) {
 /// Whether any window of the app is open (the state is sent only then).
 pub fn any_open(app: &AppHandle) -> bool {
     !app.webview_windows().is_empty()
+}
+
+/// Called when a window is destroyed. When no other window of the app is left, the app goes back to the menu bar: no Dock icon and no entry
+/// in Cmd+Tab, as at sign-in. The destroyed window may still be listed while its event is handled, so it is not counted.
+#[cfg(target_os = "macos")]
+pub fn window_destroyed(app: &AppHandle, label: &str) {
+    if app.webview_windows().keys().all(|l| l.as_str() == label) {
+        let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    }
 }
 
 #[cfg(test)]

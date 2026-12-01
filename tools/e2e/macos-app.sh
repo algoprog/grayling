@@ -85,6 +85,18 @@ windows_info() { # name, size and place of the windows of the app that are on th
   osa -l JavaScript -e "ObjC.import('CoreGraphics'); var l = ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0))); JSON.stringify(l.filter(function(w){return w.kCGWindowOwnerPID == $1;}).map(function(w){return {name:w.kCGWindowName, layer:w.kCGWindowLayer, b:w.kCGWindowBounds};}))" 2>/dev/null
 }
 
+# The app's type in the launch services: "Foreground" for a Dock app, "UIElement" for a menu bar app (an LSUIElement app, or one whose activation
+# policy is Accessory). The app changes it when a window opens or its last window is destroyed, so it is polled.
+app_type() { lsappinfo info -only ApplicationType "$1" 2>/dev/null | sed -n 's/.*"ApplicationType"="\([A-Za-z]*\)".*/\1/p'; }
+wait_type() { # PID WANTED SECONDS: true as soon as the type is WANTED (polled every 0.25 s)
+  local end=$(( $(date +%s) + $3 ))
+  while :; do
+    [ "$(app_type "$1")" = "$2" ] && return 0
+    [ "$(date +%s)" -gt "$end" ] && return 1
+    sleep 0.25
+  done
+}
+
 # start_app HOME [ARGS]: the way a person starts it (open), with the environment of the test.
 start_app() {
   local home="$1"
@@ -128,6 +140,8 @@ WTEXT="$(osa -e "tell application \"System Events\" to tell (first process whose
 say "welcome window text: $WTEXT"
 if [ -n "$WTEXT" ] && ! echo "$WTEXT" | grep -q "execution error"; then ok "the welcome page has text in its DOM (AXStaticText)"; else say "note: System Events lists no static text in the welcome window (WebKit's content is not in its AX tree here); the picture shows the page"; fi
 say "windows on the screen: $(windows_info "$APPPID")"
+say "lsappinfo with the welcome window open: $(lsappinfo info -only ApplicationType "$APPPID" 2>&1 | head -n 2 | tr '\n' ' ')"
+if wait_type "$APPPID" Foreground 10; then ok "the welcome window is open: the app is a Dock app (Foreground)"; else fail "the welcome window is open, and the app is '$(app_type "$APPPID")' (wanted Foreground)"; fi
 # In front (the app's own window is not the active one: it was started by `open` behind the test): another picture, to tell a page that has not drawn
 # yet from one that draws only when it is active.
 osa -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($APPPID).activateWithOptions(2)" >/dev/null 2>&1
@@ -181,6 +195,7 @@ start_app "$HOMEB"
 sleep 8
 W="$(windows_of_app "$APPPID")"
 if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "a start by the person opens Settings (welcomed is true: no welcome window)"; else fail "no Settings window on a start by the person"; fi
+if wait_type "$APPPID" Foreground 10; then ok "the settings window is open: the app is a Dock app (Foreground)"; else fail "the settings window is open, and the app is '$(app_type "$APPPID")' (wanted Foreground)"; fi
 pic app-settings-start
 defaults write -g NSAutomaticInlinePredictionEnabled -bool false
 quit_app "$HOMEB"
@@ -192,6 +207,7 @@ if wait_for "$M" '.kind=="start" and .trusted==true' 30; then ok "the app's macO
 sleep 3
 W="$(windows_of_app "$APPPID")"
 if [ "${W:-0}" = "0" ]; then ok "no window with --hidden (a tray app)"; else fail "$W windows with welcomed true" "$(windows_info "$APPPID")"; fi
+if wait_type "$APPPID" UIElement 10; then ok "started hidden (as at sign-in) the app is a menu bar app: no Dock icon (UIElement)"; else fail "started hidden, the app is '$(app_type "$APPPID")' (wanted UIElement)"; fi
 for _ in $(seq 1 60); do [ -n "$(host_pid)" ] && break; sleep 0.5; done
 HP="$(host_pid)"
 if [ -n "$HP" ]; then ok "the app started the engine host (pid $HP)"; else fail "no engine host"; fi
@@ -470,11 +486,20 @@ GRAYLING_HOME="$HOMEB" "$DESK" --settings general >/dev/null 2>&1
 sleep 5
 W="$(windows_of_app "$APPPID" 2>/dev/null | tr -dc '0-9')"
 if [ "${W:-0}" -ge 1 ] 2>/dev/null; then ok "the settings window opens (--settings general): $W window on the screen"; else fail "no settings window on the screen"; fi
+if wait_type "$APPPID" Foreground 10; then ok "the settings window opened from the tray's second start: the app is a Dock app (Foreground)"; else fail "the settings window is open, and the app is '$(app_type "$APPPID")' (wanted Foreground)"; fi
 pic app-settings
 say "settings window: $(osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID) to get {name of window 1, size of window 1}")"
 GRAYLING_HOME="$HOMEB" "$DESK" --settings suggestions >/dev/null 2>&1
 sleep 3
 pic app-settings-suggestions
+# Closed as a person closes it: Cmd+W in the window (the app is in front: System Events makes it so). The app must be a menu bar app again within 2 s.
+osa -e "tell application \"System Events\" to tell (first process whose unix id is $APPPID) to set frontmost to true" >/dev/null
+sleep 0.5
+osa -e 'tell application "System Events" to keystroke "w" using command down' >/dev/null
+CLOSED_AT=$(python3 -c 'import time; print(time.time())')
+if wait_type "$APPPID" UIElement 2; then ok "closing the settings window (Cmd+W) made the app a menu bar app again within 2 s (UIElement, $(python3 -c "import time; print(round(time.time() - $CLOSED_AT, 2))") s)"; else fail "the settings window was closed, and the app is '$(app_type "$APPPID")' 2 s later (wanted UIElement)"; fi
+W="$(windows_of_app "$APPPID" 2>/dev/null | tr -dc '0-9')"
+if [ "${W:-0}" = "0" ]; then ok "no window is left after Cmd+W"; else fail "$W windows left after Cmd+W" "$(windows_info "$APPPID")"; fi
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== quit leaves nothing running, and no hotkey held"

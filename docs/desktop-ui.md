@@ -62,6 +62,11 @@ in the system's browser.
 `index.html?window=welcome` (the pages fall back to the window's label, `settings` or `welcome`, and else to `welcomed`). `finish_welcome()`
 answers, the pages say "You are all set" and the app closes the window when it likes. `?page=<page>` opens a settings page.
 
+**The Dock (macOS).** The app is a menu bar app at sign-in and when it runs with no window: no Dock icon, no entry in Cmd+Tab (`LSUIElement`,
+and the `Accessory` policy set in `setup`). While its welcome or Settings window is open it is a Dock app (`Regular`, set in `panes::bring_front`):
+the Dock icon and Cmd+Tab, the window comes to the front. When the last window is destroyed (`on_window_event` in `lib.rs`, `panes::window_destroyed`)
+it goes back to `Accessory`. A click on the Dock icon opens Settings (`RunEvent::Reopen`). Windows and Linux do not change.
+
 **Numbers of the set-up and of memory** come from the host's status (protocol.md): `host.status.setup` is `{ what: "small" | "llm" | "llama", done, total }` in
 bytes while something is downloaded (beside the `detail` text), `host.status.memory` is `{ host_mb, llm_mb }` (refreshed at most every 5 s). The host tells no
 time left: the pages work it out from the pace of the download after 8 seconds of the same one, and show none before. For learning it is worked out from
@@ -87,7 +92,7 @@ The tray's "Keystrokes saved today" is the same sum.
 
 ## The tray (menu bar)
 
-The fish; hollow while paused or off, with a dot while setting up or learning. Menu: what it is doing now (one line, not clickable) ·
+The fish; on macOS the app is in the Dock only while a window of it is open (see "The Dock" above); hollow while paused or off, with a dot while setting up or learning. Menu: what it is doing now (one line, not clickable) ·
 Suggestions on · Pause for an hour / until tomorrow (6 in the morning) · Leave out <the program in front> · Keystrokes saved today · Settings… · Quit Grayling (the engine host ends with it when no other client uses it: `stop` with `if_alone`, docs/protocol.md).
 A left click opens Settings on Windows and Linux, the menu on macOS. While `screen_reader.quiet` the fish is hollow (as paused) and the line says "Quiet while a screen reader is on".
 

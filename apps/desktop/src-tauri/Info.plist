@@ -2,7 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- A menu bar app: no Dock icon, no entry in the application switcher. -->
+	<!-- A menu bar app at sign-in and with no window open: no Dock icon, no entry in the application switcher. The app sets the Dock icon itself
+	while a window is open (src/panes.rs), so this key is the start state, not the whole story. -->
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

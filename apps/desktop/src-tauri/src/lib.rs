@@ -209,6 +209,14 @@ pub fn run() {
     if channel != updates::Channel::Store {
         builder = builder.plugin(autostart::plugin());
     }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                panes::window_destroyed(window.app_handle(), window.label());
+            }
+        });
+    }
 
     let c_setup = core.clone();
     let app = builder
