@@ -255,7 +255,16 @@ jobs:
           config='{}'
           # The app's own updater is built in only when it has a key to check what it downloads.
           if [ "$SIGN_UPDATER" = "true" ]; then config="$(node -e 'console.log(JSON.stringify({plugins:{updater:{pubkey:process.env.UPDATER_PUBKEY}}}))')"; fi
-          npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target "$TARGET" --config "$config" -- --locked
+          set -o pipefail
+          # The bundler downloads tools of its own (the AppImage tools, a GStreamer plugin for the deb) and checks each against a hash; one
+          # that arrives wrong (seen on GitHub's runners now and then) is fetched again by building again: what was compiled is kept.
+          for attempt in 1 2 3; do
+            if npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target "$TARGET" --config "$config" -- --locked 2>&1 | tee "$RUNNER_TEMP/build.log"; then break; fi
+            if [ "$attempt" -lt 3 ] && grep -q "hash mismatch of downloaded file" "$RUNNER_TEMP/build.log"; then
+              echo "::warning::a download of the bundler arrived wrong; building again ($attempt of 3)"; sleep 30; continue
+            fi
+            exit 1
+          done
       - name: Name the files
         run: |
           set -eu
