@@ -1,0 +1,153 @@
+{
+  "intro": "What is compared: what a person is shown while typing, and how many keys that would save them. Each system is driven as a person would drive it (its own keyboard, its own suggestion strip or grey text), as it comes, with nothing learnt. The texts, the drivers, the raw suggestions and the scoring are in this folder (evals/SPEC.md says how); each platform's own notes are in evals/android, evals/apple, evals/windows and evals/linux.",
+  "systems": {
+    "grayling": {
+      "title": "Grayling (both models)",
+      "what": "The `grayling` program (release build, version in the header) and its local HTTP API: a 49-million-parameter model of its own that runs on the CPU (grayling-49m, Hugging Face algoprog/grayling-49m), mixed word piece by word piece with Qwen3.5-0.8B-Base (Q8_0, through llama.cpp's llama-server), as the desktop app runs it. Learning is off and no personal model is used. From the second letter of a word on it also weighs the commonest words of the language that begin with the letters typed (its word list, `words.bin`: 183 languages, 23 MB, counted in the model's pretraining text), as the program does by default from 0.1.6.",
+      "shows": "One suggestion as grey text after the caret: the rest of the word being typed (often with the punctuation that follows it), and the next word, dimmer. It is shown when the engine is sure enough: the default asks that 20% of what it shows be right (the app's More); Surer is 0.5. In the engine's records the next word comes with the space it begins with (a second Tab takes it); how Tab is scored, with and without the space Grayling adds after a word, is below. In the \"always\" row every guess is shown. Two ways of scoring Tab: *Tab without a space* (Grayling up to 0.1.2: no space is added after a word) and *space after Tab* (Grayling since 0.1.3, which adds a space after a word that Tab takes: after text that ends in a letter, a digit or . , ! ? ; : a space is added; the next word then shows without its leading space; if the next character of the text is . , ; : ! ? ) ] } … % ' ’ - the person types it and the app removes the space, in French the space stays before ; : ! ?; otherwise a Backspace). Same engine records, scored again.",
+      "platform": "Grayling"
+    },
+    "grayling-small": {
+      "title": "Grayling (the small model alone)",
+      "what": "The same program with the language model turned off in its settings: only the 49-million-parameter model, which needs about 150 MB of memory and answers in a few milliseconds on one or two threads of an ordinary processor. From the second letter of a word on it also weighs the commonest words of the language that begin with the letters typed (its word list, `words.bin`: 183 languages, 23 MB, counted in the model's pretraining text), as the program does by default from 0.1.6.",
+      "shows": "As Grayling: grey text, shown when sure enough (0.2 as it comes, Surer 0.5, or always); Tab takes the word, then the next word. Two ways of scoring Tab: *Tab without a space* (Grayling up to 0.1.2: no space is added after a word) and *space after Tab* (Grayling since 0.1.3, which adds a space after a word that Tab takes: after text that ends in a letter, a digit or . , ! ? ; : a space is added; the next word then shows without its leading space; if the next character of the text is . , ; : ! ? ) ] } … % ' ’ - the person types it and the app removes the space, in French the space stays before ; : ! ?; otherwise a Backspace). Same engine records, scored again.",
+      "platform": "Grayling"
+    },
+    "ibus-typing-booster": {
+      "title": "ibus-typing-booster (Linux, IBus)",
+      "what": "A completion input method for IBus (Debian's package). Its candidates come from the hunspell dictionary of the language and from what the person has typed before; nothing had been typed before here (an empty user database), so they are dictionary words and spelling corrections of the typed letters. It does not predict the next word from a dictionary: with nothing typed of the word the table is empty.",
+      "shows": "A lookup table of six candidates (first page) when at least one letter of the word is typed; a candidate is taken with F1 to F6 (or its digit), which puts a space after it.",
+      "platform": "Linux"
+    },
+    "presage": {
+      "title": "Presage (Linux, library and tools)",
+      "what": "A predictive text platform (libpresage, Debian's package, version in the header) with n-gram databases of English, Spanish and Italian, a recency predictor and abbreviation expansion. Used by Linux front ends and on-screen keyboards; here through its own C++ API as `presage_demo` uses it. For the other languages it has no database and shows nothing.",
+      "shows": "Six suggestions: the completion of the word being typed, or the next word after a space. Its completions end with a space of its own.",
+      "platform": "Linux"
+    },
+    "gboard": {
+      "platform": "Android",
+      "title": "Gboard (Android)",
+      "what": "Google's keyboard, as it comes in Google's Android 17 emulator image (Google Play image), typed by an instrumentation test that taps the keyboard's own keys; the strip is read through the accessibility service after its cache is cleared. Nine languages (the keyboard's own layout and dictionary of each, added without an account); network off while the texts were typed.",
+      "shows": "A strip of three: the middle suggestion is the likeliest (listed first), then left, then right; the typed word that Gboard shows on its left is left out. A tap on a suggestion puts in the word and a space (`auto_space`)."
+    },
+    "heliboard": {
+      "platform": "Android",
+      "title": "HeliBoard (Android)",
+      "what": "HeliBoard 4.2 (AOSP's engine with its bundled English dictionary), release APK from the project, on the AOSP Android 17 image. English only.",
+      "shows": "A strip of three, the best in the middle; the space after a taken word is put in with the next letter (a pending space), which is `auto_space` for the score."
+    },
+    "futo": {
+      "platform": "Android",
+      "title": "FUTO Keyboard (Android; read by OCR)",
+      "approximate": "its strip is read from screenshots by OCR: right to within about 2% (a random sample of 160 strip pictures had no misread word; 4.7% of the strip pictures may be read short)",
+      "what": "FUTO Keyboard 0.1.30 (release APK from FUTO), which predicts with a transformer model that comes in the APK, on the AOSP Android 17 image. English only. It draws its strip without accessibility nodes, so the strip of every state was saved as a picture and read afterwards by two OCR engines, with 55 readings corrected by hand.",
+      "shows": "A strip of three, the best in the middle; a tap puts in the word and a space."
+    },
+    "aosp": {
+      "platform": "Android",
+      "title": "The AOSP keyboard (Android)",
+      "what": "The plain keyboard of the AOSP Android 17 image (LatinIME) as it comes, with its own English dictionary. English only. It shows no next-word suggestions (its strip is empty after a space).",
+      "shows": "A strip of three, the best in the middle; the space after a taken word comes with the next letter."
+    },
+    "ios-quicktype": {
+      "platform": "iPhone and macOS",
+      "title": "iPhone keyboard, the QuickType bar (iOS simulator)",
+      "what": "The suggestion bar of the iPhone keyboard in the iOS 26.5 simulator (iPhone 17) on a GitHub macOS runner, typed by UI tests that touch the software keyboard's keys; no Apple ID, no device. The language data in the simulator covers some languages only: Turkish shows only a quoted copy of what is typed, Greek words in 63% of the states. Nothing learnt: the keyboard process is restarted and its files removed before every text.",
+      "shows": "A strip of three: the middle first, then left, then right; a quoted copy of the typed word and emoji are left out. With auto-capitalisation off (as the SPEC asks) the bar of an empty box is empty."
+    },
+    "macos-completions": {
+      "platform": "iPhone and macOS",
+      "title": "macOS word completions (NSSpellChecker.completions)",
+      "what": "The list of F5 / Esc completions of macOS 26.7.2, from `NSSpellChecker.completions(forPartialWordRange:…)` for the text before the caret, the first three, language set per text. A program calling the system's own API, not a typed keyboard.",
+      "shows": "A list of words (the first three are used); no space after a taken word is added by itself in this API (`auto_space` false)."
+    },
+    "macos-candidates": {
+      "platform": "iPhone and macOS",
+      "title": "macOS text candidates (NSSpellChecker.requestCandidates)",
+      "what": "The candidates macOS gives for text being typed (`NSSpellChecker.requestCandidates` with correction, replacement and reference types), the first three, language set per text. For Greek and Polish the call returns nothing at all.",
+      "shows": "Words with a space after them (`auto_space` true)."
+    },
+    "ios-inline": {
+      "platform": "iPhone and macOS",
+      "title": "iPhone inline predictions (grey text, iOS simulator; English only)",
+      "what": "The grey text of the iPhone keyboard's inline predictions in a UITextView (iOS 26.5 simulator), English texts only (119 of the 120; one text could not be typed and is left out for every system). One suggestion at most; much less often than the bar. Space takes the grey text in (and in one text a quotation mark did).",
+      "shows": "One grey suggestion: the typed part of the word plus the grey text."
+    },
+    "windows-text-prediction": {
+      "platform": "Windows",
+      "title": "Windows text prediction (TextPredictionGenerator)",
+      "what": "`Windows.Data.Text.TextPredictionGenerator`, the API behind the touch keyboard's suggestion strip, asked with the partial word and up to four previous words for three candidates (or the next-word call where nothing of a word is typed), on GitHub's Windows Server 2025 (the Windows 11 ARM run has the same records). Nine languages. Not a typed keyboard: the API is called directly.",
+      "shows": "Up to three candidates; `auto_space` true is the strip's behaviour (not measured for the API)."
+    },
+    "windows-hardware-keyboard": {
+      "platform": "Windows",
+      "title": "Windows 11 suggestion strip for the physical keyboard (approximate)",
+      "approximate": "the strip is read from pictures by OCR: 3.1% of 320 checked crops had a word misread or missing, and 199 places showed a strip cut by the picture that could not be read (recorded as nothing shown)",
+      "what": "The strip of 'Show text suggestions when typing on the physical keyboard' (Windows 11 Enterprise 25H2 ARM, TextInputHost), typed with SendInput into Notepad. English only; the strip is drawn as a picture, so its candidates are read by Windows' own OCR.",
+      "shows": "A strip of three candidates, the left slot the first suggestion; a candidate can be a phrase; taking one puts a space after it (measured)."
+    },
+    "edge-text-prediction": {
+      "platform": "Windows",
+      "title": "Microsoft Edge text prediction (grey text, read by OCR)",
+      "what": "The grey text of Edge's text prediction in a plain textarea (Edge 158 on Windows Server 2025, a fresh profile, no account), typed with SendInput; a picture is taken 1 s after each key and the grey text read by OCR (0.6% of 158 checked crops misread; 36 places with unreadable grey text are recorded as nothing shown). In practice it predicts in English only (2,113 of 11,607 English places; 0 to 37 of 2,400 to 2,700 in each other language).",
+      "shows": "One grey suggestion after the caret."
+    }
+  },
+  "generic": {
+    "what": "See the header of its run, below.",
+    "shows": "See the header of its run, below."
+  },
+  "not_measured": {
+    "All": [
+      "What a person sees on screen, how long the suggestion takes to appear from the key press on a phone or in a graphical program, and how a suggestion is read: only the time of the program's own answer (in ms) is given where it could be measured, and it is not the time from the key to the screen.",
+      "Slips and corrections: a person's mistakes, the keyboard's correction of a typed word and its autocorrect were turned off; every text is typed exactly as it stands.",
+      "The same texts in every language for every program: a program that has no dictionary or database of a language shows nothing in it (Presage: only English, Spanish and Italian), which is what a person would see.",
+      "Grayling's `→` (the word and the next one together) is not used; its fix of a word typed wrong is turned off; it was not given the text of the conversation or the document around the text (none of them is there in a plain box).",
+      "Programs that need an account, a network or the person's history (cloud suggestions, a keyboard's personal dictionary, an assistant's writing suggestions) were not measured; nor were programs that learn only from the person, because nothing had been learnt."
+    ],
+    "Android": [
+      "SwiftKey and Samsung's keyboard: they could not be had from their makers without an account or a shop.",
+      "HeliBoard, FUTO and the AOSP keyboard in languages other than English were not run (the SPEC's English); Gboard was run in all nine.",
+      "The speed of a phone: the emulator is slower than a phone (software graphics, four cores shared with other jobs), and FUTO's time includes a screenshot per read; none is reported here.",
+      "FUTO's strip is read by OCR (right to within about 2%): approximate."
+    ],
+    "iPhone and macOS": [
+      "A real iPhone: the iPhone keyboard is the iOS simulator's (iOS 26.5, iPhone 17), whose language data covers some languages only (Turkish shows almost nothing, Greek in 63% of the states).",
+      "macOS inline predictions (grey text): not available on GitHub's macOS runner (no grey text appeared in an NSTextView, and no typing model is in the image), so no record. iOS inline predictions were recorded in English only; whether the simulator shows grey text in other languages was not tried.",
+      "The macOS keyboard's own strip and Apple Intelligence writing tools: the two macOS records call the system's spell checker APIs, which is what a program offering completions gets, not a typed keyboard; `candidates` returns nothing for Greek and Polish.",
+      "With auto-capitalisation off (as the SPEC asks) the bar of an empty box is empty: no state at n = 0 has a suggestion on the iPhone."
+    ],
+    "Windows": [
+      "Windows Server 2022: the prediction API answers every call with an empty list and no strip comes up: nothing recorded.",
+      "The hardware keyboard's strip on Windows Server 2025 (no TextInputHost) and in languages other than English: the strip was driven on Windows 11 ARM in English only; the API was driven in all nine languages.",
+      "The strip's candidates (OCR, 3.1% of crops misread) and Edge's grey text (OCR, 0.6%) are read from pictures: approximate.",
+      "Speed: not measured (the strip and Edge need the SPEC's 700 ms and 1 s waits; the API answers in about 1 ms a call).",
+      "Word and Outlook: not on the runners."
+    ],
+    "Linux": [
+      "LibreOffice Writer's word completion: it suggests words it has collected from the open document only (its own word list is learnt from the text), so with an empty document it offers nothing: left out.",
+      "fcitx5's keyboard hint: its suggestions come from the spell checker (enchant) through the spell module of a running fcitx5 inside a graphical session, with no entry point for a script; it was not driven here."
+    ]
+  },
+  "unfair": [
+    "Phones' keyboards are made for thumbs and slips; they learn from their person, and so does Grayling, but nothing had been learnt: the numbers are those of a person with a new keyboard, not of one who has used it for months.",
+    "Suggestions on a strip are three; grey text is one. The tables give both the first suggestion alone and the first three, and Grayling has one in both.",
+    "Grayling's larger model needs a computer's memory (about 1 GB beside the small model's 150 MB) and its time is a computer's, not a phone's; the small model alone is given on its own.",
+    "A keyboard always shows something; Grayling shows only when it is sure enough, so its \"right@1\" is of what it shows, and it has three rows (as it comes, Surer, always) that trade what is shown for how often it is right.",
+    "The best case for the others: the dictionary of each text's language was set for ibus-typing-booster and the database for Presage. Neither is asked to find out the language, which Grayling does by itself.",
+    "A person who \"knows what they want to type and takes a suggestion as soon as it is right\" is an upper bound: it ignores the time of reading three suggestions. Keys saved are not time saved.",
+    "The texts are the same for every program but are short (40 to 140 characters), with no earlier text and, for the sentences, no topic: the numbers are of the first sentence of a message to a person's assistant and of Wikinews, Wikivoyage and Wikibooks sentences; the program that has seen a lot of such text has the advantage.",
+    "The computer was shared with other jobs while the runs were made, so times are noisier than on a quiet one.",
+    "Where a record comes from a simulator or an emulator (Android, the iPhone simulator) or from an API called directly (Windows text prediction, the two macOS APIs), it is what that software shows, not necessarily what a phone or a computer in a person's hand shows; the Windows strip and FUTO are read from pictures and are approximate.",
+    "Each platform ran on a different machine and day, with its own wait before a state is read (`wait_ms` in each header: 0 to 1000 ms), so no time is compared across platforms."
+  ],
+  "method": "evals/SPEC.md has the definitions. A suggestion is right at n characters when putting it in place of the word being typed gives the text up to a boundary (no letter or digit follows); one that would change a letter already typed is wrong. A person who knows what to type takes a suggestion that adds two characters or more as soon as it is right, for one key; where the program puts in a space by itself (`auto_space`) and the text goes on with a space, that space is free; saved = 1 - keys / characters. For Grayling the keys are those of the Tab key as the app handles it (evals/score.py `walk_tab`): the word, and a second Tab for the next word when it was shown and is right. The bounds (Trnka and McCoy, 2008) are a program that completes every word right after its first letter and one that predicts every word before it is typed, with one key each.",
+  "platform_order": [
+    "Grayling",
+    "Android",
+    "iPhone and macOS",
+    "Windows",
+    "Linux"
+  ]
+}

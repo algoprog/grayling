@@ -1,0 +1,40 @@
+name: EvalsApple
+options:
+  bundleIdPrefix: com.example.evals
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    GENERATE_INFOPLIST_FILE: "YES"
+targets:
+  EvalsApp:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.evals.app
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: "YES"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+  EvalsUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: EvalsApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.evals.uitests
+        TEST_TARGET_NAME: EvalsApp
+schemes:
+  EvalsApp:
+    build:
+      targets:
+        EvalsApp: all
+        EvalsUITests: [test]
+    test:
+      targets: [EvalsUITests]

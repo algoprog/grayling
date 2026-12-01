@@ -1,0 +1,2323 @@
+{
+"note": "seed 1; judged for the first reader only (old); numbers are those of review.py sheets; the field new is the interim reader of that day and was not judged",
+"crops": [
+{
+"id": "eng_Latn-devtest-888",
+"n": 27,
+"old": [
+"returns",
+"returned",
+"returning"
+],
+"old_misread": false,
+"interim": [
+"returns",
+"returned",
+"returning"
+]
+},
+{
+"id": "eng_Latn-devtest-95",
+"n": 92,
+"old": [
+"the",
+"this",
+"this point"
+],
+"old_misread": false,
+"interim": [
+"the",
+"this",
+"this point"
+]
+},
+{
+"id": "oasst2:7c77621b-13ba-4d3b-a0f6-18b76b2407ac",
+"n": 12,
+"old": [
+"them",
+"their"
+],
+"old_misread": false,
+"interim": [
+"them",
+"their"
+]
+},
+{
+"id": "eng_Latn-devtest-615",
+"n": 100,
+"old": [
+"tend to",
+"ten",
+"tends"
+],
+"old_misread": false,
+"interim": [
+"tend to",
+"ten",
+"tends"
+]
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 35,
+"old": [
+"new",
+"few",
+"few people"
+],
+"old_misread": false,
+"interim": [
+"new",
+"few",
+"few people"
+]
+},
+{
+"id": "oasst2:ad0e6f52-8b33-4cba-9857-5a35abb5b984",
+"n": 32,
+"old": [
+"won't",
+"don'ts",
+"don's"
+],
+"old_misread": false,
+"interim": [
+"won't",
+"don'ts",
+"don's"
+]
+},
+{
+"id": "eng_Latn-devtest-129",
+"n": 9,
+"old": [
+"monkey",
+"moneys"
+],
+"old_misread": false,
+"interim": [
+"monkey",
+"moneys",
+"an"
+]
+},
+{
+"id": "eng_Latn-devtest-858",
+"n": 21,
+"old": [
+"how",
+"hope",
+"hope you"
+],
+"old_misread": false,
+"interim": [
+"how",
+"hope",
+"hope you"
+]
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 16,
+"old": [
+"good",
+"gorgeous",
+"goodbye"
+],
+"old_misread": false,
+"interim": [
+"good",
+"gorgeous",
+"goodbye"
+]
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 10,
+"old": [
+"on",
+"or",
+"of"
+],
+"old_misread": false,
+"interim": [
+"on",
+"or",
+"of"
+]
+},
+{
+"id": "eng_Latn-devtest-776",
+"n": 90,
+"old": [
+"is",
+"and",
+"to"
+],
+"old_misread": false,
+"interim": [
+"is",
+"and",
+"to"
+]
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 51,
+"old": [],
+"old_misread": false,
+"interim": [
+"Tim"
+]
+},
+{
+"id": "oasst2:0a9e4943-5c8f-4779-88a4-f436a3427d35",
+"n": 67,
+"old": [
+"learning",
+"learning to",
+"learnings"
+],
+"old_misread": false,
+"interim": [
+"learning",
+"learning to",
+"learnings"
+]
+},
+{
+"id": "oasst2:ca460548-e9b4-4661-bb07-371f042d55c1",
+"n": 33,
+"old": [
+"do",
+"do it",
+"a"
+],
+"old_misread": false,
+"interim": [
+"do",
+"do it",
+"a"
+]
+},
+{
+"id": "eng_Latn-devtest-487",
+"n": 112,
+"old": [
+"the",
+"this",
+"that"
+],
+"old_misread": false,
+"interim": [
+"the",
+"this",
+"that"
+]
+},
+{
+"id": "oasst2:496d3f64-8fef-4e71-8450-ef98e80d6042",
+"n": 16,
+"old": [
+"no",
+"one",
+"once"
+],
+"old_misread": false,
+"interim": [
+"no",
+"one",
+"once"
+]
+},
+{
+"id": "eng_Latn-devtest-411",
+"n": 76,
+"old": [
+"The word civilization cones fron the Latin civilis, meaning civil, related t",
+"to",
+"to the",
+"things"
+],
+"old_misread": true,
+"interim": [
+"to",
+"to the",
+"things"
+]
+},
+{
+"id": "oasst2:b7bb12fd-a882-4dd2-9b69-8bd69f3f103e",
+"n": 48,
+"old": [
+"the",
+"theme",
+"themes"
+],
+"old_misread": false,
+"interim": [
+"the",
+"theme",
+"themes"
+]
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 11,
+"old": [
+"Russia",
+"Russell",
+"RU"
+],
+"old_misread": true,
+"interim": [
+"Russia",
+"Russell"
+]
+},
+{
+"id": "eng_Latn-devtest-618",
+"n": 76,
+"old": [
+"helps",
+"helping"
+],
+"old_misread": false,
+"interim": [
+"helps",
+"helping"
+]
+},
+{
+"id": "oasst2:68103c3b-7fd1-4cc5-aeb0-79ff26f1b8f2",
+"n": 25,
+"old": [
+"effective",
+"effective way",
+"exciting"
+],
+"old_misread": false,
+"interim": [
+"effective",
+"effective way",
+"exciting"
+]
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 23,
+"old": [
+"allowed",
+"allowing",
+"allowance"
+],
+"old_misread": false,
+"interim": [
+"allowed",
+"allowing",
+"allowance"
+]
+},
+{
+"id": "eng_Latn-devtest-21",
+"n": 29,
+"old": [
+"on",
+"notice"
+],
+"old_misread": false,
+"interim": [
+"on",
+"notice"
+]
+},
+{
+"id": "eng_Latn-devtest-180",
+"n": 71,
+"old": [
+"Johannesburg",
+"Joanne's",
+"Joannes"
+],
+"old_misread": false,
+"interim": [
+"Johannesburg",
+"Joanne's",
+"Joannes"
+]
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 22,
+"old": [
+"also",
+"as"
+],
+"old_misread": true,
+"interim": [
+"AteS",
+"also",
+"as"
+]
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 64,
+"old": [
+"accident",
+"accidents'",
+"x"
+],
+"old_misread": true,
+"interim": [
+"accident",
+"accidents'",
+"x"
+]
+},
+{
+"id": "oasst2:94f455d9-86e8-486b-a1b4-3ff1a93feb08",
+"n": 18,
+"old": [
+"rewrite",
+"rewrite the",
+"rewrites"
+],
+"old_misread": false,
+"interim": [
+"rewrite",
+"rewrite the",
+"rewrites"
+]
+},
+{
+"id": "oasst2:19154aaa-f983-4df9-b0f9-376bf53426bc",
+"n": 22,
+"old": [
+"used",
+"used to",
+"users"
+],
+"old_misread": false,
+"interim": [
+"used",
+"used to",
+"users"
+]
+},
+{
+"id": "eng_Latn-devtest-776",
+"n": 56,
+"old": [
+"the",
+"this",
+"that"
+],
+"old_misread": false,
+"interim": [
+"the",
+"this",
+"that"
+]
+},
+{
+"id": "eng_Latn-devtest-285",
+"n": 18,
+"old": [
+"subsequent",
+"subsequently",
+"subsequent to"
+],
+"old_misread": false,
+"interim": [
+"subsequent",
+"subsequently",
+"subsequent to"
+]
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 86,
+"old": [
+"range",
+"range of",
+"ranging"
+],
+"old_misread": false,
+"interim": [
+"range",
+"range of",
+"ranging"
+]
+},
+{
+"id": "eng_Latn-devtest-615",
+"n": 96,
+"old": [
+"and",
+"are"
+],
+"old_misread": true,
+"interim": [
+"and",
+"in",
+"are"
+]
+},
+{
+"id": "eng_Latn-devtest-200",
+"n": 45,
+"old": [
+"Joyce",
+"Hoche",
+"Joke"
+],
+"old_misread": false,
+"interim": [
+"Joyce",
+"Hoche",
+"Joke"
+]
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 86,
+"old": [
+"wildlife's"
+],
+"old_misread": false,
+"interim": [
+"wildlife's"
+]
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 112,
+"old": [
+"prevent",
+"prevents",
+"prevents you"
+],
+"old_misread": false,
+"interim": [
+"prevent",
+"prevents",
+"prevents you"
+]
+},
+{
+"id": "eng_Latn-devtest-806",
+"n": 12,
+"old": [
+"others",
+"other's",
+"othemise"
+],
+"old_misread": true,
+"interim": [
+"others",
+"other's",
+"othemise"
+]
+},
+{
+"id": "eng_Latn-devtest-480",
+"n": 6,
+"old": [],
+"old_misread": false,
+"interim": [
+"Hit",
+"Hilton"
+]
+},
+{
+"id": "oasst2:57c01d73-3618-419f-b7d1-92ee640d113c",
+"n": 12,
+"old": [
+"of",
+"for",
+"for the"
+],
+"old_misread": false,
+"interim": [
+"of",
+"for",
+"for the"
+]
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 32,
+"old": [
+"Assuming",
+"Assuming you",
+"Assume"
+],
+"old_misread": false,
+"interim": [
+"Assuming",
+"Assuming you",
+"Assume"
+]
+},
+{
+"id": "oasst2:31c35bf6-9101-4e25-ac42-624d613429f9",
+"n": 12,
+"old": [
+"have",
+"have any",
+"want"
+],
+"old_misread": false,
+"interim": [
+"have",
+"have any",
+"want"
+]
+},
+{
+"id": "oasst2:31c35bf6-9101-4e25-ac42-624d613429f9",
+"n": 42,
+"old": [
+"can",
+"can I",
+"could"
+],
+"old_misread": false,
+"interim": [
+"can",
+"can I",
+"could"
+]
+},
+{
+"id": "oasst2:0a9e4943-5c8f-4779-88a4-f436a3427d35",
+"n": 51,
+"old": [
+"an",
+"android",
+"end"
+],
+"old_misread": false,
+"interim": [
+"an",
+"android",
+"end"
+]
+},
+{
+"id": "oasst2:227890b8-9c74-4e05-b9fb-8caee5376f11",
+"n": 51,
+"old": [
+"and",
+"and I",
+"that"
+],
+"old_misread": false,
+"interim": [
+"and",
+"and I",
+"that"
+]
+},
+{
+"id": "oasst2:94f455d9-86e8-486b-a1b4-3ff1a93feb08",
+"n": 77,
+"old": [
+"information",
+"information is",
+"info"
+],
+"old_misread": false,
+"interim": [
+"information",
+"information is",
+"info"
+]
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 59,
+"old": [
+"but",
+"but I",
+"business"
+],
+"old_misread": false,
+"interim": [
+"but",
+"but I",
+"business"
+]
+},
+{
+"id": "eng_Latn-devtest-475",
+"n": 93,
+"old": [
+"the",
+"the end",
+"now"
+],
+"old_misread": false,
+"interim": [
+"the",
+"the end",
+"now"
+]
+},
+{
+"id": "oasst2:ca460548-e9b4-4661-bb07-371f042d55c1",
+"n": 46,
+"old": [
+"thing",
+"things",
+"that"
+],
+"old_misread": false,
+"interim": [
+"thing",
+"things",
+"that"
+]
+},
+{
+"id": "oasst2:4780315b-92a7-4540-8a91-bd619e20dce2",
+"n": 7,
+"old": [
+"doesn't",
+"doesn't matter",
+"dose"
+],
+"old_misread": false,
+"interim": [
+"doesn't",
+"doesn't matter",
+"dose"
+]
+},
+{
+"id": "oasst2:496d3f64-8fef-4e71-8450-ef98e80d6042",
+"n": 78,
+"old": [
+"technologies",
+"technical",
+"technology"
+],
+"old_misread": false,
+"interim": [
+"technologies",
+"technical",
+"technology"
+]
+},
+{
+"id": "eng_Latn-devtest-36",
+"n": 87,
+"old": [
+"of",
+"of the",
+"on"
+],
+"old_misread": false,
+"interim": [
+"of",
+"of the",
+"on"
+]
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 73,
+"old": [
+"freezing",
+"freeze",
+"freezer"
+],
+"old_misread": false,
+"interim": [
+"freezing",
+"freeze",
+"freezer"
+]
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 124,
+"old": [
+"it is",
+"it's"
+],
+"old_misread": false,
+"interim": [
+"it is",
+"it's"
+]
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 17,
+"old": [
+"Russell's"
+],
+"old_misread": false,
+"interim": [
+"Russell's"
+]
+},
+{
+"id": "oasst2:a02fff86-dad9-4530-8a54-054d318d4e98",
+"n": 53,
+"old": [
+"our",
+"you",
+"yours"
+],
+"old_misread": false,
+"interim": [
+"our",
+"you",
+"yours"
+]
+},
+{
+"id": "oasst2:ae3a3687-4ea4-4419-afce-1227a50f1429",
+"n": 38,
+"old": [
+"it is"
+],
+"old_misread": true,
+"interim": [
+"itit",
+"it is"
+]
+},
+{
+"id": "eng_Latn-devtest-21",
+"n": 71,
+"old": [
+"respects",
+"respect",
+"respectively"
+],
+"old_misread": false,
+"interim": [
+"respects",
+"respect",
+"respectively"
+]
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 19,
+"old": [
+"news",
+"and",
+"to"
+],
+"old_misread": false,
+"interim": [
+"news",
+"and",
+"to"
+]
+},
+{
+"id": "oasst2:882a166a-8b6b-440a-8e4c-6d350a751a07",
+"n": 4,
+"old": [
+"Write",
+"Writing"
+],
+"old_misread": false,
+"interim": [
+"Write",
+"Writing"
+]
+},
+{
+"id": "eng_Latn-devtest-200",
+"n": 83,
+"old": [
+"style",
+"story",
+"star"
+],
+"old_misread": false,
+"interim": [
+"style",
+"story",
+"star"
+]
+},
+{
+"id": "oasst2:64d3880f-4c98-4dc1-aed0-f0d46f3b95b0",
+"n": 16,
+"old": [
+"this",
+"this mean",
+"the"
+],
+"old_misread": false,
+"interim": [
+"this",
+"this mean",
+"the"
+]
+},
+{
+"id": "eng_Latn-devtest-200",
+"n": 64,
+"old": [
+"mint",
+"Nintendo",
+"ninth"
+],
+"old_misread": false,
+"interim": [
+"mint",
+"Nintendo",
+"ninth"
+]
+},
+{
+"id": "oasst2:2cbe6ce5-3c78-44db-8694-328fcf78d7c5",
+"n": 73,
+"old": [
+"option to",
+"options",
+"options to"
+],
+"old_misread": false,
+"interim": [
+"option to",
+"options",
+"options to"
+]
+},
+{
+"id": "oasst2:ae3a3687-4ea4-4419-afce-1227a50f1429",
+"n": 13,
+"old": [
+"as a",
+"ask",
+"asking"
+],
+"old_misread": false,
+"interim": [
+"as a",
+"ask",
+"asking"
+]
+},
+{
+"id": "eng_Latn-devtest-583",
+"n": 50,
+"old": [
+"Ben",
+"Beth",
+"Betty"
+],
+"old_misread": false,
+"interim": [
+"Ben",
+"Beth",
+"Betty"
+]
+},
+{
+"id": "eng_Latn-devtest-231",
+"n": 32,
+"old": [
+"counter",
+"country",
+"countryside"
+],
+"old_misread": false,
+"interim": [
+"counter",
+"country",
+"countryside"
+]
+},
+{
+"id": "eng_Latn-devtest-857",
+"n": 53,
+"old": [
+"WI",
+"will",
+"will be"
+],
+"old_misread": false,
+"interim": [
+"WI",
+"will",
+"will be"
+]
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 86,
+"old": [
+"ability",
+"ability to",
+"abilities"
+],
+"old_misread": false,
+"interim": [
+"ability",
+"ability to",
+"abilities"
+]
+},
+{
+"id": "oasst2:31c35bf6-9101-4e25-ac42-624d613429f9",
+"n": 6,
+"old": [
+"do",
+"do you",
+"did"
+],
+"old_misread": false,
+"interim": [
+"do",
+"do you",
+"did"
+]
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 21,
+"old": [
+"Dec",
+"decided",
+"decided on"
+],
+"old_misread": false,
+"interim": [
+"Dec",
+"decided",
+"decided on"
+]
+},
+{
+"id": "oasst2:68103c3b-7fd1-4cc5-aeb0-79ff26f1b8f2",
+"n": 40,
+"old": [
+"too",
+"today"
+],
+"old_misread": false,
+"interim": [
+"too",
+"today"
+]
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 2,
+"old": [
+"The",
+"This",
+"This is"
+],
+"old_misread": false,
+"interim": [
+"The",
+"This",
+"This is"
+]
+},
+{
+"id": "oasst2:882a166a-8b6b-440a-8e4c-6d350a751a07",
+"n": 34,
+"old": [
+"a round",
+"round",
+"around-the-clock"
+],
+"old_misread": false,
+"interim": [
+"a round",
+"round",
+"around-the-clock"
+]
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 51,
+"old": [
+"that",
+"you",
+"you are"
+],
+"old_misread": false,
+"interim": [
+"that",
+"you",
+"you are"
+]
+},
+{
+"id": "eng_Latn-devtest-578",
+"n": 126,
+"old": [
+"today",
+"too",
+"tomorrow"
+],
+"old_misread": false,
+"interim": [
+"today",
+"too",
+"tomorrow"
+]
+},
+{
+"id": "eng_Latn-devtest-411",
+"n": 133,
+"old": [
+"The word civilization cones fron the Latin civilis, meaning civil, related to the Latin civis, meaning citizen, and civitas, meaning",
+"that",
+"that you"
+],
+"old_misread": true,
+"interim": [
+"that",
+"that you"
+]
+},
+{
+"id": "oasst2:1d46582c-a82b-4202-b4d4-702271f7463d",
+"n": 6,
+"old": [
+"isn't",
+"isn't it"
+],
+"old_misread": false,
+"interim": [
+"isn't",
+"isn't it"
+]
+},
+{
+"id": "eng_Latn-devtest-578",
+"n": 4,
+"old": [
+"bit",
+"bit of",
+"big"
+],
+"old_misread": false,
+"interim": [
+"bit",
+"bit of",
+"big"
+]
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 106,
+"old": [
+"WA",
+"was",
+"wasn't"
+],
+"old_misread": false,
+"interim": [
+"WA",
+"was",
+"wasn't"
+]
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 41,
+"old": [
+"the",
+"a",
+"this"
+],
+"old_misread": false,
+"interim": [
+"the",
+"a",
+"this"
+]
+},
+{
+"id": "eng_Latn-devtest-857",
+"n": 110,
+"old": [
+"circumstance",
+"circumstances'",
+"circumstance's"
+],
+"old_misread": false,
+"interim": [
+"circumstance",
+"circumstances'",
+"circumstance's"
+]
+},
+{
+"id": "eng_Latn-devtest-858",
+"n": 50,
+"old": [
+"one",
+"one of",
+"no"
+],
+"old_misread": false,
+"interim": [
+"one",
+"one of",
+"no"
+]
+},
+{
+"id": "eng_Latn-devtest-223",
+"n": 37,
+"old": [
+"of",
+"on",
+"on the"
+],
+"old_misread": false,
+"interim": [
+"of",
+"on",
+"on the"
+]
+},
+{
+"id": "oasst2:50e268ef-9ebc-457a-8024-782f6228b0b7",
+"n": 89,
+"old": [
+"He",
+"Hebrew",
+"Heba"
+],
+"old_misread": false,
+"interim": [
+"He",
+"Hebrew",
+"Heba"
+]
+},
+{
+"id": "eng_Latn-devtest-618",
+"n": 94,
+"old": [
+"enemy",
+"enemies"
+],
+"old_misread": false,
+"interim": [
+"enemy",
+"enemies"
+]
+},
+{
+"id": "eng_Latn-devtest-36",
+"n": 121,
+"old": [
+"fun",
+"found"
+],
+"old_misread": false,
+"interim": [
+"fun",
+"found"
+]
+},
+{
+"id": "eng_Latn-devtest-644",
+"n": 104,
+"old": [
+"used",
+"use"
+],
+"old_misread": false,
+"interim": [
+"used",
+"use"
+]
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 63,
+"old": [
+"solely",
+"solve",
+"soles"
+],
+"old_misread": false,
+"interim": [
+"solely",
+"solve",
+"soles"
+]
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 35,
+"old": [
+"been",
+"become",
+"begun"
+],
+"old_misread": false,
+"interim": [
+"been",
+"become",
+"begun"
+]
+},
+{
+"id": "eng_Latn-devtest-36",
+"n": 70,
+"old": [
+"start",
+"stare"
+],
+"old_misread": false,
+"interim": [
+"start",
+"stare"
+]
+},
+{
+"id": "oasst2:e35409be-96c8-43b1-b823-ce4769b929e1",
+"n": 21,
+"old": [
+"That's a relief, I ju",
+"just",
+"just wanted",
+"jut"
+],
+"old_misread": true,
+"interim": [
+"just",
+"just wanted",
+"jut"
+]
+},
+{
+"id": "oasst2:a2fdf0d2-bbcb-4e32-a4ac-5b323de4b1ca",
+"n": 16,
+"old": [
+"again",
+"a",
+"against"
+],
+"old_misread": false,
+"interim": [
+"again",
+"a",
+"against"
+]
+},
+{
+"id": "eng_Latn-devtest-480",
+"n": 80,
+"old": [
+"way",
+"time",
+"time I"
+],
+"old_misread": false,
+"interim": [
+"way",
+"time",
+"time I"
+]
+},
+{
+"id": "oasst2:2cbe6ce5-3c78-44db-8694-328fcf78d7c5",
+"n": 16,
+"old": [
+"as",
+"isn't"
+],
+"old_misread": false,
+"interim": [
+"as",
+"isn't"
+]
+},
+{
+"id": "oasst2:1d46582c-a82b-4202-b4d4-702271f7463d",
+"n": 40,
+"old": [
+"betters",
+"bettered",
+"bettering"
+],
+"old_misread": false,
+"interim": [
+"betters",
+"bettered",
+"bettering"
+]
+},
+{
+"id": "eng_Latn-devtest-476",
+"n": 32,
+"old": [
+"takes",
+"taxed",
+"taxes'"
+],
+"old_misread": false,
+"interim": [
+"takes",
+"taxed",
+"taxes'"
+]
+},
+{
+"id": "eng_Latn-devtest-857",
+"n": 6,
+"old": [
+"European",
+"Europa",
+"Europe's"
+],
+"old_misread": false,
+"interim": [
+"European",
+"Europa",
+"Europe's"
+]
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 56,
+"old": [
+"it's",
+"is"
+],
+"old_misread": true,
+"interim": [
+"it's",
+"it",
+"is"
+]
+},
+{
+"id": "eng_Latn-devtest-36",
+"n": 123,
+"old": [
+"in",
+"in the",
+"out"
+],
+"old_misread": false,
+"interim": [
+"in",
+"in the",
+"out"
+]
+},
+{
+"id": "eng_Latn-devtest-475",
+"n": 103,
+"old": [
+"Filipino",
+"Filipina",
+"Filipinos"
+],
+"old_misread": false,
+"interim": [
+"Filipino",
+"Filipina",
+"Filipinos"
+]
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 51,
+"old": [
+"technology",
+"technological"
+],
+"old_misread": false,
+"interim": [
+"technology",
+"technological"
+]
+},
+{
+"id": "oasst2:7c77621b-13ba-4d3b-a0f6-18b76b2407ac",
+"n": 2,
+"old": [
+"DE",
+"Definitely",
+"Den"
+],
+"old_misread": false,
+"interim": [
+"Definitely",
+"Den"
+]
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 73,
+"old": [
+"the",
+"terrible",
+"tested"
+],
+"old_misread": false,
+"interim": [
+"the",
+"terrible",
+"tested"
+]
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 102,
+"old": [
+"badges",
+"band"
+],
+"old_misread": false,
+"interim": [
+"badges",
+"band"
+]
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 53,
+"old": [
+"which",
+"which is",
+"while"
+],
+"old_misread": false,
+"interim": [
+"which",
+"which is",
+"while"
+]
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 68,
+"old": [
+"it's",
+"it's not",
+"its"
+],
+"old_misread": false,
+"interim": [
+"it's",
+"it's not",
+"its"
+]
+},
+{
+"id": "oasst2:7c77621b-13ba-4d3b-a0f6-18b76b2407ac",
+"n": 62,
+"old": [
+"style of",
+"styles",
+"styled"
+],
+"old_misread": false,
+"interim": [
+"style of",
+"styles",
+"styled"
+]
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 64,
+"old": [
+"my",
+"most",
+"most important"
+],
+"old_misread": false,
+"interim": [
+"my",
+"most",
+"most important"
+]
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 123,
+"old": [
+"the",
+"then"
+],
+"old_misread": false,
+"interim": [
+"the",
+"then"
+]
+},
+{
+"id": "eng_Latn-devtest-872",
+"n": 31,
+"old": [
+"considered",
+"considered to",
+"called"
+],
+"old_misread": false,
+"interim": [
+"considered",
+"considered to",
+"called"
+]
+},
+{
+"id": "eng_Latn-devtest-223",
+"n": 42,
+"old": [
+"overrun",
+"overruns",
+"overrule"
+],
+"old_misread": false,
+"interim": [
+"overrun",
+"overruns",
+"overrule"
+]
+},
+{
+"id": "eng_Latn-devtest-615",
+"n": 55,
+"old": [
+"reasonable",
+"reasonably-priced",
+"reasonable amount"
+],
+"old_misread": false,
+"interim": [
+"reasonable",
+"reasonably-priced",
+"reasonable amount"
+]
+},
+{
+"id": "eng_Latn-devtest-758",
+"n": 45,
+"old": [
+"Falkland",
+"Falkland's",
+"Falkland so"
+],
+"old_misread": false,
+"interim": [
+"Falkland",
+"Falkland's",
+"Falkland so"
+]
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 6,
+"old": [
+"WI",
+"window",
+"windows"
+],
+"old_misread": false,
+"interim": [
+"WI",
+"window",
+"windows"
+]
+},
+{
+"id": "oasst2:370134c0-3a77-447a-b680-63ddf28a9645",
+"n": 28,
+"old": [
+"Battle zone",
+"Battlezone's"
+],
+"old_misread": false,
+"interim": [
+"Battle zone",
+"Battlezone's"
+]
+},
+{
+"id": "oasst2:7e7e4060-6f33-424d-8897-3a2065301440",
+"n": 31,
+"old": [
+"looking",
+"looking for",
+"lookin"
+],
+"old_misread": false,
+"interim": [
+"looking",
+"looking for",
+"lookin"
+]
+},
+{
+"id": "oasst2:0d582e0a-d404-48d7-b8c6-ddf88ce3111d",
+"n": 22,
+"old": [
+"example",
+"example of",
+"examples"
+],
+"old_misread": false,
+"interim": [
+"example",
+"example of",
+"examples"
+]
+},
+{
+"id": "oasst2:f2ec193d-91ca-48ae-ae17-75e1f3b5e5b7",
+"n": 52,
+"old": [
+"or",
+"on",
+"on the"
+],
+"old_misread": false,
+"interim": [
+"or",
+"on",
+"on the"
+]
+},
+{
+"id": "eng_Latn-devtest-475",
+"n": 106,
+"old": [
+"is",
+"is a",
+"of"
+],
+"old_misread": false,
+"interim": [
+"is",
+"is a",
+"of"
+]
+},
+{
+"id": "eng_Latn-devtest-644",
+"n": 34,
+"old": [
+"writings",
+"waiting",
+"writhing"
+],
+"old_misread": false,
+"interim": [
+"writings",
+"waiting",
+"writhing"
+]
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 138,
+"old": [
+"healthcare",
+"Healthcare",
+"health care"
+],
+"old_misread": false,
+"interim": [
+"healthcare",
+"Healthcare",
+"health care"
+]
+},
+{
+"id": "oasst2:2cbe6ce5-3c78-44db-8694-328fcf78d7c5",
+"n": 54,
+"old": [
+"want to",
+"wasn't",
+"wanted"
+],
+"old_misread": false,
+"interim": [
+"want to",
+"wasn't",
+"wanted"
+]
+},
+{
+"id": "eng_Latn-devtest-702",
+"n": 92,
+"old": [
+"Ocean",
+"Olympics",
+"Olympic"
+],
+"old_misread": false,
+"interim": [
+"Ocean",
+"Olympics",
+"Olympic"
+]
+},
+{
+"id": "oasst2:a49848d2-81fd-490e-9ae2-27153224aef5",
+"n": 41,
+"old": [
+"software",
+"software's",
+"software-based"
+],
+"old_misread": false,
+"interim": [
+"software",
+"software's",
+"software-based"
+]
+},
+{
+"id": "eng_Latn-devtest-411",
+"n": 14,
+"old": [
+"The word civil",
+"Civil",
+"civilization",
+"civilly"
+],
+"old_misread": true,
+"interim": [
+"Civil",
+"civilization",
+"civilly"
+]
+},
+{
+"id": "eng_Latn-devtest-776",
+"n": 0,
+"old": [],
+"old_misread": false,
+"interim": [
+"l,"
+]
+},
+{
+"id": "oasst2:370134c0-3a77-447a-b680-63ddf28a9645",
+"n": 20,
+"old": [
+"Ball",
+"Back"
+],
+"old_misread": true,
+"interim": [
+"Be",
+"Ball",
+"Back"
+]
+},
+{
+"id": "oasst2:e35409be-96c8-43b1-b823-ce4769b929e1",
+"n": 27,
+"old": [
+"That's a relief, I just so",
+"you",
+"you know"
+],
+"old_misread": true,
+"interim": [
+"you",
+"you know"
+]
+},
+{
+"id": "eng_Latn-devtest-806",
+"n": 63,
+"old": [
+"ways",
+"cases",
+"years"
+],
+"old_misread": false,
+"interim": [
+"ways",
+"cases",
+"years"
+]
+},
+{
+"id": "eng_Latn-devtest-487",
+"n": 22,
+"old": [
+"Roman",
+"Romania",
+"RO"
+],
+"old_misread": true,
+"interim": [
+"Roman",
+"Romania"
+]
+},
+{
+"id": "oasst2:b7310461-af78-4181-ba56-3e87d28a24b1",
+"n": 59,
+"old": [
+"you've",
+"you'd",
+"you'll"
+],
+"old_misread": false,
+"interim": [
+"you've",
+"you'd",
+"you'll"
+]
+},
+{
+"id": "oasst2:e35409be-96c8-43b1-b823-ce4769b929e1",
+"n": 134,
+"old": [
+"That's a relief, I just so happened to run across exactly Ie million gold bars so I think I can pull this off. What should my first st",
+"step",
+"step is",
+"set"
+],
+"old_misread": true,
+"interim": [
+"step",
+"step is",
+"set"
+]
+},
+{
+"id": "oasst2:ce3d3151-d048-462d-b604-43713d4b8b64",
+"n": 6,
+"old": [
+"Perfect",
+"Perfectly"
+],
+"old_misread": false,
+"interim": [
+"Perfect",
+"Perfectly"
+]
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 52,
+"old": [
+"what",
+"what is",
+"why"
+],
+"old_misread": false,
+"interim": [
+"what",
+"what is",
+"why"
+]
+},
+{
+"id": "oasst2:a49848d2-81fd-490e-9ae2-27153224aef5",
+"n": 6,
+"old": [
+"time",
+"to",
+"to do"
+],
+"old_misread": false,
+"interim": [
+"time",
+"to",
+"to do"
+]
+},
+{
+"id": "oasst2:f3a6ee72-db09-4035-9005-c5f7021450c4",
+"n": 15,
+"old": [
+"thoughts",
+"thoughts on",
+"things"
+],
+"old_misread": false,
+"interim": [
+"thoughts",
+"thoughts on",
+"things"
+]
+},
+{
+"id": "eng_Latn-devtest-702",
+"n": 44,
+"old": [
+"Saturday",
+"San",
+"Same"
+],
+"old_misread": false,
+"interim": [
+"Saturday",
+"San",
+"Same"
+]
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 22,
+"old": [
+"Para",
+"paranoid"
+],
+"old_misread": false,
+"interim": [
+"Para",
+"pypy",
+"paranoid"
+]
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 27,
+"old": [
+"man",
+"may"
+],
+"old_misread": false,
+"interim": [
+"man",
+"may"
+]
+},
+{
+"id": "oasst2:b7b8f7ed-0493-48fd-b870-8ab815b915e8",
+"n": 55,
+"old": [
+"the",
+"this",
+"that"
+],
+"old_misread": false,
+"interim": [
+"the",
+"this",
+"that"
+]
+},
+{
+"id": "eng_Latn-devtest-476",
+"n": 78,
+"old": [
+"majority",
+"majority of",
+"majors"
+],
+"old_misread": false,
+"interim": [
+"majority",
+"majority of",
+"majors"
+]
+},
+{
+"id": "eng_Latn-devtest-644",
+"n": 37,
+"old": [
+"has",
+"has been",
+"have"
+],
+"old_misread": false,
+"interim": [
+"has",
+"has been",
+"have"
+]
+},
+{
+"id": "oasst2:7c77621b-13ba-4d3b-a0f6-18b76b2407ac",
+"n": 21,
+"old": [
+"up",
+"program",
+"program is"
+],
+"old_misread": false,
+"interim": [
+"up",
+"program",
+"program is"
+]
+},
+{
+"id": "eng_Latn-devtest-32",
+"n": 68,
+"old": [
+"young",
+"young man",
+"younger"
+],
+"old_misread": false,
+"interim": [
+"young",
+"young man",
+"younger"
+]
+},
+{
+"id": "eng_Latn-devtest-499",
+"n": 14,
+"old": [
+"be",
+"brings",
+"brown"
+],
+"old_misread": false,
+"interim": [
+"be",
+"brings",
+"brown"
+]
+},
+{
+"id": "eng_Latn-devtest-901",
+"n": 18,
+"old": [
+"up",
+"up for",
+"to"
+],
+"old_misread": false,
+"interim": [
+"up",
+"up for",
+"to"
+]
+},
+{
+"id": "eng_Latn-devtest-183",
+"n": 86,
+"old": [
+"about",
+"about the",
+"abouts"
+],
+"old_misread": false,
+"interim": [
+"about",
+"about the",
+"abouts"
+]
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 55,
+"old": [
+"which is",
+"whichever",
+"whichever you"
+],
+"old_misread": false,
+"interim": [
+"which is",
+"whichever",
+"whichever you"
+]
+},
+{
+"id": "oasst2:0a9e4943-5c8f-4779-88a4-f436a3427d35",
+"n": 31,
+"old": [
+"an",
+"and",
+"all"
+],
+"old_misread": false,
+"interim": [
+"an",
+"and",
+"all"
+]
+},
+{
+"id": "oasst2:7e7e4060-6f33-424d-8897-3a2065301440",
+"n": 9,
+"old": [
+"injury",
+"injury is",
+"injuries"
+],
+"old_misread": false,
+"interim": [
+"injury",
+"injury is",
+"injuries"
+]
+},
+{
+"id": "oasst2:b7310461-af78-4181-ba56-3e87d28a24b1",
+"n": 99,
+"old": [
+"hasn't",
+"hasn't been"
+],
+"old_misread": false,
+"interim": [
+"hasn't",
+"hasn't been"
+]
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 75,
+"old": [
+"thing",
+"thought",
+"that"
+],
+"old_misread": false,
+"interim": [
+"thing",
+"thought",
+"that"
+]
+},
+{
+"id": "eng_Latn-devtest-200",
+"n": 28,
+"old": [
+"Netherland",
+"Netherlands'"
+],
+"old_misread": false,
+"interim": [
+"Netherland",
+"Netherlands'"
+]
+},
+{
+"id": "eng_Latn-devtest-32",
+"n": 59,
+"old": [
+"Tai",
+"TW"
+],
+"old_misread": true,
+"interim": [
+"Tai"
+]
+},
+{
+"id": "oasst2:d5e47805-c7cb-490d-8307-237ff227647c",
+"n": 9,
+"old": [
+"would",
+"would be"
+],
+"old_misread": false,
+"interim": [
+"would",
+"would be"
+]
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 94,
+"old": [
+"the",
+"my"
+],
+"old_misread": true,
+"interim": [
+"the",
+"my"
+]
+},
+{
+"id": "oasst2:528b0028-931b-4f85-a86e-e92617929f8b",
+"n": 70,
+"old": [
+"any",
+"the",
+"that"
+],
+"old_misread": false,
+"interim": [
+"any",
+"the",
+"that"
+]
+},
+{
+"id": "oasst2:227890b8-9c74-4e05-b9fb-8caee5376f11",
+"n": 36,
+"old": [
+"their",
+"their own",
+"them"
+],
+"old_misread": false,
+"interim": [
+"their",
+"their own",
+"them"
+]
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 34,
+"old": [
+"traditional",
+"traditionally",
+"traditionally been"
+],
+"old_misread": false,
+"interim": [
+"traditional",
+"traditionally",
+"traditionally been"
+]
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 44,
+"old": [
+"Miami",
+"Miamisburg",
+"Mira"
+],
+"old_misread": false,
+"interim": [
+"Miami",
+"Miamisburg",
+"Mira"
+]
+},
+{
+"id": "oasst2:f2ec193d-91ca-48ae-ae17-75e1f3b5e5b7",
+"n": 48,
+"old": [
+"access",
+"access to",
+"accept"
+],
+"old_misread": false,
+"interim": [
+"access",
+"access to",
+"accept"
+]
+}
+]
+}

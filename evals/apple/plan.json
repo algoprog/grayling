@@ -1,0 +1,146 @@
+{
+ "par": 4,
+ "probe": [],
+ "mac": [
+  {
+   "name": "mac-full",
+   "runner": "macos-26",
+   "langs": "en,es,de,fr,pt,it,el,pl,tr"
+  }
+ ],
+ "ios": [
+  {
+   "name": "es",
+   "runner": "macos-26",
+   "lang": "es",
+   "prefs": "full"
+  },
+  {
+   "name": "de",
+   "runner": "macos-26",
+   "lang": "de",
+   "prefs": "full"
+  },
+  {
+   "name": "fr",
+   "runner": "macos-26",
+   "lang": "fr",
+   "prefs": "full"
+  },
+  {
+   "name": "pt",
+   "runner": "macos-26",
+   "lang": "pt",
+   "prefs": "full"
+  },
+  {
+   "name": "it",
+   "runner": "macos-26",
+   "lang": "it",
+   "prefs": "full"
+  },
+  {
+   "name": "el",
+   "runner": "macos-26",
+   "lang": "el",
+   "prefs": "full"
+  },
+  {
+   "name": "pl",
+   "runner": "macos-26",
+   "lang": "pl",
+   "prefs": "full"
+  },
+  {
+   "name": "tr",
+   "runner": "macos-26",
+   "lang": "tr",
+   "prefs": "full"
+  },
+  {
+   "name": "en-messages-0",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "messages",
+   "shard": "0/2",
+   "prefs": "full"
+  },
+  {
+   "name": "en-messages-1",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "messages",
+   "shard": "1/2",
+   "prefs": "full"
+  },
+  {
+   "name": "en-sentences-0",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "sentences",
+   "shard": "0/3",
+   "prefs": "full"
+  },
+  {
+   "name": "en-sentences-1",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "sentences",
+   "shard": "1/3",
+   "prefs": "full"
+  },
+  {
+   "name": "en-sentences-2",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "sentences",
+   "shard": "2/3",
+   "prefs": "full"
+  },
+  {
+   "name": "inline-messages-0",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "messages",
+   "shard": "0/2",
+   "prefs": "ac,cap,period,pred,more,inline",
+   "inline": true
+  },
+  {
+   "name": "inline-messages-1",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "messages",
+   "shard": "1/2",
+   "prefs": "ac,cap,period,pred,more,inline",
+   "inline": true
+  },
+  {
+   "name": "inline-sentences-0",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "sentences",
+   "shard": "0/3",
+   "prefs": "ac,cap,period,pred,more,inline",
+   "inline": true
+  },
+  {
+   "name": "inline-sentences-1",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "sentences",
+   "shard": "1/3",
+   "prefs": "ac,cap,period,pred,more,inline",
+   "inline": true
+  },
+  {
+   "name": "inline-sentences-2",
+   "runner": "macos-26",
+   "lang": "en",
+   "set": "sentences",
+   "shard": "2/3",
+   "prefs": "ac,cap,period,pred,more,inline",
+   "inline": true
+  }
+ ]
+}

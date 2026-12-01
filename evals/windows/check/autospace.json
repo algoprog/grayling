@@ -1,0 +1,98 @@
+[
+ {
+  "method": "keys",
+  "typed": "I am going to the sto",
+  "strip": [
+   "stop",
+   "sto",
+   "store"
+  ],
+  "box_after": "I am going to the stop ",
+  "box_after_then_z": "I am going to the stop z",
+  "usable": true,
+  "why_not": null
+ },
+ {
+  "method": "keys",
+  "typed": "Thank you for your hel",
+  "strip": null,
+  "box_after": null,
+  "box_after_then_z": null,
+  "usable": false,
+  "why_not": "a WSL installer window had taken the focus"
+ },
+ {
+  "method": "keys",
+  "typed": "Could you please exp",
+  "strip": [
+   "explain",
+   "explore",
+   "explore the"
+  ],
+  "box_after": "Thank you for your helCould you please explain ",
+  "box_after_then_z": "Thank you for your helCould you please explain z",
+  "usable": true,
+  "why_not": null
+ },
+ {
+  "method": "keys",
+  "typed": "We will meet at the stat",
+  "strip": [
+   "Stat",
+   "start",
+   "state"
+  ],
+  "box_after": "We will meet at the Stat ",
+  "box_after_then_z": "We will meet at the Stat z",
+  "usable": true,
+  "why_not": null
+ },
+ {
+  "method": "click",
+  "typed": "I am going to the sto",
+  "strip": [
+   "stop",
+   "sto",
+   "store"
+  ],
+  "box_after": "I am going to the stop ",
+  "box_after_then_z": "I am going to the stop z",
+  "usable": true,
+  "why_not": null
+ },
+ {
+  "method": "click",
+  "typed": "Thank you for your hel",
+  "strip": [
+   "help",
+   "hel",
+   "helping"
+  ],
+  "box_after": "Thank you for your help ",
+  "box_after_then_z": "Thank you for your help z",
+  "usable": true,
+  "why_not": null
+ },
+ {
+  "method": "click",
+  "typed": "Could you please exp",
+  "strip": [
+   "explain",
+   "explore",
+   "explore the"
+  ],
+  "box_after": "Could you please explain ",
+  "box_after_then_z": "Could you please explain z",
+  "usable": true,
+  "why_not": null
+ },
+ {
+  "method": "click",
+  "typed": "We will meet at the stat",
+  "strip": null,
+  "box_after": null,
+  "box_after_then_z": null,
+  "usable": false,
+  "why_not": "a WSL installer window had taken the focus"
+ }
+]

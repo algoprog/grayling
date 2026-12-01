@@ -1,0 +1,1571 @@
+{
+"note": "seed 4; judged for the final reader only (new); the first 30 crops were judged on an earlier sheet, the other 130 on a second one",
+"crops": [
+{
+"id": "eng_Latn-devtest-799",
+"n": 103,
+"new": [
+"the",
+"the most",
+"not"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-499",
+"n": 5,
+"new": [
+"Subbu",
+"Sibu",
+"Subdue"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:496d3f64-8fef-4e71-8450-ef98e80d6042",
+"n": 15,
+"new": [
+"on",
+"on this",
+"our"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-222",
+"n": 75,
+"new": [
+"head in",
+"heading",
+"heading to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-615",
+"n": 126,
+"new": [
+"cost",
+"costs",
+"comments"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-476",
+"n": 124,
+"new": [
+"the"
+],
+"new_misread": true
+},
+{
+"id": "oasst2:d104d844-961d-448e-b2c5-2f14eaf293b8",
+"n": 55,
+"new": [
+"all",
+"allowed",
+"allowed to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-888",
+"n": 40,
+"new": [
+"form",
+"fromm"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:b7b8f7ed-0493-48fd-b870-8ab815b915e8",
+"n": 27,
+"new": [
+"caffeine's"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:0a9e4943-5c8f-4779-88a4-f436a3427d35",
+"n": 51,
+"new": [
+"an",
+"android",
+"end"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-261",
+"n": 75,
+"new": [
+"I",
+"America",
+"American",
+"us",
+"I"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 38,
+"new": [
+"I",
+"the",
+"then"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-858",
+"n": 45,
+"new": [
+"like",
+"like a",
+"limited"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-776",
+"n": 88,
+"new": [
+"Bay",
+"Baptist",
+"Baptist church"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-503",
+"n": 13,
+"new": [
+"I",
+"MO",
+"month",
+"most",
+"I"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-526",
+"n": 77,
+"new": [
+"I",
+"of",
+"of the",
+"or",
+"I"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-736",
+"n": 131,
+"new": [
+"the",
+"to",
+"how"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-95",
+"n": 15,
+"new": [
+"James",
+"Jason",
+"Japan"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:64d3880f-4c98-4dc1-aed0-f0d46f3b95b0",
+"n": 52,
+"new": [
+"Hebrews",
+"Hebrew's"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:496d3f64-8fef-4e71-8450-ef98e80d6042",
+"n": 71,
+"new": [
+"the",
+"other",
+"others"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:a02fff86-dad9-4530-8a54-054d318d4e98",
+"n": 77,
+"new": [
+"you",
+"you a",
+"your"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-21",
+"n": 34,
+"new": [
+"nomination",
+"nomination for",
+"nominate"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:e049c138-59cd-45e5-b327-ba2aeb2c494e",
+"n": 42,
+"new": [
+"philosophy",
+"philosopher",
+"philosophies"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-36",
+"n": 136,
+"new": [
+"by",
+"by the",
+"to"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:a02fff86-dad9-4530-8a54-054d318d4e98",
+"n": 51,
+"new": [
+"your",
+"you",
+"yours"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:f2ec193d-91ca-48ae-ae17-75e1f3b5e5b7",
+"n": 64,
+"new": [
+"computer",
+"computers"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 38,
+"new": [
+"become",
+"become a",
+"becoming"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:50e268ef-9ebc-457a-8024-782f6228b0b7",
+"n": 99,
+"new": [
+"sentence",
+"sentences",
+"sentenced"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-499",
+"n": 121,
+"new": [
+"strong",
+"solution",
+"solution for"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 43,
+"new": [
+"conversation",
+"conversation with",
+"confirmation"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:d5e47805-c7cb-490d-8307-237ff227647c",
+"n": 29,
+"new": [
+"user",
+"use",
+"sued"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:d5e47805-c7cb-490d-8307-237ff227647c",
+"n": 69,
+"new": [
+"Wan",
+"want"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 85,
+"new": [
+"logo",
+"login",
+"logical"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:f6b55eba-7cbe-438b-9287-715ce3b8168a",
+"n": 15,
+"new": [
+"it",
+"it be",
+"you"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-8",
+"n": 55,
+"new": [
+"is",
+"is a"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-411",
+"n": 22,
+"new": [
+"is",
+"has",
+"and"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-411",
+"n": 29,
+"new": [
+"from",
+"from the",
+"first"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-411",
+"n": 58,
+"new": [
+"mean in",
+"meaning",
+"meaningful"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-411",
+"n": 85,
+"new": [
+"Last",
+"Late"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-806",
+"n": 106,
+"new": [
+"unit",
+"unintended",
+"uninterested"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-858",
+"n": 54,
+"new": [
+"could",
+"company"
+],
+"new_misread": true
+},
+{
+"id": "eng_Latn-devtest-59",
+"n": 18,
+"new": [
+"people",
+"dollars",
+"men"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-59",
+"n": 28,
+"new": [
+"when",
+"went",
+"went to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-888",
+"n": 39,
+"new": [
+"from",
+"from the"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:b7310461-af78-4181-ba56-3e87d28a24b1",
+"n": 15,
+"new": [
+"an",
+"anything",
+"anything to"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:b7310461-af78-4181-ba56-3e87d28a24b1",
+"n": 72,
+"new": [
+"our",
+"oracle"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:b7310461-af78-4181-ba56-3e87d28a24b1",
+"n": 97,
+"new": [
+"has",
+"has been",
+"hours"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:7e7e4060-6f33-424d-8897-3a2065301440",
+"n": 63,
+"new": [
+"the",
+"this",
+"it"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:d104d844-961d-448e-b2c5-2f14eaf293b8",
+"n": 42,
+"new": [
+"is",
+"it"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:528b0028-931b-4f85-a86e-e92617929f8b",
+"n": 52,
+"new": [
+"is",
+"is the",
+"do"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:cc742c05-2e1c-4d3d-9d4a-c6cdb5eaa858",
+"n": 27,
+"new": [
+"WA",
+"want",
+"want to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-200",
+"n": 64,
+"new": [
+"mint",
+"Nintendo",
+"ninth"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-872",
+"n": 76,
+"new": [
+"to",
+"to the",
+"the"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-872",
+"n": 78,
+"new": [
+"the",
+"what",
+"what I"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-753",
+"n": 42,
+"new": [
+"the",
+"this",
+"them"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-857",
+"n": 92,
+"new": [
+"normal",
+"nothing",
+"now"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-476",
+"n": 32,
+"new": [
+"takes",
+"taxed",
+"taxes'"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-476",
+"n": 90,
+"new": [
+"their",
+"them"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:57c01d73-3618-419f-b7d1-92ee640d113c",
+"n": 54,
+"new": [
+"us",
+"sure",
+"summer"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:50e268ef-9ebc-457a-8024-782f6228b0b7",
+"n": 39,
+"new": [
+"Hebrews",
+"Hebrew's"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:001199c7-7135-4e64-bee9-48ea862243b4",
+"n": 30,
+"new": [
+"about",
+"about the",
+"as"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:001199c7-7135-4e64-bee9-48ea862243b4",
+"n": 46,
+"new": [
+"Commodore",
+"Commodores"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:611f15c1-8fd7-4d6f-8d5c-fabab949b896",
+"n": 86,
+"new": [
+"like",
+"like to",
+"love"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:611f15c1-8fd7-4d6f-8d5c-fabab949b896",
+"n": 90,
+"new": [
+"like to",
+"likely",
+"liked"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:a49848d2-81fd-490e-9ae2-27153224aef5",
+"n": 19,
+"new": [
+"test",
+"testing",
+"testimonials"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 3,
+"new": [
+"able",
+"able to",
+"a"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 66,
+"new": [
+"you",
+"you to",
+"a"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 74,
+"new": [
+"shrinkage"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-758",
+"n": 28,
+"new": [
+"be",
+"explain",
+"even"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-758",
+"n": 96,
+"new": [
+"money is",
+"monkey"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 50,
+"new": [
+"temperature",
+"temperature's",
+"temperatures'"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 61,
+"new": [
+"to",
+"to the",
+"on"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-583",
+"n": 88,
+"new": [
+"adapt to",
+"adapted"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 51,
+"new": [
+"Tim"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 127,
+"new": [
+"exist",
+"edit",
+"exits"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 62,
+"new": [
+"solutions",
+"sold",
+"solution"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 90,
+"new": [
+"a",
+"a good",
+"so"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 93,
+"new": [
+"used",
+"used for"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:e35409be-96c8-43b1-b823-ce4769b929e1",
+"n": 8,
+"new": [
+"awesome",
+"all",
+"about"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:a02fff86-dad9-4530-8a54-054d318d4e98",
+"n": 41,
+"new": [
+"robot",
+"robust"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-95",
+"n": 8,
+"new": [
+"Accordion",
+"According",
+"According to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-95",
+"n": 29,
+"new": [
+"power",
+"weapons"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-95",
+"n": 72,
+"new": [
+"been",
+"been a",
+"a"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-95",
+"n": 79,
+"new": [
+"lid",
+"identified"
+],
+"new_misread": true
+},
+{
+"id": "eng_Latn-devtest-183",
+"n": 85,
+"new": [
+"about",
+"about the",
+"above"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 16,
+"new": [
+"buy",
+"bye"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 29,
+"new": [
+"biggest",
+"bigger",
+"big"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 54,
+"new": [
+"it",
+"in"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 64,
+"new": [
+"when",
+"when you",
+"where"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 81,
+"new": [
+"Wii",
+"will"
+],
+"new_misread": true
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 82,
+"new": [
+"wildlife",
+"wilderness",
+"wilds"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-901",
+"n": 12,
+"new": [
+"I",
+"is",
+"is a"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-901",
+"n": 21,
+"new": [
+"a",
+"well",
+"an"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-180",
+"n": 70,
+"new": [
+"Johannes",
+"Johannesburg",
+"Joanne"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-499",
+"n": 41,
+"new": [
+"into",
+"into the",
+"ion"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-578",
+"n": 15,
+"new": [
+"number of",
+"numbers"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:ce69305c-9b77-42b1-83a0-33bf6721947f",
+"n": 43,
+"new": [
+"different",
+"difficult",
+"difficult time"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:ce69305c-9b77-42b1-83a0-33bf6721947f",
+"n": 56,
+"new": [
+"to",
+"that",
+"at"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:ce69305c-9b77-42b1-83a0-33bf6721947f",
+"n": 62,
+"new": [
+"We",
+"We are",
+"What"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:e1fe97ac-5711-4f8e-8add-65e3559fd2ef",
+"n": 2,
+"new": [
+"CA",
+"Can",
+"Can you"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:e1fe97ac-5711-4f8e-8add-65e3559fd2ef",
+"n": 14,
+"new": [
+"the",
+"to",
+"this"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:e1fe97ac-5711-4f8e-8add-65e3559fd2ef",
+"n": 78,
+"new": [
+"the",
+"their",
+"theirs"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:d0322fcb-465e-4ddf-af7d-209833855e3e",
+"n": 39,
+"new": [
+"common",
+"commonly",
+"commonly used"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:d0322fcb-465e-4ddf-af7d-209833855e3e",
+"n": 43,
+"new": [
+"used",
+"use",
+"uses"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:c94025c3-cf01-4e44-a673-4edc51a1cc2a",
+"n": 73,
+"new": [
+"place",
+"place in",
+"places"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:eaf5c266-f762-47aa-afc7-d6cc60df50c2",
+"n": 68,
+"new": [
+"and",
+"at",
+"assistant"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-736",
+"n": 52,
+"new": [
+"sanctity",
+"sanction",
+"sanctify"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-736",
+"n": 75,
+"new": [
+"estimated",
+"estimated that",
+"estimate"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-975",
+"n": 41,
+"new": [
+"Italia",
+"Italian"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-975",
+"n": 51,
+"new": [
+"my",
+"most",
+"most of"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-975",
+"n": 82,
+"new": [
+"exact",
+"exactly",
+"exactly what"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-680",
+"n": 35,
+"new": [
+"on",
+"on going",
+"to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-128",
+"n": 68,
+"new": [
+"buy",
+"bye"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-796",
+"n": 11,
+"new": [
+"festival",
+"festivals",
+"festivities"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:370134c0-3a77-447a-b680-63ddf28a9645",
+"n": 33,
+"new": [
+"bride",
+"brief"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:370134c0-3a77-447a-b680-63ddf28a9645",
+"n": 53,
+"new": [
+"the",
+"your",
+"your favorite"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:2cbe6ce5-3c78-44db-8694-328fcf78d7c5",
+"n": 32,
+"new": [
+"secured",
+"securely"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:2cbe6ce5-3c78-44db-8694-328fcf78d7c5",
+"n": 55,
+"new": [
+"to",
+"you",
+"you to"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:19154aaa-f983-4df9-b0f9-376bf53426bc",
+"n": 12,
+"new": [
+"I",
+"information",
+"info"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:19154aaa-f983-4df9-b0f9-376bf53426bc",
+"n": 16,
+"new": [
+"insect",
+"insects",
+"insecure"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-644",
+"n": 91,
+"new": [
+"standards",
+"students",
+"stop"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 69,
+"new": [
+"as",
+"sure",
+"sure to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 127,
+"new": [
+"a",
+"easy",
+"easy to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-702",
+"n": 19,
+"new": [
+"rest",
+"rest of",
+"real"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-702",
+"n": 70,
+"new": [
+"south",
+"I",
+"the"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-223",
+"n": 99,
+"new": [
+"seventeen",
+"seventeenth",
+"seventies"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-344",
+"n": 60,
+"new": [
+"used",
+"used to",
+"user"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 50,
+"new": [
+"incidence",
+"incidences",
+"incident"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 113,
+"new": [
+"new",
+"news",
+"news and"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-487",
+"n": 122,
+"new": [
+"geography",
+"geographic",
+"geographies"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-615",
+"n": 34,
+"new": [
+"behave",
+"behave like",
+"behavior"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:76c27711-ba7f-4186-9dba-56106ce2d702",
+"n": 59,
+"new": [
+"pets",
+"pets are"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:def8b6c5-7aa9-4496-b86d-7ccf21af6cc0",
+"n": 84,
+"new": [
+"what's",
+"what's the"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:3f1d6d89-60cc-4206-9246-3f292a0f8a45",
+"n": 6,
+"new": [
+"Nothing",
+"Nothings",
+"Nothingness"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-994",
+"n": 48,
+"new": [
+"home",
+"high",
+"house"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-308",
+"n": 27,
+"new": [
+"WA",
+"Was",
+"We"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-526",
+"n": 44,
+"new": [
+"self",
+"sell",
+"sell it"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-261",
+"n": 17,
+"new": [
+"percent",
+"percent of",
+"percentage"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-261",
+"n": 43,
+"new": [
+"to",
+"and"
+],
+"new_misread": true
+},
+{
+"id": "oasst2:d89df084-0d2c-4ed6-8416-d8d2c2ddac77",
+"n": 6,
+"new": [
+"working",
+"working on",
+"writing"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:68103c3b-7fd1-4cc5-aeb0-79ff26f1b8f2",
+"n": 11,
+"new": [
+"about",
+"about the",
+"able"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:68103c3b-7fd1-4cc5-aeb0-79ff26f1b8f2",
+"n": 27,
+"new": [
+"effective",
+"effective way",
+"efficient"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:68103c3b-7fd1-4cc5-aeb0-79ff26f1b8f2",
+"n": 39,
+"new": [
+"to",
+"to get",
+"that"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 6,
+"new": [
+"were",
+"were to",
+"was"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 14,
+"new": [
+"in",
+"in the",
+"and"
+],
+"new_misread": false
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 123,
+"new": [
+"life",
+"last",
+"last email"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-475",
+"n": 108,
+"new": [
+"people",
+"person",
+"performance"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-618",
+"n": 41,
+"new": [
+"too",
+"too long",
+"tomorrow"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-618",
+"n": 43,
+"new": [
+"the",
+"this",
+"to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-480",
+"n": 29,
+"new": [
+"pretty",
+"pretty good",
+"precious"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-480",
+"n": 40,
+"new": [
+"the",
+"the way",
+"this"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 63,
+"new": [
+"company",
+"company is"
+],
+"new_misread": true
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 100,
+"new": [
+"your",
+"you",
+"you to"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 11,
+"new": [
+"damage",
+"damage to",
+"data"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 117,
+"new": [
+"The",
+"This"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 127,
+"new": [
+"Auth",
+"authorities",
+"author"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-231",
+"n": 89,
+"new": [
+"Sham's",
+"Shay's",
+"Shaam's"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-36",
+"n": 24,
+"new": [
+"opera is",
+"operates",
+"operation"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-36",
+"n": 34,
+"new": [
+"them",
+"their",
+"their own"
+],
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-32",
+"n": 124,
+"new": [
+"chance",
+"chance to",
+"clue"
+],
+"new_misread": false
+}
+]
+}

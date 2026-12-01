@@ -1,0 +1,4 @@
+[
+ {"name": "diag-windows-2025", "os": "windows-2025", "kind": "diag", "texts": "dev", "lang": "en", "shard": "0/1", "limit": "2"},
+ {"name": "diag-windows-11-arm", "os": "windows-11-arm", "kind": "diag", "texts": "dev", "lang": "en", "shard": "0/1", "limit": "2"}
+]

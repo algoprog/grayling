@@ -80,6 +80,26 @@ Reading what you type is what a keylogger does, so Grayling is built not to be o
 
 How these were measured, and where it is weak, is in [docs/results.md](docs/results.md).
 
+### Beside phone keyboards
+
+The same 279 texts, typed key by key into each program, each with its own way of adding spaces: 60 English messages that people typed
+to an assistant, and 219 sentences of FLORES-200 (59 in English, 160 in Spanish, German, French, Portuguese, Italian, Greek, Polish and
+Turkish). Keys saved by the first suggestion, with Grayling at its default (**More**):
+
+| | English messages | English sentences | 8 other languages |
+|---|---|---|---|
+| **Grayling** (small model and Qwen3.5-0.8B) | **43.4%** | **45.3%** | **35.0%** |
+| Grayling, small model alone | 34.2% | 31.0% | 20.2% |
+| Gboard (Android) | 35.0% | 28.3% | 26.9% |
+| iPhone keyboard (QuickType) | 34.1% | 34.8% | 30.6% |
+
+With both models, Grayling's one grey word saves more keys than either keyboard's first suggestion in every group, and every 95%
+paired interval is above zero. Phone keyboards also show a strip of three words. Counting a tap on any of the three, Gboard saves 43.6%,
+37.9% and 36.6%: level with Grayling on English messages, behind it on English sentences and a little ahead in the other languages; the
+iPhone keyboard saves 46.5%, 47.4% and 39.1%, 2 to 4 points ahead in all three. The small model alone trails both keyboards outside
+English. Every program's numbers with their intervals (also macOS, Windows and Edge, other Android keyboards and Linux input methods),
+and how each was driven: [evals/report.md](evals/report.md).
+
 ## Use it in your own app
 
 | | |

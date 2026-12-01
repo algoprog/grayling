@@ -43,6 +43,13 @@ goes on with a space, that space is free. A person does not take a suggestion th
 characters. It is an upper bound: reading three words on a strip costs time that keys do not show, so it is given for the first suggestion
 alone (`saved@1`) and for the first three (`saved@3`).
 
+**Two tables of keys saved, because the free space decides the ranking.** Phone keyboards and some other programs put in a space by themselves
+after an accepted suggestion (`auto_space`); Grayling's Tab does not, and in English the free space is worth 8 to 10 points to the programs that
+have it, enough to change which program saves more. So every score is reported twice: *as each program works* (the rule above, each header's
+`auto_space`), and *the space typed by the person, for every program*, as if no program put in a space by itself: each accepted suggestion is one
+key, every space is typed (Grayling's next word still brings the space it begins with, as one Tab puts it in). The second set is in `results.json`
+(`tables.<group>.nospace`, `diffs_nospace`) and has its own summary table and the paired differences from Grayling's row in `report.md`.
+
 **How often it is right.** `right@1`: of the moments where something is shown, the share whose first suggestion is right, up to the moment
 it is taken. `shown`: the share of moments where something is shown. A keyboard always shows; Grayling shows when it is sure enough, so it
 has three rows: as it comes (its default), **Surer**, and always (every guess shown).

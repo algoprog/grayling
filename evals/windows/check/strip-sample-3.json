@@ -1,0 +1,2486 @@
+{
+"note": "seed 3; judged for the final reader only (new)",
+"crops": [
+{
+"id": "oasst2:d5e47805-c7cb-490d-8307-237ff227647c",
+"n": 17,
+"old": [
+"to",
+"it",
+"the"
+],
+"new": [
+"to",
+"it",
+"the"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:d5e47805-c7cb-490d-8307-237ff227647c",
+"n": 35,
+"old": [
+"way",
+"way to",
+"when"
+],
+"new": [
+"way",
+"way to",
+"when"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:d5e47805-c7cb-490d-8307-237ff227647c",
+"n": 80,
+"old": [
+"scanned",
+"scared",
+"scary"
+],
+"new": [
+"scanned",
+"scared",
+"scary"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 19,
+"old": [
+"up",
+"possible",
+"possible to"
+],
+"new": [
+"up",
+"possible",
+"possible to"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 41,
+"old": [
+"a",
+"been",
+"to"
+],
+"new": [
+"a",
+"been",
+"to"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 81,
+"old": [
+"a",
+"if",
+"if you"
+],
+"new": [
+"a",
+"if",
+"if you"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 83,
+"old": [
+"local",
+"look",
+"look at"
+],
+"new": [
+"local",
+"look",
+"look at"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:b7b8f7ed-0493-48fd-b870-8ab815b915e8",
+"n": 56,
+"old": [
+"their",
+"them",
+"theater"
+],
+"new": [
+"their",
+"them",
+"theater"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:b7b8f7ed-0493-48fd-b870-8ab815b915e8",
+"n": 71,
+"old": [
+"do",
+"do you",
+"did"
+],
+"new": [
+"do",
+"do you",
+"did"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:b7b8f7ed-0493-48fd-b870-8ab815b915e8",
+"n": 78,
+"old": [
+"have",
+"have a",
+"want"
+],
+"new": [
+"have",
+"have a",
+"want"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ad0e6f52-8b33-4cba-9857-5a35abb5b984",
+"n": 48,
+"old": [
+"of",
+"of the",
+"is"
+],
+"new": [
+"of",
+"of the",
+"is"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ad0e6f52-8b33-4cba-9857-5a35abb5b984",
+"n": 53,
+"old": [
+"the",
+"my"
+],
+"new": [
+"the",
+"a",
+"my"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ad0e6f52-8b33-4cba-9857-5a35abb5b984",
+"n": 65,
+"old": [
+"timer",
+"timely"
+],
+"new": [
+"timer",
+"timely"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ad0e6f52-8b33-4cba-9857-5a35abb5b984",
+"n": 77,
+"old": [
+"appear",
+"appear to",
+"appeared"
+],
+"new": [
+"appear",
+"appear to",
+"appeared"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-411",
+"n": 44,
+"old": [
+"The word civilization cones fron the Latin c",
+"class",
+"country",
+"country is"
+],
+"new": [
+"class",
+"country",
+"country is"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-411",
+"n": 126,
+"old": [
+"The word civilization cones fron the Latin civilis, meaning civil, related to the Latin civis, meaning citizen, and civitas, m",
+"my",
+"me",
+"more"
+],
+"new": [
+"my",
+"me",
+"more"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-806",
+"n": 45,
+"old": [
+"are",
+"and",
+"at"
+],
+"new": [
+"are",
+"and",
+"at"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-858",
+"n": 49,
+"old": [
+"a",
+"one",
+"one of"
+],
+"new": [
+"a",
+"one",
+"one of"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-59",
+"n": 22,
+"old": [
+"people",
+"peoples",
+"people's"
+],
+"new": [
+"people",
+"peoples",
+"people's"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-888",
+"n": 12,
+"old": [
+"current",
+"currently",
+"current's"
+],
+"new": [
+"current",
+"currently",
+"current's"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-888",
+"n": 42,
+"old": [
+"what",
+"what I",
+"work"
+],
+"new": [
+"what",
+"what I",
+"work"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-888",
+"n": 60,
+"old": [
+"the",
+"of"
+],
+"new": [
+"the",
+"of"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-147",
+"n": 88,
+"old": [
+"and",
+"are",
+"as"
+],
+"new": [
+"and",
+"are",
+"as"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-147",
+"n": 90,
+"old": [
+"airport",
+"aircraft",
+"airlines"
+],
+"new": [
+"airport",
+"aircraft",
+"airlines"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-147",
+"n": 97,
+"old": [
+"has",
+"has been",
+"have"
+],
+"new": [
+"has",
+"has been",
+"have"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:b7310461-af78-4181-ba56-3e87d28a24b1",
+"n": 41,
+"old": [
+"how",
+"how to",
+"his"
+],
+"new": [
+"how",
+"how to",
+"his"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:b7310461-af78-4181-ba56-3e87d28a24b1",
+"n": 73,
+"old": [
+"not",
+"whatever",
+"anything"
+],
+"new": [
+"not",
+"whatever",
+"anything"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:528b0028-931b-4f85-a86e-e92617929f8b",
+"n": 23,
+"old": [
+"already",
+"are"
+],
+"new": [
+"already",
+"are"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:496d3f64-8fef-4e71-8450-ef98e80d6042",
+"n": 57,
+"old": [
+"can",
+"can be",
+"could"
+],
+"new": [
+"can",
+"can be",
+"could"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ae3a3687-4ea4-4419-afce-1227a50f1429",
+"n": 22,
+"old": [
+"mandatory"
+],
+"new": [
+"mandatory"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-200",
+"n": 99,
+"old": [
+"the",
+"the morning",
+"a"
+],
+"new": [
+"the",
+"the morning",
+"a"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-200",
+"n": 103,
+"old": [
+"future",
+"meantime",
+"past"
+],
+"new": [
+"future",
+"meantime",
+"past"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-200",
+"n": 123,
+"old": [
+"and",
+"as",
+"also"
+],
+"new": [
+"and",
+"as",
+"also"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-200",
+"n": 136,
+"old": [
+"WI",
+"will",
+"will be"
+],
+"new": [
+"WI",
+"will",
+"will be"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-872",
+"n": 16,
+"old": [
+"presented",
+"presented by"
+],
+"new": [
+"presented",
+"presented by"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-129",
+"n": 67,
+"old": [
+"management",
+"managements",
+"management's"
+],
+"new": [
+"management",
+"managements",
+"management's"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-129",
+"n": 80,
+"old": [
+"it",
+"the"
+],
+"new": [
+"it",
+"the"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-285",
+"n": 57,
+"old": [
+"is"
+],
+"new": [
+"I",
+"is"
+],
+"old_misread": null,
+"new_misread": true
+},
+{
+"id": "eng_Latn-devtest-753",
+"n": 9,
+"old": [
+"about",
+"and"
+],
+"new": [
+"about",
+"and"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-753",
+"n": 94,
+"old": [
+"is",
+"is a"
+],
+"new": [
+"is",
+"is a"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-753",
+"n": 99,
+"old": [
+"Pop",
+"Poland",
+"Poland is"
+],
+"new": [
+"Pop",
+"Poland",
+"Poland is"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-857",
+"n": 43,
+"old": [
+"small",
+"smooth",
+"smart"
+],
+"new": [
+"small",
+"smooth",
+"smart"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-857",
+"n": 120,
+"old": [
+"travel",
+"travels",
+"travelled"
+],
+"new": [
+"travel",
+"travels",
+"travelled"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-476",
+"n": 43,
+"old": [
+"so I",
+"Sorry"
+],
+"new": [
+"So",
+"so I",
+"Sorry"
+],
+"old_misread": null,
+"new_misread": true
+},
+{
+"id": "eng_Latn-devtest-476",
+"n": 46,
+"old": [
+"can",
+"can you",
+"could"
+],
+"new": [
+"can",
+"can you",
+"could"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:50e268ef-9ebc-457a-8024-782f6228b0b7",
+"n": 66,
+"old": [
+"power",
+"lights",
+"lights off"
+],
+"new": [
+"power",
+"lights",
+"lights off"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:50e268ef-9ebc-457a-8024-782f6228b0b7",
+"n": 105,
+"old": [
+"in",
+"into",
+"into the"
+],
+"new": [
+"in",
+"into",
+"into the"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:001199c7-7135-4e64-bee9-48ea862243b4",
+"n": 21,
+"old": [
+"info",
+"information"
+],
+"new": [
+"info",
+"information"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:64d3880f-4c98-4dc1-aed0-f0d46f3b95b0",
+"n": 38,
+"old": [
+"Experience",
+"Expect",
+"Expect to"
+],
+"new": [
+"Experience",
+"Expect",
+"Expect to"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:611f15c1-8fd7-4d6f-8d5c-fabab949b896",
+"n": 43,
+"old": [
+"restaurant",
+"restaurants"
+],
+"new": [
+"restaurant",
+"restaurants"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:0d582e0a-d404-48d7-b8c6-ddf88ce3111d",
+"n": 43,
+"old": [
+"the",
+"testing",
+"testing is"
+],
+"new": [
+"the",
+"testing",
+"testing is"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:a49848d2-81fd-490e-9ae2-27153224aef5",
+"n": 37,
+"old": [
+"software",
+"so"
+],
+"new": [
+"software",
+"so"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ca460548-e9b4-4661-bb07-371f042d55c1",
+"n": 53,
+"old": [
+"but I",
+"butterfly"
+],
+"new": [
+"but I",
+"butterfly"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 26,
+"old": [
+"family",
+"family to",
+"families"
+],
+"new": [
+"family",
+"family to",
+"families"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 40,
+"old": [
+"become a",
+"be come",
+"becomes"
+],
+"new": [
+"become a",
+"be come",
+"becomes"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-819",
+"n": 60,
+"old": [
+"be",
+"make"
+],
+"new": [
+"be",
+"make"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-758",
+"n": 3,
+"old": [
+"is",
+"was",
+"was a"
+],
+"new": [
+"is",
+"was",
+"was a"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-758",
+"n": 22,
+"old": [
+"impossible",
+"impossible to"
+],
+"new": [
+"impossible",
+"impossible to"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-758",
+"n": 111,
+"old": [
+"leaving",
+"leave"
+],
+"new": [
+"leaving",
+"leave"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 10,
+"old": [
+"winner",
+"winters",
+"wintery"
+],
+"new": [
+"winner",
+"winters",
+"wintery"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 52,
+"old": [
+"rise",
+"right",
+"remain"
+],
+"new": [
+"rise",
+"right",
+"remain"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 105,
+"old": [
+"control",
+"could"
+],
+"new": [
+"control",
+"could"
+],
+"old_misread": null,
+"new_misread": true
+},
+{
+"id": "eng_Latn-devtest-21",
+"n": 16,
+"old": [
+"Son",
+"Stone",
+"Stones"
+],
+"new": [
+"Son",
+"Stone",
+"Stones"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-21",
+"n": 18,
+"old": [
+"to",
+"and",
+"is"
+],
+"new": [
+"to",
+"and",
+"is"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-776",
+"n": 17,
+"old": [
+"beach"
+],
+"new": [
+"beach"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-776",
+"n": 92,
+"old": [
+"and",
+"am",
+"any"
+],
+"new": [
+"and",
+"am",
+"any"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 69,
+"old": [
+"on",
+"on the",
+"with"
+],
+"new": [
+"on",
+"on the",
+"with"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 81,
+"old": [
+"We",
+"We are",
+"What"
+],
+"new": [
+"We",
+"We are",
+"What"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 104,
+"old": [
+"usually",
+"used",
+"up"
+],
+"new": [
+"usually",
+"used",
+"up"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 115,
+"old": [
+"abuse",
+"absent",
+"absent from"
+],
+"new": [
+"abuse",
+"absent",
+"absent from"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 136,
+"old": [
+"a",
+"used",
+"used for"
+],
+"new": [
+"a",
+"used",
+"used for"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:b7bb12fd-a882-4dd2-9b69-8bd69f3f103e",
+"n": 45,
+"old": [
+"the",
+"this",
+"that"
+],
+"new": [
+"the",
+"this",
+"that"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:f3a6ee72-db09-4035-9005-c5f7021450c4",
+"n": 9,
+"old": [
+"you",
+"you doing",
+"the"
+],
+"new": [
+"you",
+"you doing",
+"the"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:a8a806ff-b520-4f62-83a5-93d2e1e9ca25",
+"n": 60,
+"old": [
+"a",
+"soon",
+"soon as"
+],
+"new": [
+"a",
+"soon",
+"soon as"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:e35409be-96c8-43b1-b823-ce4769b929e1",
+"n": 49,
+"old": [
+"That's a relief, I just so happened to run across",
+"a cross",
+"cross",
+"acres"
+],
+"new": [
+"a cross",
+"cross",
+"acres"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:e35409be-96c8-43b1-b823-ce4769b929e1",
+"n": 66,
+"old": [
+"That's a relief, I just so happened to run across exactly Ie milli",
+"million",
+"millions",
+"mill"
+],
+"new": [
+"million",
+"millions",
+"mill"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:a02fff86-dad9-4530-8a54-054d318d4e98",
+"n": 65,
+"old": [
+"CA",
+"can",
+"can you"
+],
+"new": [
+"CA",
+"can",
+"can you"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:227890b8-9c74-4e05-b9fb-8caee5376f11",
+"n": 38,
+"old": [
+"same",
+"same way",
+"summer"
+],
+"new": [
+"same",
+"same way",
+"summer"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:f2ec193d-91ca-48ae-ae17-75e1f3b5e5b7",
+"n": 35,
+"old": [
+"administrative",
+"administrative experience",
+"administrator"
+],
+"new": [
+"administrative",
+"administrative experience",
+"administrator"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:f2ec193d-91ca-48ae-ae17-75e1f3b5e5b7",
+"n": 42,
+"old": [
+"administrator",
+"administrator access",
+"administrators"
+],
+"new": [
+"administrator",
+"administrator access",
+"administrators"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:f2ec193d-91ca-48ae-ae17-75e1f3b5e5b7",
+"n": 62,
+"old": [
+"computer",
+"computers",
+"company"
+],
+"new": [
+"computer",
+"computers",
+"company"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:882a166a-8b6b-440a-8e4c-6d350a751a07",
+"n": 25,
+"old": [
+"you",
+"is"
+],
+"new": [
+"I",
+"you",
+"is"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:882a166a-8b6b-440a-8e4c-6d350a751a07",
+"n": 35,
+"old": [
+"the",
+"and",
+"you"
+],
+"new": [
+"the",
+"and",
+"you"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-183",
+"n": 44,
+"old": [
+"is",
+"and"
+],
+"new": [
+"is",
+"and",
+"I"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-183",
+"n": 82,
+"old": [
+"the",
+"then"
+],
+"new": [
+"I",
+"the",
+"then"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-183",
+"n": 101,
+"old": [
+"miles",
+"million",
+"milk"
+],
+"new": [
+"miles",
+"million",
+"milk"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-183",
+"n": 107,
+"old": [
+"so I",
+"sorry",
+"sorry for"
+],
+"new": [
+"so I",
+"sorry",
+"sorry for"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 14,
+"old": [
+"the",
+"not"
+],
+"new": [
+"a",
+"the",
+"not"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 50,
+"old": [
+"of",
+"of the",
+"is"
+],
+"new": [
+"of",
+"of the",
+"is"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 78,
+"old": [
+"me",
+"the",
+"my"
+],
+"new": [
+"me",
+"the",
+"my"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 85,
+"old": [
+"wildlife"
+],
+"new": [
+"wildlife"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-901",
+"n": 11,
+"old": [
+"is",
+"is a",
+"of"
+],
+"new": [
+"is",
+"is a",
+"of"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-901",
+"n": 52,
+"old": [
+"of",
+"of the",
+"on"
+],
+"new": [
+"of",
+"of the",
+"on"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-901",
+"n": 64,
+"old": [
+"story",
+"stop",
+"stories"
+],
+"new": [
+"story",
+"stop",
+"stories"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-180",
+"n": 16,
+"old": [
+"for",
+"and",
+"is"
+],
+"new": [
+"for",
+"and",
+"is"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-180",
+"n": 95,
+"old": [
+"they",
+"there"
+],
+"new": [
+"they",
+"there"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-180",
+"n": 104,
+"old": [
+"Springboro",
+"Springboard",
+"Springbok"
+],
+"new": [
+"Springboro",
+"Springboard",
+"Springbok"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-180",
+"n": 110,
+"old": [
+"play",
+"place",
+"plan"
+],
+"new": [
+"play",
+"place",
+"plan"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-180",
+"n": 111,
+"old": [
+"player",
+"plays"
+],
+"new": [
+"player",
+"plays"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-499",
+"n": 71,
+"old": [
+"by",
+"by the",
+"but"
+],
+"new": [
+"by",
+"by the",
+"but"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-578",
+"n": 27,
+"old": [
+"one",
+"only",
+"no"
+],
+"new": [
+"one",
+"only",
+"no"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-578",
+"n": 36,
+"old": [
+"for"
+],
+"new": [
+"for",
+"or"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-578",
+"n": 101,
+"old": [
+"big",
+"big as",
+"bit"
+],
+"new": [
+"big",
+"big as",
+"bit"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-578",
+"n": 117,
+"old": [
+"our",
+"orange"
+],
+"new": [
+"our",
+"orange"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:0a9e4943-5c8f-4779-88a4-f436a3427d35",
+"n": 16,
+"old": [
+"difference",
+"difference between",
+"different"
+],
+"new": [
+"difference",
+"difference between",
+"different"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:0a9e4943-5c8f-4779-88a4-f436a3427d35",
+"n": 19,
+"old": [
+"difference",
+"difference between",
+"different"
+],
+"new": [
+"difference",
+"difference between",
+"different"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:370134c0-3a77-447a-b680-63ddf28a9645",
+"n": 8,
+"old": [
+"Described",
+"Describes",
+"Describing"
+],
+"new": [
+"Described",
+"Describes",
+"Describing"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:bf5ba175-a150-46ed-83a1-6a60f8aa8a66",
+"n": 12,
+"old": [
+"provide",
+"provide you",
+"print"
+],
+"new": [
+"provide",
+"provide you",
+"print"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:bf5ba175-a150-46ed-83a1-6a60f8aa8a66",
+"n": 13,
+"old": [
+"present",
+"present a",
+"prepare"
+],
+"new": [
+"present",
+"present a",
+"prepare"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:bf5ba175-a150-46ed-83a1-6a60f8aa8a66",
+"n": 18,
+"old": [
+"the"
+],
+"new": [
+"the"
+],
+"old_misread": null,
+"new_misread": true
+},
+{
+"id": "oasst2:4780315b-92a7-4540-8a91-bd619e20dce2",
+"n": 28,
+"old": [
+"roommate",
+"roommates",
+"room"
+],
+"new": [
+"roommate",
+"roommates",
+"room"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-644",
+"n": 33,
+"old": [
+"writing",
+"writings",
+"written"
+],
+"new": [
+"writing",
+"writings",
+"written"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-644",
+"n": 60,
+"old": [
+"is",
+"and"
+],
+"new": [
+"is",
+"and"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 83,
+"old": [
+"reading",
+"reading this",
+"right"
+],
+"new": [
+"reading",
+"reading this",
+"right"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 86,
+"old": [
+"range",
+"range of",
+"ranging"
+],
+"new": [
+"range",
+"range of",
+"ranging"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 113,
+"old": [
+"monitored",
+"monitoring",
+"monitoring and"
+],
+"new": [
+"monitored",
+"monitoring",
+"monitoring and"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 124,
+"old": [
+"it is",
+"it's"
+],
+"new": [
+"if",
+"it is",
+"it's"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 128,
+"old": [
+"effects",
+"effect",
+"effect on"
+],
+"new": [
+"effects",
+"effect",
+"effect on"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-702",
+"n": 70,
+"old": [
+"south",
+"the"
+],
+"new": [
+"south",
+"I",
+"the"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-223",
+"n": 87,
+"old": [
+"killing",
+"killing me",
+"killed"
+],
+"new": [
+"killing",
+"killing me",
+"killed"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 53,
+"old": [
+"of",
+"of the",
+"on"
+],
+"new": [
+"of",
+"of the",
+"on"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-485",
+"n": 83,
+"old": [
+"which",
+"which is",
+"whichever"
+],
+"new": [
+"which",
+"which is",
+"whichever"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-487",
+"n": 4,
+"old": [
+"the",
+"this",
+"terms"
+],
+"new": [
+"the",
+"this",
+"terms"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-487",
+"n": 80,
+"old": [
+"can",
+"can be",
+"comes"
+],
+"new": [
+"can",
+"can be",
+"comes"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-487",
+"n": 94,
+"old": [
+"curl",
+"culture",
+"cultural"
+],
+"new": [
+"curl",
+"culture",
+"cultural"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-487",
+"n": 103,
+"old": [
+"real",
+"related",
+"related to"
+],
+"new": [
+"real",
+"related",
+"related to"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-615",
+"n": 42,
+"old": [
+"with in",
+"withing",
+"witching"
+],
+"new": [
+"with in",
+"withing",
+"witching"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:d89df084-0d2c-4ed6-8416-d8d2c2ddac77",
+"n": 10,
+"old": [
+"work"
+],
+"new": [
+"work"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:d89df084-0d2c-4ed6-8416-d8d2c2ddac77",
+"n": 13,
+"old": [
+"on",
+"with"
+],
+"new": [
+"on",
+"with"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:a2fdf0d2-bbcb-4e32-a4ac-5b323de4b1ca",
+"n": 29,
+"old": [
+"Shor",
+"short",
+"short while"
+],
+"new": [
+"Shor",
+"short",
+"short while"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ce3d3151-d048-462d-b604-43713d4b8b64",
+"n": 5,
+"old": [
+"Prefer",
+"Perfect"
+],
+"new": [
+"Prefer",
+"Perfect"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ce3d3151-d048-462d-b604-43713d4b8b64",
+"n": 22,
+"old": [
+"me",
+"me feel",
+"it"
+],
+"new": [
+"me",
+"me feel",
+"it"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ce3d3151-d048-462d-b604-43713d4b8b64",
+"n": 48,
+"old": [
+"polite",
+"professional",
+"positive"
+],
+"new": [
+"polite",
+"professional",
+"positive"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:ce3d3151-d048-462d-b604-43713d4b8b64",
+"n": 56,
+"old": [
+"professional",
+"professionally",
+"professionalism"
+],
+"new": [
+"professional",
+"professionally",
+"professionalism"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 62,
+"old": [
+"to",
+"to the",
+"on"
+],
+"new": [
+"to",
+"to the",
+"on"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 73,
+"old": [
+"and",
+"the",
+"on"
+],
+"new": [
+"and",
+"the",
+"on"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 87,
+"old": [
+"many",
+"many people"
+],
+"new": [
+"many",
+"many people"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 122,
+"old": [
+"opinion",
+"mind",
+"life"
+],
+"new": [
+"opinion",
+"mind",
+"life"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 125,
+"old": [
+"life",
+"lifetime",
+"life's"
+],
+"new": [
+"life",
+"lifetime",
+"life's"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-475",
+"n": 34,
+"old": [
+"imperative",
+"imperative that",
+"impart"
+],
+"new": [
+"imperative",
+"imperative that",
+"impart"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-475",
+"n": 55,
+"old": [
+"conquest",
+"conquests",
+"conquers"
+],
+"new": [
+"conquest",
+"conquests",
+"conquers"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-475",
+"n": 95,
+"old": [
+"the",
+"the end",
+"this"
+],
+"new": [
+"the",
+"the end",
+"this"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-618",
+"n": 25,
+"old": [
+"and",
+"answer",
+"announcement"
+],
+"new": [
+"and",
+"answer",
+"announcement"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-618",
+"n": 43,
+"old": [
+"the",
+"this",
+"to"
+],
+"new": [
+"the",
+"this",
+"to"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-480",
+"n": 49,
+"old": [
+"Monday",
+"Monday morning",
+"March"
+],
+"new": [
+"Monday",
+"Monday morning",
+"March"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-480",
+"n": 112,
+"old": [
+"converting",
+"convenience",
+"converting the"
+],
+"new": [
+"converting",
+"convenience",
+"converting the"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-480",
+"n": 116,
+"old": [
+"conventional",
+"convention",
+"conventions"
+],
+"new": [
+"conventional",
+"convention",
+"conventions"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 21,
+"old": [
+"his",
+"hasn't"
+],
+"new": [
+"his",
+"hasn't"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 77,
+"old": [
+"maintains",
+"maintains a",
+"maintaining"
+],
+"new": [
+"maintains",
+"maintains a",
+"maintaining"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 79,
+"old": [
+"the",
+"an"
+],
+"new": [
+"a",
+"the",
+"an"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 114,
+"old": [
+"an",
+"android",
+"end"
+],
+"new": [
+"an",
+"android",
+"end"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 124,
+"old": [
+"what",
+"what is",
+"why"
+],
+"new": [
+"what",
+"what is",
+"why"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 132,
+"old": [
+"the",
+"the same",
+"this"
+],
+"new": [
+"the",
+"the same",
+"this"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 27,
+"old": [
+"injures",
+"in juries",
+"injurie's"
+],
+"new": [
+"injures",
+"in juries",
+"injurie's"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 52,
+"old": [
+"Toronto",
+"Too",
+"Tokyo"
+],
+"new": [
+"Toronto",
+"Too",
+"Tokyo"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 117,
+"old": [
+"The",
+"This"
+],
+"new": [
+"The",
+"This"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-36",
+"n": 76,
+"old": [
+"They",
+"There",
+"There are"
+],
+"new": [
+"They",
+"There",
+"There are"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-36",
+"n": 132,
+"old": [
+"driving",
+"driven",
+"driven by"
+],
+"new": [
+"driving",
+"driven",
+"driven by"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-32",
+"n": 3,
+"old": [
+"They",
+"There",
+"There are"
+],
+"new": [
+"They",
+"There",
+"There are"
+],
+"old_misread": null,
+"new_misread": false
+},
+{
+"id": "eng_Latn-devtest-32",
+"n": 10,
+"old": [
+"research",
+"researchers",
+"researching"
+],
+"new": [
+"research",
+"researchers",
+"researching"
+],
+"old_misread": null,
+"new_misread": false
+}
+]
+}

@@ -1,0 +1,1601 @@
+{
+"note": "seed 1; 160 crops, 96 not English; the reading is the recorded one",
+"crops": [
+{
+"id": "deu_Latn-devtest-111",
+"n": 34,
+"lang": "de",
+"reading": [
+"schizophren"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-64",
+"n": 7,
+"lang": "pt",
+"reading": [
+"Congratulations"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-646",
+"n": 61,
+"lang": "pt",
+"reading": [
+"algorithms"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-743",
+"n": 53,
+"lang": "pt",
+"reading": [
+"construction"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:a02fff86-dad9-4530-8a54-054d318d4e98",
+"n": 48,
+"lang": "en",
+"reading": [
+"in your"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-613",
+"n": 128,
+"lang": "fr",
+"reading": [
+"interactions"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-646",
+"n": 72,
+"lang": "de",
+"reading": [
+"Neurologist"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-155",
+"n": 91,
+"lang": "es",
+"reading": [
+"equivalent"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-613",
+"n": 127,
+"lang": "fr",
+"reading": [
+"interactions"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:26014d09-4e15-45d0-ab90-36e7698cbfa4",
+"n": 16,
+"lang": "en",
+"reading": [
+"world"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:ad0e6f52-8b33-4cba-9857-5a35abb5b984",
+"n": 76,
+"lang": "en",
+"reading": [
+"appeared"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 86,
+"lang": "en",
+"reading": [
+"ability to"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-671",
+"n": 85,
+"lang": "de",
+"reading": [
+"Innovation"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-170",
+"n": 12,
+"lang": "en",
+"reading": [
+"early stages"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-130",
+"n": 39,
+"lang": "es",
+"reading": [
+"algorithm"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-159",
+"n": 71,
+"lang": "es",
+"reading": [
+"temperatures"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 97,
+"lang": "en",
+"reading": [
+"resulted in"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-323",
+"n": 134,
+"lang": "fr",
+"reading": [
+"l'Australia"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-613",
+"n": 124,
+"lang": "fr",
+"reading": [
+"interactions"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-159",
+"n": 72,
+"lang": "es",
+"reading": [
+"temperatures"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-547",
+"n": 97,
+"lang": "es",
+"reading": [
+"especially"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-323",
+"n": 136,
+"lang": "fr",
+"reading": [
+"l'Australia"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-159",
+"n": 68,
+"lang": "es",
+"reading": [
+"temperatures"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-16",
+"n": 22,
+"lang": "de",
+"reading": [
+"dashboard"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:f2ec193d-91ca-48ae-ae17-75e1f3b5e5b7",
+"n": 37,
+"lang": "en",
+"reading": [
+"administrator"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 36,
+"lang": "en",
+"reading": [
+"to"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-740",
+"n": 11,
+"lang": "it",
+"reading": [
+"condolences to"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:a02fff86-dad9-4530-8a54-054d318d4e98",
+"n": 47,
+"lang": "en",
+"reading": [
+"in your"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-923",
+"n": 9,
+"lang": "it",
+"reading": [
+"vulnerability"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-480",
+"n": 87,
+"lang": "en",
+"reading": [
+"Middle Ages. The Middle"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:def8b6c5-7aa9-4496-b86d-7ccf21af6cc0",
+"n": 8,
+"lang": "en",
+"reading": [
+"kind of"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-64",
+"n": 6,
+"lang": "pt",
+"reading": [
+"Congratulations"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:cc742c05-2e1c-4d3d-9d4a-c6cdb5eaa858",
+"n": 41,
+"lang": "en",
+"reading": [
+"spreading"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "pol_Latn-devtest-461",
+"n": 107,
+"lang": "pl",
+"reading": [
+"absolutely"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-796",
+"n": 73,
+"lang": "en",
+"reading": [
+"children"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-15",
+"n": 52,
+"lang": "es",
+"reading": [
+"independent"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-956",
+"n": 20,
+"lang": "pt",
+"reading": [
+"dashboard"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-209",
+"n": 47,
+"lang": "es",
+"reading": [
+"University"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-713",
+"n": 72,
+"lang": "fr",
+"reading": [
+"ensemble of"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-782",
+"n": 65,
+"lang": "it",
+"reading": [
+"successfully"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-259",
+"n": 60,
+"lang": "es",
+"reading": [
+"infrastructure"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-578",
+"n": 11,
+"lang": "en",
+"reading": [
+"number is"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "pol_Latn-devtest-461",
+"n": 108,
+"lang": "pl",
+"reading": [
+"absolutely"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-708",
+"n": 86,
+"lang": "pt",
+"reading": [
+"abandoned"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-832",
+"n": 21,
+"lang": "es",
+"reading": [
+"alemanagement"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 116,
+"lang": "en",
+"reading": [
+"make it"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:611f15c1-8fd7-4d6f-8d5c-fabab949b896",
+"n": 90,
+"lang": "en",
+"reading": [
+"like to"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:df70b265-eaee-4c96-88d8-20d4fd0ce001",
+"n": 98,
+"lang": "en",
+"reading": [
+"kilometers"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:e049c138-59cd-45e5-b327-ba2aeb2c494e",
+"n": 23,
+"lang": "en",
+"reading": [
+"most important"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-550",
+"n": 52,
+"lang": "en",
+"reading": [
+"that"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:94f455d9-86e8-486b-a1b4-3ff1a93feb08",
+"n": 60,
+"lang": "en",
+"reading": [
+"similar to"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-708",
+"n": 89,
+"lang": "pt",
+"reading": [
+"abandoned"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-879",
+"n": 62,
+"lang": "it",
+"reading": [
+"probability"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "pol_Latn-devtest-461",
+"n": 110,
+"lang": "pl",
+"reading": [
+"absolutely"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-192",
+"n": 120,
+"lang": "de",
+"reading": [
+"negativity"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-671",
+"n": 86,
+"lang": "de",
+"reading": [
+"Innovation"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 32,
+"lang": "en",
+"reading": [
+"challenging"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:e049c138-59cd-45e5-b327-ba2aeb2c494e",
+"n": 95,
+"lang": "en",
+"reading": [
+"with"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-323",
+"n": 138,
+"lang": "fr",
+"reading": [
+"l'Australia"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 118,
+"lang": "en",
+"reading": [
+"make it"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-499",
+"n": 104,
+"lang": "en",
+"reading": [
+"them to"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-868",
+"n": 110,
+"lang": "it",
+"reading": [
+"essentially"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-708",
+"n": 87,
+"lang": "pt",
+"reading": [
+"abandoned"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-879",
+"n": 61,
+"lang": "it",
+"reading": [
+"probability"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-708",
+"n": 88,
+"lang": "pt",
+"reading": [
+"abandoned"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-872",
+"n": 115,
+"lang": "en",
+"reading": [
+"available on"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-984",
+"n": 108,
+"lang": "pt",
+"reading": [
+"conditioning"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-159",
+"n": 36,
+"lang": "es",
+"reading": [
+"infrastructure"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:bf5ba175-a150-46ed-83a1-6a60f8aa8a66",
+"n": 72,
+"lang": "en",
+"reading": [
+"position"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-879",
+"n": 60,
+"lang": "it",
+"reading": [
+"probability"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-515",
+"n": 9,
+"lang": "fr",
+"reading": [
+"systematically"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-671",
+"n": 81,
+"lang": "de",
+"reading": [
+"Innovation"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-743",
+"n": 11,
+"lang": "pt",
+"reading": [
+"version of"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "tur_Latn-devtest-924",
+"n": 12,
+"lang": "tr",
+"reading": [
+"itinerary"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:e1fe97ac-5711-4f8e-8add-65e3559fd2ef",
+"n": 29,
+"lang": "en",
+"reading": [
+"popular"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-680",
+"n": 64,
+"lang": "en",
+"reading": [
+"to"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-613",
+"n": 123,
+"lang": "fr",
+"reading": [
+"interactions"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-323",
+"n": 139,
+"lang": "fr",
+"reading": [
+"l'Australia"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-857",
+"n": 134,
+"lang": "en",
+"reading": [
+"multiple countries"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-671",
+"n": 84,
+"lang": "de",
+"reading": [
+"Innovation"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-743",
+"n": 5,
+"lang": "pt",
+"reading": [
+"follow up"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-170",
+"n": 39,
+"lang": "en",
+"reading": [
+"featured"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:84b303a8-c272-49ff-a870-e2c0fd21f761",
+"n": 70,
+"lang": "en",
+"reading": [
+"style of"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-932",
+"n": 99,
+"lang": "fr",
+"reading": [
+"enregistered"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-801",
+"n": 83,
+"lang": "de",
+"reading": [
+"beeintroduced"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-684",
+"n": 60,
+"lang": "it",
+"reading": [
+"virtualization"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-209",
+"n": 45,
+"lang": "es",
+"reading": [
+"University"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:79b421ee-4c13-46ce-aa73-310ae62fc18e",
+"n": 16,
+"lang": "en",
+"reading": [
+"haiku about"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-782",
+"n": 74,
+"lang": "it",
+"reading": [
+"frustration"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-861",
+"n": 77,
+"lang": "pt",
+"reading": [
+"anticipated"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "pol_Latn-devtest-461",
+"n": 109,
+"lang": "pl",
+"reading": [
+"absolutely"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-209",
+"n": 46,
+"lang": "es",
+"reading": [
+"University"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-192",
+"n": 121,
+"lang": "de",
+"reading": [
+"negativity"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-613",
+"n": 20,
+"lang": "fr",
+"reading": [
+"especially"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-31",
+"n": 92,
+"lang": "es",
+"reading": [
+"vulnerable"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:7c77621b-13ba-4d3b-a0f6-18b76b2407ac",
+"n": 34,
+"lang": "en",
+"reading": [
+"language used"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-476",
+"n": 135,
+"lang": "en",
+"reading": [
+"floating around"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-834",
+"n": 74,
+"lang": "it",
+"reading": [
+"altruistic"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-861",
+"n": 13,
+"lang": "pt",
+"reading": [
+"definitely"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-438",
+"n": 76,
+"lang": "pt",
+"reading": [
+"dashboard"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 51,
+"lang": "en",
+"reading": [
+"knowledge of"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-15",
+"n": 51,
+"lang": "es",
+"reading": [
+"independent"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-834",
+"n": 132,
+"lang": "it",
+"reading": [
+"accompanied by"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:370134c0-3a77-447a-b680-63ddf28a9645",
+"n": 4,
+"lang": "en",
+"reading": [
+"Descnptlon"
+],
+"misread": true,
+"unreadable": false
+},
+{
+"id": "oasst2:94f455d9-86e8-486b-a1b4-3ff1a93feb08",
+"n": 16,
+"lang": "en",
+"reading": [
+"rewrite this"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:84b303a8-c272-49ff-a870-e2c0fd21f761",
+"n": 68,
+"lang": "en",
+"reading": [
+"the style of"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "pol_Latn-devtest-172",
+"n": 27,
+"lang": "pl",
+"reading": [
+"wystemie pocz"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:528b0028-931b-4f85-a86e-e92617929f8b",
+"n": 57,
+"lang": "en",
+"reading": [
+"I do"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "pol_Latn-devtest-56",
+"n": 40,
+"lang": "pl",
+"reading": [
+"ubiquitous"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-677",
+"n": 132,
+"lang": "de",
+"reading": [
+"unserviceable"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-192",
+"n": 122,
+"lang": "de",
+"reading": [
+"negativity"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-170",
+"n": 118,
+"lang": "en",
+"reading": [
+"on"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "pol_Latn-devtest-461",
+"n": 111,
+"lang": "pl",
+"reading": [
+"absolutely"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:e1fe97ac-5711-4f8e-8add-65e3559fd2ef",
+"n": 84,
+"lang": "en",
+"reading": [],
+"misread": false,
+"unreadable": true
+},
+{
+"id": "spa_Latn-devtest-547",
+"n": 119,
+"lang": "es",
+"reading": [
+"retirement"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "tur_Latn-devtest-68",
+"n": 39,
+"lang": "tr",
+"reading": [
+"sabotaged"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-204",
+"n": 125,
+"lang": "fr",
+"reading": [
+"propagation de"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-294",
+"n": 72,
+"lang": "en",
+"reading": [
+"supervised"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:19154aaa-f983-4df9-b0f9-376bf53426bc",
+"n": 47,
+"lang": "en",
+"reading": [
+"communication"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-618",
+"n": 60,
+"lang": "en",
+"reading": [
+"ability to"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:eaf5c266-f762-47aa-afc7-d6cc60df50c2",
+"n": 120,
+"lang": "en",
+"reading": [
+"language processing"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:f3a6ee72-db09-4035-9005-c5f7021450c4",
+"n": 17,
+"lang": "en",
+"reading": [
+"thoughts on"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-204",
+"n": 127,
+"lang": "fr",
+"reading": [
+"propagation de"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-741",
+"n": 85,
+"lang": "de",
+"reading": [
+"River Bridge"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-231",
+"n": 66,
+"lang": "en",
+"reading": [
+"devotionals"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-680",
+"n": 128,
+"lang": "en",
+"reading": [
+"handwriting"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:26014d09-4e15-45d0-ab90-36e7698cbfa4",
+"n": 41,
+"lang": "en",
+"reading": [
+"they are"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-547",
+"n": 118,
+"lang": "es",
+"reading": [
+"retirement"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-27",
+"n": 37,
+"lang": "pt",
+"reading": [
+"algorithms"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-192",
+"n": 123,
+"lang": "de",
+"reading": [
+"negativity"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:c94025c3-cf01-4e44-a673-4edc51a1cc2a",
+"n": 80,
+"lang": "en",
+"reading": [
+"the"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-981",
+"n": 19,
+"lang": "pt",
+"reading": [
+"pessimistic as"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:eaf5c266-f762-47aa-afc7-d6cc60df50c2",
+"n": 90,
+"lang": "en",
+"reading": [
+"focused on"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-356",
+"n": 134,
+"lang": "de",
+"reading": [
+"schizophren"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:f6b55eba-7cbe-438b-9287-715ce3b8168a",
+"n": 37,
+"lang": "en",
+"reading": [
+"the ground"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-761",
+"n": 103,
+"lang": "en",
+"reading": [
+"can"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:b7310461-af78-4181-ba56-3e87d28a24b1",
+"n": 26,
+"lang": "en",
+"reading": [
+"keeping track of"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-285",
+"n": 13,
+"lang": "en",
+"reading": [
+"subsequently"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-879",
+"n": 79,
+"lang": "it",
+"reading": [
+"l'individual"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:989da6ae-8981-4387-b121-9e1f980f77f0",
+"n": 60,
+"lang": "en",
+"reading": [
+"of"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-487",
+"n": 58,
+"lang": "en",
+"reading": [
+"individual"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-901",
+"n": 30,
+"lang": "en",
+"reading": [
+"backdrop for"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-503",
+"n": 32,
+"lang": "en",
+"reading": [
+"used to"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-204",
+"n": 45,
+"lang": "fr",
+"reading": [
+"arrive until"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-671",
+"n": 82,
+"lang": "de",
+"reading": [
+"Innovation"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-204",
+"n": 124,
+"lang": "fr",
+"reading": [
+"propagation de"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-901",
+"n": 49,
+"lang": "en",
+"reading": [
+"narrator"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-671",
+"n": 83,
+"lang": "de",
+"reading": [
+"Innovation"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-512",
+"n": 30,
+"lang": "it",
+"reading": [
+"affiliate marketing"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "deu_Latn-devtest-555",
+"n": 76,
+"lang": "de",
+"reading": [
+"leisurely"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-76",
+"n": 78,
+"lang": "en",
+"reading": [
+"temporarily"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "fra_Latn-devtest-932",
+"n": 100,
+"lang": "fr",
+"reading": [
+"enregistered"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-799",
+"n": 10,
+"lang": "en",
+"reading": [
+"typically have"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-879",
+"n": 63,
+"lang": "it",
+"reading": [
+"probability"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "spa_Latn-devtest-209",
+"n": 74,
+"lang": "es",
+"reading": [
+"ingredient"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "ita_Latn-devtest-512",
+"n": 3,
+"lang": "it",
+"reading": [],
+"misread": false,
+"unreadable": true
+},
+{
+"id": "fra_Latn-devtest-204",
+"n": 47,
+"lang": "fr",
+"reading": [
+"arrive until"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "oasst2:e1fe97ac-5711-4f8e-8add-65e3559fd2ef",
+"n": 37,
+"lang": "en",
+"reading": [
+"source"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "por_Latn-devtest-444",
+"n": 34,
+"lang": "pt",
+"reading": [
+"international"
+],
+"misread": false,
+"unreadable": false
+},
+{
+"id": "eng_Latn-devtest-698",
+"n": 66,
+"lang": "en",
+"reading": [
+"it comes to"
+],
+"misread": false,
+"unreadable": false
+}
+]
+}

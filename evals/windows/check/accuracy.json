@@ -1,0 +1,14 @@
+{
+  "how": "Random crops where something was read, looked at by hand (evals/windows/review.py makes the sheets: the picture of the strip or of the box, with what was read under it; a crop is misread when any word of the reading is not what the picture shows, or a word of the picture is missing). Edge: crops across languages (96 of 160 are not English). Strip: English only.",
+  "strip": {
+    "before": {"reader": "one OCR pass over the band, as first recorded", "samples": [{"seed": 1, "crops": 160, "misread": 17}, {"seed": 2, "crops": 160, "misread": 19}], "crops": 320, "misread": 36, "rate_percent": 11.3,
+               "errors_were": "the typed line read as candidates (wrapped texts), small labels of flags read as words, words of the strip that the OCR lost (a, I, it, as ...), an emoji read as a word"},
+    "after": {"reader": "first pass plus the slots it did not read (read alone), icons, small labels, lone letters and the typed line left out, a strip cut by the edge of the picture not read", "samples": [{"seed": 3, "crops": 160, "misread": 4}, {"seed": 4, "crops": 160, "misread": 6}], "crops": 320, "misread": 10, "rate_percent": 3.1,
+              "then_fixed": "3 of the 10 were the same case error (the first slot `Co` read as `co`), fixed afterwards in merge.py (not judged again): 7 of 320, 2.2 %",
+              "errors_are": "a word of the strip that the OCR lost near the end (in, for), a word misread (Wii for Wil, lid for I'd, so I for So I), a strip cut by the bottom of the picture that was still read"},
+    "unreadable_percent_of_states": 1.7,
+    "approximate": true
+  },
+  "edge": {"reader": "one OCR pass over the box without the caret and the key cap, as recorded", "samples": [{"seed": 1, "crops": 160}], "crops": 160, "read": 158, "misread": 1, "rate_percent": 0.6, "unreadable": 2,
+           "error_was": "Description read as Descnption", "approximate": false}
+}
