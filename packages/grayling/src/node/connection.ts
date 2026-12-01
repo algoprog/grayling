@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { connect as netConnect, type Socket } from 'node:net';
 import { GraylingError, messageOf } from './errors.js';
-import type { GraylingPaths } from './paths.js';
+import { announcedSocket, type GraylingPaths } from './paths.js';
 import type { Wire } from './wire.js';
 
 /** The longest line, in bytes (without the line feed): docs/protocol.md. */
@@ -173,9 +173,9 @@ function errorOf(m: Wire): GraylingError {
   return err;
 }
 
-/** Opens the socket (the host's, not yet said hello to). Rejects when nothing listens. */
-export function openSocket(paths: GraylingPaths, handlers: ConnHandlers): Promise<Conn> {
-  const path = paths.socket.kind === 'unix' ? paths.socket.path : paths.socket.name;
+/** Opens one socket. Rejects when nothing listens. */
+function openAt(socket: GraylingPaths['socket'], handlers: ConnHandlers): Promise<Conn> {
+  const path = socket.kind === 'unix' ? socket.path : socket.name;
   return new Promise((resolve, reject) => {
     const s = netConnect({ path });
     const fail = (e: Error) => {
@@ -188,6 +188,25 @@ export function openSocket(paths: GraylingPaths, handlers: ConnHandlers): Promis
       resolve(new Conn(s, handlers));
     });
   });
+}
+
+/**
+ * Opens the socket (the host's, not yet said hello to): the one the rules give, else the one the host says it listens on in
+ * `engine.json` (a client whose environment differs from the one that started the host computes another address, on Linux).
+ * Rejects when nothing listens at either, with the first one's error.
+ */
+export async function openSocket(paths: GraylingPaths, handlers: ConnHandlers): Promise<Conn> {
+  try {
+    return await openAt(paths.socket, handlers);
+  } catch (e) {
+    const other = announcedSocket(paths);
+    if (!other) throw e;
+    try {
+      return await openAt(other, handlers);
+    } catch {
+      throw e;
+    }
+  }
 }
 
 // ---- starting the host ----------------------------------------------------------------------------------------------------

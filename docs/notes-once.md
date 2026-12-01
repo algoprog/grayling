@@ -45,6 +45,15 @@ Linux job with Firefox and IBus.
   `tests/lifecycle.rs`).
 - **Killing a client's process tree on Windows takes detached children too**, the host a client started among them: the test kills only the
   client when it means to leave the host.
+- **Clients of one person whose environments differ computed different sockets (Linux).** A host that Hydor's server (a systemd service, no
+  `XDG_RUNTIME_DIR`) started listened on `<data>/run/engine.sock`; a Node client started from a terminal (`XDG_RUNTIME_DIR=/run/user/1000`)
+  looked for `/run/user/1000/grayling/engine.sock`, found nothing, started a host that ended at once on the lock (as designed), and failed
+  after 15 s with "connect ENOENT /run/user/1000/…". Nothing ran twice, but that client never got a suggestion; the desktop app in a session
+  beside a host that a service started had the same. Every other check here set `GRAYLING_HOME`, which fixes the data folder and the
+  socket together and so hid it; the tests that show it take the data folder from `HOME`
+  (`crates/grayling-host/tests/environments.rs`, `packages/grayling/test/node-environments.test.ts`, check 7 of `once.mjs`). Now a client
+  whose socket does not answer reads `<data>/engine.json`, where the host says where it listens, and goes there (docs/protocol.md, "Where a
+  client looks"); it starts a host only when nothing answers at either.
 - **The Node client asked the first `whoami` of the PATH for the Windows SID**; in a Git Bash that is Git's `whoami`, which takes other
   arguments. It uses `%SystemRoot%\System32\whoami.exe`.
 - **The input method and a page both showed grey text, or the input method's stale word was put in by Tab.** The input method asks at the

@@ -195,6 +195,23 @@ impl Paths {
         Paths::resolve_with(&facts, &|k| (k == "GRAYLING_HOME").then(|| home.clone().into_os_string()))
     }
 
+    /// The socket that the running host says it listens on (`<data>/engine.json`), when that is not the one the rules give this process.
+    /// Two clients of one person and one data folder whose environments differ (a service has no `XDG_RUNTIME_DIR`, a terminal has one)
+    /// compute different sockets on Linux, and the host listens on the first one's. None when there is no such file, when it is damaged,
+    /// or when what it names is not a socket of this person's kind: not an absolute path, not a socket file, one owned by someone else
+    /// (Unix), not one of Grayling's pipes (Windows). Whether anything answers there is for the caller to find out.
+    pub fn announced_socket(&self) -> Option<Socket> {
+        // A file of a few hundred bytes; anything much larger is not one.
+        const MAX_INFO: u64 = 64 * 1024;
+        let file = std::fs::File::open(&self.info).ok()?;
+        let mut text = String::new();
+        io::Read::read_to_string(&mut io::Read::take(file, MAX_INFO), &mut text).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let named = v.get("socket")?.as_str()?;
+        let socket = announced_kind(named)?;
+        (socket != self.socket).then_some(socket)
+    }
+
     /// The folder the Unix socket file is in.
     pub fn socket_dir(&self) -> Option<&Path> {
         match &self.socket {
@@ -202,6 +219,29 @@ impl Paths {
             Socket::Pipe(_) => None,
         }
     }
+}
+
+/// A socket named in `engine.json`, when it is of the kind this system's hosts listen on (see `Paths::announced_socket`).
+#[cfg(unix)]
+fn announced_kind(named: &str) -> Option<Socket> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let path = Path::new(named);
+    // The longest a `sockaddr_un` takes; an embedded NUL ends a C string early.
+    if !path.is_absolute() || named.len() >= 108 || named.contains('\0') {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    #[allow(unsafe_code)]
+    // SAFETY: getuid has no arguments and cannot fail.
+    let me = unsafe { libc::getuid() };
+    (meta.file_type().is_socket() && meta.uid() == me).then(|| Socket::Unix(path.to_path_buf()))
+}
+
+/// The same on Windows: the name of one of Grayling's pipes, `\\.\pipe\grayling-<16 hex digits>`.
+#[cfg(windows)]
+fn announced_kind(named: &str) -> Option<Socket> {
+    let digits = named.strip_prefix(r"\\.\pipe\grayling-")?;
+    (digits.len() == 16 && digits.bytes().all(|b| b.is_ascii_hexdigit())).then(|| Socket::Pipe(named.to_string()))
 }
 
 /// The user's id (Unix), as text.
@@ -360,5 +400,37 @@ mod tests {
     #[test]
     fn no_home_is_an_error() {
         assert!(Paths::resolve_with(&facts(Os::Linux, false), &env(&[])).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn engine_json_names_a_socket_only_when_it_is_a_socket_of_this_person_and_another_than_the_computed() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let p = Paths::resolve_with(&facts(Os::Linux, false), &env(&[("HOME", "/h"), ("GRAYLING_HOME", data.to_str().unwrap())])).unwrap();
+        let listen = dir.path().join("a.sock");
+        let _l = std::os::unix::net::UnixListener::bind(&listen).unwrap();
+        let said = |text: String| {
+            std::fs::write(&p.info, text).unwrap();
+            p.announced_socket()
+        };
+        assert_eq!(said(format!(r#"{{"pid":1,"socket":"{}"}}"#, listen.display())), Some(Socket::Unix(listen.clone())));
+        // The computed one is no news; and files that are damaged, relative, not sockets or not there say nothing.
+        assert_eq!(said(format!(r#"{{"socket":"{}"}}"#, p.socket.display())), None);
+        for bad in [
+            "",
+            "{",
+            "[]",
+            r#"{"socket":3}"#,
+            r#"{"socket":"a.sock"}"#,
+            r#"{"socket":"/nonexistent/x.sock"}"#,
+            r#"{"socket":"/etc/passwd"}"#,
+        ] {
+            assert_eq!(said(bad.to_string()), None, "{bad}");
+        }
+        assert_eq!(said(format!(r#"{{"socket":"{}\u0000x"}}"#, listen.display())), None);
+        let _ = std::fs::remove_file(&p.info);
+        assert_eq!(p.announced_socket(), None);
     }
 }

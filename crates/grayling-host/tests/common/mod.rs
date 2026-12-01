@@ -163,7 +163,12 @@ pub fn pid_alive(pid: u32) -> bool {
 /// The `grayling serve` processes that run with this GRAYLING_HOME (Linux: read from /proc).
 #[cfg(target_os = "linux")]
 pub fn hosts_of(home: &Path) -> Vec<u32> {
-    let want = format!("GRAYLING_HOME={}", home.display());
+    hosts_with_env(&format!("GRAYLING_HOME={}", home.display()))
+}
+
+/// The `grayling serve` processes that have this entry (`NAME=value`) in their environment (Linux: read from /proc).
+#[cfg(target_os = "linux")]
+pub fn hosts_with_env(want: &str) -> Vec<u32> {
     let mut out = Vec::new();
     for e in std::fs::read_dir("/proc").unwrap().flatten() {
         let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };

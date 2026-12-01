@@ -4,7 +4,7 @@
 // line (`grayling suggest`, `grayling try`), the Python Client and `grayling http`. See docs/notes-once.md.
 //
 //   node tools/e2e/once.mjs --program <grayling> [--desktop <grayling-desktop>] [--python <python with grayling>]
-//                           [--package <packages/grayling, built>] [--rounds 20] [--checks 1,2,3,4,5,6] [--out <folder for the log>]
+//                           [--package <packages/grayling, built>] [--rounds 20] [--checks 1,2,3,4,5,6,7] [--out <folder for the log>]
 //   (with the real models and the memory they take: tools/e2e/once-real.mjs; a box with a page and an input method: tools/e2e/once-ibus.mjs)
 //
 // Node 22 or newer, no packages. `GRAYLING_FAKE=1` and a scratch GRAYLING_HOME and XDG folders for everything it starts (the program is
@@ -141,7 +141,7 @@ const desktopSrc = opt('desktop') && fs.existsSync(opt('desktop')) ? path.resolv
 const pythonBin = opt('python', '');
 const pkgDir = opt('package') ? path.resolve(opt('package')) : path.resolve(path.dirname(self), '../../packages/grayling');
 const rounds = Number(opt('rounds', '20'));
-const checksWanted = new Set((opt('checks', '1,2,3,4,5,6') || '').split(',').map((s) => s.trim()));
+const checksWanted = new Set((opt('checks', '1,2,3,4,5,6,7') || '').split(',').map((s) => s.trim()));
 const cleanups = [];
 
 const roots = [];
@@ -771,6 +771,54 @@ async function windowShown() {
   }
 }
 
+/**
+ * Linux: clients whose environments differ from the starter's. The host's socket is in $XDG_RUNTIME_DIR/grayling when that is set and in
+ * <data>/run when it is not, so a host that a service started (no XDG_RUNTIME_DIR) and a client of a terminal (one) compute different
+ * sockets; the host says where it listens in engine.json and the client goes there. The other checks keep everything in GRAYLING_HOME,
+ * which fixes the socket too: here the data folder comes from XDG_DATA_HOME.
+ */
+async function check7() {
+  if (process.platform !== 'linux') return skip('7', 'the socket depends on XDG_RUNTIME_DIR on Linux only');
+  const c = computer('c7');
+  const base = { ...c.env };
+  delete base.GRAYLING_HOME;
+  const runtime = path.join(c.root, 'run');
+  fs.mkdirSync(runtime, { mode: 0o700 });
+  const envs = { service: { ...base }, terminal: { ...base, XDG_RUNTIME_DIR: runtime } };
+  const run = (env, args) => spawnSync(c.prog, args, { env, encoding: 'utf8', timeout: 40_000 });
+  const failures = [];
+  for (const [starter, other] of [['service', 'terminal'], ['terminal', 'service']]) {
+    const host = new Child(c.prog, ['serve'], envs[starter], { cwd: c.root });
+    let node = null;
+    try {
+      await until(() => run(envs[starter], ['info']).status === 0, 15_000, 'the host to answer');
+      const hostPid = JSON.parse(run(envs[starter], ['info']).stdout).pid;
+      const status = run(envs[other], ['status', '--json']);
+      if (status.status !== 0) throw new Error(`grayling status from the ${other}: ${status.status} ${status.stderr.slice(0, 200)}`);
+      const sug = run(envs[other], ['suggest', 'Please thank', '--json']);
+      if (sug.status !== 0 || !JSON.parse(sug.stdout.trim().split('\n')[0]).word) throw new Error(`grayling suggest from the ${other}: ${sug.status} ${sug.stdout.slice(0, 120)} ${sug.stderr.slice(0, 200)}`);
+      node = new Child(process.execPath, [self, '--child-node'], envs[other]);
+      node.what = 'the node client';
+      await node.line(/"k":\s*"ready"/, 30_000);
+      const pid = await ask(node, 'hello', 'hello');
+      if (pid !== hostPid) throw new Error(`the node client of the ${other} says its host is ${pid}, the host of the ${starter} is ${hostPid}`);
+      if (!(await askSuggest(node))) throw new Error(`the node client of the ${other} got no suggestion`);
+      await sleep(400);
+      const hosts = c.hosts().map((x) => x.pid);
+      if (hosts.length !== 1 || hosts[0] !== hostPid) throw new Error(`hosts ${JSON.stringify(hosts)}, the first is ${hostPid}`);
+    } catch (e) {
+      failures.push(`host of the ${starter}, clients of the ${other}: ${e.message}${diag(c)}`);
+    } finally {
+      node?.kill();
+      run(envs[starter], ['stop']);
+      host.kill();
+      c.wipe();
+      await until(() => c.hosts().length === 0, 8000, 'the host to end').catch(() => c.wipe());
+    }
+  }
+  record('7', 'a client whose environment differs from the host starter\'s (XDG_RUNTIME_DIR set or not) finds the host that runs: status, suggest and grayling/node, one host', failures.length === 0, failures.join(' || '));
+}
+
 // ---- go -----------------------------------------------------------------------------------------------------------------------------
 
 const t0 = Date.now();
@@ -795,6 +843,7 @@ await runCheck('3', check3);
 await runCheck('4', check4);
 await runCheck('5', check5);
 await runCheck('6', check6);
+await runCheck('7', check7);
 const failed = results.filter((r) => !r.ok).length;
 log(`\nonce: ${results.length - failed} passed, ${failed} failed, ${skipped.length} skipped, ${Math.round((Date.now() - t0) / 1000)} s`);
 if (out) {

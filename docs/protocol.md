@@ -18,7 +18,16 @@ unknown ops get the error `op`. Names are in snake_case. Times are milliseconds 
 other client would have two data folders and two engines; and the setup program installs to `%LOCALAPPDATA%\Grayling`). With `GRAYLING_HOME` set the socket is `<data>/run/engine.sock` on every Unix, and the cache is
 `<data>/cache`. A Unix socket path over 100 bytes is replaced by `/tmp/grayling-<uid>-<first 12 hex digits of SHA-256 of the data
 folder>/engine.sock` (the folder 0700, refused when it is not the person's). The host writes `<data>/engine.json`
-`{"pid", "engine", "protocol", "socket"}` for people who look; clients go by the rules above.
+`{"pid", "engine", "protocol", "socket"}` once it listens, and removes it when it ends.
+
+**Where a client looks.** First at the socket the rules above give it. Two clients of one person and one data folder can get different
+ones: on Linux `XDG_RUNTIME_DIR` is set in a terminal and not in a service, so a host that a service started listens in `<data>/run` and a
+client of the terminal computes `$XDG_RUNTIME_DIR/grayling`. So when that socket does not answer, before it starts a host and again while
+it waits for one it started (that one may have ended on the lock), a client reads `engine.json` and, when its `socket` is another than
+the computed one, connects there and says hello as on any socket. What `engine.json` names is used only when it is an absolute path to
+a socket file that is the person's own (Unix), or the name of one of Grayling's pipes (`\\.\pipe\grayling-` and 16 hex digits,
+Windows); a file that is damaged or names anything else is ignored, as one that names a socket nothing answers on. A client starts a host only when
+nothing answers at either.
 
 The host holds an exclusive lock on `<data>/engine.lock` for as long as it lives. A `grayling serve` that does not get the lock
 ends at once with exit code 0 (3 when it was asked to say so: `--or-fail`). Holding the lock, it removes a socket file that was

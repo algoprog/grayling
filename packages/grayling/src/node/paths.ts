@@ -5,7 +5,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { GraylingError, messageOf } from './errors.js';
 
@@ -150,4 +150,44 @@ export function paths(o: PathsOptions = {}): GraylingPaths {
   // Windows names are not case sensitive.
   const get = os === 'windows' ? (k: string) => env[Object.keys(env).find((x) => x.toUpperCase() === k) ?? k] : (k: string) => env[k];
   return resolvePaths({ os, container, user }, get);
+}
+
+/**
+ * The socket that the running host says it listens on (`<data>/engine.json`), when that is not the one the rules give this process.
+ * Two clients of one person and one data folder whose environments differ (a service has no `XDG_RUNTIME_DIR`, a terminal has one)
+ * compute different sockets on Linux, and the host listens on the first one's. Undefined when there is no such file, when it is
+ * damaged, or when what it names is not a socket of this person's kind: not an absolute path, not a socket file, one owned by someone
+ * else (Unix), not one of Grayling's pipes (Windows). Whether anything answers there is for the caller to find out.
+ * (The same as `Paths::announced_socket` in crates/grayling-protocol/src/paths.rs.)
+ */
+export function announcedSocket(p: GraylingPaths, os: GraylingOs = currentOs()): GraylingSocket | undefined {
+  let named: unknown;
+  try {
+    // A file of a few hundred bytes; anything much larger is not one.
+    const text = readFileSync(p.info, { encoding: 'utf8', flag: 'r' });
+    if (text.length > 64 * 1024) return undefined;
+    const v: unknown = JSON.parse(text);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+    named = (v as { socket?: unknown }).socket;
+  } catch {
+    return undefined;
+  }
+  if (typeof named !== 'string' || !named) return undefined;
+  let socket: GraylingSocket;
+  if (os === 'windows') {
+    if (!/^\\\\\.\\pipe\\grayling-[0-9a-fA-F]{16}$/.test(named)) return undefined;
+    socket = { kind: 'pipe', name: named };
+  } else {
+    // Absolute, short enough for a `sockaddr_un`, no NUL (a C string would end there), and a socket file that is this person's.
+    if (!posix.isAbsolute(named) || Buffer.byteLength(named) >= 108 || named.includes('\0')) return undefined;
+    try {
+      const st = lstatSync(named);
+      if (!st.isSocket() || (process.getuid && st.uid !== process.getuid())) return undefined;
+    } catch {
+      return undefined;
+    }
+    socket = { kind: 'unix', path: named };
+  }
+  const same = p.socket.kind === socket.kind && (p.socket.kind === 'unix' ? p.socket.path === (socket as { path: string }).path : p.socket.name === (socket as { name: string }).name);
+  return same ? undefined : socket;
 }

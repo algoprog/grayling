@@ -354,12 +354,25 @@ fn paths_of(opts: &Options) -> Result<Paths, ClientError> {
     }
 }
 
-/// Connects, starting the host when nothing answers, and trying again every 50 ms until `opts.start_timeout`.
+/// Connects to the host that is running: at the socket the rules give, else at the one the host says it listens on in `engine.json`
+/// (a client whose environment differs from the one that started the host computes another address, on Linux). The error is the
+/// first one's.
+fn connect_any(paths: &Paths) -> io::Result<Connection> {
+    match connect_stream(&paths.socket) {
+        Ok(c) => Ok(c),
+        Err(e) => match paths.announced_socket() {
+            Some(other) => connect_stream(&other).map_err(|_| e),
+            None => Err(e),
+        },
+    }
+}
+
+/// Connects, starting the host when nothing answers anywhere, and trying again every 50 ms until `opts.start_timeout`.
 /// A `serve` that ends with code 0 or 3 found the lock held: another is starting, and it is waited for; one that ends with
 /// another code could not start, and that is the error. When the one started has ended and nothing answers yet (the host that
 /// held the lock was ending), another is started, at most twice a second.
 fn connect_starting(opts: &Options, paths: &Paths) -> Result<Connection, ClientError> {
-    match connect_stream(&paths.socket) {
+    match connect_any(paths) {
         Ok(c) => return Ok(c),
         Err(_) if opts.program.is_none() => return Err(ClientError::Start("the engine host is not running".into())),
         Err(_) => {}
@@ -370,7 +383,7 @@ fn connect_starting(opts: &Options, paths: &Paths) -> Result<Connection, ClientE
     let mut last_err: String;
     loop {
         std::thread::sleep(Duration::from_millis(50));
-        match connect_stream(&paths.socket) {
+        match connect_any(paths) {
             Ok(c) => return Ok(c),
             Err(e) => last_err = e.to_string(),
         }
@@ -385,7 +398,7 @@ fn connect_starting(opts: &Options, paths: &Paths) -> Result<Connection, ClientE
                 }
                 other => {
                     // One more try: the socket may have come up as it ended.
-                    if let Ok(c) = connect_stream(&paths.socket) {
+                    if let Ok(c) = connect_any(paths) {
                         return Ok(c);
                     }
                     return Err(ClientError::Start(format!(
@@ -488,7 +501,7 @@ impl Client {
     /// Connects to the host that is running; never starts one.
     pub fn connect(opts: &Options, on_event: impl Fn(Event) + Send + Sync + 'static) -> Result<Client, ClientError> {
         let paths = paths_of(opts)?;
-        let conn = connect_stream(&paths.socket).map_err(|e| ClientError::Start(format!("the engine host is not running ({e})")))?;
+        let conn = connect_any(&paths).map_err(|e| ClientError::Start(format!("the engine host is not running ({e})")))?;
         Client::handshake(conn, opts, Arc::new(on_event))
     }
 
