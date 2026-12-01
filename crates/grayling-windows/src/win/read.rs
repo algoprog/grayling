@@ -902,6 +902,7 @@ fn classic_font(ed: EditWindow) -> Option<Font> {
         family: Some(crate::win::gdi::face(&lf)).filter(|f| !f.is_empty()),
         size: Some(line.em),
         color: Some([(c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8, 255]),
+        ..Font::default()
     })
 }
 
@@ -928,5 +929,5 @@ fn font_of(anchor: &IUIAutomationTextRange, w: &Window, dpi: u32) -> Option<Font
     if family.is_none() && size.is_none() && color.is_none() {
         return None;
     }
-    Some(Font { family, size, color })
+    Some(Font { family, size, color, ..Font::default() })
 }

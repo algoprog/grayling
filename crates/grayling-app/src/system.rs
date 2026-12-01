@@ -52,6 +52,9 @@ pub struct Font {
     pub size: Option<f64>,
     /// Red, green, blue, alpha.
     pub color: Option<[u8; 4]>,
+    /// The text is bold, or italic (as the program says; Chromium does on macOS).
+    pub bold: bool,
+    pub italic: bool,
 }
 
 /// The program a box is in. A system fills what it knows: macOS `bundle` and `name`, Windows `exe` (the file name without `.exe`) and

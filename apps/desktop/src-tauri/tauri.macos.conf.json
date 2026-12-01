@@ -2,6 +2,13 @@
   "bundle": {
     "targets": ["app", "dmg"],
     "externalBin": ["binaries/grayling"],
+    "resources": {
+      "fonts/Lato-Regular.ttf": "fonts/Lato-Regular.ttf",
+      "fonts/Lato-Bold.ttf": "fonts/Lato-Bold.ttf",
+      "fonts/Inter-Variable.ttf": "fonts/Inter-Variable.ttf",
+      "fonts/OFL-Lato.txt": "fonts/OFL-Lato.txt",
+      "fonts/OFL-Inter.txt": "fonts/OFL-Inter.txt"
+    },
     "macOS": {
       "minimumSystemVersion": "12.0",
       "hardenedRuntime": true,

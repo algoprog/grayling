@@ -24,3 +24,8 @@ safetensors (Apache-2.0), NumPy (BSD-3-Clause) and uv (MIT or Apache-2.0).
 
 crates/grayling/src/data/misspellings.json lists corrections committed on GitHub, from the GitHub Typo
 Corpus (Hagiwara and Mita, 2020).
+
+The macOS and Windows apps carry the fonts Lato (Copyright (c) 2010-2014 by tyPoland Lukasz Dziedzic, with
+Reserved Font Name "Lato") and Inter (Copyright 2020 The Inter Project Authors), under the SIL Open Font
+License 1.1 (apps/desktop/src-tauri/fonts, with the license), to draw the grey text in the font of
+programs that use them.

@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn size_from_the_program_else_the_caret() {
-        let f = Font { family: Some("Calibri".into()), size: Some(16.0), color: None };
+        let f = Font { family: Some("Calibri".into()), size: Some(16.0), ..Font::default() };
         assert_eq!(font_px(Some(&f), 20.0, 1.0), 16.0);
         assert_eq!(font_px(Some(&f), 20.0, 1.5), 24.0);
         assert!((font_px(None, 19.95, 1.0) - 15.0).abs() < 0.01);
@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn colour() {
-        let f = Font { family: None, size: None, color: Some([10, 20, 30, 255]) };
+        let f = Font { color: Some([10, 20, 30, 255]), ..Font::default() };
         assert_eq!(text_rgb(Some(&f), true), [10, 20, 30]);
         assert_eq!(text_rgb(None, true), [235, 235, 235]);
         assert_eq!(text_rgb(None, false), [20, 20, 20]);

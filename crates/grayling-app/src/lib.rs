@@ -25,6 +25,7 @@ pub mod bag;
 pub mod clock;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+pub mod fonts;
 pub mod keys;
 pub mod link;
 pub mod policy;
