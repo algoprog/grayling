@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.4 · 1 December 2026
+
+- **The app's try-it box**, in the last step of the welcome, shows the right word for a word typed wrong: its **A typo** example showed
+  no label on any system, as the box never asked for one. The box now suggests as the app does everywhere else, with your settings:
+  **Words typed wrong**, **Inside a text**, **The next word** and **How sure before showing**.
+
 ## 0.1.3 · 1 December 2026
 
 - **Tab puts a space after the word**, as a phone's keyboard does, and takes it back when you type punctuation next (`.` `,` `!` `?`
