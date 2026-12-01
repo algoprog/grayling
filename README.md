@@ -94,7 +94,8 @@ Turkish). Keys saved by the first suggestion, with Grayling at its default (**Mo
 | iPhone keyboard (QuickType) | 34.1% | 34.8% | 30.6% |
 
 With both models, Grayling's one grey word saves more keys than either keyboard's first suggestion in every group, and every 95%
-paired interval is above zero. Phone keyboards also show a strip of three words. Counting a tap on any of the three, Gboard saves 43.6%,
+paired interval is above zero; the messages flatter it, since its small model read most of the OpenAssistant conversations while it
+was trained (the FLORES-200 sentences were kept out). Phone keyboards also show a strip of three words. Counting a tap on any of the three, Gboard saves 43.6%,
 37.9% and 36.6%: level with Grayling on English messages, behind it on English sentences and a little ahead in the other languages; the
 iPhone keyboard saves 46.5%, 47.4% and 39.1%, 2 to 4 points ahead in all three. The small model alone trails both keyboards outside
 English. Every program's numbers with their intervals (also macOS, Windows and Edge, other Android keyboards and Linux input methods),
