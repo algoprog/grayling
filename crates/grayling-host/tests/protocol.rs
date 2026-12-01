@@ -271,6 +271,30 @@ fn the_status_is_sent_at_most_every_150_ms_and_ends_on_the_last_change() {
 }
 
 #[test]
+fn counts_reach_whoever_watches_the_status() {
+    let h = home();
+    let fakes = Fakes::new();
+    let host = start(h.path(), &fakes, quiet());
+    // As the desktop app has it: one connection of the client watches the status (its settings and tray), another sends the counts
+    // (its loop).
+    let (watcher, rx) = client_events(&host.paths, "t");
+    watcher.watch(&["state"]).unwrap();
+    let c = client(&host.paths, "t");
+    c.usage(&Counts { shown: 3, taken: 2, ..Default::default() }, None).unwrap();
+    let Event::State(s) = rx.recv_timeout(Duration::from_secs(2)).expect("the counts are told") else { panic!("not a state event") };
+    assert_eq!((s.status.usage.total.shown, s.status.usage.total.taken), (3, 2));
+    // A burst of counts is one message, with all of them.
+    for _ in 0..20 {
+        c.usage(&Counts { shown: 1, ..Default::default() }, None).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    let events: Vec<Event> = rx.try_iter().collect();
+    assert!(!events.is_empty() && events.len() <= 3, "{} events for one burst", events.len());
+    let Event::State(s) = events.last().unwrap() else { panic!("not a state event") };
+    assert_eq!(s.status.usage.total.shown, 23);
+}
+
+#[test]
 fn claims_come_and_go_with_connections() {
     let h = home();
     let fakes = Fakes::new();

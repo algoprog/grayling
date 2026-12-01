@@ -1163,6 +1163,8 @@ impl Service {
             }
             Request::Usage(r) => {
                 let (usage, thresholds) = self.store.add_usage(&who, &r);
+                // The counts are in the status: whoever watches it (the app's settings and tray, which show them) hears of them.
+                self.changed();
                 Reply::ok(json!({ "usage": usage, "thresholds": thresholds }))
             }
             Request::UsageReset => {
