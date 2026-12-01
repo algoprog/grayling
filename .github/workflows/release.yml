@@ -378,7 +378,16 @@ jobs:
           if [ "$SIGN_UPDATER" = "true" ]; then config="$(node -e 'console.log(JSON.stringify({plugins:{updater:{pubkey:process.env.UPDATER_PUBKEY}}}))')"; fi
           # Without an identity the app is not signed (Tauri would sign it ad hoc: that is what an unsigned arm64 build needs to start at all).
           if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then unset APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; fi
-          npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target "$TARGET" --config "$config" -- --locked
+          set -o pipefail
+          # A tool the bundler downloads that arrives with the wrong hash (seen on GitHub's runners now and then) is fetched again by building
+          # again; what was compiled is kept.
+          for attempt in 1 2 3; do
+            if npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target "$TARGET" --config "$config" -- --locked 2>&1 | tee "$RUNNER_TEMP/build.log"; then break; fi
+            if [ "$attempt" -lt 3 ] && grep -q "hash mismatch of downloaded file" "$RUNNER_TEMP/build.log"; then
+              echo "::warning::a download of the bundler arrived wrong; building again ($attempt of 3)"; sleep 30; continue
+            fi
+            exit 1
+          done
       - name: Name the files
         run: |
           set -eu
@@ -475,7 +484,16 @@ jobs:
           set -eu
           config='{}'
           if [ "$SIGN_UPDATER" = "true" ]; then config="$(node -e 'console.log(JSON.stringify({plugins:{updater:{pubkey:process.env.UPDATER_PUBKEY}}}))')"; fi
-          npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target "$TARGET" --config "$config" -- --locked
+          set -o pipefail
+          # A tool the bundler downloads that arrives with the wrong hash (seen on GitHub's runners now and then) is fetched again by building
+          # again; what was compiled is kept.
+          for attempt in 1 2 3; do
+            if npx --yes "@tauri-apps/cli@$TAURI_CLI" build --ci --target "$TARGET" --config "$config" -- --locked 2>&1 | tee "$RUNNER_TEMP/build.log"; then break; fi
+            if [ "$attempt" -lt 3 ] && grep -q "hash mismatch of downloaded file" "$RUNNER_TEMP/build.log"; then
+              echo "::warning::a download of the bundler arrived wrong; building again ($attempt of 3)"; sleep 30; continue
+            fi
+            exit 1
+          done
       - name: Name the files
         run: |
           set -eu
