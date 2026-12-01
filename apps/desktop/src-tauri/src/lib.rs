@@ -255,6 +255,11 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let handle = app.handle().clone();
+            // The fonts the app carries (Lato, Inter) are where the grey text finds a web font's own font: in the resources, next to the program.
+            #[cfg(windows)]
+            if let Ok(dir) = handle.path().resource_dir() {
+                grayling_windows::use_fonts(&dir.join("fonts"));
+            }
             core.attach(handle.clone());
             let welcomed = core.settings_value().welcomed;
             // First start: start at sign-in is on. (Later it is the person's choice, kept in the settings and in the system.)

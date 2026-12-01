@@ -16,8 +16,9 @@ use crate::diag::{Diag, Problem};
 use crate::layout::{self, LineFont, NEXT_DIM, Spread, baseline_y, dots_row, grey_span, scale_of};
 use crate::win::a11y::{self, Look, Theme};
 use crate::win::com::{hr, wide};
+use crate::win::fonts::{self, Face, Fonts};
 use crate::win::perf;
-use grayling_app::system::{Font, Rect};
+use grayling_app::system::{App, Font, Rect};
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -34,9 +35,9 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_ROUNDED_RECT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_LINE_METRICS, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
-    DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextLayout,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_LINE_METRICS, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT,
+    DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextLayout,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -75,6 +76,8 @@ pub struct GreyDraw {
     pub line: Option<LineFont>,
     /// Where the room of a line taller than the text goes.
     pub spread: Spread,
+    /// The program the box is in: its font is looked for by what it says and what it is known to draw with (`grayling_app::fonts`).
+    pub app: App,
 }
 
 /// Where a chip goes.
@@ -121,6 +124,7 @@ pub struct MarksFont {
     pub font: Option<Font>,
     pub line: Option<LineFont>,
     pub spread: Spread,
+    pub app: App,
 }
 
 /// Counts only: a frame holds words that were typed.
@@ -402,6 +406,10 @@ struct Text {
 struct Renderer {
     d2d: ID2D1Factory,
     dw: IDWriteFactory,
+    /// The system's fonts and the app's.
+    fonts: &'static Fonts,
+    /// The line last said about the grey text's font (said again when it changes).
+    font_fact: String,
     rt: Option<ID2D1DCRenderTarget>,
     grey: Surface,
     chip: Surface,
@@ -466,8 +474,39 @@ impl Renderer {
         self.rt.clone()
     }
 
-    fn text(&self, s: &str, family: &str, px: f64, weight_strong: Option<(usize, usize)>, rtl: bool) -> Option<Text> {
-        let fam = wide(family);
+    /// The face the grey text (or the lines under the marks) is drawn in: a classic control's own family (GDI's), else the first family the
+    /// program's font and the program lead to that exists, with the program's bold and italic.
+    fn face_of(&mut self, font: Option<&Font>, app: &App, classic: bool, px: Option<f64>) -> Face {
+        if classic {
+            return font.and_then(|f| f.family.as_deref()).map_or_else(Face::segoe, Face::named);
+        }
+        let r = self.fonts.resolve(font, app);
+        let said = font.and_then(|f| f.family.as_deref()).unwrap_or("");
+        let fact = format!(
+            "grey font: {} says '{said}'; drawn in {} ({}){}{}{}",
+            if app.name.is_empty() { "the program" } else { &app.name },
+            r.face.family,
+            r.from,
+            if r.face.bold { ", bold" } else { "" },
+            if r.face.italic { ", italic" } else { "" },
+            px.map_or(String::new(), |p| format!(", {p:.1} px"))
+        );
+        if fact != self.font_fact {
+            if let Some(n) = self.fonts.bundled_note()
+                && self.font_fact.is_empty()
+            {
+                self.diag.fact(n);
+            }
+            self.diag.fact(&fact);
+            self.font_fact = fact;
+        }
+        r.face
+    }
+
+    fn text(&self, s: &str, face: &Face, px: f64, weight_strong: Option<(usize, usize)>, rtl: bool) -> Option<Text> {
+        let fam = wide(&face.family);
+        // The app's own fonts are asked for in the collection that holds them; the system's by None.
+        let own = if face.bundled { self.fonts.bundled_collection() } else { None };
         let u: Vec<u16> = s.encode_utf16().collect();
         // SAFETY: COM calls on the DirectWrite factory with NUL-terminated names and a text slice that outlives them.
         unsafe {
@@ -475,9 +514,9 @@ impl Renderer {
                 .dw
                 .CreateTextFormat(
                     PCWSTR(fam.as_ptr()),
-                    None::<&IDWriteFontCollection>,
-                    DWRITE_FONT_WEIGHT_NORMAL,
-                    DWRITE_FONT_STYLE_NORMAL,
+                    own,
+                    if face.bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL },
+                    if face.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL },
                     DWRITE_FONT_STRETCH_NORMAL,
                     px as f32,
                     windows::core::w!("en-us"),
@@ -548,12 +587,12 @@ impl Renderer {
             Some(l) => (l.em * mult).clamp(layout::FONT_MIN_PX, layout::FONT_MAX_PX),
             None => layout::font_px(g.font.as_ref(), g.caret.h, g.size),
         };
-        let family = g.font.as_ref().and_then(|f| f.family.clone()).unwrap_or_else(|| "Segoe UI".into());
+        let face = self.face_of(g.font.as_ref(), &g.app, g.line.is_some(), Some(px));
         let all = format!("{}{}", g.word, g.next);
         if all.is_empty() {
             return None;
         }
-        let t = perf::LAYOUT.time(|| self.text(&all, &family, px, None, g.rtl))?;
+        let t = perf::LAYOUT.time(|| self.text(&all, &face, px, None, g.rtl))?;
         let (left, vis_w) = grey_span(g.caret.x, t.w, g.rtl, g.bounds.as_ref())?;
         // The baseline on a whole pixel row (GDI's text stands on one; so do the browsers'), and the layout drawn so that its own baseline is there.
         let base = baseline_y(&g.caret, t.baseline, t.h, g.line.as_ref(), g.spread).round();
@@ -599,11 +638,11 @@ impl Renderer {
         let px = 13.0 * s;
         let all = format!("{}{}{}{}", c.pre, c.strong, c.post, c.rest);
         let (a, b) = (c.pre.encode_utf16().count(), c.pre.encode_utf16().count() + c.strong.encode_utf16().count());
-        let word = self.text(&all, "Segoe UI", px, (b > a).then_some((a, b)), false)?;
+        let word = self.text(&all, &Face::segoe(), px, (b > a).then_some((a, b)), false)?;
         let rest_from = all.encode_utf16().count() - c.rest.encode_utf16().count();
         let rest_len = c.rest.encode_utf16().count();
         let cap = match &c.cap {
-            Some(k) => Some(self.text(k, "Segoe UI", 11.0 * s, None, false)?),
+            Some(k) => Some(self.text(k, &Face::segoe(), 11.0 * s, None, false)?),
             None => None,
         };
         // Sizes (DIP times the scale): a 28 high body, 8 corners, 3 for the bar, the cap 18 high.
@@ -774,7 +813,7 @@ impl Renderer {
     fn draw_marks(&mut self, marks: &[Rect], mf: &MarksFont, theme: Option<&Theme>) -> Option<Rect> {
         let (_, dpi) = monitor_at(marks[0].x, marks[0].y);
         let s = scale_of(dpi);
-        let family = mf.font.as_ref().and_then(|f| f.family.clone()).unwrap_or_else(|| "Segoe UI".into());
+        let face = self.face_of(mf.font.as_ref(), &mf.app, mf.line.is_some(), None);
         let mut rows: Vec<Rect> = Vec::new();
         for r in marks {
             // The baseline of the line the word stands on: a classic control's own, else our font's laid in the word's rectangle.
@@ -782,7 +821,7 @@ impl Renderer {
                 Some(l) => baseline_y(r, l.ascent, l.height, Some(l), mf.spread),
                 None => {
                     let px = layout::font_px(mf.font.as_ref(), r.h, 1.0);
-                    let (b, h) = self.text("x", &family, px, None, false).map_or((r.h * 0.8, r.h), |t| (t.baseline, t.h));
+                    let (b, h) = self.text("x", &face, px, None, false).map_or((r.h * 0.8, r.h), |t| (t.baseline, t.h));
                     baseline_y(r, b, h, None, mf.spread)
                 }
             };
@@ -902,6 +941,11 @@ fn run(
                 return;
             }
         };
+        let Some(fonts) = fonts::shared() else {
+            diag.problem(Problem::Overlay { what: "DirectWrite", code: -1 });
+            let _ = ready.send(Err("DirectWrite: no fonts".into()));
+            return;
+        };
         let (grey, chip, marks) = match (
             Surface::new(inst, &class, "grayling-grey"),
             Surface::new(inst, &class, "grayling-chip"),
@@ -917,6 +961,8 @@ fn run(
         let mut r = Renderer {
             d2d,
             dw,
+            fonts,
+            font_fact: String::new(),
             rt: None,
             grey,
             chip,

@@ -5,6 +5,7 @@ mod classic;
 mod com;
 mod edit;
 mod emit;
+pub mod fonts;
 mod gdi;
 mod hub;
 mod input;

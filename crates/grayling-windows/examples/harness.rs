@@ -3,7 +3,7 @@
 //! happened.
 //!
 //! ```text
-//! harness [--seconds N] [--data DIR]            (Windows only)
+//! harness [--seconds N] [--data DIR] [--fonts DIR]   (Windows only)
 //! ```
 //!
 //! The brain: `ques` → `tions`, `tomor` → `row`, `definately ` → the fix `definitely`, `thank ` → the next word `you`. Settings come from
@@ -153,7 +153,7 @@ mod harness {
                         "before": b.before.chars().count(), "picked": b.picked.chars().count(), "after": b.after.chars().count(),
                         "caret": rect(&b.caret), "bounds": rect(&b.bounds), "secure": b.secure, "editable": b.editable,
                         "composing": b.composing, "rtl": b.rtl, "classes": b.classes, "own_suggestions": b.own_suggestions,
-                        "font": b.font.as_ref().map(|f| json!({"family": f.family, "size": f.size, "color": f.color})),
+                        "font": b.font.as_ref().map(|f| json!({"family": f.family, "size": f.size, "color": f.color, "bold": f.bold, "italic": f.italic})),
                     });
                     if e2e() {
                         v["text"] = json!(b.text());
@@ -521,6 +521,10 @@ mod harness {
             }
         };
         let _ = std::fs::create_dir_all(&data);
+        // The fonts the app carries (apps/desktop/src-tauri/fonts): the app finds them in its resources, the harness is told.
+        if let Some(d) = arg("--fonts") {
+            grayling_windows::use_fonts(std::path::Path::new(&d));
+        }
         let system = WinSystem::with_options(Options {
             log: Some(Box::new(|m| line("fact", json!({ "msg": m })))),
             problems: Some(Box::new(|p| line("problem", json!({ "msg": p.to_string() })))),

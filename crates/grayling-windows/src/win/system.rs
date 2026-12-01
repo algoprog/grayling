@@ -13,7 +13,7 @@ use crate::win::input;
 use crate::win::overlay::{ChipDraw, Frame, GreyDraw, MarksFont, Overlay, Placed, Where};
 use crate::win::uia::Uia;
 use crate::win::{classic, gdi, perf};
-use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
+use grayling_app::system::{App, BoxState, Event, Key, Rect, Shown, System};
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -75,6 +75,8 @@ struct Last {
     digest: u64,
     /// The letters of the word at the caret, up to the caret (a suggestion without a caret's place is shown with them).
     typed_tail: String,
+    /// The program the box is in (which font its grey text is drawn in depends on it).
+    app: App,
 }
 
 pub struct WinSystem {
@@ -240,7 +242,8 @@ impl WinSystem {
     fn frame_of(&mut self, v: &Shown) -> Frame {
         let mut f = Frame { opacity: v.opacity, ..Frame::default() };
         let (line, spread) = self.native_line(v);
-        f.marks_font = MarksFont { font: v.font.clone(), line, spread };
+        let app = self.last.as_ref().filter(|l| l.id == v.box_id).map(|l| l.app.clone()).unwrap_or_default();
+        f.marks_font = MarksFont { font: v.font.clone(), line, spread, app: app.clone() };
         let cap = self.cap_text();
         let caret = v.caret;
         // Where a chip goes when it has no word or caret to stand over: under the box's corner.
@@ -263,6 +266,7 @@ impl WinSystem {
                     rtl: v.rtl,
                     line,
                     spread,
+                    app,
                 });
             } else if let Some(b) = v.bounds {
                 // The program did not say where the caret is: the letters typed, the rest dim, the key, under the box.
@@ -334,7 +338,12 @@ impl System for WinSystem {
         if let Some(line) = perf::report() {
             self.diag.fact(&line);
         }
-        self.last = Some(Last { id: b.id, digest: digest_parts(&b.before, &b.picked, &b.after), typed_tail: word_tail(&b.before) });
+        self.last = Some(Last {
+            id: b.id,
+            digest: digest_parts(&b.before, &b.picked, &b.after),
+            typed_tail: word_tail(&b.before),
+            app: b.app.clone(),
+        });
         Some(b)
     }
 

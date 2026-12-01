@@ -14,17 +14,18 @@ use crate::win::classic;
 use crate::win::com::{bstr_units, hr, take_f64_array, take_i32_array};
 use crate::win::proc;
 use crate::win::uia::Worker;
-use grayling_app::system::{BoxState, Font, Rect};
+use grayling_app::system::{App, BoxState, Font, Rect};
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::StationsAndDesktops::{CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, OpenInputDesktop};
-use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_I4, VT_R8};
+use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_BSTR, VT_I4, VT_R8};
 use windows::Win32::UI::Accessibility::{
     AccessibleObjectFromWindow, IAccessible, IUIAutomationElement, IUIAutomationTextEditPattern, IUIAutomationTextPattern,
     IUIAutomationTextPattern2, IUIAutomationTextRange, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
-    TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_AriaPropertiesPropertyId, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId,
-    UIA_EditControlTypeId, UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_ForegroundColorAttributeId, UIA_TEXTATTRIBUTE_ID,
-    UIA_TextEditPatternId, UIA_TextPattern2Id, UIA_TextPatternId, UIA_ValuePatternId, UIA_WindowControlTypeId,
+    TextPatternRangeEndpoint_Start, TextUnit_Character, TextUnit_Line, UIA_AriaPropertiesPropertyId, UIA_ComboBoxControlTypeId,
+    UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_FontWeightAttributeId,
+    UIA_ForegroundColorAttributeId, UIA_IsItalicAttributeId, UIA_TEXTATTRIBUTE_ID, UIA_TextEditPatternId, UIA_TextPattern2Id,
+    UIA_TextPatternId, UIA_ValuePatternId, UIA_WindowControlTypeId,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::Ime::{GCS_COMPSTR, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext};
@@ -150,6 +151,11 @@ fn variant_f64(v: &VARIANT) -> Option<f64> {
 fn variant_i32(v: &VARIANT) -> Option<i32> {
     // SAFETY: the type tag is checked before the union field is read.
     (v.vt() == VT_I4).then(|| unsafe { v.Anonymous.Anonymous.Anonymous.lVal })
+}
+
+fn variant_bool(v: &VARIANT) -> Option<bool> {
+    // SAFETY: the type tag is checked before the union field is read.
+    (v.vt() == VT_BOOL).then(|| unsafe { v.Anonymous.Anonymous.Anonymous.boolVal.0 != 0 })
 }
 
 fn attr(r: &IUIAutomationTextRange, id: UIA_TEXTATTRIBUTE_ID) -> Option<VARIANT> {
@@ -295,6 +301,18 @@ pub struct LookCache {
     font: Option<Font>,
     bounds: Option<Rect>,
     bounds_at: std::time::Instant,
+}
+
+/// The font chosen by the text on a line (`guess_font`), kept for the box and the line while that line has not grown by 8 characters.
+pub struct GuessCache {
+    id: u64,
+    line: i64,
+    /// Characters on the logical line (up to 40) when it was measured.
+    typed: usize,
+    family: Option<String>,
+    /// What was measured, to be said once as a fact.
+    note: String,
+    said: bool,
 }
 
 /// How long a font is kept for the same box and line, and how long a box's bounds.
@@ -463,12 +481,23 @@ impl Worker {
         b.font = match self.look_cache.as_ref().filter(|c| c.id == id && c.line == line && c.at.elapsed() < FONT_TTL) {
             Some(c) => c.font.clone(),
             None => crate::win::perf::R_FONT.time(|| match (&got.anchor, got.edit) {
-                (Some(a), _) => font_of(a, w, dpi),
+                (Some(a), _) => font_of(
+                    a,
+                    w,
+                    dpi,
+                    (cls.framework == "Chrome").then_some(Chromium { app: &b.app, guess: &mut self.guess_cache, id, line }),
+                ),
                 // A classic control read by messages: its own font, from the control.
                 (None, Some(ed)) => classic_font(ed),
                 (None, None) => None,
             }),
         };
+        // What the width of the line said about a font no table knows (once for each measuring).
+        if let Some(g) = self.guess_cache.as_mut().filter(|g| !g.said) {
+            g.said = true;
+            let note = format!("font by width: {}", g.note);
+            self.diag.fact(&note);
+        }
         let keep = self.look_cache.take().filter(|c| c.id == id);
         let now = std::time::Instant::now();
         self.look_cache = Some(match keep {
@@ -906,9 +935,76 @@ fn classic_font(ed: EditWindow) -> Option<Font> {
     })
 }
 
+/// What the font of a Chromium box needs besides the range: the program, and where the choice by width is kept (for the box `id` and the caret's `line`).
+struct Chromium<'a> {
+    app: &'a App,
+    guess: &'a mut Option<GuessCache>,
+    id: u64,
+    line: i64,
+}
+
+/// The font a web font no table knows is, from the width of the text on the caret's line (`Fonts::guess`): the text from the line's start to the
+/// caret, 40 characters at most, and the width its range's rectangle gives. Made again when the line has grown by 8 characters, else the
+/// choice is kept (the same box and line); a line that wraps or is shorter than 8 characters gives none.
+fn guess_font(
+    anchor: &IUIAutomationTextRange,
+    w: &Window,
+    dpi: u32,
+    font: &Font,
+    fonts: &crate::win::fonts::Fonts,
+    ch: &mut Chromium,
+) -> Option<String> {
+    let (cache, id, line) = (&mut *ch.guess, ch.id, ch.line);
+    let typed = w.before.text.rsplit('\n').next().map_or(0, |l| l.chars().count()).min(crate::layout::GUESS_MIN_CHARS * 5);
+    if let Some(c) = cache.as_ref().filter(|c| c.id == id && c.line == line)
+        && (typed < c.typed + crate::layout::GUESS_REMEASURE
+            && !(c.typed < crate::layout::GUESS_MIN_CHARS && typed >= crate::layout::GUESS_MIN_CHARS))
+    {
+        return c.family.clone();
+    }
+    let (family, note) = measure_line(anchor, font, fonts, dpi);
+    *cache = Some(GuessCache { id, line, typed, family: family.clone(), note, said: false });
+    family
+}
+
+/// The width the program gives to the text from the line's start to the caret (40 characters back at most) and what `Fonts::guess` makes of it.
+fn measure_line(anchor: &IUIAutomationTextRange, font: &Font, fonts: &crate::win::fonts::Fonts, dpi: u32) -> (Option<String>, String) {
+    let no = |why: &str| (None, why.to_string());
+    // SAFETY: COM calls on ranges we hold.
+    let (text, width, char_h) = unsafe {
+        let Ok(r) = anchor.Clone() else { return no("no range") };
+        if r.ExpandToEnclosingUnit(TextUnit_Line).is_err() {
+            return no("the line is not a unit of the range");
+        }
+        if r.MoveEndpointByRange(TextPatternRangeEndpoint_End, anchor, TextPatternRangeEndpoint_Start).is_err() {
+            return no("the range does not end at the caret");
+        }
+        let Some(units) = text_of(&r, 400) else { return no("no text of the line") };
+        let mut text = String::from_utf16_lossy(&units);
+        let n = text.chars().count();
+        if n > crate::layout::GUESS_MIN_CHARS * 5 {
+            let cut = (n - crate::layout::GUESS_MIN_CHARS * 5) as i32;
+            let _ = r.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, CHARACTER, cut);
+            text = text.chars().skip(cut as usize).collect();
+        }
+        let rects = rects_of_range(&r);
+        // One line only: the rectangles of a range that wraps are not one stretch of text.
+        let Some(first) = rects.first() else { return no("no rectangle for the text on the line") };
+        if text.contains('\n') || rects.iter().any(|c| (c.y - first.y).abs() > 2.0) {
+            return no("the text is on more than one line");
+        }
+        (text, rects.iter().map(|c| c.w).sum::<f64>(), first.h)
+    };
+    fonts.guess(font, &text, width, char_h, dpi)
+}
+
 /// The font of the character before the caret (else the one after it): family, size in physical pixels, colour; `None` when the program
 /// does not say, or the text is of mixed fonts there.
-fn font_of(anchor: &IUIAutomationTextRange, w: &Window, dpi: u32) -> Option<Font> {
+///
+/// Chromium (`chromium` is the program: browsers, Electron) says the size of the page's text without the page's zoom. The zoom is found from the
+/// character's rectangle: its height against ascent + descent of the font the grey text will be drawn in (when the font is found), at the size
+/// said; the size is then made as many times larger (`layout::zoom_ratio`).
+fn font_of(anchor: &IUIAutomationTextRange, w: &Window, dpi: u32, chromium: Option<Chromium>) -> Option<Font> {
     // SAFETY: COM calls on a range we hold.
     let r = unsafe {
         let r = anchor.Clone().ok()?;
@@ -926,8 +1022,29 @@ fn font_of(anchor: &IUIAutomationTextRange, w: &Window, dpi: u32) -> Option<Font
         .and_then(|v| variant_i32(&v))
         .filter(|c| *c >= 0)
         .map(|c| [(c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8, 255]);
+    // Bold from the weight (600 and over), italic as the program says; a mixed value says neither.
+    let bold = attr(&r, UIA_FontWeightAttributeId).and_then(|v| variant_i32(&v)).is_some_and(|w| w >= 600);
+    let italic = attr(&r, UIA_IsItalicAttributeId).and_then(|v| variant_bool(&v)).unwrap_or(false);
     if family.is_none() && size.is_none() && color.is_none() {
         return None;
     }
-    Some(Font { family, size, color, ..Font::default() })
+    let mut font = Font { family, size, color, bold, italic };
+    if let (Some(mut ch), Some(px)) = (chromium, font.size)
+        && let Some(fonts) = crate::win::fonts::shared()
+    {
+        let mut res = fonts.resolve(Some(&font), ch.app);
+        // A web font that no table knows: the font its text's width on the line says it is (Segoe UI when none fits).
+        if !res.found
+            && let Some(name) = guess_font(anchor, w, dpi, &font, fonts, &mut ch)
+        {
+            font.family = Some(name);
+            res = fonts.resolve(Some(&font), ch.app);
+        }
+        let char_h = crate::win::read::rects_of_range(&r).first().map(|c| c.h);
+        // Only a font that was found has a height to compare with (Segoe UI instead of a page's font would be a guess).
+        if let (true, Some(char_h), Some(font_h)) = (res.found, char_h, fonts.line_height(&res.face, px)) {
+            font.size = Some(px * crate::layout::zoom_ratio(char_h, font_h));
+        }
+    }
+    Some(font)
 }

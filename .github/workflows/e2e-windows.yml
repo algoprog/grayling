@@ -6,6 +6,16 @@ name: e2e-windows
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "'fonts': only the grey text's font in Edge and Chrome (tools/e2e/windows.ps1 -Only fonts); empty: everything"
+        default: ""
+      guess:
+        description: "'yes': the checks of the font found by the width of the text on the line (a web font no table knows)"
+        default: ""
+      os:
+        description: 'The runners, as a JSON list (empty: windows-2022, windows-2025, windows-11-arm)'
+        default: ""
   push:
     branches: [main]
     paths:
@@ -35,7 +45,7 @@ jobs:
       fail-fast: false
       matrix:
         # windows-11-arm is Windows 11 itself: its Notepad is the packaged one (RichEditD2DPT); it is tried, and does not fail the workflow yet.
-        os: [windows-2022, windows-2025, windows-11-arm]
+        os: ${{ fromJSON(inputs.os || '["windows-2022","windows-2025","windows-11-arm"]') }}
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os == 'windows-11-arm' }}
     timeout-minutes: 40
@@ -83,7 +93,14 @@ jobs:
 
       - name: End to end
         shell: powershell
-        run: .\tools\e2e\windows.ps1 -Harness target\debug\examples\windows-harness.exe -Out e2e-out
+        env:
+          E2E_ONLY: ${{ inputs.only }}
+          E2E_GUESS: ${{ inputs.guess }}
+        run: |
+          $more = @{}
+          if ($env:E2E_ONLY -ne '') { $more['Only'] = $env:E2E_ONLY }
+          if ($env:E2E_GUESS -eq 'yes') { $more['Guess'] = $true }
+          .\tools\e2e\windows.ps1 -Harness target\debug\examples\windows-harness.exe -Out e2e-out @more
 
       - name: Keep the pictures and the log
         if: always()
@@ -95,6 +112,7 @@ jobs:
             e2e-out/*.log
             e2e-out/*.err
             e2e-out/summary.txt
+            e2e-out/fonts-report.txt
             e2e-out/page.html
           if-no-files-found: warn
 

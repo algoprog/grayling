@@ -19,7 +19,13 @@ param(
     [string]$Harness = "target\debug\examples\windows-harness.exe",
     [string]$Out = "e2e-out",
     [int]$HarnessSeconds = 600,
-    [double]$Patience = 1.0
+    [double]$Patience = 1.0,
+    # 'fonts': only the grey text's font in Edge and Chrome (the rest of the run is left out).
+    [string]$Only = '',
+    # The fonts the app carries (apps/desktop/src-tauri/fonts): the harness is told where they are, as the app finds them in its resources.
+    [string]$Fonts = '',
+    # Phase 2: a web font no table knows (Page-Inter) and a system font (Georgia) must be found by the width of the text on the line.
+    [switch]$Guess
 )
 
 $ErrorActionPreference = 'Continue'
@@ -553,6 +559,149 @@ $data = Join-Path $Out 'data'
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 $env:GRAYLING_E2E = '1'
 $hp = $null
+if ($Fonts -eq '') { $Fonts = Join-Path $PSScriptRoot '..\..\apps\desktop\src-tauri\fonts' }
+$Fonts = [System.IO.Path]::GetFullPath($Fonts)
+
+# ---- the grey text's font in a page with a web font -------------------------------------------------------
+# A page whose boxes are in "Slack-Lato" (an @font-face of Lato, as Slack names it), "Page-Inter" (Inter under a name no table knows) and Georgia, at 15px/22px: the
+# family the overlay drew in (a fact of the harness: "grey font: ..."), the size, and the grey text's baseline and x-height against the typed text's, from the screen;
+# then at a page zoom of 125 %. What Chromium says (FontName, FontSize, weight, italic) is kept in fonts-report.txt.
+$script:FontsReport = Join-Path $Out 'fonts-report.txt'
+$script:FontPx100 = @{}
+function Report([string]$m) { Say $m; Add-Content -Path $script:FontsReport -Value $m -Encoding UTF8 }
+
+function Fonts-Page {
+    $lato = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes((Join-Path $Fonts 'Lato-Regular.ttf')))
+    # Page-Inter is Inter under a name nothing here knows: Chromium says the name inside the font file, so the file's "Inter" is made "Zeta5" (same length: the tables stay
+    # where they are), in the name table's UTF-16 and ASCII forms. Nothing then leads from the name to a font: the grey text's font is found by the width of the text.
+    $ib = [System.IO.File]::ReadAllBytes((Join-Path $Fonts 'Inter-Variable.ttf'))
+    $find = @([byte[]][char[]]'Inter', [byte[]](0,73,0,110,0,116,0,101,0,114))
+    $put = @([byte[]][char[]]'Zeta5', [byte[]](0,90,0,101,0,116,0,97,0,53))
+    $patched = 0
+    for ($k = 0; $k -lt 2; $k++) {
+        $f = $find[$k]; $q = $put[$k]
+        for ($i = 0; $i -le $ib.Length - $f.Length; $i++) {
+            if ($ib[$i] -eq $f[0]) {
+                $same = $true
+                for ($j = 1; $j -lt $f.Length; $j++) { if ($ib[$i + $j] -ne $f[$j]) { $same = $false; break } }
+                if ($same) { for ($j = 0; $j -lt $f.Length; $j++) { $ib[$i + $j] = $q[$j] }; $patched++ }
+            }
+        }
+    }
+    Report "Page-Inter: the font's own name made unknown ($patched places changed)"
+    $inter = [Convert]::ToBase64String($ib)
+    $html = @'
+<!doctype html><meta charset="utf-8"><title>start</title>
+<style>
+@font-face{font-family:"Slack-Lato";src:url(data:font/ttf;base64,@LATO@) format("truetype")}
+@font-face{font-family:"Page-Inter";src:url(data:font/ttf;base64,@INTER@) format("truetype");font-weight:100 900}
+body{margin:16px;font:15px/22px Segoe UI}
+textarea,div[contenteditable]{display:block;box-sizing:border-box;width:640px;height:56px;margin:8px 0;padding:6px;border:1px solid #888}
+#ta,#ce{font:15px/22px "Slack-Lato",sans-serif}
+#pi{font:15px/22px "Page-Inter",sans-serif}
+#ge{font:15px/22px Georgia,serif}
+</style>
+<textarea id="ta" spellcheck="false"></textarea>
+<div id="ce" contenteditable="true" spellcheck="false"></div>
+<textarea id="pi" spellcheck="false"></textarea>
+<textarea id="ge" spellcheck="false"></textarea>
+<script>
+var ids=['ta','ce','pi','ge'],cur=0;
+function val(e){return e.value!==undefined?e.value:e.innerText}
+function upd(){var e=document.getElementById(ids[cur]);document.title='T|'+ids[cur]+'|'+val(e).replace(/\n/g,'\\n')}
+function go(i){cur=i;document.getElementById(ids[i]).focus();upd()}
+document.addEventListener('input',upd);
+document.addEventListener('keydown',function(e){if(e.key==='F9'){e.preventDefault();go((cur+1)%ids.length)}});
+Promise.all([document.fonts.load('15px "Slack-Lato"'),document.fonts.load('15px "Page-Inter"')]).then(function(){go(0)});
+go(0);
+</script>
+'@
+    $html = $html.Replace('@LATO@', $lato).Replace('@INTER@', $inter)
+    $path = Join-Path $Out 'fonts-page.html'
+    Set-Content -Path $path -Value $html -Encoding UTF8
+    return ('file:///' + ($path -replace '\\', '/'))
+}
+
+# One box of the page: type the sentence until the grey text shows, say what the program said and what was drawn, check the family drawn ($want: a regex, or '' to only say), and the
+# grey text's baseline and x-height against the typed text's.
+function Test-FontBox($c, [string]$tag, [string]$want) {
+    $name = "$($c.Name) $tag"
+    Ensure-Front $c
+    Clear-Box $c
+    $m = Mark
+    Send-Text 'Please let me know if you have any ques'
+    $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 15
+    if ($e -eq $null) { Fail "${name}: grey text shows" 'no show of tions'; Shot "$name-nogrey"; return }
+    $p = Wait-Ev { param($e) $e.ev -eq 'placed' -and $e.grey -ne $null } $m 5
+    Start-Sleep -Milliseconds 400
+    $rd = Last-Read $c.Exe
+    # (the harness says a fact again only when it changes: the last one said is the one in force)
+    $drawn = @(Events-Since 0 { param($e) $e.ev -eq 'fact' -and $e.msg -like 'grey font:*' }) | Select-Object -Last 1
+    $byWidth = @(Events-Since 0 { param($e) $e.ev -eq 'fact' -and $e.msg -like 'font by width:*' }) | Select-Object -Last 1
+    if ($byWidth) { Report ("${name}: " + $byWidth.msg) }
+    $f = if ($rd) { $rd.font } else { $null }
+    Report ("${name}: the program says " + ($f | ConvertTo-Json -Compress) + "; caret " + $(if ($rd) { $rd.caret -join ',' } else { '-' }) + "; " + $(if ($drawn) { $drawn.msg } else { 'no font fact' }))
+    if ($want -ne '') { Check "${name}: the grey text is drawn in $want" ($drawn -ne $null -and $drawn.msg -match $want) $(if ($drawn) { $drawn.msg } else { 'no fact of the font' }) }
+    # The size drawn, against the one at 100 % in the same box: the page's zoom must be in it (125 % is 1.25 times; Chromium's FontSize does not have it).
+    if ($drawn -ne $null -and $drawn.msg -match ', ([0-9.]+) px') {
+        $px = [double]$Matches[1]
+        $key = "$($c.Exe)|$($c.Id)"
+        if ($c.Zoom -eq 100) { $script:FontPx100[$key] = $px }
+        elseif ($script:FontPx100.ContainsKey($key)) {
+            $ratio = $px / $script:FontPx100[$key]
+            Report ("${name}: size drawn {0:N1} px, at 100 % {1:N1} px: x{2:N2}" -f $px, $script:FontPx100[$key], $ratio)
+            Check "${name}: the size drawn follows the page's zoom (1.25 times the size at 100 %, within 6 %)" ([Math]::Abs($ratio / 1.25 - 1) -le 0.06) ("x$ratio")
+        }
+    }
+    Shot-Placed ($name -replace '[^A-Za-z0-9]+', '-')
+    if ($p -ne $null) { [void](Check-Baseline $name $p.grey) }
+}
+
+function Test-FontsIn([string]$label, [string]$exePath, [string]$exeRx, [string[]]$browserArgs) {
+    Say "fonts in $label"
+    $bp = Start-Process $exePath -ArgumentList $browserArgs -PassThru
+    $bw = Find-Window { param($w) $w.Title -like 'T|*' } 45
+    if ($bw -eq $null) { Fail "${label} fonts: the page opens" 'no window with the page title'; return }
+    $ok = Focus-Program $bw $exeRx 0.5 0.3
+    Check "${label} fonts: in front and read by the harness" $ok 'not read'
+    if (-not $ok) { Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -like 'T|*' } | Stop-Process -Force -ErrorAction SilentlyContinue; return }
+    $boxes = @(
+        @{ Id = 'ta'; Tag = 'textarea Slack-Lato'; Want = 'drawn in Lato \(' },
+        @{ Id = 'ce'; Tag = 'contenteditable Slack-Lato'; Want = 'drawn in Lato \(' },
+        @{ Id = 'pi'; Tag = 'textarea Page-Inter'; Want = $(if ($Guess) { 'drawn in Inter ' } else { '' }) },
+        @{ Id = 'ge'; Tag = 'textarea Georgia'; Want = 'drawn in Georgia \(' }
+    )
+    foreach ($zoom in @(100, 125)) {
+        if ($zoom -eq 125) {
+            # Ctrl+= twice: 110 %, 125 % (the page's own zoom, which Chromium keeps for the site)
+            for ($z = 0; $z -lt 2; $z++) { [void][Win]::Press([uint16]0xBB, $true, $false, $false); Start-Sleep -Milliseconds 500 }
+            Start-Sleep -Milliseconds 800
+        }
+        foreach ($b in $boxes) {
+            $c = @{ Name = "$label $zoom%"; Win = $bw; Exe = $exeRx; Kind = 'title'; Id = $b.Id; Zoom = $zoom }
+            # Go to the box: F9 cycles the four.
+            for ($k = 0; $k -lt 4; $k++) { $t = [Win]::Title($bw.Hwnd); if ($t.StartsWith('T|' + $b.Id + '|')) { break }; Send-Keys '{F9}'; Start-Sleep -Milliseconds 500 }
+            Test-FontBox $c $b.Tag $b.Want
+        }
+    }
+    [void][Win]::Press([uint16]0x30, $true, $false, $false)
+    Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -like 'T|*' } | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 800
+}
+
+function Run-Fonts {
+    $furl = Fonts-Page
+    $fedge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    $fchrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    function FArgs([string]$profileName) { return @("--app=$furl", "--user-data-dir=`"$(Join-Path $Out $profileName)`"", '--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=900,500', '--window-position=40,40') }
+    if ($fedge) {
+        Set-Content -Path (Join-Path $data 'desktop.json') -Value '{"let_in": ["msedge"]}' -Encoding ASCII
+        Start-Sleep -Milliseconds 2500
+        try { Test-FontsIn 'edge' $fedge '(?i)msedge' (FArgs 'fonts-edge-profile') }
+        finally { Remove-Item -Path (Join-Path $data 'desktop.json') -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 2500 }
+    } else { Skip 'fonts in edge' 'msedge.exe is not installed' }
+    if ($fchrome) { Test-FontsIn 'chrome' $fchrome '(?i)chrome' (FArgs 'fonts-chrome-profile') } else { Skip 'fonts in chrome' 'chrome.exe is not installed' }
+}
 
 try {
     Clear-Desktop $true
@@ -580,7 +729,7 @@ try {
     try { Stop-Process -Id $pp.Id -Force -ErrorAction SilentlyContinue } catch { }
 
     # ================= the harness =================
-    $hp = Start-Process -FilePath $Harness -ArgumentList @('--seconds', $HarnessSeconds, '--data', "`"$data`"") -RedirectStandardOutput $script:LogPath -RedirectStandardError $script:ErrPath -PassThru -WindowStyle Hidden
+    $hp = Start-Process -FilePath $Harness -ArgumentList @('--seconds', $HarnessSeconds, '--data', "`"$data`"", '--fonts', "`"$Fonts`"") -RedirectStandardOutput $script:LogPath -RedirectStandardError $script:ErrPath -PassThru -WindowStyle Hidden
     $ready = Wait-Ev { param($e) $e.ev -eq 'ready' } 0 20
     if ($ready -eq $null) {
         Fail 'the harness starts' ("no 'ready' line in 20 s; stderr: " + $(if (Test-Path $script:ErrPath) { (Get-Content $script:ErrPath -Raw) } else { '' }))
@@ -588,6 +737,7 @@ try {
     }
     Ok 'the harness starts'
     foreach ($p in @(Events-Since 0 { param($e) $e.ev -eq 'problem' })) { Say "problem at start: $($p.msg)" }
+    if ($Only -eq 'fonts') { Run-Fonts; throw 'only fonts' }
 
     # ================= Notepad =================
     Say 'Notepad'
@@ -625,8 +775,8 @@ try {
     @'
 <!doctype html><meta charset="utf-8"><title>start</title>
 <style>body{font:20px Segoe UI;margin:16px}textarea,div[contenteditable],input{display:block;box-sizing:border-box;width:640px;margin:8px 0;padding:6px;font:20px Segoe UI}textarea{height:70px}div[contenteditable]{height:70px;border:1px solid #888}</style>
-<textarea id="ta"></textarea>
-<div id="ce" contenteditable="true"></div>
+<textarea id="ta" spellcheck="false"></textarea>
+<div id="ce" contenteditable="true" spellcheck="false"></div>
 <input id="pw" type="password">
 <textarea id="gb" class="grayling-box" aria-autocomplete="inline"></textarea>
 <div id="grayling-box-1" role="textbox" contenteditable="true" aria-autocomplete="both"></div>
@@ -761,6 +911,9 @@ user_pref("accessibility.uia.enable", true);
 '@ | Set-Content -Path (Join-Path $ffp 'user.js') -Encoding ASCII
         Test-Browser 'firefox' $firefox '(?i)firefox' @('-no-remote', '-profile', "`"$ffp`"", '-new-window', $url)
     } else { Skip 'firefox' 'firefox.exe is not installed' }
+
+    # ================= the font of the grey text in a page with web fonts =================
+    Run-Fonts
 
     # ================= WordPad (a RichEdit) =================
     Say 'WordPad'
@@ -941,7 +1094,7 @@ user_pref("accessibility.uia.enable", true);
     }
 }
 catch {
-    if ($_.ToString() -ne 'no harness') { Fail 'the script itself' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
+    if ($_.ToString() -ne 'no harness' -and $_.ToString() -ne 'only fonts') { Fail 'the script itself' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }
 }
 finally {
     # The harness ends by itself when `stop` appears in its data folder, and says how long the reads took.

@@ -21,6 +21,8 @@ pub mod text;
 mod win;
 
 #[cfg(windows)]
+pub use win::fonts::use_fonts;
+#[cfg(windows)]
 pub use win::overlay::{ChipDraw, Frame, GreyDraw, Placed, Where};
 #[cfg(windows)]
 pub use win::{Options, WinSystem};

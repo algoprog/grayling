@@ -67,7 +67,26 @@ Threads:
   40 px: a degenerate range can give the box's rectangle): the caret range's rectangles; the range expanded one character to the right (its
   left edge) or the left (its right edge); `IAccessible` `OBJID_CARET`; `GetGUIThreadInfo.rcCaret` mapped to the screen. The fact says which.
 - **The font** is from TextPattern attributes of the character before the caret (else after): `FontName`, `FontSize` (points × the window's
-  DPI / 72), `ForegroundColor` (a COLORREF, `0x00BBGGRR`). A mixed value is an `IUnknown` variant and gives nothing.
+  DPI / 72), `FontWeight` (600 and over is bold), `IsItalic`, `ForegroundColor` (a COLORREF, `0x00BBGGRR`). A mixed value is an `IUnknown`
+  variant and gives nothing. **Chromium** (Edge, Chrome, Electron: framework `Chrome`) says the name inside the font file of the font it
+  drew with ("Lato" for a page's `@font-face` "Slack-Lato" made of Lato's file), the size as the page's CSS size rounded up to half a point
+  (15 px comes as 15.33) **without the page's zoom**, and weight and italic as the page has them.
+- **Which font draws the grey text** (`win/fonts.rs`). A family DirectWrite does not have is drawn as some other font, so the grey text is
+  never asked for one: the families to try come from `grayling_app::fonts::candidates` (what the program says, the font a known web font
+  is, the font a known program draws with), and the first that exists wins, in the system's fonts or among the fonts the app carries
+  (Lato, Inter: `apps/desktop/src-tauri/fonts`, the Windows app's resources under `fonts/`, loaded once into a collection of their own by
+  `grayling_windows::use_fonts(dir)`: `IDWriteFactory5` font set, which needs Windows 10 1703); else Segoe UI. A classic control's font
+  (GDI's face) is not looked up: it is the control's own. The harness is told the folder with `--fonts`. Bold and italic go to
+  `CreateTextFormat` as `DWRITE_FONT_WEIGHT_BOLD` and `DWRITE_FONT_STYLE_ITALIC` (a face without an italic file is slanted by DirectWrite).
+- **A page's zoom** is found, for Chromium, from the height of the program's character (its rectangle) against ascent + descent of the font
+  found, at the size the program says (`layout::zoom_ratio`): more than 4 % apart, the size is scaled by the ratio (0.5 to 3). It is done only
+  when a font was found; against Segoe UI in place of a page's font the height says nothing.
+- **A web font no table knows** (a name that leads to no font here) is found by the text already on the line: from the line's start to the
+  caret, 40 characters at most (`ExpandToEnclosingUnit(Line)`, its range's rectangle: a line that wraps or has fewer than 8 characters gives
+  nothing), against the same text in Segoe UI, Arial, Calibri, Georgia, Times New Roman, Verdana, Tahoma, Consolas, Courier New, Lato and
+  Inter where they exist, each at the zoom its height says (`layout::snap_zoom`, the levels browsers offer). The best is taken only within 1.5 %
+  of the program's width, a point of percent nearer than Segoe UI (`layout::choose_font`); else Segoe UI. It is kept for the box and the
+  line, and made again when the line has grown by 8 characters.
 - **The program** is the file name without `.exe` (`QueryFullProcessImageNameW`); for `ApplicationFrameHost` the pid is that of the
   `Windows.UI.Core.CoreWindow` child of the foreground window. `classes` is the element's `ClassName` split on spaces plus those of up to
   three ancestors (stopping at a Document or Window), so that a wrapper carrying `grayling-box` is found.
@@ -264,6 +283,14 @@ Plain layouts, dead keys, a closed input method and one in its ASCII mode are no
   box, a Windows Forms box and the packaged Notepad of Windows 11, at 100 %; in Notepad, a Windows Forms box and Edge at 150 % (the x-height
   of the small Windows Forms font 1 px; the new Notepad 1 px at 150 %). Notepad was 3 px off and a little small before the classic control's
   own font was used.
+- **The grey text in a page with web fonts** (`tools/e2e/windows.ps1 -Only fonts`, Edge and Chrome on Server 2022 and 2025; a page with boxes in
+  `@font-face` "Slack-Lato" (Lato's file), "Page-Inter" (Inter's file with its name made unknown), and Georgia, `15px/22px`): Chromium's `FontName`
+  is the name inside the font file ("Lato", "Inter", "Georgia"), `FontSize` 15.333 px for 15 px at 100 % **and at 125 % zoom** (so the zoom is
+  not in it), weight and italic as the page has them. With the zoom found from the character's height the size drawn is 20.0, 19.8 and 19.4 px at
+  125 % (1.31, 1.29, 1.27 times the 15.3 px; the height comes in whole pixels). The grey text's baseline is the typed text's to 0 px in all of them,
+  the x-height to 0 px (1 px for Inter at 125 %); before, 1 to 2 px high and 1 to 2 px short at 125 % (in the system's fallback font). The
+  name made unknown was found as Inter by the text's width (Inter 2.9 % wide at the size said, which is within the rounding of half points; Segoe UI
+  14 % narrow) at 100 % and 125 %.
 - **The dotted line**: first dot row 1 px under the letters' bottom row (2 DIP to the middle), dots and gaps all the same size (2 px), in all
   of those programs. **The chip's letters**: the strongest column of the changed letters 235 against 180 for the unchanged ones.
 - **Processor time while typing** into Notepad for 20 s, one key every 60 ms (the app's processes together; the host is 0.1–0.5 %):

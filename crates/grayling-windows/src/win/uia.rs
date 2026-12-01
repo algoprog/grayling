@@ -144,6 +144,8 @@ pub struct Worker {
     pub cls_cache: Option<crate::win::read::ClsCache>,
     /// What a read asks of the program that changes rarely, kept for a moment: the font at the caret's line, the box's bounds.
     pub look_cache: Option<crate::win::read::LookCache>,
+    /// The font chosen by the width of the text on a line, for the line of a box (`read::guess_font`).
+    pub guess_cache: Option<crate::win::read::GuessCache>,
     /// When the command being done must be done: a replacement that is late is not typed (the loop has been told it failed).
     pub deadline: Option<Instant>,
 }
@@ -274,6 +276,7 @@ fn thread_main(args: ThreadArgs) {
         last_ime_fact: String::new(),
         cls_cache: None,
         look_cache: None,
+        guess_cache: None,
         deadline: None,
     };
     drop(tx);
