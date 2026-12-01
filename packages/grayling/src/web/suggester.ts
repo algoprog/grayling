@@ -358,6 +358,8 @@ export class Suggester {
   private takeBack(prev: Field | null, f: Field): [Field, Field] | null {
     const a = this.added;
     if (!a) return null;
+    // The box only now shows the insertion (it was slow to say so): the space is there, and may be taken back.
+    if (prev && !(prev.before === a.before && prev.after === a.after && prev.id === a.id) && f.before === a.before && f.after === a.after && f.id === a.id && !f.selected && !f.composing) return null;
     // The box did it already (an input method, as it committed the key): the space is gone and the mark stands in its place.
     if (prev && !prev.selected && !prev.composing && !f.selected && !f.composing && prev.before === a.before && prev.after === a.after && prev.id === a.id && f.after === prev.after && f.id === prev.id) {
       const word = prev.before.slice(0, -1);
@@ -748,7 +750,9 @@ export class Suggester {
     }
     const f = this.ad.read();
     this.last = f;
-    if (f && t.space && f.before.endsWith(' ')) this.added = { before: f.before, after: f.after, id: f.id, lang: this.lang, mid };
+    // The box as the insertion makes it (a program that is slow to say its text may still read as before; `takeBack` finds it so when it catches up).
+    if (t.space && at && !at.selected && !at.composing) this.added = { before: at.before + t.insert, after: at.after, id: at.id, lang: this.lang, mid };
+    else if (f && t.space && f.before.endsWith(' ')) this.added = { before: f.before, after: f.after, id: f.id, lang: this.lang, mid };
     if (f) {
       // Taking a suggestion is typing there: a word may be suggested inside a text from here on.
       this.place = placeOf(this.place, prev, f, { grown: false, tab: true });

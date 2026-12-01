@@ -175,6 +175,36 @@ check('a box that took the space back itself is read as the space gone', async (
   eq(r.tally().saved, 4, 'taken back: not counted');
 });
 
+check('a box slow to show the insertion still has its space taken back', async () => {
+  let text = Q;
+  let shown = Q;
+  const adapter: Adapter = {
+    place: 'chat',
+    read: () => ({ before: shown, after: '' }),
+    insert: (x) => ((text += x), void 0),
+    replace: (a, z, w) => ((text = text.slice(0, a) + w + text.slice(z)), (shown = text), void 0),
+    context: () => ({}),
+  };
+  const s = new Suggester(adapter, () => {}, {
+    send: (req) => Promise.resolve(req.text === Q ? { word: 'tions', next: '', conf: 0.5, confNext: 0.5, show: true, showNext: false } : null),
+    gate: () => ({ ...base, spaceAfter: true }),
+    client: 'tab1',
+  });
+  s.sync();
+  await settle();
+  ok(!!s.grey, 'the grey shows');
+  s.key(key('Tab'));
+  eq(text, Q + 'tions ', 'put in');
+  // The program still says the text as it was; then it catches up, and a comma is typed.
+  s.sync();
+  shown = text;
+  s.sync();
+  shown = text += ',';
+  s.sync();
+  await sleep(30);
+  eq(text, Q + 'tions,', 'the space was taken back');
+});
+
 check('the rules as functions: wantsSpace, take, takesBack, spacedLang', () => {
   const ctx = (before: string, after = '', lang?: string, spaceAfter = true): TakeCtx => ({ before, after, lang, spaceAfter });
   ok(wantsSpace('lo', ctx('Hel')), 'a first word');

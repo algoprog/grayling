@@ -158,3 +158,27 @@ fn a_box_that_took_the_space_back_itself_is_read_as_the_space_gone() {
     r.key(Key::Tab);
     assert_eq!(r.s.take_back_chars(), ".,)]}…%'’-");
 }
+
+#[test]
+fn a_box_slow_to_show_the_insertion_still_has_its_space_taken_back() {
+    use grayling_typing::logic::{Field, Place};
+    use grayling_typing::{Effect, Suggester};
+    let mut s = Suggester::new(Place::Other, "slow");
+    s.set_gate(Gate { space_after: true, ..all() });
+    let stale = Field::new("Please let me know if you have any ques", "");
+    s.sync(0, Some(stale.clone()));
+    let fx = s.tick(100, Some(stale.clone()));
+    let id = fx.iter().find_map(|e| if let Effect::Ask { request_id, .. } = e { Some(*request_id) } else { None }).unwrap();
+    s.answered(110, id, Some(ans().w("tions").n("")), Some(stale.clone()));
+    let (taken, fx) = s.key(120, Key::Tab, Some(stale.clone()));
+    assert!(taken && fx.iter().any(|e| matches!(e, Effect::Insert(t) if t == "tions ")));
+    // The program reads the box as it was: the insertion is not in it yet.
+    s.applied(121, Some(stale.clone()));
+    assert_eq!(s.take_back_chars(), "", "not yet");
+    // Then it shows it (the space is there), and a comma typed next takes it back.
+    let now = Field::new("Please let me know if you have any questions ", "");
+    s.sync(200, Some(now));
+    assert!(!s.take_back_chars().is_empty(), "the space may be taken back now");
+    let fx = s.sync(300, Some(Field::new("Please let me know if you have any questions ,", "")));
+    assert!(fx.iter().any(|e| matches!(e, Effect::Replace { word, .. } if word == ",")), "{fx:?}");
+}

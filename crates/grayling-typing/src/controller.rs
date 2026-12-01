@@ -164,7 +164,7 @@ struct Held {
 enum Pending {
     /// Tab or →: the box before, what shows after the insertion, and whether a space was added after the word (the language it was in,
     /// and whether the suggestion was inside a text).
-    Insert { prev: Option<Field>, grey: Option<Grey>, space: Option<(Option<String>, bool)> },
+    Insert { prev: Option<Field>, grey: Option<Grey>, space: Option<(Option<String>, bool, String)> },
     /// Punctuation was typed right after an added space, which is being taken back: the box as it was before and as it was read, and the
     /// box before as if only the word had stood there, and whether the suggestion was inside a text.
     TakeBack { prev: Option<Field>, read: Field, word_only: Field, mid: bool },
@@ -774,7 +774,16 @@ impl Suggester {
         if same(prev.as_ref(), Some(&f)) {
             return self.publish();
         }
-        if let Some(a) = self.added.take() {
+        let caught_up = self.added.as_ref().is_some_and(|a| {
+            !prev.as_ref().is_some_and(|p| same(Some(p), Some(&a.field)))
+                && !f.selected
+                && !f.composing
+                && f.before == a.field.before
+                && f.after == a.field.after
+                && f.id == a.field.id
+        });
+        // (When the box only now shows the insertion, the space is there and may be taken back: `added` stays.)
+        if !caught_up && let Some(a) = self.added.take() {
             // Punctuation typed right after the added space, with the caret after it and nothing else changed: the space goes, as a
             // typo's fix goes in (the box is read again when it is done, and the rest of this call is done then).
             let typed = typed_between(prev.as_ref(), &f)
@@ -1358,7 +1367,7 @@ impl Suggester {
         self.confirmed = false;
         self.cancel();
         self.fix_timer = None;
-        let space = t.space.then(|| (self.lang.clone(), mid));
+        let space = t.space.then(|| (self.lang.clone(), mid, t.insert.clone()));
         self.pending = Some(Pending::Insert { prev: self.last.clone(), grey: t.grey, space });
         self.out.push(Effect::Insert(t.insert));
     }
@@ -1370,10 +1379,20 @@ impl Suggester {
             Some(Pending::Insert { prev, grey, space }) => {
                 let f = self.cur.clone();
                 self.last = f.clone();
-                if let (Some((lang, mid)), Some(f)) = (space, &f)
-                    && f.before.ends_with(' ')
-                {
-                    self.added = Some(Added { field: f.clone(), lang, mid });
+                if let Some((lang, mid, insert)) = space {
+                    // The box as the insertion makes it: a program that is slow to say its text (a browser) may still read as before, and the loop
+                    // finds it so when the box catches up (`sync_inner`).
+                    let field = match (&prev, &f) {
+                        (Some(p), _) if !p.selected && !p.composing => Some(Field {
+                            before: format!("{}{insert}", p.before),
+                            after: p.after.clone(),
+                            id: p.id.clone(),
+                            ..Field::default()
+                        }),
+                        (_, Some(f)) if f.before.ends_with(' ') => Some(f.clone()),
+                        _ => None,
+                    };
+                    self.added = field.map(|field| Added { field, lang, mid });
                 }
                 if let Some(f) = &f {
                     // Taking a suggestion is typing there: a word may be suggested inside a text from here on.

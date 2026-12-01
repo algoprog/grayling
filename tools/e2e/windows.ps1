@@ -227,8 +227,16 @@ function Test-SpaceAfter($c) {
     )
     foreach ($case in $cases) {
         $re = $case.Re
+        $settings = Join-Path $data 'desktop.json'
+        # (What the file holds now stays: Edge is let in by it, and the file is put back as it was.)
+        $before = if (Test-Path $settings) { Get-Content -Path $settings -Raw } else { $null }
         try {
-            if ($case.Off) { Set-Content -Path (Join-Path $data 'desktop.json') -Value '{"space_after": false}' -Encoding ASCII; Start-Sleep -Milliseconds 2500 }
+            if ($case.Off) {
+                $o = if ($before) { $before | ConvertFrom-Json } else { [pscustomobject]@{} }
+                $o | Add-Member -NotePropertyName space_after -NotePropertyValue $false -Force
+                Set-Content -Path $settings -Value ($o | ConvertTo-Json -Compress) -Encoding ASCII
+                Start-Sleep -Milliseconds 2500
+            }
             Ensure-Front $c
             Clear-Box $c
             $m = Mark
@@ -242,7 +250,10 @@ function Test-SpaceAfter($c) {
             $t = Read-Box $c { param($x) $x -match $re }
             Check "${name}: $($case.What)" ($t -ne $null -and $t -match $re) ("text ends: '" + $(if ($t) { $t.Substring([Math]::Max(0, $t.Length - 30)) } else { '(unreadable)' }) + "'")
         } finally {
-            if ($case.Off) { Remove-Item -Path (Join-Path $data 'desktop.json') -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 2500 }
+            if ($case.Off) {
+                if ($before) { Set-Content -Path $settings -Value $before -Encoding ASCII } else { Remove-Item -Path $settings -ErrorAction SilentlyContinue }
+                Start-Sleep -Milliseconds 2500
+            }
         }
     }
 }
