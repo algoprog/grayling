@@ -1,5 +1,15 @@
 # Changes
 
+## 0.1.6 · 1 December 2026
+
+- **Words finished as a phone's keyboard does.** Once you have typed two letters of a word, Grayling also weighs the commonest words
+  of your language that begin with them, so the word you mean shows more often: on the test texts, 3 to 6 keys in 100 more are saved,
+  in every group of texts. The list of words (23 MB, 183 languages) is downloaded once beside the small model; without it, suggestions
+  work as before.
+- **Faster suggestions**, above all with the language model: what was worked out for a word is kept as you type its next letter, so
+  most keys answer in a fraction of the time they took.
+- For developers: `words: false` in a request leaves the list out.
+
 ## 0.1.5 · 1 December 2026
 
 - **The grey text in the program's own font**, at its size and on its baseline, in web pages and in apps made of them, such as Slack:
