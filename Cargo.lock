@@ -995,7 +995,7 @@ dependencies = [
 
 [[package]]
 name = "grayling"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "bytemuck",
  "half",
@@ -1013,7 +1013,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-app"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chacha20poly1305",
  "grayling-app",
@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-fetch"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "flate2",
  "fs4",
@@ -1044,7 +1044,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-host"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "crossterm",
  "fs4",
@@ -1065,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-ibus"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "async-channel",
  "async-lock",
@@ -1083,7 +1083,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-learn"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "grayling",
  "grayling-protocol",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-macos"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1115,11 +1115,11 @@ dependencies = [
 
 [[package]]
 name = "grayling-pins"
-version = "0.1.4"
+version = "0.1.5"
 
 [[package]]
 name = "grayling-protocol"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "interprocess",
  "libc",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-store"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "serde_json",
@@ -1143,7 +1143,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-typing"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-windows"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "grayling-app",
  "grayling-typing",

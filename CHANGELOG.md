@@ -1,5 +1,18 @@
 # Changes
 
+## 0.1.5 · 1 December 2026
+
+- **The grey text in the program's own font**, at its size and on its baseline, in web pages and in apps made of them, such as Slack:
+  it was drawn in the system font there, a little large and about a point high. The app carries the fonts some of these programs use
+  (Lato and Inter, under the SIL Open Font License), and a page's font it does not know is found by the width of the text you typed.
+  On macOS and Windows; at a page's zoom too.
+- **macOS: a Dock icon while a window is open.** The welcome and Settings show in the Dock and in Cmd+Tab; once you close them,
+  Grayling is in the menu bar alone again, as at sign-in.
+- **One engine, whatever started it.** A program whose surroundings differ from those of the one that started Grayling's engine (on
+  Linux, a service beside your desktop session) finds that engine, where it was left without suggestions.
+- **Windows**: reading `grayling suggest` through a pipe (`| jq`, a script) ends when the command does, not when the engine it started
+  does, up to 10 minutes later.
+
 ## 0.1.4 · 1 December 2026
 
 - **The app's try-it box**, in the last step of the welcome, shows the right word for a word typed wrong: its **A typo** example showed
