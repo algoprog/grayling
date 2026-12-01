@@ -395,6 +395,7 @@ impl System for MacSystem {
             caret: v.caret,
             bounds: v.bounds,
             font: v.font.clone(),
+            app: self.current.lock().map(|c| c.app()).unwrap_or_default(),
             rtl: v.rtl,
             size: v.size,
             opacity: v.opacity,

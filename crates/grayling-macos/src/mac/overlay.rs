@@ -19,7 +19,7 @@
 //! Nothing here logs text.
 
 use crate::logic;
-use grayling_app::system::{Font, Rect};
+use grayling_app::system::{App, Font, Rect};
 use grayling_typing::logic::diff_letters;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -57,6 +57,8 @@ pub struct DrawSpec {
     pub caret: Option<Rect>,
     pub bounds: Option<Rect>,
     pub font: Option<Font>,
+    /// The program the box is in (a program that names no font may be known to draw with one).
+    pub app: App,
     pub rtl: bool,
     pub size: f64,
     pub opacity: f64,
@@ -425,14 +427,12 @@ fn ns_rect(r: Rect) -> NSRect {
     NSRect::new(NSPoint::new(r.x, r.y), NSSize::new(r.w, r.h))
 }
 
-fn font_for(f: &Option<Font>, size: f64, bold: bool) -> Retained<NSFont> {
-    if !bold
-        && let Some(name) = f.as_ref().and_then(|f| f.family.as_deref())
-        && let Some(font) = NSFont::fontWithName_size(&NSString::from_str(name), size)
-    {
-        return font;
-    }
-    if bold { NSFont::boldSystemFontOfSize(size) } else { NSFont::systemFontOfSize(size) }
+/// The font for the grey text: the one the program names, or the one it is known to draw with, bold and italic as it says; the system's own
+/// when none of them is on this Mac.
+fn font_for(f: &Option<Font>, app: &App, size: f64) -> Retained<NSFont> {
+    let (bold, italic) = f.as_ref().map_or((false, false), |f| (f.bold, f.italic));
+    let names = grayling_app::fonts::candidates(f.as_ref().and_then(|f| f.family.as_deref()), app);
+    super::face::resolve_or_system(&names, size, bold, italic)
 }
 
 fn attributed(text: &str, font: &NSFont, paint: &Paint, m: Mode) -> Retained<NSAttributedString> {
@@ -483,7 +483,7 @@ impl Overlay {
         let Some(caret) = spec.caret else { return false };
         let k = if spec.size > 0.0 { spec.size } else { 1.0 };
         let size = spec.font.as_ref().and_then(|f| f.size).unwrap_or(caret.h * 0.75) * k;
-        let font = font_for(&spec.font, size.max(6.0), false);
+        let font = font_for(&spec.font, &spec.app, size.max(6.0));
         let base = spec.font.as_ref().and_then(|f| f.color);
         let hi = self.look.high_contrast;
         let op = logic::grey_strength(spec.opacity.clamp(0.05, 1.0), hi);
@@ -525,6 +525,7 @@ impl Overlay {
                 .num("font_size", size)
                 .num("ascent", asc)
                 .flag("program_font", spec.font.as_ref().is_some_and(|f| f.family.is_some()))
+                .name("font", &font.fontName().to_string())
                 .flag("program_color", base.is_some())
                 .flag("rtl", spec.rtl)
         });

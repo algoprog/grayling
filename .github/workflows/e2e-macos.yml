@@ -12,6 +12,10 @@ on:
         description: "Phases to leave out: cost, firefox, probe (comma separated)"
         type: string
         default: ""
+      only:
+        description: "Run one phase alone: fonts"
+        type: string
+        default: ""
       macos_26:
         description: "Unused (macos-26 always runs); kept so that older dispatch calls still work"
         type: boolean
@@ -86,6 +90,7 @@ jobs:
         env:
           E2E_OUT: ${{ github.workspace }}/e2e-out
           E2E_SKIP: ${{ inputs.skip }}
+          E2E_ONLY: ${{ inputs.only }}
         run: tools/e2e/macos.sh
       - name: Keep the pictures and the log
         if: always()

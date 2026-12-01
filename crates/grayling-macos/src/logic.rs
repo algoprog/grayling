@@ -443,6 +443,72 @@ pub fn grey_top(caret: &Rect, ascent: f64, line_h: f64) -> f64 {
     baseline - ascent
 }
 
+/// The zoom levels of a browser page (Chromium's: each step is 1.1 to 1.25 times the one before).
+pub const ZOOM_STOPS: &[f64] = &[0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0];
+
+/// The page zoom at which a font whose line has `ascent` and `descent` at `size` has a character rectangle `rect_h` high, as Chromium makes it
+/// (the ascent and the descent each rounded to whole points at the size on the screen); `None` when no zoom level does within half a point.
+pub fn zoom_for_height(rect_h: f64, ascent: f64, descent: f64, size: f64) -> Option<f64> {
+    if [rect_h, ascent, descent, size].iter().any(|v| v.is_nan() || *v <= 0.0) {
+        return None;
+    }
+    let at = |z: f64| (ascent * size * z).round() + (descent * size * z).round();
+    let want = rect_h / ((ascent + descent) * size);
+    ZOOM_STOPS
+        .iter()
+        .map(|&z| (z, (at(z) - rect_h).abs()))
+        .filter(|(_, d)| *d <= 0.5)
+        .min_by(|a, b| (a.0 - want).abs().partial_cmp(&(b.0 - want).abs()).unwrap_or(std::cmp::Ordering::Equal))
+        .map(|(z, _)| z)
+}
+
+/// The size to draw at when a program's text is bigger or smaller on the screen than the size it names (Chromium names the page's size in
+/// CSS pixels, without the page's zoom, while its rectangles are in screen points). `size` is what the program names, `rect_h` the height of
+/// a character's rectangle (the line box of the font, ascent plus descent, at the size drawn) and `line_h` the same height in the font we
+/// draw with at `size`. Within 4% of each other the size stands; otherwise it is scaled by their ratio, between 0.5 and 3 times, and the
+/// ratio is taken for the page zoom level that is within 3.5% of it (a program rounds its line boxes, and our font is not always its font).
+pub fn zoomed_size(size: f64, rect_h: f64, line_h: f64) -> f64 {
+    if size.is_nan() || size <= 0.0 || rect_h.is_nan() || rect_h <= 0.0 || line_h.is_nan() || line_h <= 0.0 {
+        return size;
+    }
+    let ratio = rect_h / line_h;
+    if (ratio - 1.0).abs() <= 0.04 {
+        return size;
+    }
+    let snapped = ZOOM_STOPS.iter().copied().find(|z| (ratio / z - 1.0).abs() <= 0.035).unwrap_or(ratio);
+    size * snapped.clamp(0.5, 3.0)
+}
+
+/// How the text before the caret on its line is as wide in a font as in the program's, in percent of the program's (0 is the same width).
+fn width_error(program_w: f64, w: f64) -> f64 {
+    if program_w > 0.0 { (w - program_w).abs() / program_w * 100.0 } else { f64::INFINITY }
+}
+
+/// The font the program draws its text in, when it names none, from the width of the text before the caret on its line: `program_w` is the
+/// width of the text as the program shows it, `chars` its length in characters, `system_w` its width in the system's font and `others` its
+/// width in each font tried (name, width). The best of them is taken only if it is within 1.5% of the program's width and at least one
+/// point of percent closer than the system font, and only when the text has 8 or more characters; `None` means the system font stays.
+pub fn pick_font(program_w: f64, chars: usize, system_w: f64, others: &[(String, f64)]) -> Option<String> {
+    if chars < 8 || program_w <= 0.0 || program_w.is_nan() {
+        return None;
+    }
+    let (name, err) = others
+        .iter()
+        .filter(|(_, w)| *w > 0.0)
+        .map(|(n, w)| (n, width_error(program_w, *w)))
+        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))?;
+    (err <= 1.5 && err <= width_error(program_w, system_w) - 1.0).then(|| name.clone())
+}
+
+/// Whether the font of a line is chosen again: a line not seen before, or one that has grown or shrunk by 8 characters or more since it was chosen.
+/// `seen` is the line (as the caller identifies it) and its length when it was last measured.
+pub fn measure_again<L: PartialEq>(seen: Option<(L, usize)>, line: L, chars: usize) -> bool {
+    match seen {
+        Some((l, n)) if l == line => chars >= n + 8 || chars + 8 <= n,
+        _ => true,
+    }
+}
+
 /// The letters of the word being typed: the end of `before` back to the last character that is not part of a word (at most 40).
 pub fn typed_tail(before: &str) -> String {
     let tail: Vec<char> =
@@ -891,6 +957,73 @@ mod tests {
         let c = Rect::new(0.0, 100.0, 0.0, 20.0);
         // A font whose ascent is 80% of its line: the same baseline for any line height.
         assert!((grey_top(&c, 12.0, 15.0) - (100.0 + 16.0 - 12.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_page_zoom_scales_the_size_only_when_the_rectangles_say_so() {
+        // 15 px text, a line box of 18 points for a font of 18: no zoom.
+        assert_eq!(zoomed_size(15.0, 18.0, 18.0), 15.0);
+        // Within 4%: rounding of the program's line box, not a zoom.
+        assert_eq!(zoomed_size(15.0, 18.0, 18.6), 15.0);
+        assert_eq!(zoomed_size(15.0, 19.0, 18.4), 15.0);
+        // 125%: the rectangle is 22.5 high for a font whose line is 18 at 15; 23 (rounded, and another font's line) is the same zoom level.
+        assert!((zoomed_size(15.0, 22.5, 18.0) - 18.75).abs() < 1e-9);
+        assert!((zoomed_size(15.0, 23.0, 17.9) - 18.75).abs() < 1e-9);
+        // A zoom that is no level (an app's own): the ratio as it is.
+        assert!((zoomed_size(15.0, 21.6, 18.0) - 18.0).abs() < 1e-9);
+        // Zoomed out, and the limits.
+        assert!((zoomed_size(15.0, 9.0, 18.0) - 7.5).abs() < 1e-9);
+        assert!((zoomed_size(10.0, 400.0, 18.0) - 30.0).abs() < 1e-9);
+        assert!((zoomed_size(10.0, 2.0, 18.0) - 5.0).abs() < 1e-9);
+        // Nothing to go by.
+        assert_eq!(zoomed_size(15.0, 0.0, 18.0), 15.0);
+        assert_eq!(zoomed_size(15.0, 18.0, 0.0), 15.0);
+    }
+
+    #[test]
+    fn the_zoom_is_found_from_the_height_of_a_rounded_line_box() {
+        // Lato at 15: ascent 0.987, descent 0.213 em. Chrome's rectangles: 18 at 100%, 23 at 125% (19 + 4).
+        assert_eq!(zoom_for_height(18.0, 0.987, 0.213, 15.0), Some(1.0));
+        assert_eq!(zoom_for_height(23.0, 0.987, 0.213, 15.0), Some(1.25));
+        // Georgia: 0.917 and 0.219: 14 + 3 = 17; at 125%: 17 + 4 = 21.
+        assert_eq!(zoom_for_height(17.0, 0.917, 0.219, 15.0), Some(1.0));
+        assert_eq!(zoom_for_height(21.0, 0.917, 0.219, 15.0), Some(1.25));
+        // A height no level makes: none.
+        assert_eq!(zoom_for_height(1000.0, 0.987, 0.213, 15.0), None);
+        assert_eq!(zoom_for_height(0.0, 0.987, 0.213, 15.0), None);
+    }
+
+    #[test]
+    fn a_font_is_picked_by_the_width_of_the_text_before_the_caret() {
+        let others = |a: f64, b: f64| vec![("Lato".to_string(), a), ("Georgia".to_string(), b)];
+        // The program's text is 100 wide; Lato 100.5, the system font 106: Lato.
+        assert_eq!(pick_font(100.0, 12, 106.0, &others(100.5, 91.0)).as_deref(), Some("Lato"));
+        // The best is 2% off: no font is named.
+        assert_eq!(pick_font(100.0, 12, 106.0, &others(102.0, 91.0)), None);
+        // The system font is as good (less than a point of percent between them): it stays.
+        assert_eq!(pick_font(100.0, 12, 100.9, &others(101.2, 91.0)), None);
+        assert_eq!(pick_font(100.0, 12, 101.4, &others(100.4, 91.0)).as_deref(), Some("Lato"));
+        // The other side: Georgia is the one.
+        assert_eq!(pick_font(91.0, 12, 106.0, &others(100.0, 91.2)).as_deref(), Some("Georgia"));
+        // A short text says too little.
+        assert_eq!(pick_font(100.0, 7, 106.0, &others(100.5, 91.0)), None);
+        assert_eq!(pick_font(100.0, 8, 106.0, &others(100.5, 91.0)).as_deref(), Some("Lato"));
+        // Nothing measured.
+        assert_eq!(pick_font(0.0, 12, 106.0, &others(100.5, 91.0)), None);
+        assert_eq!(pick_font(100.0, 12, 106.0, &[]), None);
+        assert_eq!(pick_font(100.0, 12, 106.0, &others(0.0, 0.0)), None);
+    }
+
+    #[test]
+    fn a_line_is_measured_again_when_it_is_new_or_has_grown() {
+        assert!(measure_again(None, 5, 10));
+        assert!(measure_again(Some((4, 10)), 5, 10));
+        assert!(!measure_again(Some((5, 10)), 5, 17));
+        assert!(measure_again(Some((5, 10)), 5, 18));
+        // The line got much shorter (a new text in its place): measured again; a Backspace or two is not.
+        assert!(measure_again(Some((5, 30)), 5, 12));
+        assert!(!measure_again(Some((5, 30)), 5, 28));
+        assert!(!measure_again(Some((5, 10)), 5, 10));
     }
 
     #[test]

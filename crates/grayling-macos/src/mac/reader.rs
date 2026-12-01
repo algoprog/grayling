@@ -12,11 +12,14 @@
 //! Coordinates are Accessibility's: points, origin at the top left of the main screen (the overlay flips them).
 
 use super::ax::{self, AxError, Element, Value, names};
+use super::face;
 use super::report::{self, Report};
 use crate::logic::{self, Probe, TextMap, Texts};
-use grayling_app::system::{Font, Rect};
+use grayling_app::system::{App, Font, Rect};
+use objc2_app_kit::NSFont;
 use objc2_core_foundation::{CFArray, CFAttributedString, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType};
 use objc2_core_graphics::CGColor;
+use std::time::{Duration, Instant};
 
 /// How the text was reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -503,35 +506,302 @@ fn color_of(v: &CFType) -> Option<[u8; 4]> {
     }
 }
 
-/// The font and colour of the character after the caret (else the one before), from `AXAttributedStringForRange`; `None` when the program
-/// does not say (web content mostly).
-pub fn font_at(el: &Element, t: &Text) -> Option<Font> {
-    if t.markers.is_some() {
-        return None;
-    }
-    let after = if t.sel_len == 0 { t.texts.after.chars().next() } else { t.texts.picked.chars().next() };
-    let (loc, len) = match (after, first_char_len(&t.texts.before, true)) {
-        (Some(c), _) if !c.is_control() => (t.caret, c.len_utf16()),
-        (_, Some((n, c))) if !c.is_control() && t.caret >= n => (t.caret - n, n),
-        _ => return None,
-    };
-    let r = ax::range_value(CFRange { location: loc as isize, length: len as isize });
-    let v = el.param(names::ATTRIBUTED_STRING_FOR_RANGE, &r).ok()?;
-    let s = v.downcast_ref::<CFAttributedString>()?;
-    let mut eff = CFRange { location: 0, length: 0 };
-    // SAFETY: `eff` is a valid slot; index 0 is inside a string that has at least the one character asked for (checked by the length).
-    let attrs = unsafe { if s.length() < 1 { return None } else { s.attributes(0, &mut eff) } }?;
+fn flag_of(v: &CFType) -> Option<bool> {
+    ax::as_bool(v).or_else(|| ax::as_i64(v).map(|n| n != 0))
+}
+
+/// The keys of a dictionary, comma separated (for the harness's report: names of attributes, never their values).
+fn keys_of(d: &CFDictionary) -> String {
+    // SAFETY: the dictionary maps CFStrings to CFTypes (attribute names to values).
+    let d: &CFDictionary<CFString, CFType> = unsafe { d.cast_unchecked() };
+    let (keys, _) = d.to_vecs();
+    let mut k: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+    k.sort();
+    k.join(",")
+}
+
+/// The font, its name, size, bold, italic and colour as a program says them in an attributed string's attributes: the `AXFont` dictionary
+/// (Cocoa's text: `AXFontName`, `AXFontFamily`, `AXFontSize`; WebKit: those and more; Chromium: `AXFontSize` and `AXFontBold`/`AXFontItalic`), and
+/// the foreground colour.
+fn font_of_attrs(attrs: &CFDictionary) -> Font {
     let mut font = Font::default();
-    if let Some(fd) = dict_get(&attrs, names::A_FONT)
+    if let Some(fd) = dict_get(attrs, names::A_FONT)
         && let Some(fd) = fd.downcast_ref::<CFDictionary>()
     {
         font.family = dict_get(fd, names::A_FONT_NAME)
             .and_then(|v| ax::as_string(&v))
             .or_else(|| dict_get(fd, names::A_FONT_FAMILY).and_then(|v| ax::as_string(&v)));
         font.size = dict_get(fd, names::A_FONT_SIZE).and_then(|v| ax::as_f64(&v)).filter(|s| *s > 1.0 && *s < 500.0);
+        font.bold = dict_get(fd, names::A_FONT_BOLD).and_then(|v| flag_of(&v)).unwrap_or(false);
+        font.italic = dict_get(fd, names::A_FONT_ITALIC).and_then(|v| flag_of(&v)).unwrap_or(false);
     }
-    font.color = dict_get(&attrs, names::A_FOREGROUND).and_then(|v| color_of(&v));
-    (font.family.is_some() || font.size.is_some() || font.color.is_some()).then_some(font)
+    // (Some programs put the two flags beside the font.)
+    font.bold |= dict_get(attrs, names::A_FONT_BOLD).and_then(|v| flag_of(&v)).unwrap_or(false);
+    font.italic |= dict_get(attrs, names::A_FONT_ITALIC).and_then(|v| flag_of(&v)).unwrap_or(false);
+    font.color = dict_get(attrs, names::A_FOREGROUND).and_then(|v| color_of(&v));
+    font
+}
+
+fn font_known(font: &Font) -> bool {
+    font.family.is_some() || font.size.is_some() || font.color.is_some()
+}
+
+/// What `font_at` keeps for a box between two reads: the font of a line is read once a second at most, and the font chosen by width for a
+/// line stays until the line has grown or shrunk by 8 characters.
+#[derive(Default)]
+pub struct FontMemo {
+    last: Option<Remembered>,
+    picked: Option<Picked>,
+}
+
+/// The box and its caret's line (top and height, rounded) a font was read for, when, and the font.
+struct Remembered {
+    id: u64,
+    line: Line,
+    at: Instant,
+    font: Font,
+}
+
+/// The font chosen by the width of a line's text: its name (`None`: the system's font stays) and the page zoom that goes with it.
+struct Picked {
+    id: u64,
+    line: Line,
+    chars: usize,
+    name: Option<String>,
+    zoom: f64,
+}
+
+type Line = (i64, i64);
+
+/// The font and colour of the character after the caret (else the one before), from `AXAttributedStringForRange`; in web content (text markers)
+/// of the character before the caret (else after), from `AXAttributedStringForTextMarkerRange`. `None` when the program does not say.
+///
+/// A program that names no font (Chromium: only a size) gets its text looked at (`finish`): its size is that of the page's CSS pixels without
+/// the page's zoom, while its rectangles are in screen points, and its font is found from the width of the text on the caret's line when
+/// nothing else says which it is; that is kept for a second. `app` is the program the box is in (the font a name or program leads to:
+/// `grayling_app::fonts::candidates`), `id` the box, `caret` its caret's rectangle.
+pub fn font_at(el: &Element, t: &Text, app: &App, id: u64, caret: Option<&Rect>, memo: &mut FontMemo) -> Option<Font> {
+    let line: Line = caret.map_or((0, 0), |c| (c.y.round() as i64, c.h.round() as i64));
+    if let Some(r) = &memo.last
+        && r.id == id
+        && r.line == line
+        && r.at.elapsed() < Duration::from_secs(1)
+    {
+        return Some(r.font.clone());
+    }
+    let began = Instant::now();
+    let (font, rect) = read_font(el, t)?;
+    if font.family.is_some() && t.markers.is_none() {
+        return font_known(&font).then_some(font);
+    }
+    let (font, settled) = finish(el, t, app, id, line, font, rect, memo);
+    report::emit_with(|| Report::new("font_cost").num("ms", began.elapsed().as_secs_f64() * 1000.0));
+    // (A font not yet settled, for want of text on the line to go by, is looked at again at the next read.)
+    memo.last = settled.then(|| Remembered { id, line, at: Instant::now(), font: font.clone() });
+    font_known(&font).then_some(font)
+}
+
+/// The font the program says for the character next to the caret, and that character's rectangle.
+fn read_font(el: &Element, t: &Text) -> Option<(Font, Option<Rect>)> {
+    let (v, rect) = match &t.markers {
+        Some(m) => {
+            let (a, b) = char_markers(el, t, m)?;
+            let pair = marker_pair(&a, &b);
+            let range = el.param(names::MARKER_RANGE_FOR_UNORDERED, pair.as_ref()).ok()?;
+            (el.param(names::ATTRIBUTED_STRING_FOR_MARKER_RANGE, &range).ok()?, marker_bounds(el, &a, &b))
+        }
+        None => {
+            let after = if t.sel_len == 0 { t.texts.after.chars().next() } else { t.texts.picked.chars().next() };
+            let (loc, len) = match (after, first_char_len(&t.texts.before, true)) {
+                (Some(c), _) if !c.is_control() => (t.caret, c.len_utf16()),
+                (_, Some((n, c))) if !c.is_control() && t.caret >= n => (t.caret - n, n),
+                _ => return None,
+            };
+            let r = ax::range_value(CFRange { location: loc as isize, length: len as isize });
+            let rect = el.bounds_for_range(loc, len).ok().filter(|r| r.w > 0.0 && r.h > 0.0);
+            // (Chrome's contenteditable has rectangles for text markers only.)
+            let rect = rect.or_else(|| {
+                let (owner, m) = fetch_markers(el)?;
+                let (a, b) = char_markers(&owner, t, &m)?;
+                marker_bounds(&owner, &a, &b)
+            });
+            (el.param(names::ATTRIBUTED_STRING_FOR_RANGE, &r).ok()?, rect)
+        }
+    };
+    let s = v.downcast_ref::<CFAttributedString>()?;
+    let mut eff = CFRange { location: 0, length: 0 };
+    // SAFETY: `eff` is a valid slot; index 0 is inside a string that has at least the one character asked for (checked by the length).
+    let attrs = unsafe { if s.length() < 1 { return None } else { s.attributes(0, &mut eff) } }?;
+    let font = font_of_attrs(&attrs);
+    report::emit_with(|| {
+        let f = dict_get(&attrs, names::A_FONT).and_then(|v| v.downcast_ref::<CFDictionary>().map(keys_of)).unwrap_or_default();
+        Report::new("font_read")
+            .name("path", if t.markers.is_some() { "markers" } else { "range" })
+            .name("attrs", &keys_of(&attrs))
+            .name("font_keys", &f)
+            .name("family", font.family.as_deref().unwrap_or(""))
+            .num("size", font.size.unwrap_or(0.0))
+            .num("rect_h", rect.map_or(0.0, |r| r.h))
+            .flag("bold", font.bold)
+            .flag("italic", font.italic)
+    });
+    Some((font, rect))
+}
+
+/// The two markers that bracket the character before the caret (else the one after it), when it is a character that is drawn.
+fn char_markers(el: &Element, t: &Text, m: &Markers) -> Option<(Value, Value)> {
+    let after = if t.sel_len == 0 { t.texts.after.chars().next() } else { t.texts.picked.chars().next() };
+    if t.texts.before.chars().next_back().is_some_and(|c| !c.is_control()) {
+        let p = el.param(names::PREVIOUS_MARKER, &m.start).ok()?;
+        return Some((p, m.start.clone()));
+    }
+    if after.is_some_and(|c| !c.is_control()) {
+        let n = el.param(names::NEXT_MARKER, &m.start).ok()?;
+        return Some((m.start.clone(), n));
+    }
+    None
+}
+
+/// The ascent and descent of a font, in ems.
+fn em_metrics(f: &NSFont) -> (f64, f64) {
+    let em = f.pointSize().max(1.0);
+    (f.ascender() / em, -f.descender() / em)
+}
+
+/// The text before the caret on its line (at most 40 characters, one line of the box) and the width of its rectangle: by ranges the last
+/// characters of the text before the caret, shortened until the rectangle is one line high; by markers (web content that has rectangles for
+/// those only) the program's own line (`AXLeftLine…`), else the characters walked back to.
+fn line_width(el: &Element, t: &Text, line_h: f64) -> Option<(String, f64)> {
+    let line_break = |c: char| c == '\n' || c == '\r' || c == '\u{2028}' || c == '\u{2029}';
+    let row: &str = t.texts.before.rsplit(line_break).next().unwrap_or("");
+    let chars: Vec<char> = row.chars().collect();
+    let fit = |r: Option<Rect>, text: &str| r.filter(|r| r.h <= line_h * 1.5 && r.w > 0.0 && !text.chars().any(|c| c.is_control()));
+    if t.markers.is_none() {
+        let mut n = chars.len().min(40);
+        while n >= 8 {
+            let text: String = chars[chars.len() - n..].iter().collect();
+            let units = text.encode_utf16().count();
+            let r = if t.caret >= units { el.bounds_for_range(t.caret - units, units).ok() } else { None };
+            if let Some(r) = fit(r, &text) {
+                return Some((text, r.w));
+            }
+            n /= 2;
+        }
+    }
+    let fetched;
+    let (owner, m) = match &t.markers {
+        Some(m) => (el, m),
+        None => {
+            fetched = fetch_markers(el)?;
+            (&fetched.0, &fetched.1)
+        }
+    };
+    if let Ok(range) = owner.param(names::LEFT_LINE_MARKER_RANGE, &m.start)
+        && let Ok(v) = owner.param(names::STRING_FOR_MARKER_RANGE, &range)
+        && let Some(text) = v.downcast_ref::<CFString>().map(|s| s.to_string())
+        && let Ok(b) = owner.param(names::BOUNDS_FOR_MARKER_RANGE, &range)
+        && let Some(r) = fit(ax::as_rect(&b).map(ax::rect_of), &text)
+    {
+        return Some((text, r.w));
+    }
+    // Walking back costs a call a character: not more than 24.
+    let mut n = chars.len().min(24);
+    while n >= 8 {
+        let text: String = chars[chars.len() - n..].iter().collect();
+        let mut at = m.start.clone();
+        for _ in 0..n {
+            at = owner.param(names::PREVIOUS_MARKER, &at).ok()?;
+        }
+        if let Some(r) = fit(marker_bounds(owner, &at, &m.start), &text) {
+            return Some((text, r.w));
+        }
+        n /= 2;
+    }
+    None
+}
+
+/// The font as a program that names none draws it: the page zoom taken from the character's rectangle, and the font itself found by name (the
+/// program's, a known web font's, what the program is known to use) or else from the width of the line.
+#[allow(clippy::too_many_arguments)]
+fn finish(el: &Element, t: &Text, app: &App, id: u64, line: Line, mut font: Font, rect: Option<Rect>, memo: &mut FontMemo) -> (Font, bool) {
+    let (Some(size), Some(rect)) = (font.size, rect) else { return (font, false) };
+    let wanted = grayling_app::fonts::candidates(font.family.as_deref(), app);
+    let mut how = "system";
+    let mut resolved = None;
+    if let Some(f) = face::resolve(&wanted, size, font.bold, font.italic) {
+        let (asc, desc) = em_metrics(&f);
+        let z = logic::zoom_for_height(rect.h, asc, desc, size);
+        font.size = Some(z.map_or_else(|| logic::zoomed_size(size, rect.h, face::line_height(&f)), |z| size * z));
+        resolved = Some(f.fontName().to_string());
+        how = "named";
+    } else {
+        // No font of the names exists: the width of the text before the caret says which of a few it is.
+        let chars = t.texts.before.chars().count();
+        if logic::measure_again(memo.picked.as_ref().map(|p| ((p.id, p.line), p.chars)), (id, line), chars) {
+            // A line with too little text to go by (a word or two) is looked at again at the next read.
+            let (p, enough) = pick_by_width(el, t, &font, size, rect.h);
+            memo.picked = enough.then(|| Picked { id, line, chars, name: p.as_ref().map(|p| p.0.clone()), zoom: p.map_or(1.0, |p| p.1) });
+        }
+        match memo.picked.as_ref().filter(|p| p.id == id && p.line == line) {
+            Some(Picked { name: Some(n), zoom, .. }) => {
+                font.family = Some(n.clone());
+                font.size = Some(size * zoom);
+                resolved = Some(n.clone());
+                how = "width";
+            }
+            _ => {
+                let sys = face::system(size, font.bold, font.italic);
+                font.size = Some(logic::zoomed_size(size, rect.h, face::line_height(&sys)));
+            }
+        }
+    }
+    report::emit_with(|| {
+        Report::new("font_chosen")
+            .name("how", how)
+            .name("candidates", &wanted.join(","))
+            .name("resolved", resolved.as_deref().unwrap_or(""))
+            .num("size_given", size)
+            .num("size_used", font.size.unwrap_or(0.0))
+            .num("rect_h", rect.h)
+    });
+    (font, how == "named" || memo.picked.as_ref().is_some_and(|p| p.id == id && p.line == line))
+}
+
+/// The font of `face::TRIED` whose width for the line's text, at the zoom its line box says, is the program's (`logic::pick_font`), and that zoom.
+fn pick_by_width(el: &Element, t: &Text, font: &Font, size: f64, rect_h: f64) -> (Option<(String, f64)>, bool) {
+    let Some((text, program_w)) = line_width(el, t, rect_h) else {
+        report::emit_with(|| Report::new("font_widths").name("picked", "no line"));
+        return (None, false);
+    };
+    let zoom_in = |f: &NSFont| {
+        let (asc, desc) = em_metrics(f);
+        logic::zoom_for_height(rect_h, asc, desc, size).unwrap_or_else(|| rect_h / face::line_height(f))
+    };
+    let width_in = |f: &NSFont| face::text_width(f, &text) * zoom_in(f);
+    let system_w = width_in(&face::system(size, font.bold, font.italic));
+    let others: Vec<(String, f64)> = face::TRIED
+        .iter()
+        .filter_map(|n| {
+            let f = face::resolve(&[n.to_string()], size, font.bold, font.italic)?;
+            Some((n.to_string(), width_in(&f)))
+        })
+        .collect();
+    let name = logic::pick_font(program_w, text.chars().count(), system_w, &others);
+    report::emit_with(|| {
+        let all: Vec<String> = others.iter().map(|(n, w)| format!("{n}={w:.1}")).collect();
+        Report::new("font_widths")
+            .num("program_w", program_w)
+            .num("system_w", system_w)
+            .int("chars", text.chars().count() as i64)
+            .name("others", &all.join(","))
+            .name("picked", name.as_deref().unwrap_or(""))
+    });
+    let enough = text.chars().count() >= 8;
+    let found = name.and_then(|name| {
+        let f = face::resolve(std::slice::from_ref(&name), size, font.bold, font.italic)?;
+        Some((name, zoom_in(&f)))
+    });
+    (found, enough)
 }
 
 // ---- spans

@@ -84,6 +84,10 @@ mod real {
             }
             return Reply::None(NoAnswer::Dropped);
         }
+        // The fonts page (tools/e2e/macos.sh, "Fonts"): "how to m" is completed to "make" and a next word.
+        if t.ends_with("how to m") {
+            return Reply::Answer(Box::new(answer("ake", " the")));
+        }
         let w = trailing_word(t);
         if w.chars().count() >= 3 {
             let lower = w.to_lowercase();
@@ -547,6 +551,9 @@ mod real {
         let e2e = std::env::var("GRAYLING_E2E").is_ok_and(|v| v == "1");
         let t0 = Instant::now();
 
+        // The fonts the app carries, from the repository's folder, as the app does from its resources (`--fonts DIR`).
+        let fonts_n = arg("--fonts").map_or(0, |d| grayling_macos::register_fonts(std::path::Path::new(&d)));
+
         // What the system says about itself goes out as lines too.
         let printer: Arc<Mutex<Instant>> = Arc::new(Mutex::new(t0));
         set_reporter(Some(Arc::new(move |r: Report| {
@@ -566,7 +573,7 @@ mod real {
             .map_or((0.0, 0.0, 1.0), |s| (s.frame().size.width, s.frame().size.height, s.backingScaleFactor()));
         let trusted = grayling_macos::ax::trusted();
         out(
-            json!({ "kind": "harness", "pid": std::process::id(), "trusted": trusted, "e2e": e2e, "seconds": seconds, "os": std::env::consts::ARCH, "screen": [sw, sh], "scale": scale, "screens": grayling_macos::MainThread::run(Duration::from_millis(200), grayling_macos::overlay::visible_frames).unwrap_or_default().iter().map(|r| json!([r.x, r.y, r.w, r.h])).collect::<Vec<_>>() }),
+            json!({ "kind": "harness", "pid": std::process::id(), "trusted": trusted, "e2e": e2e, "seconds": seconds, "os": std::env::consts::ARCH, "fonts_registered": fonts_n, "screen": [sw, sh], "scale": scale, "screens": grayling_macos::MainThread::run(Duration::from_millis(200), grayling_macos::overlay::visible_frames).unwrap_or_default().iter().map(|r| json!([r.x, r.y, r.w, r.h])).collect::<Vec<_>>() }),
         );
 
         // Does RegisterEventHotKey take Tab, Right, Escape and Ctrl+Space without modifiers (and Control for the last)? Said as `armed`

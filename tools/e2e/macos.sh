@@ -69,7 +69,7 @@ fi
 say "== start the harness"
 prepare_defaults
 
-GRAYLING_E2E=1 "$HARNESS" --seconds "$RUN_SECONDS" --data "$OUT/data" --ready "$OUT/ready" --no-caret-file "$OUT/no-caret" >"$LOG" 2>"$ERR" &
+GRAYLING_E2E=1 "$HARNESS" --seconds "$RUN_SECONDS" --data "$OUT/data" --ready "$OUT/ready" --no-caret-file "$OUT/no-caret" --fonts "$ROOT/apps/desktop/src-tauri/fonts" >"$LOG" 2>"$ERR" &
 HPID=$!
 for _ in $(seq 1 80); do [ -e "$OUT/ready" ] && break; sleep 0.25; done
 if [ -e "$OUT/ready" ] && kill -0 "$HPID" 2>/dev/null; then
@@ -103,6 +103,107 @@ done
 REFUSED="$(jq -c 'select(.kind=="hotkey_refused")' "$LOG" | head -n 4 | tr '\n' ' ')"
 if [ -z "$REFUSED" ]; then ok "no hotkey was refused"; else fail "RegisterEventHotKey refused a key" "$REFUSED"; fi
 jq -c 'select(.kind=="armed")' "$LOG" | head -n 3 | sed 's/^/        /'
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Fonts: the grey text in the font, at the size and on the baseline of the page's text. A textarea and a contenteditable in "Slack-Lato" (an @font-face
+# of Lato under another name, as Slack has it) and in Georgia, 15px/22px; "how to m" is typed until "ake the" shows, a picture is taken and measured
+# (tools/e2e/fontmetrics.py), and what the system read of the font is said. Safari, then Chrome at 100% and at 125% page zoom.
+# E2E_ONLY=fonts runs this phase alone.
+fonts_try() { # LABEL OPENER PAGE [TAG] [EXPECTED-FONT-REGEX] [EXPECTED-SIZE]
+  local label="$1" opener="$2" pg="$3" tag="${4:-}" want="${5:-}" size="${6:-15}" name M fr gf got ms
+  name="fonts-$label-$pg$tag"
+  $opener "$pg"
+  M=$(mark)
+  type_text "how to m"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
+    sleep 0.8
+    pic "$name"
+    zoom "$name"
+    fr="$(since "$M" | jq -c 'select(.kind=="font_read")' | tail -n 1)"
+    gf="$(since "$M" | jq -c 'select(.kind=="grey_frame")' | tail -n 1)"
+    say "$name: font_read: $fr"
+    say "$name: grey_frame: $gf"
+    ms="$(since "$M" | jq -c 'select(.kind=="font_cost") | .ms' | tr '\n' ' ' | head -c 300)"
+    say "$name: font_cost ms: $ms"
+    say "$name: font_chosen: $(since "$M" | jq -c 'select(.kind=="font_chosen")' | tail -n 1)"
+    say "$name: font_widths: $(since "$M" | jq -c 'select(.kind=="font_widths")' | tail -n 2 | tr '\n' ' ')"
+    got="$(echo "$gf" | jq -r '.font')"
+    if [ -n "$want" ]; then
+      if echo "$got" | grep -Eqi "$want"; then ok "$name: the grey text is in $got"; else fail "$name: the grey text is in '$got', wanted $want" "$gf"; fi
+    fi
+    if echo "$gf" | jq -e --argjson s "$size" '(.font_size - $s) | fabs < 0.8' >/dev/null 2>&1; then ok "$name: size $(echo "$gf" | jq -r .font_size)"; else fail "$name: the size is $(echo "$gf" | jq -r .font_size), wanted $size" "$fr"; fi
+    fontmetrics "$name"
+  else
+    fail "$name: no grey text" "$(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="font_read" or .kind=="tap_show")' | tail -n 3 | tr '\n' ' ')"
+    pic "$name-nothing"
+  fi
+}
+fonts_phase() {
+  say "== Fonts"
+  local pg M i
+  fonts_safari_open() { # page
+    osa -e 'on run argv' -e 'tell application "Safari"' -e 'activate' -e 'if (count of windows) = 0 then make new document' -e 'set URL of front document to (item 1 of argv)' -e 'end tell' -e 'end run' -- "$URL/$1.html" >/dev/null
+    sleep 3
+    osa -e 'tell application "Safari" to activate' >/dev/null
+    sleep 1
+  }
+  with_timeout 30 open -a Safari
+  sleep 4
+  dismiss_dialogs
+  fonts_try Safari fonts_safari_open lato-ta "" 'Lato'
+  fonts_try Safari fonts_safari_open lato-ce "" 'Lato'
+  fonts_try Safari fonts_safari_open georgia-ta "" 'Georgia'
+  fonts_try Safari fonts_safari_open georgia-ce "" 'Georgia'
+  osa -e 'tell application "Safari" to quit' >/dev/null 2>&1
+  local CH="/Applications/Google Chrome.app"
+  if [ -d "$CH" ]; then
+    mkdir -p "$OUT/chrome-profile-fonts"
+    "$CH/Contents/MacOS/Google Chrome" --user-data-dir="$OUT/chrome-profile-fonts" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --force-renderer-accessibility about:blank >"$OUT/chrome-fonts.log" 2>&1 &
+    FCPID=$!
+    sleep 6
+    dismiss_dialogs
+    fonts_chrome_open() { # page: loaded again until the harness sees a text box of the page with the focus
+      for i in 1 2 3 4; do
+        M=$(mark)
+        osa -e 'on run argv' -e 'tell application "Google Chrome"' -e 'activate' -e 'if (count of windows) = 0 then make new window' -e 'set URL of active tab of front window to (item 1 of argv)' -e 'end tell' -e 'end run' -- "$URL/$1.html" >/dev/null
+        sleep 3
+        press 53
+        if wait_for "$M" ".kind==\"focus\" and .pid==$FCPID and .text_box!=\"other\" and .role!=\"AXTextField\"" 10; then return 0; fi
+      done
+      say "note: Chrome never showed the page's text box as the focus"
+    }
+    for pg in lato-ta lato-ce georgia-ta georgia-ce; do
+      # (Chrome names no family: the font is found from the width of the line's text.)
+      fonts_try Chrome fonts_chrome_open "$pg" "" "${pg%%-*}" 15
+    done
+    # 125% page zoom (Cmd-+ twice: 110%, 125%): the size drawn is 15 x 1.25.
+    fonts_chrome_open lato-ta
+    osa -e 'tell application "System Events" to key code 24 using command down' >/dev/null
+    sleep 0.5
+    osa -e 'tell application "System Events" to key code 24 using command down' >/dev/null
+    sleep 1
+    fonts_try Chrome fonts_chrome_open lato-ta -z125 Lato 18.75
+    fonts_try Chrome fonts_chrome_open georgia-ta -z125 Georgia 18.75
+    osa -e 'tell application "System Events" to key code 29 using command down' >/dev/null
+    sleep 1
+    osa -e 'tell application "Google Chrome" to quit' >/dev/null 2>&1
+    kill "$FCPID" 2>/dev/null
+  else
+    say "skipped: no Chrome on this image"
+  fi
+}
+
+if [ "${E2E_ONLY:-}" = "fonts" ]; then
+  make_pages
+  serve_pages
+  fonts_phase
+  say "== end"
+  kill "$HPID" 2>/dev/null
+  HPID=""
+  say "$CHECKS checks, $FAILED failed"
+  [ "$FAILED" -eq 0 ]
+  exit $?
+fi
 
 say "== TextEdit"
 osa -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
@@ -846,6 +947,8 @@ else
   pic notes-nothing
 fi
 osa -e 'tell application "Notes" to quit' >/dev/null 2>&1
+
+fonts_phase
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== Autocomplete (aria-autocomplete) in Safari, Chrome and Firefox"

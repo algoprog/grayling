@@ -254,6 +254,14 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            #[cfg(target_os = "macos")]
+            {
+                // The fonts the app carries (Lato, Inter), for this process only: the grey text is drawn in the font of a program that
+                // names one of them, or is known to draw with it (Slack's Lato).
+                if let Ok(dir) = app.path().resource_dir() {
+                    grayling_macos::register_fonts(&dir.join("fonts"));
+                }
+            }
             let handle = app.handle().clone();
             // The fonts the app carries (Lato, Inter) are where the grey text finds a web font's own font: in the resources, next to the program.
             #[cfg(windows)]

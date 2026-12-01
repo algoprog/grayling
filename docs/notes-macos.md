@@ -97,9 +97,28 @@ when the loop gets to them. Text Input Sources are called on the main thread onl
   character after the caret wins. Sanity: height 6–200, not at (0, 0), inside the box's frame ±4 pt. AX gives a character's frame, not its
   baseline: the overlay puts its own baseline at the same share of the frame's height as the font's ascent has of its line height
   (`logic::grey_top`): exact for the same font, a point or two off for another.
-- **Font**: `AXAttributedStringForRange` of the character after the caret (else before) gives `AXFont` and `AXForegroundColor`. Safari and
-  Chrome web content mostly give nothing; the grey text then uses the system font at 0.75 of the caret's height in the label colour.
-  `AXFontName` (the PostScript name) is what `NSFont(name:size:)` takes.
+- **Font** (`reader::font_at`, `face.rs`, `grayling_app::fonts`): `AXAttributedStringForRange` of the character after the caret (else before) gives
+  `AXFont` and `AXForegroundColor`; in web content that reads through text markers `AXAttributedStringForTextMarkerRange` of the character
+  before the caret (else after). What programs say (GitHub's Macs, macOS 15 and 26): **Cocoa** and **Safari** (WebKit) give the name
+  (`AXFontName`, PostScript, and `AXFontFamily`; for a page's web font its @font-face name, "Slack-Lato") and `AXFontSize` in points as drawn;
+  **Chrome** gives `AXFontSize` and nothing else (`AXFontBold` and `AXFontItalic` only when true), and its size is the page's CSS pixels
+  without the page's zoom (15 at 100% and at 125%) while its rectangles are in points. Both of Chrome's boxes (textarea, contenteditable) are
+  read through ranges; a contenteditable has rectangles for text markers only.
+  The grey text is drawn in `fonts::candidates(name, app)`: each name the program gives, the font a known web font is, the font the program is
+  known to use (Slack's Lato); the first that exists on the Mac (`NSFont(name:)`, then the family with the bold and italic traits) wins, else
+  the system font. The bundled Lato and Inter are registered for this process at start (`register_fonts`, `CTFontManagerRegisterFontsForURL`,
+  process scope). A program that names no font (Chrome) gets its text looked at, at most once a second for a line (`FontMemo`):
+  - the **zoom**: the page zoom level at which the character's rectangle has the height Chromium makes of the font's ascent and descent
+    (each rounded) at the size given (`logic::zoom_for_height`); with no such level, the ratio of the rectangle's height to our font's line
+    height, taken for a zoom level within 3.5% of it, and left alone within 4% (`logic::zoomed_size`). 125% gives 18.75 for 15;
+  - the **font**, when no candidate exists: the text before the caret on its line (the last 40 characters of the line, shortened until their
+    rectangle is one line high; by markers the program's own line, `AXLeftLineTextMarkerRangeForTextMarker`, else at most 24 characters walked back
+    to) is set in the system font and in Helvetica Neue, Arial, Georgia, Times New Roman, Verdana, Menlo, Courier New, Lato and Inter (each at its
+    own zoom level), and the one whose width is within 1.5% of the rectangle's and at least a point of percent closer than the system font's is
+    taken (`logic::pick_font`; 8 or more characters). The choice is kept for the line until it has grown or shrunk by 8 characters; a line with
+    too little text is looked at again at the next read.
+  The baseline of the grey text is checked in the e2e pictures (`tools/e2e/fontmetrics.py`): the x-height and the baseline of the typed "m"
+  and the grey "a" within one device pixel.
 
 ### Events, keys and the overlay
 

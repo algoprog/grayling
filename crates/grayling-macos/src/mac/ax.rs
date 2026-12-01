@@ -145,6 +145,7 @@ pub mod names {
     pub const END_MARKER_FOR_RANGE: &str = "AXEndTextMarkerForTextMarkerRange";
     pub const NEXT_MARKER: &str = "AXNextTextMarkerForTextMarker";
     pub const PREVIOUS_MARKER: &str = "AXPreviousTextMarkerForTextMarker";
+    pub const LEFT_LINE_MARKER_RANGE: &str = "AXLeftLineTextMarkerRangeForTextMarker";
     pub const BOUNDS_FOR_MARKER_RANGE: &str = "AXBoundsForTextMarkerRange";
     pub const INDEX_FOR_MARKER: &str = "AXIndexForTextMarker";
     pub const ATTRIBUTED_STRING_FOR_MARKER_RANGE: &str = "AXAttributedStringForTextMarkerRange";
@@ -162,6 +163,8 @@ pub mod names {
     pub const A_FONT_NAME: &str = "AXFontName";
     pub const A_FONT_FAMILY: &str = "AXFontFamily";
     pub const A_FONT_SIZE: &str = "AXFontSize";
+    pub const A_FONT_BOLD: &str = "AXFontBold";
+    pub const A_FONT_ITALIC: &str = "AXFontItalic";
     pub const A_FOREGROUND: &str = "AXForegroundColor";
 }
 

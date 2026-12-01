@@ -134,13 +134,38 @@ baseline() {
   [ -s "$OUT/pics/$1.png" ] && [ -n "$f" ] || { say "skipped: no picture or frame for the baseline of $1"; return; }
   r="$("$OUT/venv/bin/python" "$ROOT/tools/e2e/baseline.py" "$OUT/pics/$1.png" "$sc" $(echo "$f" | jq -r '.caret | "\(.[0]) \(.[1]) \(.[3])"'))"
   say "baseline $1: $r"
-  if echo "$r" | jq -e '.black_rows == null and .grey_rows != null' >/dev/null 2>&1 && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] && echo "$1" | grep -q safari; then
+  if echo "$r" | jq -e '.black_rows == null and .grey_rows != null' >/dev/null 2>&1 && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] && echo "$1" | grep -qi safari; then
     say "skipped: Safari's page is not in the picture on macOS 26 in this VM (only the overlay is), so its baseline cannot be measured; the same rows on 15 are checked"
     return
   fi
   if echo "$r" | jq -e '.diff_px != null and (.diff_px|fabs) <= 1' >/dev/null 2>&1; then ok "the grey text is on the baseline in $1 (rows: $(echo "$r" | jq -c '[.black_rows[1], .grey_rows[1]]'))"; else fail "the grey text is not on the baseline in $1" "$r"; fi
 }
 
+
+# fontmetrics NAME: the grey "ake the" against the typed "how to m" (tools/e2e/fontmetrics.py): the x-height and the baseline of the typed "m" and the grey
+# "a", and the ascenders of the typed "h" and the grey "k", in rows of the picture. Checked: baseline and x-height within one device pixel (light appearance).
+fontmetrics() {
+  local f sc r size
+  if [ ! -x "$OUT/venv/bin/python" ]; then
+    python3 -m venv "$OUT/venv" >/dev/null 2>&1 && "$OUT/venv/bin/pip" install --quiet pillow >"$OUT/venv.log" 2>&1
+  fi
+  if ! "$OUT/venv/bin/python" -c 'import PIL' 2>/dev/null; then say "skipped: no PIL for the font measure of $1"; return; fi
+  f="$(jq -c 'select(.kind=="grey_frame")' "$LOG" | tail -n 1)"
+  sc="$(jq -r 'select(.kind=="harness") | .scale // 1' "$LOG" | head -n 1)"; sc="${sc:-1}"
+  [ -s "$OUT/pics/$1.png" ] && [ -n "$f" ] || { say "skipped: no picture or frame for the font measure of $1"; return; }
+  size="$(echo "$f" | jq -r '.font_size')"
+  r="$("$OUT/venv/bin/python" "$ROOT/tools/e2e/fontmetrics.py" "$OUT/pics/$1.png" "$sc" $(echo "$f" | jq -r '.caret | "\(.[0]) \(.[1]) \(.[3])"') "$size")"
+  say "fontmetrics $1: $r"
+  if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] && echo "$1" | grep -qi safari; then
+    say "skipped: Safari's page is not in the picture on macOS 26 in this VM, so its letters cannot be measured"
+    return
+  fi
+  if echo "$r" | jq -e '.baseline_diff_px != null and (.baseline_diff_px|fabs) <= 1 and (.xheight_diff_px|fabs) <= 1' >/dev/null 2>&1; then
+    ok "the grey text has the size and the baseline of the typed text in $1 (baseline $(echo "$r" | jq -r .baseline_diff_px), x-height $(echo "$r" | jq -r .xheight_diff_px), ascender $(echo "$r" | jq -r .ascender_diff_px) rows)"
+  else
+    fail "the grey text is not of the typed text's size and baseline in $1" "$r"
+  fi
+}
 
 dump_tcc() {
   for db in "$TCC_SYS" "$TCC_USER"; do
@@ -317,6 +342,24 @@ page acboth '<textarea id="ac" aria-autocomplete="both" rows="4" autofocus></tex
 page aclist '<textarea id="ac" aria-autocomplete="list" rows="4" autofocus></textarea>' ac
 page acnone '<textarea id="ac" rows="4" autofocus></textarea>' ac
 page acinput '<input id="ac" type="text" aria-autocomplete="inline" autofocus>' ac
+
+# The fonts pages (macos.sh, "Fonts"): a textarea and a contenteditable in a web font that is Lato under another name (as Slack's "Slack-Lato"), and in
+# Georgia, each in 15px/22px.
+cp "$ROOT/apps/desktop/src-tauri/fonts/Lato-Regular.ttf" "$OUT/pages/Lato-Regular.ttf"
+fontpage() { # name, element html, id, font family
+  cat >"$OUT/pages/$1.html" <<FONTEOF
+<!doctype html><meta charset="utf-8"><title>$1</title>
+<style>@font-face{font-family:"Slack-Lato";src:url("Lato-Regular.ttf")}
+body{margin:30px;font:16px Helvetica} textarea,div.ce{display:block;width:520px;margin:10px 0;padding:6px;font:15px/22px $4} div.ce{border:1px solid #888;min-height:60px}</style>
+$2
+<script src="common.js"></script>
+<script>wire('$3');</script>
+FONTEOF
+}
+fontpage lato-ta '<textarea id="ta" rows="4" autofocus></textarea>' ta '"Slack-Lato", sans-serif'
+fontpage lato-ce '<div id="ce" class="ce" contenteditable="true" autofocus></div>' ce '"Slack-Lato", sans-serif'
+fontpage georgia-ta '<textarea id="ta" rows="4" autofocus></textarea>' ta 'Georgia, serif'
+fontpage georgia-ce '<div id="ce" class="ce" contenteditable="true" autofocus></div>' ce 'Georgia, serif'
 
 }
 

@@ -58,7 +58,7 @@ pub struct AppInfo {
 }
 
 impl AppInfo {
-    fn app(&self) -> App {
+    pub fn app(&self) -> App {
         App { pid: self.pid.max(0) as u32, bundle: self.bundle.clone(), exe: None, name: self.name.clone(), wm_class: None }
     }
 }
@@ -309,6 +309,8 @@ struct Focus {
     window_done: bool,
     /// Selection and length as the last read or poll saw them.
     sig: Option<(isize, isize, i64)>,
+    /// The font of the caret's line, read from web content at most once a second.
+    font_memo: reader::FontMemo,
 }
 
 /// What a read left for a replacement to use.
@@ -742,6 +744,7 @@ impl Core {
                 pending: vec![names::N_VALUE, names::N_SELECTED_TEXT, names::N_DESTROYED],
                 window_done: false,
                 sig: None,
+                font_memo: reader::FontMemo::default(),
             };
             report::emit_with(|| {
                 let k = match kind {
@@ -963,7 +966,7 @@ impl Core {
         }
         let (caret, caret_path) = reader::caret_rect(&el, &text, b.bounds.as_ref());
         b.caret = caret;
-        b.font = reader::font_at(&el, &text);
+        b.font = reader::font_at(&el, &text, &b.app, id, b.caret.as_ref(), &mut f.font_memo);
         if f.classes_at.elapsed() > Duration::from_secs(1) {
             f.classes = reader::classes(&el);
             f.classes_at = Instant::now();
