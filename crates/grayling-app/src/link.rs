@@ -180,6 +180,28 @@ pub fn request_of(r: &typing::Request, tab: u64, o: &AskOptions) -> wire::Sugges
     }
 }
 
+/// A request from a text box of the app's own pages (the try-it box of the welcome), as `grayling/web` sends it, with what the
+/// person's settings make of it, as the Node client's `optionsFor` does for an app's page: the page sends no `fix`, precision or next
+/// word, which are the settings' to say (left out, the host would never look for a word typed wrong). `client` (one id for each box)
+/// is the host's `tab`; the surface is plain text. `None`: nothing to ask for (the fix alone, or the word inside a text, is off).
+pub fn page_request(request: &serde_json::Value, s: &crate::Settings) -> Result<Option<wire::SuggestRequest>, String> {
+    let mut r: wire::SuggestRequest =
+        serde_json::from_value(request.clone()).map_err(|_| "That is not a request for a suggestion.".to_string())?;
+    let fix_alone = r.want == wire::Want::Fix;
+    // Inside a text (with the word to fit before what follows): no next word.
+    let inside = r.after.is_some() && !fix_alone;
+    let off = if fix_alone { !s.fix_typos } else { inside && !s.mid_text };
+    if off {
+        return Ok(None);
+    }
+    r.tab = Some(request.get("client").and_then(serde_json::Value::as_str).unwrap_or("app").chars().take(60).collect());
+    r.surface = wire::Surface::Text;
+    r.fix = s.fix_typos;
+    r.precision = Some(s.precision);
+    r.next = Some(s.next_word && !inside);
+    Ok(Some(r))
+}
+
 fn wire_counts(c: &typing::Counts) -> wire::Counts {
     let mut m = serde_json::Map::new();
     for (k, v) in wire::Counts::KEYS.iter().zip(c.to_array()) {
@@ -590,6 +612,46 @@ mod tests {
         assert_eq!(no_answer_of("elsewhere"), NoAnswer::Elsewhere);
         assert_eq!(no_answer_of("whatever"), NoAnswer::Failed);
         assert_eq!(state_of(wire::State::SettingUp), typing::State::SettingUp);
+    }
+
+    #[test]
+    fn a_page_asks_with_the_settings() {
+        // As grayling/web sends it after "definately" and a space: no `fix`, which the settings decide (on unless turned off).
+        let page = json!({ "surface": "chat", "text": "I will definately ", "client": "c1" });
+        let s = crate::Settings::default();
+        let r = page_request(&page, &s).unwrap().unwrap();
+        assert!(r.fix, "the word at the caret is asked for with a fix of the word before it");
+        assert_eq!(
+            (r.precision, r.next, r.tab.as_deref(), r.surface, r.want),
+            (Some(0.2), Some(true), Some("c1"), wire::Surface::Text, wire::Want::All)
+        );
+        let fix = json!({ "surface": "text", "text": "I will definately,", "want": "fix" });
+        let r = page_request(&fix, &s).unwrap().unwrap();
+        assert!(r.fix && r.want == wire::Want::Fix);
+        assert_eq!(r.tab.as_deref(), Some("app"), "a box with no id: the app's");
+
+        // Fixing turned off: no fix alone, and the word is asked for without one.
+        let mut off = s.clone();
+        off.fix_typos = false;
+        assert!(page_request(&fix, &off).unwrap().is_none());
+        assert!(!page_request(&page, &off).unwrap().unwrap().fix);
+
+        // Inside a text: no next word; turned off, nothing (but a fix alone, which reads what follows the word, still goes).
+        let mid = json!({ "surface": "text", "text": "I would like to m", "after": " you tomorrow.", "client": "c1" });
+        assert_eq!(page_request(&mid, &s).unwrap().unwrap().next, Some(false));
+        let mut no_mid = s.clone();
+        no_mid.mid_text = false;
+        assert!(page_request(&mid, &no_mid).unwrap().is_none());
+        let fix_mid = json!({ "surface": "text", "text": "I saw teh", "after": " cat", "want": "fix" });
+        assert_eq!(page_request(&fix_mid, &no_mid).unwrap().unwrap().after.as_deref(), Some(" cat"));
+
+        // The person's precision and next word; a long id cut to 60 characters; not a request: an error.
+        let mut sure = s.clone();
+        sure.precision = 0.5;
+        sure.next_word = false;
+        let r = page_request(&json!({ "surface": "text", "text": "Thank you very mu", "client": "x".repeat(80) }), &sure).unwrap().unwrap();
+        assert_eq!((r.precision, r.next, r.tab.map(|t| t.len())), (Some(0.5), Some(false), Some(60)));
+        assert!(page_request(&json!("definately"), &s).is_err());
     }
 
     #[test]

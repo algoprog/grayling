@@ -52,7 +52,9 @@ on macOS and `null` elsewhere. On the other systems both functions of `predictio
 **`try_suggest`.** The box in the last step of the welcome is `attach()` of `grayling/web` with `send: (req) => invoke('try_suggest',
 { request: req })`. `request` is the JSON of a `SuggestRequest` (packages/grayling/src/index.ts) and the answer is the JSON of a
 `SuggestResponse`, or `null` for nothing to show (the engine is not ready, `none` in protocol.md). It asks the engine host as a client of its
-own (`tab: "try"`) and shows through the box itself, so it works without the app's overlay. A failure is not shown to the person: the box
+own (`tab`: the box's `client`) and shows through the box itself, so it works without the app's overlay. The page sends no `fix`, precision or
+next word: the app adds them from the person's settings, as the Node client's `optionsFor` does for an app's page (`link::page_request`), so a
+word typed wrong is looked for only there, and the box suggests as the app does elsewhere. A failure is not shown to the person: the box
 just has no word. The pages open no address themselves: `open_url` is told a `https://github.com/algoprog/grayling…` address and the app opens it
 in the system's browser.
 

@@ -281,7 +281,7 @@ pub async fn quit(app: AppHandle, core: Core_<'_>) -> Result<AppState, String> {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn try_suggest(core: Core_<'_>, request: Value) -> Result<Value, String> {
     let core = core.inner().clone();
-    blocking(move || core.host.suggest(request)).await?
+    blocking(move || core.host.suggest(request, &core.settings_value())).await?
 }
 
 /// The commands, for the build script (the permissions of the capabilities file are made from these names) and the handler.

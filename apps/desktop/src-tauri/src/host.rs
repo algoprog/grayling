@@ -7,7 +7,7 @@
 //! input method has one. The host ends by itself when no connection is left.
 
 use grayling_protocol::client::{Client, ClientError, Options};
-use grayling_protocol::messages::{App, Event, LearnAction, StateAnswer, SuggestRequest, Suggestion};
+use grayling_protocol::messages::{App, Event, LearnAction, StateAnswer, Suggestion};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -243,14 +243,13 @@ impl HostConn {
         Ok(())
     }
 
-    /// A suggestion for a text box of the app's own pages (the try-it box of the welcome): the answer as the web package's `SuggestResponse`
-    /// (camelCase), or `null` when the host has none yet.
-    pub fn suggest(&self, request: Value) -> Result<Value, String> {
-        let mut r: SuggestRequest =
-            serde_json::from_value(request.clone()).map_err(|_| "That is not a request for a suggestion.".to_string())?;
-        // The web package's `client` (one id for each box) is the host's `tab`; the surface is always plain text here.
-        r.tab = Some(request.get("client").and_then(Value::as_str).unwrap_or("app").chars().take(60).collect());
-        r.surface = grayling_protocol::messages::Surface::Text;
+    /// A suggestion for a text box of the app's own pages (the try-it box of the welcome), asked for with the person's `settings` (a fix
+    /// of a word typed wrong, the word inside a text, the precision and the next word): the answer as the web package's `SuggestResponse`
+    /// (camelCase), or `null` when the host has none yet or the settings leave nothing to ask.
+    pub fn suggest(&self, request: Value, settings: &grayling_app::Settings) -> Result<Value, String> {
+        let Some(r) = grayling_app::link::page_request(&request, settings)? else {
+            return Ok(Value::Null);
+        };
         let c = self.need()?;
         match c.suggest(&r) {
             Ok(Suggestion::Answer(a)) => Ok(response(&a)),
