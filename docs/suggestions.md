@@ -150,7 +150,7 @@ TypeScript ran (`typing_traces_space.json`) are replayed by the Rust one event f
   word, a single space, the next word, and the space after it.
 - **Taken back**: when the very next character typed, with the caret still right after the added space and nothing else changed, is one of
   `. , ; : ! ? ) ] } … % ' ’ -`, the space is removed (`questions ,` becomes `questions,`), through the path a typo's fix takes
-  (`Effect::Replace`; `adapter.replace` in TypeScript). In French (`lang` begins with `fra`) the space stays before `; : ! ?`. Backspace right
+  (`Effect::Replace`; `adapter.replace` in TypeScript). A system that sees the keys before the program (the Linux input method) may do it itself as it commits the key, and the box is then read with the space gone (`Suggester::take_back_chars` says which characters). In French (`lang` begins with `fra`) the space stays before `; : ! ?`. Backspace right
   after the space removes the space only. Where nothing can be deleted safely (the Linux input method's boxes whose text it puts together from keys,
   and programs whose deleting around the caret is wrong) no space is added.
 - **Counts**: the added space counts as a character the suggestion put in (keystrokes saved) once it has stayed, that is when anything but a

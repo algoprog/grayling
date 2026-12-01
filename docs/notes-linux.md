@@ -235,9 +235,12 @@ to the text of five letters in, and a word was shown for that.
   cannot reach a pre-edit.
 - Letters typed through the pre-edit are matched by keysym → character (GDK's table for non-Latin layouts).
 - **The space after a word Tab takes** (`space_after`, docs/suggestions.md) is added by the loop as part of the commit (`Out::Commit("tions ")`) and
-  taken back by the loop's own fix path: when the next key is punctuation and the text read is `questions ,`, it deletes the space and commits the
-  mark (`DeleteSurroundingText` + `CommitText`, as for a typo), which the e2e shows works in GTK 3 (`tools/e2e/ibus.sh` step 1b: comma, period, a
-  letter, Backspace, the setting off). **Where nothing can be deleted safely there is no space** (`Settings::space_after && !partial && fixes()` in the
+  taken back by the input method itself as it sees the key: the loop tells the system which characters take the space back while nothing has happened
+  since (`System::take_back`, from `Suggester::take_back_chars`), and `Hub::process_key` swallows such a key pressed against exactly that text and
+  sends `DeleteSurroundingText(-1, 1)` and `CommitText(",")` in that order (its release is swallowed too); the loop then reads `questions,` and takes it
+  for the space gone. Done after the key had passed (the loop's own `replace`, as for a typo) it lost the race in Firefox: the deletion reached the
+  program before it had put the comma in (`questio,,`, found by `tools/e2e/once-ibus.mjs`; `tools/e2e/ibus.sh` step 1b: comma, period, a letter,
+  Backspace, the setting off). **Where nothing can be deleted safely there is no space** (`Settings::space_after && !partial && fixes()` in the
   loop's gate): a blind box (the text is put together from keys) and LibreOffice's, whose `DeleteSurroundingText` takes one character too many; a space
   that could not be taken back would stay in front of every comma. The harness brain answers `about` after `questions ` (the next word, with
   the space of the first) and ` about` after `questions`.

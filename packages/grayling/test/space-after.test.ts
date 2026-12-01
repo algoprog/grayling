@@ -32,6 +32,8 @@ interface Rig {
   type(s: string): void;
   paste(s: string): void;
   back(): void;
+  /** The box takes the last character away and puts `x` in, and is read once (what an input method that takes the key does). */
+  swap(x: string): void;
   tally: () => SuggestCounts;
   fail: { replace: boolean };
 }
@@ -90,6 +92,11 @@ async function rigOf(c: Case): Promise<Rig> {
     back: () => {
       text = text.slice(0, caret - 1) + text.slice(caret);
       caret--;
+      s.sync();
+    },
+    swap: (x) => {
+      text = text.slice(0, caret - 1) + x + text.slice(caret);
+      caret += x.length - 1;
       s.sync();
     },
     tally: () => tally,
@@ -155,6 +162,17 @@ check('a replacement that fails leaves the space and counts it; a blur settles i
   r.s.key(key('Tab'));
   r.s.reset();
   eq(r.tally().saved, 5, 'a blur settles it');
+});
+
+check('a box that took the space back itself is read as the space gone', async () => {
+  const c: Case = { name: 'box', before: Q, after: '', answer: { word: 'tions', next: '' }, key: 'tab', insert: 'tions ', grey: null };
+  const r = await rigOf(c);
+  r.s.key(key('Tab'));
+  // (The Linux input method sees the key first: it puts the character in place of the space, and the box is then read.)
+  r.swap(',');
+  await sleep(30);
+  eq(r.text(), Q + 'tions,', 'the space is gone');
+  eq(r.tally().saved, 4, 'taken back: not counted');
 });
 
 check('the rules as functions: wantsSpace, take, takesBack, spacedLang', () => {

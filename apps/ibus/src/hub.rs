@@ -164,6 +164,10 @@ struct Engine {
     /// The text around the caret (before it, after it) that the suggestion shown now was worked out for, and followed by the letters typed through it: what Tab puts in is put in only
     /// against the same text now, with every key passed on since (`insert`); else it is not put in and the key goes to the program.
     grey_basis: Option<(String, String)>,
+    /// The characters that take back the space added after a word Tab put in, and the text around the caret (before it, after it) they are for: when one is
+    /// pressed against that same text, the engine takes the key itself and commits it in place of the space (a deletion made after the key has passed could
+    /// come before the program has put the key's character in, and hit the wrong ones).
+    take_back: Option<(String, (String, String))>,
     /// How many more times the cut grey text is sent again (see [`Hub::repeat_preedit`]).
     repeats_left: u8,
     /// When the last key that types was passed on (a `Reset` soon after one is the toolkit's own: Firefox calls it on almost every key; a `Reset` long after is a click).
@@ -854,6 +858,38 @@ impl Hub {
                 }
                 let mut outs = Vec::new();
                 let mut changed = false;
+                // The space added after a word Tab put in, and a key that takes it back, pressed against the text it was added to: the engine takes the key
+                // itself and puts the character in place of the space (the deletion and the commit reach the program in this order, whatever the program
+                // has done with the keys before).
+                if !is_modifier(keyval)
+                    && let Some(e) = g.engines.get_mut(&eid)
+                    && e.focus.is_some()
+                    && let Some((chars, basis)) = e.take_back.take()
+                {
+                    let plain = state & (keys::CONTROL | (1 << 3) | (1 << 26) | (1 << 27) | (1 << 28)) == 0;
+                    if let Some(c) = char_of_keyval(keyval).filter(|c| plain && !e.blind && chars.contains(*c))
+                        && e.text_now().as_ref() == Some(&basis)
+                    {
+                        if e.preedit.take().is_some() {
+                            outs.push((eid, Out::HidePreedit));
+                        }
+                        if e.aux.take().is_some() {
+                            e.aux_grey = None;
+                            outs.push((eid, Out::HideAux));
+                        }
+                        e.last_key = Some(now);
+                        e.compose_release = Some(keyval);
+                        e.ahead.push(now, Op::Delete { offset: -1, n: 1 });
+                        e.ahead.push(now, Op::Insert(c.to_string()));
+                        outs.push((eid, Out::Delete { offset: -1, n: 1 }));
+                        outs.push((eid, Out::Commit(c.to_string())));
+                        self.keys_passed.fetch_add(1, Ordering::SeqCst);
+                        outs.extend(Hub::renew_box(&mut g, eid));
+                        self.flush(&mut g, outs);
+                        Hub::tell(&g, Event::Changed);
+                        return true;
+                    }
+                }
                 if let Some(e) = g.engines.get_mut(&eid)
                     && e.focus.is_some()
                 {
@@ -1353,6 +1389,16 @@ impl System for IbusSystem {
 
     fn show_for(&mut self, v: &Shown, serial: u64) -> bool {
         self.show_checked(v, Some(serial))
+    }
+
+    fn take_back(&mut self, chars: &str, before: &str, after: &str) {
+        let mut g = self.hub.lock();
+        let Some(eid) = g.focused else { return };
+        if let Some(e) = g.engines.get_mut(&eid) {
+            // Only against the text the loop read (its before may be the last 2,000 characters of the engine's).
+            let basis = e.text_now().filter(|b| b.0.ends_with(before) && b.1.starts_with(after));
+            e.take_back = if chars.is_empty() || e.blind { None } else { basis.map(|b| (chars.to_string(), b)) };
+        }
     }
 
     fn arm(&mut self, keys: &[Key]) {
@@ -1855,6 +1901,36 @@ mod tests {
         assert_eq!(t.outs(), [Out::Commit("ok".into())]);
         assert_eq!(t.sys.read().unwrap().before, "😀 cafe\u{301} definitely ok");
         assert!(t.events().iter().filter(|e| **e == Event::Changed).count() >= 2);
+    }
+
+    #[test]
+    fn a_key_that_takes_back_the_added_space_is_taken_by_the_engine_and_committed_in_its_place() {
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("Hello questions ", 16);
+        t.outs();
+        // The loop says which characters would take the space back, for the text it read.
+        t.sys.take_back(",.", "Hello questions ", "");
+        let comma = 0x2c;
+        assert!(t.hub.process_key(t.eid, comma, 0, 0), "the engine takes the key");
+        assert_eq!(t.outs(), [Out::Delete { offset: -1, n: 1 }, Out::Commit(",".into())]);
+        assert_eq!(t.sys.read().unwrap().before, "Hello questions,");
+        // Its release is swallowed too, and nothing is left to take back.
+        assert!(t.hub.process_key(t.eid, comma, 0, keys::RELEASE));
+        assert!(!t.hub.process_key(t.eid, comma, 0, 0), "the next comma is the program's");
+        // A letter is the program's, and clears it; so does a key against another text.
+        t.sur("Hello questions ", 16);
+        t.sys.take_back(",.", "Hello questions ", "");
+        assert!(!t.hub.process_key(t.eid, 'x' as u32, 0, 0));
+        assert!(!t.hub.process_key(t.eid, comma, 0, 0));
+        t.sur("Hello questions ", 16);
+        t.sys.take_back(",.", "Hello questions ", "");
+        t.sur("Hello", 5);
+        assert!(!t.hub.process_key(t.eid, comma, 0, 0), "the text is not the one the space was added to");
+        // The loop's text is not the engine's: no take-over is set.
+        t.sur("Hello questions ", 16);
+        t.sys.take_back(",.", "Other text ", "");
+        assert!(!t.hub.process_key(t.eid, comma, 0, 0));
     }
 
     #[test]

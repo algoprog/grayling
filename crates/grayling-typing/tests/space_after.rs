@@ -130,3 +130,31 @@ fn another_box_or_a_blur_settles_the_space() {
     r.reset();
     assert_eq!(r.tally.saved, 5);
 }
+
+#[test]
+fn a_box_that_took_the_space_back_itself_is_read_as_the_space_gone() {
+    // (The Linux input method sees the key first: it commits the character in place of the space, and the box is then read.)
+    let c: Value = serde_json::json!({"name": "box", "before": "Please let me know if you have any ques", "after": "", "answer": {"word": "tions", "next": ""}});
+    let mut r = rig_of(&c);
+    r.key(Key::Tab);
+    assert_eq!(r.s.take_back_chars(), ".,;:!?)]}…%'’-");
+    r.b.back();
+    r.b.type_str(",");
+    r.sync();
+    r.settle(100);
+    assert_eq!(r.b.text, "Please let me know if you have any questions,");
+    assert_eq!(r.tally.saved, 4, "the space was taken back: not counted");
+    assert!(r.log.iter().all(|e| !matches!(e, grayling_typing::Effect::Replace { .. })), "nothing was asked of the box");
+    assert_eq!(r.s.take_back_chars(), "", "and nothing is left to take back");
+    // A letter instead stays: the space is counted, and no character takes it back any more.
+    let mut r = rig_of(&c);
+    r.key(Key::Tab);
+    r.type_str("x");
+    r.settle(100);
+    assert_eq!(r.s.take_back_chars(), "");
+    // French keeps the space before ; : ! ?
+    let c: Value = serde_json::json!({"name": "fr", "before": "Please let me know if you have any ques", "after": "", "answer": {"word": "tions", "next": "", "lang": "fra_Latn"}});
+    let mut r = rig_of(&c);
+    r.key(Key::Tab);
+    assert_eq!(r.s.take_back_chars(), ".,)]}…%'’-");
+}

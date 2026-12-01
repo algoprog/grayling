@@ -272,6 +272,8 @@ pub struct Looper {
     /// The program with the focus is one that is left out (the person's list, the built-in list, a claimed program).
     program_left_out: bool,
     armed: Vec<Key>,
+    /// The characters the system was told would take the added space back ([`System::take_back`]).
+    back: String,
     wake: Option<Millis>,
     caret_due: Option<Millis>,
     /// The requests out, with the box each was for.
@@ -341,6 +343,7 @@ impl Looper {
             wanted: None,
             program_left_out: false,
             armed: Vec::new(),
+            back: String::new(),
             wake: None,
             caret_due: None,
             asks: HashMap::new(),
@@ -904,6 +907,16 @@ impl Looper {
         if want != self.armed {
             self.armed.clone_from(&want);
             self.sys.arm(&want);
+        }
+        // The space added after a word Tab took: the system may take it back itself as it commits the key.
+        let back = match &self.box_now {
+            Some(_) if self.possible() => self.sug.take_back_chars(),
+            _ => String::new(),
+        };
+        if back != self.back {
+            self.back.clone_from(&back);
+            let (before, after) = self.box_now.as_ref().map(|b| (b.before.as_str(), b.after.as_str())).unwrap_or(("", ""));
+            self.sys.take_back(&back, before, after);
         }
     }
 

@@ -524,6 +524,11 @@ pub fn take(g: &Grey, all: bool, c: Option<&TakeCtx>) -> Taken {
     }
 }
 
+/// The characters that take an added space back now, for text in the language `lang` (all of [`TAKE_BACK`], but `; : ! ?` in French).
+pub fn take_back_chars(lang: Option<&str>) -> String {
+    TAKE_BACK.iter().filter(|c| !(is_french(lang) && ";:!?".contains(**c))).collect()
+}
+
 /// Whether the characters typed right after an added space take it back (`;`, `:`, `!` and `?` do not in French, which puts a space
 /// before them).
 pub fn takes_back(typed: &str, lang: Option<&str>) -> bool {

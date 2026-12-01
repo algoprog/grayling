@@ -295,6 +295,11 @@ pub trait System: Send {
     }
     /// The hotkeys held now: `&[]` releases them all. Called only when the set changes.
     fn arm(&mut self, keys: &[Key]);
+    /// The characters that would take back the space just added after a word that Tab put in (`chars`; "" for none), for the box the loop read as
+    /// `before` + `after`. A system that sees the keys before the program (the Linux input method) may take the space back itself as it
+    /// commits one of them (the program's text may be behind the keys, so a deletion made afterwards could hit the wrong characters), and the
+    /// loop then reads the box with the space gone. Called only when it changes. Default: nothing (the loop takes the space back).
+    fn take_back(&mut self, _chars: &str, _before: &str, _after: &str) {}
     /// Types the key into the program (added: it was held as a hotkey and swallowed, and the loop found it was not for the suggestion).
     /// The system releases its own hotkey while it types, so that the key does not come back as [`Event::Key`].
     fn pass(&mut self, key: Key);

@@ -405,6 +405,18 @@ impl Suggester {
         }
     }
 
+    /// The characters that would take back the space just added after a word (empty when no space was added, or anything has happened since):
+    /// the program that sees the keys first (the Linux input method) may do the taking back itself as it commits the key, and then tells the
+    /// box as it is ([`Suggester::sync`]), which is read as the space gone.
+    pub fn take_back_chars(&self) -> String {
+        match (&self.added, &self.last) {
+            (Some(a), Some(l)) if self.pending.is_none() && same(Some(&a.field), Some(l)) => {
+                crate::logic::take_back_chars(a.lang.as_deref())
+            }
+            _ => String::new(),
+        }
+    }
+
     /// Whether a request is out.
     pub fn in_flight(&self) -> bool {
         self.flight.is_some()
@@ -772,6 +784,19 @@ impl Suggester {
                 })
                 .filter(|t| takes_back(t, a.lang.as_deref()))
                 .map(str::to_string);
+            // The box did it already (the input method, as it committed the key): the space is gone and the mark stands in its place.
+            let done = prev.as_ref().filter(|p| {
+                same(Some(p), Some(&a.field))
+                    && !f.selected
+                    && !f.composing
+                    && f.after == p.after
+                    && f.id == p.id
+                    && f.before.strip_prefix(&p.before[..p.before.len() - 1]).is_some_and(|t| takes_back(t, a.lang.as_deref()))
+            });
+            if let Some(p) = done {
+                let word_only = Field { before: p.before[..p.before.len() - 1].to_string(), ..p.clone() };
+                return self.sync_body(Some(word_only), f);
+            }
             match (typed, &prev) {
                 (Some(typed), Some(p)) => {
                     let start = p.before.len() - 1;

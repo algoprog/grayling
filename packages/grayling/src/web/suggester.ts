@@ -358,6 +358,11 @@ export class Suggester {
   private takeBack(prev: Field | null, f: Field): [Field, Field] | null {
     const a = this.added;
     if (!a) return null;
+    // The box did it already (an input method, as it committed the key): the space is gone and the mark stands in its place.
+    if (prev && !prev.selected && !prev.composing && !f.selected && !f.composing && prev.before === a.before && prev.after === a.after && prev.id === a.id && f.after === prev.after && f.id === prev.id) {
+      const word = prev.before.slice(0, -1);
+      if (f.before.startsWith(word) && takesBack(f.before.slice(word.length), a.lang)) return (this.added = null), [{ ...prev, before: word }, f];
+    }
     const typed = prev && !prev.selected && !prev.composing && !f.selected && !f.composing && prev.before === a.before && prev.after === a.after && prev.id === a.id ? typedBetween(prev, f) : null;
     if (!prev || !typed || !takesBack(typed, a.lang)) return this.settle(), null;
     this.added = null;
