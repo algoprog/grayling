@@ -1,5 +1,13 @@
 # Changes
 
+## 0.1.3 · 1 December 2026
+
+- **Tab puts a space after the word**, as a phone's keyboard does, and takes it back when you type punctuation next (`.` `,` `!` `?`
+  and the like; in French the space stays before `; : ! ?`). Backspace takes away the space alone. A switch on the Suggestions page,
+  **Space after a word Tab takes**, turns it off. Not in Linux programs whose text the input method has to put together from the keys
+  (Chrome and Electron apps there) or in LibreOffice, where it could not be taken back safely.
+- For developers: `spaceAfter` on `grayling/web` and `grayling/react` (on unless you set it).
+
 ## 0.1.2 · 30 November 2026
 
 - **Linux**: Firefox on a slow or busy computer no longer gets a grey word meant for the text of a moment before, and grey words keep

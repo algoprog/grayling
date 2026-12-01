@@ -4,7 +4,7 @@
 
 [package]
 name = "grayling-python"
-version = "0.1.2"
+version = "0.1.3"
 description = "Grayling for Python: the engine (PyO3, abi3) and a client of the engine host. The wheel carries no network code."
 edition = "2024"
 rust-version = "1.89"
