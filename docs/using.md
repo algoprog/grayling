@@ -1,0 +1,59 @@
+# Using Grayling
+
+## The keys
+
+- **Tab** takes the grey word, **→** takes the next word shown with it too, and **Esc** hides it.
+- **A space after the word**, as a phone keyboard does: after a word Tab takes, Grayling puts a space, and a comma, a full stop or another
+  mark typed next takes it back. One switch in Settings turns the space off.
+- **Inside a text as well.** In the middle of a sentence the word shows on a small label over the cursor. Your text does not move.
+- **Words typed wrong.** `definately` gets a dotted line and the right word on a label: Tab puts it in, Esc keeps yours for good. There
+  is no spelling dictionary: the same models judge from the context, in any language they know.
+
+## What else it does
+
+- **It fits what you are answering.** On macOS and Windows it also reads the text shown before the box, such as the message you are
+  replying to or the question above a field. One switch turns that off: Settings → Suggestions → **Text around the box**.
+- **Words finished from a list** of each language's common words, once you have typed two letters.
+- **The program's own font and size** for the grey text.
+- **Quiet.** It shows a word only when it is sure enough, and you choose how sure in Settings.
+- **It learns how you write**, on your computer: your names, terms and phrases. You can read and delete what it keeps, or turn learning
+  off.
+- **One engine** for every program that uses Grayling on your computer, so it never runs twice and a box shows one set of suggestions.
+
+## Where it works
+
+Most text boxes of most programs. Every version is tried in:
+
+| | |
+|---|---|
+| **macOS** | TextEdit, Notes, Safari, Chrome |
+| **Windows** | Notepad, WordPad, Chrome, Firefox, .NET programs |
+| **Linux** (with IBus, on X11 and on GNOME with Wayland) | GTK and Qt programs, Firefox, Chrome, Electron programs, GNOME's editors |
+
+**Left alone, always:** password fields, password managers, system password prompts and the lock screen.
+
+**Left alone until you let them in:** terminals, code editors, remote desktops, virtual machines, spreadsheets, and programs that
+suggest words themselves (Edge, Word, Outlook, Google Docs).
+
+**Not yet:** Japanese, Chinese and Korean input methods on macOS and Windows while they are on, and fcitx5 on Linux.
+
+## What it needs
+
+- **macOS** 12 or later, **Windows** 10 or 11, or **Linux** with IBus (X11, or GNOME on Wayland). No graphics card.
+- **Downloads**, once: 0.3 GB of models, or 1.1 GB with the larger one, Qwen3.5-0.8B, which it uses on computers with 8 GB of memory or
+  more (Settings can turn it on or off).
+- **Speed and memory:** about 20 ms a key and under 0.5 GB with the small model on an ordinary 4-core processor; about 50 ms a key and
+  1.1 to 2.0 GB more with the larger one. After 10 minutes without typing it lets go of the models and holds a few tens of MB. Every
+  computer's numbers: [results](results.md#speed-and-memory).
+- **Learning** runs about once a day, after 10 minutes without typing, at the lowest priority on half of the processor's cores. The first
+  time, it downloads PyTorch for it: 150 to 300 MB, depending on the system. Intel Macs do not learn.
+- **Updates** install themselves while you are not typing (Settings → General → **Update automatically**). The deb and rpm packages are
+  updated by your system instead.
+
+## Your words stay yours
+
+Reading what you type is what a keylogger does, so Grayling is built not to be one: no keyboard hook and no key log. It reads the text
+box you are in through the system's accessibility interface (on Linux, the input method), takes Tab, Esc and → only while a suggestion
+shows, and the part that sees your text opens no connection outside your computer. What it learns from is encrypted and stays on your
+computer. [PRIVACY.md](../PRIVACY.md) says all of it, with where to look in the code. While a screen reader is on, Grayling stays quiet
+unless you ask it to speak: [accessibility](accessibility.md).
