@@ -109,6 +109,10 @@ pub struct BoxState {
     /// The box says that it completes inline by itself (ARIA `autocomplete` `inline` or `both`): it is left alone, so that
     /// suggestions never show twice in it.
     pub own_suggestions: bool,
+    /// The text shown around the box, before it in the window (a message being answered, the question above a field), at most the
+    /// last 100 words, when the system can read it: what the person is answering. Given to the models as the text a typed text answers,
+    /// and kept with what is learned only as the settings allow. Never logged.
+    pub around: Option<String>,
 }
 
 impl BoxState {
@@ -130,6 +134,7 @@ impl BoxState {
             rtl: false,
             editable: true,
             own_suggestions: false,
+            around: None,
         }
     }
 
@@ -148,6 +153,7 @@ impl std::fmt::Debug for BoxState {
             .field("before", &self.before.chars().count())
             .field("picked", &self.picked.chars().count())
             .field("after", &self.after.chars().count())
+            .field("around", &self.around.as_ref().map(|a| a.chars().count()))
             .field("composing", &self.composing)
             .field("secure", &self.secure)
             .field("editable", &self.editable)
