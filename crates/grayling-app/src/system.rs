@@ -321,6 +321,9 @@ pub trait System: Send {
     /// changes, and with `true` first. A system that has switched something on in a program to be able to read it (macOS: Chromium's accessibility mode)
     /// takes it off again on `false` and on [`System::stop`], and puts it on only while `true`.
     fn wanted(&mut self, _on: bool) {}
+    /// Whether the text around the box is read at all (the setting `text_around`): told at the start and whenever it changes. A system that
+    /// reads it reads nothing around a box while it is off.
+    fn text_around(&mut self, _on: bool) {}
     /// The app ends: release everything (added; the loop has hidden and disarmed already).
     fn stop(&mut self) {}
     /// Whether a screen reader runs (VoiceOver, Narrator, NVDA, JAWS, Orca…), as the system says. Cheap: the loop asks at its start, at

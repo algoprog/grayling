@@ -817,6 +817,22 @@ fn a_program_left_out_while_it_is_typed_in_is_not_wanted_at_once() {
 }
 
 #[test]
+fn the_system_is_told_whether_to_read_the_text_around_the_box() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    // At the start, as the setting is (on by default).
+    assert_eq!(r.sys.text_around(), vec![true]);
+    // Turned off: the system is told at once, so that it reads nothing around a box from then on; on again, the same.
+    r.change_settings(serde_json::json!({ "text_around": false }));
+    assert_eq!(r.sys.text_around(), vec![true, false]);
+    r.change_settings(serde_json::json!({ "text_around": true }));
+    assert_eq!(r.sys.text_around(), vec![true, false, true]);
+    // A change of another setting says nothing new.
+    r.change_settings(serde_json::json!({ "fix_typos": false }));
+    assert_eq!(r.sys.text_around(), vec![true, false, true]);
+}
+
+#[test]
 fn when_the_caret_cannot_be_read_nothing_shows_and_no_key_is_held() {
     let (mut r, _d) = rig();
     hello(&mut r);

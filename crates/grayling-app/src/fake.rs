@@ -72,6 +72,7 @@ pub struct FakeInner {
     pub anchors_at_box: bool,
     /// What `System::wanted` was told, in order.
     pub wanted: Vec<bool>,
+    pub text_around: Vec<bool>,
     pub secure: bool,
     pub editable: bool,
     pub composing: bool,
@@ -134,6 +135,7 @@ impl FakeSystem {
             caret_unreadable: false,
             anchors_at_box: false,
             wanted: Vec::new(),
+            text_around: Vec::new(),
             secure: false,
             editable: true,
             composing: false,
@@ -429,6 +431,11 @@ impl FakeSystem {
         self.with(|s| s.wanted.clone())
     }
 
+    /// What the loop said of the text around the box, in order.
+    pub fn text_around(&self) -> Vec<bool> {
+        self.with(|s| s.text_around.clone())
+    }
+
     pub fn stopped(&self) -> bool {
         self.with(|s| s.stopped)
     }
@@ -502,6 +509,10 @@ impl System for FakeSystem {
 
     fn wanted(&mut self, on: bool) {
         self.with(|s| s.wanted.push(on));
+    }
+
+    fn text_around(&mut self, on: bool) {
+        self.with(|s| s.text_around.push(on));
     }
 
     fn insert(&mut self, text: &str) -> bool {

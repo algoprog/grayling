@@ -448,6 +448,10 @@ impl System for WinSystem {
         self.wanted.set(on);
     }
 
+    fn text_around(&mut self, on: bool) {
+        crate::around::set_enabled(on);
+    }
+
     fn stop(&mut self) {
         self.wanted.set(false);
         if let Some(o) = &self.overlay {

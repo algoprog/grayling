@@ -395,6 +395,7 @@ impl Looper {
     /// Starts the system and the link: events go to `events` and `sink`. Nothing is read until one comes.
     pub fn begin(&mut self, events: Sender<Event>, sink: LinkSink) -> Result<(), String> {
         self.sys.start(events)?;
+        self.sys.text_around(self.around_on);
         self.link.start(sink);
         self.permission = self.sys.permission();
         self.began = true;
@@ -1146,6 +1147,8 @@ impl Looper {
         let around = self.s().text_around;
         if self.around_on != around {
             self.around_on = around;
+            // The system stops (or starts) reading the text around the box at once.
+            self.sys.text_around(around);
             if !around {
                 // Turned off: what is followed goes on without it, and what waits keeps none.
                 self.follower.forget_around();

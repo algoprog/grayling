@@ -359,6 +359,10 @@ impl System for MacSystem {
         }
     }
 
+    fn text_around(&mut self, on: bool) {
+        super::around::set_enabled(on);
+    }
+
     fn insert(&mut self, text: &str) -> bool {
         let text = text.to_string();
         let limit = self.limit + LAND_LIMIT + Duration::from_millis(100);
