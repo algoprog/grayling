@@ -79,11 +79,12 @@ class Host:
     def __init__(self):
         self.token = os.urandom(12).hex()
         self.log = open(os.path.join(WORK, "http.log"), "w")
-        self.p = subprocess.Popen(["nice", "-n", "10", BIN, "http", "--port", "0", "--token", self.token], env=env(), stdout=self.log,
-                                  stderr=subprocess.STDOUT, start_new_session=True)
+        # nice 10 where there is a nice (not on Windows); a session of its own where there are sessions
+        cmd = ([] if os.name == "nt" or not shutil.which("nice") else ["nice", "-n", "10"]) + [BIN, "http", "--port", "0", "--token", self.token]
+        self.p = subprocess.Popen(cmd, env=env(), stdout=self.log, stderr=subprocess.STDOUT, **({} if os.name == "nt" else {"start_new_session": True}))
         with open(os.path.join(WORK, "http.pid"), "w") as f:
             f.write(str(self.p.pid))
-        for _ in range(100):
+        for _ in range(600):
             m = re.search(r"listening on (http://127\.0\.0\.1:\d+)", open(os.path.join(WORK, "http.log")).read())
             if m:
                 self.url = m.group(1)

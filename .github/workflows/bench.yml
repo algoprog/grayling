@@ -1,0 +1,136 @@
+# Speed and memory of the `grayling` program on GitHub's own computers (a reader's computer is more like these than like a workstation):
+# the latency per key of the engine host at the app's settings (evals/bench_host.py: 152 texts typed key by key through the host's HTTP API),
+# the first suggestion after the models were let go, memory, and what the language model setting `auto` does on the computer.
+# Started by hand only. The program is the newest published release's (a plain `grayling` binary), or built from the commit.
+# The records and a summary of each job are kept as artifacts (bench-<runner>-<plan>); nothing is published.
+#
+#   small  the small model alone (the language model off), the host's default threads
+#   both   the small model and Qwen3.5-0.8B 8-bit through llama.cpp (the host's `auto`), only where the computer has 8 GB or more:
+#          the host would not use it on the 7 GB macOS runner either (auto: below 7680 MB of memory it stays off; the `small` job says so)
+
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: 'The runners, as a JSON list (empty: ubuntu-24.04, windows-2025, macos-15, ubuntu-24.04-arm, windows-11-arm)'
+        default: ""
+      source:
+        description: "'release' (the newest published release's program) or 'build' (built from this commit, in release mode)"
+        default: "release"
+      every:
+        description: "Every Nth of the 152 texts only (1 or empty: all). A trial: 20"
+        default: ""
+      every_both:
+        description: "The same for the both-models jobs (empty: the same as every)"
+        default: ""
+      cold_times:
+        description: "Times the cold start is measured (default 3)"
+        default: "3"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  PYTHONUNBUFFERED: "1"
+  PYTHONUTF8: "1"
+  CUDA_VISIBLE_DEVICES: ""
+
+jobs:
+  bench:
+    name: bench (${{ matrix.os }}, ${{ matrix.plan }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os || '["ubuntu-24.04","windows-2025","macos-15","ubuntu-24.04-arm","windows-11-arm"]') }}
+        plan: [small, both]
+        exclude:
+          - { os: macos-15, plan: both }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: ${{ github.workspace }}/out
+      GRAYLING_EVALS_WORK: ${{ runner.temp }}/grayling-bench
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install psutil
+
+      - name: Which program
+        id: target
+        run: |
+          case "${{ matrix.os }}" in
+            ubuntu-24.04)     t=x86_64-unknown-linux-gnu ;;
+            ubuntu-24.04-arm) t=aarch64-unknown-linux-gnu ;;
+            macos-15)         t=aarch64-apple-darwin ;;
+            windows-2025)     t=x86_64-pc-windows-msvc ;;
+            windows-11-arm)   t=aarch64-pc-windows-msvc ;;
+            *) echo "no target for ${{ matrix.os }}"; exit 1 ;;
+          esac
+          echo "target=$t" >> "$GITHUB_OUTPUT"
+          mkdir -p "$OUT"
+
+      - name: The newest release's program
+        if: inputs.source != 'build'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          bin="$(python evals/runners-0.1.8/fetch_release.py "${{ steps.target.outputs.target }}" "$RUNNER_TEMP/release")"
+          echo "GRAYLING_BIN=$bin" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.source == 'build'
+        with:
+          key: bench-${{ matrix.os }}
+      - name: Build the program from this commit
+        if: inputs.source == 'build'
+        run: |
+          cargo build --release --locked -p grayling-host
+          exe=grayling; if [ "$RUNNER_OS" = Windows ]; then exe=grayling.exe; fi
+          echo "GRAYLING_BIN=$GITHUB_WORKSPACE/target/release/$exe" >> "$GITHUB_ENV"
+
+      - name: The computer, and what the language model setting auto does on it
+        if: matrix.plan == 'small'
+        run: |
+          "$GRAYLING_BIN" version | tee "$OUT/version.txt"
+          python evals/bench_host.py machine --wait 120 | tee "$OUT/machine.json"
+
+      - name: Latency per key
+        if: ${{ !cancelled() }}
+        timeout-minutes: 45
+        run: |
+          every="${{ matrix.plan == 'both' && (inputs.every_both || inputs.every) || inputs.every }}"
+          python evals/bench_host.py latency --plan ${{ matrix.plan }} --every "${every:-1}" --out "$OUT/latency_${{ matrix.plan }}.json" > "$OUT/latency_${{ matrix.plan }}.summary.json"
+          gzip -9 "$OUT/latency_${{ matrix.plan }}.json"
+
+      - name: The first suggestion after the models were let go
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: python evals/bench_host.py cold --plan ${{ matrix.plan }} --times "${{ inputs.cold_times || 3 }}" > "$OUT/cold_${{ matrix.plan }}.json"
+
+      - name: Memory
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: python evals/bench_host.py memory --plan ${{ matrix.plan }} > "$OUT/memory_${{ matrix.plan }}.json"
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          python evals/runners-0.1.8/summarize.py job "$OUT" | tee -a "$GITHUB_STEP_SUMMARY" > "$OUT/summary.md"
+          cp "$GRAYLING_EVALS_WORK/http.log" "$OUT/http.log" || true
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: bench-${{ matrix.os }}-${{ matrix.plan }}
+          path: out
+          retention-days: 30
