@@ -115,6 +115,12 @@ export function Sentences({ onBack }: { onBack: () => void }) {
             <li key={it.id}>
               <span class="sentence-text" lang="">
                 {it.text}
+                {it.around && (
+                  <span class="sentence-around">
+                    <span class="sr-only">{t('Answering')}: </span>
+                    {it.around}
+                  </span>
+                )}
               </span>
               <span class="sentence-month">{fmtMonth(it.month)}</span>
               <IconButton icon="trash" label={t('Delete this sentence')} danger onClick={() => void removeOne(it.id)} />
@@ -122,6 +128,7 @@ export function Sentences({ onBack }: { onBack: () => void }) {
           ))}
         </ul>
       )}
+      {kept > 0 && <p class="sentences-note">{t('Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.')}</p>}
       {items.value.length < total.value && (
         <div class="actions">
           <Button onClick={() => void more()}>{t('Show more')}</Button>

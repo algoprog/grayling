@@ -103,6 +103,14 @@ Reading what people type, everywhere, is what a keylogger does, so the app is bu
   keychain, in no order, with no time, program, window or address. Sentences with digits in runs of four or more, mail
   addresses, links, or a token that looks like a key or a password are dropped. At most two million tokens; the oldest
   bags go.
+- **The text around the box is the box's own kind of reading.** With the setting `text_around` (on by default) the text shown before
+  the box (the message being answered, the question above a field: `BoxState::around`, at most the last 100 words) is read as the
+  box is, through the same interface, and only from boxes that are read at all (never a password box, a terminal, a program left
+  out, or a private window's for keeping). The models read it to suggest, as the text the typed words answer (a request's `reply`);
+  and it is kept, encrypted in the same bag with the sentence it was around, cut to the same words and with the same filters (a
+  number, an address, a link or a password-like word is left out of it), the same text once for many sentences. It is read,
+  listed and deleted with its sentence. It never leaves the computer, and with the setting off it is not read, not sent, and not
+  kept.
 - **Never** in password fields or while the system says input is secure, in terminals, password managers, or programs the person
   leaves out. In private browser windows suggestions still work, but nothing typed there is kept (on Linux the browser tells the
   input method that the box is private, and there nothing is suggested either).

@@ -355,5 +355,10 @@
  "Off. Programs that are open follow when you start them again.": "Απενεργοποιήθηκαν. Τα προγράμματα που είναι ανοιχτά θα το ακολουθήσουν όταν τα ξεκινήσετε ξανά.",
  "macOS’s own grey words": "Γκρίζες λέξεις του ίδιου του macOS",
  "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "Δύο σύνολα γκρίζων λέξεων εμποδίζουν το ένα το άλλο. Στις Ρυθμίσεις συστήματος → Πληκτρολόγιο → Εισαγωγή κειμένου → Επεξεργασία: «Εμφάνιση εμβόλιμου προβλεπτικού κειμένου».",
- "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Προγράμματα και ιστοσελίδες με δικές τους γκρίζες λέξεις, όπως το Edge, το Word, το Outlook και τα Έγγραφα Google, και υπολογιστικά φύλλα, όπου το Tab μεταβαίνει στο επόμενο κελί."
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Προγράμματα και ιστοσελίδες με δικές τους γκρίζες λέξεις, όπως το Edge, το Word, το Outlook και τα Έγγραφα Google, και υπολογιστικά φύλλα, όπου το Tab μεταβαίνει στο επόμενο κελί.",
+ "Text around the box": "Κείμενο γύρω από το πλαίσιο",
+ "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "Το κείμενο πριν από το πλαίσιο (ένα μήνυμα που απαντάτε, μια ερώτηση πάνω από ένα πεδίο) βοηθά τις προτάσεις και μαθαίνεται μαζί με όσα γράφετε. Μένει σε αυτόν τον υπολογιστή.",
+ "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "Όταν το «Κείμενο γύρω από το πλαίσιο» είναι ενεργό, το κείμενο που εμφανίζεται πριν από το πλαίσιο (ένα μήνυμα που απαντάτε) κρατιέται μαζί με κάθε πρόταση, κρυπτογραφημένο με τον ίδιο τρόπο, και διαγράφεται μαζί της.",
+ "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "Κάθε πρόταση κρατιέται μαζί με το κείμενο που απαντά, όταν το «Κείμενο γύρω από το πλαίσιο» είναι ενεργό. Όταν διαγράφετε μια πρόταση, διαγράφεται και αυτό το κείμενο.",
+ "Answering": "Απάντηση σε"
 }

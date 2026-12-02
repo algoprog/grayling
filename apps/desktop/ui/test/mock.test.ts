@@ -36,6 +36,7 @@ describe('the mock of the contract', () => {
     expect(scenarioState('screen-reader').state.screen_reader).toEqual({ running: true, quiet: true });
     expect(scenarioState('ready').state.screen_reader).toEqual({ running: false, quiet: false });
     expect(scenarioState('ready').state.settings.with_screen_reader).toBe(false);
+    expect(scenarioState('ready').state.settings.text_around).toBe(true);
   });
   it('answers every command of docs/desktop-ui.md', async () => {
     const b = mockBackend('ready', '');
@@ -43,6 +44,12 @@ describe('the mock of the contract', () => {
     expect(state.version).toBe('0.1.0');
     expect((await ask(b, 'set_settings', { patch: { precision: 0.4 } })).settings.precision).toBe(0.4);
     expect((await ask(b, 'set_host_settings', { patch: { llm: 'off' } })).host.settings.llm).toBe('off');
+    expect((await ask(b, 'set_settings', { patch: { text_around: false } })).settings.text_around).toBe(false);
+    expect((await ask(b, 'set_settings', { patch: { text_around: true } })).settings.text_around).toBe(true);
+    // The sentences come with the text they answered, which a search finds, and a deletion takes with the sentence.
+    const kept = await ask(mockBackend('bag', ''), 'bag_list', { query: '', month: '', offset: 0, limit: 500 });
+    expect(kept.items.filter((i: any) => i.around).length).toBeGreaterThan(kept.items.length / 2);
+    expect(kept.items.some((i: any) => !i.around)).toBe(true);
     // A screen reader is quiet exactly while it runs and `with_screen_reader` is off.
     const sr = mockBackend('screen-reader', '');
     expect((await ask(sr, 'app_state')).screen_reader).toEqual({ running: true, quiet: true });

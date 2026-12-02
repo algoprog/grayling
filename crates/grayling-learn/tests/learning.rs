@@ -67,6 +67,12 @@ fn a_run_reads_the_texts_learns_at_the_lowest_priority_and_puts_the_new_model_in
     assert_eq!(run.arg("--holdout"), "0", "no hold-out: every message is learned from");
     assert_eq!(run.arg("--max-tokens"), MAX_OWN_TOKENS.to_string());
     assert_eq!(MAX_OWN_TOKENS, 4_000_000);
+    assert_eq!(
+        run.arg("--ctx-words"),
+        grayling_protocol::CONTEXT_WORDS.to_string(),
+        "the trainer cuts the text answered as the engine does"
+    );
+    assert_eq!(grayling::api::LoadOptions::default().context_words, grayling_protocol::CONTEXT_WORDS);
     assert_eq!(run.arg("--replay"), w.release.join("replay").to_string_lossy());
     assert_eq!(run.arg("--out"), w.layout.out().to_string_lossy());
     assert_eq!(run.arg("--lr"), "5e-4");

@@ -5,7 +5,7 @@
 //! again by bag and hash.
 
 use crate::core::Core;
-use grayling_app::bag::{BagError, SentenceRef};
+use grayling_app::bag::{BagError, Entry, SentenceRef};
 use grayling_app::clock::Month;
 use serde_json::{Value, json};
 use std::collections::hash_map::DefaultHasher;
@@ -47,6 +47,20 @@ pub fn say(_e: BagError) -> String {
     "Grayling could not read or change the sentences it keeps.".to_string()
 }
 
+/// Whether the search (lower case) is in the sentence or in the text it answered.
+fn matches(e: &Entry, q: &str) -> bool {
+    e.text.to_lowercase().contains(q) || e.around.as_ref().is_some_and(|a| a.to_lowercase().contains(q))
+}
+
+/// A sentence as the page lists it: with the text it answered, kept with it, when there is one.
+fn item_of(e: &Entry) -> Value {
+    let mut item = json!({ "id": id_of(e.at, &e.text), "text": e.text, "month": e.month.to_string() });
+    if let (Some(a), Some(m)) = (&e.around, item.as_object_mut()) {
+        m.insert("around".into(), json!(a));
+    }
+    item
+}
+
 pub fn list(core: &Core, query: Option<String>, month: Option<String>, offset: usize, limit: usize) -> Result<Value, String> {
     let l = core.bag.lock().unwrap_or_else(|e| e.into_inner()).list().map_err(say)?;
     let q = query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty());
@@ -55,14 +69,9 @@ pub fn list(core: &Core, query: Option<String>, month: Option<String>, offset: u
         .entries
         .iter()
         .filter(|e| month.as_ref().is_none_or(|m| e.month.to_string() == *m))
-        .filter(|e| q.as_ref().is_none_or(|q| e.text.to_lowercase().contains(q.as_str())))
+        .filter(|e| q.as_ref().is_none_or(|q| matches(e, q)))
         .collect();
-    let items: Vec<Value> = matching
-        .iter()
-        .skip(offset)
-        .take(limit.clamp(1, 500))
-        .map(|e| json!({ "id": id_of(e.at, &e.text), "text": e.text, "month": e.month.to_string() }))
-        .collect();
+    let items: Vec<Value> = matching.iter().skip(offset).take(limit.clamp(1, 500)).map(|e| item_of(e)).collect();
     Ok(json!({ "items": items, "total": matching.len() }))
 }
 
@@ -98,6 +107,20 @@ pub fn delete(core: &Core, ids: Option<Vec<String>>, month: Option<String>, all:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sentence_is_listed_with_the_text_it_answered_and_found_by_either() {
+        let at = SentenceRef { bag: Some(3), index: 1 };
+        let month = Month { year: 2026, month: 12 };
+        let with = Entry { at, month, text: "Yes, on Friday.".into(), around: Some("Are you free on Friday?".into()) };
+        let without = Entry { at, month, text: "Yes, on Friday.".into(), around: None };
+        let v = item_of(&with);
+        assert_eq!((v["text"].as_str(), v["around"].as_str(), v["month"].as_str()), (Some("Yes, on Friday."), Some("Are you free on Friday?"), Some("2026-12")));
+        assert_eq!(v["id"], item_of(&without)["id"], "the id is of the sentence only");
+        assert!(item_of(&without).get("around").is_none());
+        assert!(matches(&with, "friday?") && matches(&with, "free on") && matches(&without, "yes"));
+        assert!(!matches(&without, "free on") && !matches(&with, "nothing"));
+    }
 
     #[test]
     fn ids_round_trip() {

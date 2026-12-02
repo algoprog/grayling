@@ -72,6 +72,12 @@ export function Suggestions() {
         <Row label={t('Words typed wrong')} hint={t('They get a dotted line, and the right word shows on a label.')}>
           <Switch on={st.fix_typos} onChange={(fix_typos) => void setSetting({ fix_typos })} />
         </Row>
+        <Row
+          label={t('Text around the box')}
+          hint={t('The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.')}
+        >
+          <Switch target="text-around" on={st.text_around} onChange={(text_around) => void setSetting({ text_around })} />
+        </Row>
       </Group>
       <Group>
         <Row label={t('Space after a word Tab takes')} hint={t('Adds the space a phone keyboard adds. A comma or period typed next takes it back.')}>

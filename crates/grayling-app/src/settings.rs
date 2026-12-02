@@ -59,6 +59,9 @@ pub struct Settings {
     /// Put a space after a word that Tab or → takes, as a phone's keyboard does (taken back when punctuation is typed next).
     pub space_after: bool,
     pub learn: bool,
+    /// Read the text shown around the box (the message being answered, the question above a field): the models read it when suggesting,
+    /// and the bag keeps it, encrypted, with the sentences learned from (docs/learning.md). Off: it is neither sent nor kept.
+    pub text_around: bool,
     /// Suggest while a screen reader runs, and say each suggestion aloud (docs/accessibility.md). Off: the app stays quiet then.
     pub with_screen_reader: bool,
     pub accept: Accept,
@@ -92,6 +95,7 @@ impl Default for Settings {
             fix_typos: true,
             space_after: true,
             learn: true,
+            text_around: true,
             with_screen_reader: false,
             accept: Accept::Tab,
             left_out: Vec::new(),
@@ -107,7 +111,7 @@ impl Default for Settings {
     }
 }
 
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 19] = [
     "enabled",
     "paused_until",
     "precision",
@@ -116,6 +120,7 @@ const NAMES: [&str; 18] = [
     "fix_typos",
     "space_after",
     "learn",
+    "text_around",
     "with_screen_reader",
     "accept",
     "left_out",
@@ -174,6 +179,7 @@ impl Settings {
             "fix_typos" => self.fix_typos = boolean(v, name)?,
             "space_after" => self.space_after = boolean(v, name)?,
             "learn" => self.learn = boolean(v, name)?,
+            "text_around" => self.text_around = boolean(v, name)?,
             "with_screen_reader" => self.with_screen_reader = boolean(v, name)?,
             "accept" => {
                 self.accept =
@@ -244,6 +250,7 @@ impl Settings {
         put!(fix_typos, json!(self.fix_typos));
         put!(space_after, json!(self.space_after));
         put!(learn, json!(self.learn));
+        put!(text_around, json!(self.text_around));
         put!(with_screen_reader, json!(self.with_screen_reader));
         put!(accept, json!(self.accept.name()));
         put!(left_out, json!(self.left_out));
@@ -268,6 +275,7 @@ impl Settings {
         m.insert("fix_typos".into(), json!(self.fix_typos));
         m.insert("space_after".into(), json!(self.space_after));
         m.insert("learn".into(), json!(self.learn));
+        m.insert("text_around".into(), json!(self.text_around));
         m.insert("with_screen_reader".into(), json!(self.with_screen_reader));
         m.insert("accept".into(), json!(self.accept.name()));
         m.insert("left_out".into(), json!(self.left_out));
@@ -419,6 +427,26 @@ mod tests {
         assert!(s.merged(&json!({"with_screen_reader": false})).unwrap().diff().is_empty());
         // A damaged value is the default.
         assert!(!Settings::from_value(&json!({"with_screen_reader": "yes"})).with_screen_reader);
+    }
+
+    #[test]
+    fn text_around_is_on_by_default_and_kept_only_when_off() {
+        let s = Settings::default();
+        assert!(s.text_around);
+        assert_eq!(s.to_value()["text_around"], json!(true));
+        assert!(s.diff().is_empty(), "on is the default: the file keeps nothing of it");
+        let off = s.merged(&json!({"text_around": false})).unwrap();
+        assert!(!off.text_around);
+        assert_eq!(off.diff()["text_around"], json!(false));
+        assert_eq!(off.diff().len(), 1);
+        assert_eq!(off.to_value()["text_around"], json!(false));
+        assert!(!Settings::from_value(&Value::Object(off.diff())).text_around);
+        assert!(off.merged(&json!({"text_around": true})).unwrap().diff().is_empty());
+        // Another setting does not turn it off, and a damaged value is the default (on).
+        assert!(s.merged(&json!({"learn": false})).unwrap().text_around);
+        assert!(Settings::from_value(&json!({"text_around": "no"})).text_around);
+        assert!(s.merged(&json!({"text_around": "no"})).is_err());
+        assert!(s.merged(&json!({"text_around": 0})).is_err());
     }
 
     #[test]

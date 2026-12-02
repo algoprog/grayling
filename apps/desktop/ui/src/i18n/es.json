@@ -355,5 +355,10 @@
  "Off. Programs that are open follow when you start them again.": "Desactivadas. Los programas abiertos lo aplican cuando los vuelvas a abrir.",
  "macOS’s own grey words": "Palabras grises propias de macOS",
  "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "Dos juegos de palabras grises se estorban. En Ajustes del Sistema → Teclado → Introducción de texto → Editar: «Mostrar texto predictivo integrado».",
- "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Programas y páginas web con palabras grises propias, como Edge, Word, Outlook y Google Docs, y las hojas de cálculo, donde Tab pasa a la celda siguiente."
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Programas y páginas web con palabras grises propias, como Edge, Word, Outlook y Google Docs, y las hojas de cálculo, donde Tab pasa a la celda siguiente.",
+ "Text around the box": "Texto alrededor del cuadro",
+ "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "El texto que hay antes del cuadro (un mensaje al que respondes, una pregunta sobre un campo) ayuda a las sugerencias y se aprende junto con lo que escribes. Se queda en este ordenador.",
+ "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "Con «Texto alrededor del cuadro» activado, el texto que aparece antes del cuadro (un mensaje al que respondes) se guarda con cada frase, cifrado igual, y se borra con ella.",
+ "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "Cada frase se guarda con el texto al que responde, si «Texto alrededor del cuadro» está activado. Al borrar una frase, se borra también ese texto.",
+ "Answering": "Respondiendo a"
 }

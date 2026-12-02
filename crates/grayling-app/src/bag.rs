@@ -11,6 +11,12 @@
 //!   version byte, a random nonce, the file's times set to the first of its month. At most 200 bags of 64 KB: the oldest go. Nothing of a
 //!   bag says when, where or in what order a sentence was typed.
 //!
+//!   With the setting `text_around` on, a sentence is kept with the text that was shown around its box when it was typed (the message it
+//!   answered), cut to the last [`CONTEXT_WORDS`] words and with its own sentences that [`sentences::clean`] refuses left out; the same text
+//!   for many sentences is kept once, in memory and in the file. The file's plain text is a JSON list of the sentences (as ever) when none
+//!   has one, else `{"sentences", "contexts", "around"}`: the sentences, the texts, and for each sentence the number of its text or `null`.
+//!   A copy of the app that knows only the list does not open the second kind; this one opens both.
+//!
 //! **Nothing typed is ever in a log, an error or a panic message.** The errors here are fixed words, the `Debug` of every type that holds
 //! a sentence shows counts only, and nothing is written but the encrypted file. `tests` puts a secret word through every path and looks at
 //! everything written.
@@ -22,6 +28,7 @@ use crate::settings::{create_private_dir, write_private};
 use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng, Payload, rand_core::RngCore};
 use chacha20poly1305::{Key as AeadKey, XChaCha20Poly1305, XNonce};
 use grayling_typing::logic::{TYPED_MAX, char_count};
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -40,6 +47,9 @@ pub const VERSION: u8 = 1;
 const NONCE_LEN: usize = 24;
 const TAG_LEN: usize = 16;
 const HEADER: usize = 1 + NONCE_LEN;
+/// What a bag's plain text takes besides its sentences and texts around: the braces, the names, a number for each sentence.
+const BAG_JSON_SLACK: usize = 96;
+const AROUND_SLACK: usize = 8;
 const AAD: &[u8] = b"grayling-bag-1";
 /// How long a stretch may rest with nothing typed before it ends.
 pub const IDLE_MS: Millis = 10_000;
@@ -86,11 +96,24 @@ impl From<crate::keys::KeyError> for BagError {
 
 // ---- following what is typed ----
 
-/// A stretch of typing that has ended: its text, and the text of the box it was typed in (its last state before the stretch ended).
+/// How many of the last words of the text around a box are kept with a sentence: what the engine reads of a request's `reply`, and what
+/// the trainer reads in front of a typed text.
+pub const CONTEXT_WORDS: usize = grayling_protocol::CONTEXT_WORDS as usize;
+
+/// A stretch of typing that has ended: its text, the text of the box it was typed in (its last state before the stretch ended), and the text
+/// shown around the box then (what the person was answering), when it is to be kept.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Finished {
     pub stretch: String,
     pub in_box: String,
+    pub around: Option<String>,
+}
+
+impl Finished {
+    /// A stretch with no text around it.
+    pub fn new(stretch: impl Into<String>, in_box: impl Into<String>) -> Finished {
+        Finished { stretch: stretch.into(), in_box: in_box.into(), around: None }
+    }
 }
 
 impl std::fmt::Debug for Finished {
@@ -125,6 +148,8 @@ struct Stretch {
     typed: String,
     before: String,
     after: String,
+    /// The text shown around the box at the last look.
+    around: Option<String>,
     changed_at: Millis,
 }
 
@@ -181,25 +206,36 @@ impl Follower {
         if s.typed.trim().is_empty() {
             return None;
         }
-        Some(Finished { stretch: s.typed, in_box: format!("{}{}", s.before, s.after) })
+        Some(Finished { stretch: s.typed, in_box: format!("{}{}", s.before, s.after), around: s.around })
     }
 
-    fn begin(&mut self, now: Millis, id: u64, before: &str, after: &str) {
-        self.stretch = Some(Stretch { id, typed: String::new(), before: before.to_string(), after: after.to_string(), changed_at: now });
+    fn begin(&mut self, now: Millis, id: u64, before: &str, after: &str, around: Option<&str>) {
+        self.stretch = Some(Stretch {
+            id,
+            typed: String::new(),
+            before: before.to_string(),
+            after: after.to_string(),
+            around: around.map(str::to_string),
+            changed_at: now,
+        });
     }
 
-    /// The box as it is now (`id`, the text before the caret, the text after it; `own`: what the loop itself did since the last look).
-    /// Returns the stretches that ended because of it.
-    pub fn observe(&mut self, now: Millis, id: u64, before: &str, after: &str, own: &Own) -> Vec<Finished> {
+    /// The box as it is now (`id`, the text before the caret, the text after it, the text shown around it when it is to be kept; `own`: what
+    /// the loop itself did since the last look). Returns the stretches that ended because of it.
+    pub fn observe(&mut self, now: Millis, id: u64, before: &str, after: &str, around: Option<&str>, own: &Own) -> Vec<Finished> {
         let mut out = Vec::new();
         let Some(s) = self.stretch.as_mut() else {
-            self.begin(now, id, before, after);
+            self.begin(now, id, before, after, around);
             return out;
         };
         if s.id != id {
             out.extend(Follower::finish(self.stretch.take().expect("there is a stretch")));
-            self.begin(now, id, before, after);
+            self.begin(now, id, before, after, around);
             return out;
+        }
+        // The text around the box as it was at the last look: what the sentence answered when it ended.
+        if s.around.as_deref() != around {
+            s.around = around.map(str::to_string);
         }
         if s.before == before && s.after == after {
             return out;
@@ -258,7 +294,7 @@ impl Follower {
             old.before = old_before;
             old.after = old_after;
             out.extend(Follower::finish(old));
-            self.begin(now, id, before, after);
+            self.begin(now, id, before, after, around);
         } else if let Some(s) = self.stretch.as_mut()
             && char_count(&s.typed) > STRETCH_MAX
         {
@@ -267,7 +303,7 @@ impl Follower {
             if cut > 0 {
                 let head: String = s.typed[..cut].to_string();
                 s.typed.drain(..cut);
-                out.push(Finished { stretch: head, in_box: format!("{}{}", s.before, s.after) });
+                out.push(Finished { stretch: head, in_box: format!("{}{}", s.before, s.after), around: s.around.clone() });
             } else {
                 s.typed.clear();
             }
@@ -278,6 +314,13 @@ impl Follower {
     /// The stretch ends now (the focus left, the box may not be kept from, the app ends).
     pub fn end(&mut self) -> Option<Finished> {
         self.stretch.take().and_then(Follower::finish)
+    }
+
+    /// The text around the box is forgotten (the setting `text_around` was turned off): what is typed goes on without it.
+    pub fn forget_around(&mut self) {
+        if let Some(s) = self.stretch.as_mut() {
+            s.around = None;
+        }
     }
 
     /// The stretch is thrown away, unsaved (the learning switch was turned off).
@@ -291,7 +334,7 @@ impl Follower {
         if s.typed.is_empty() || now.saturating_sub(s.changed_at) < IDLE_MS {
             return None;
         }
-        let done = Finished { stretch: std::mem::take(&mut s.typed), in_box: format!("{}{}", s.before, s.after) };
+        let done = Finished { stretch: std::mem::take(&mut s.typed), in_box: format!("{}{}", s.before, s.after), around: s.around.clone() };
         s.changed_at = now;
         Some(done)
     }
@@ -320,6 +363,8 @@ pub struct Entry {
     pub at: SentenceRef,
     pub month: Month,
     pub text: String,
+    /// The text it answered, kept with it (see the module's text).
+    pub around: Option<String>,
 }
 
 impl std::fmt::Debug for Entry {
@@ -336,13 +381,45 @@ pub struct Listing {
     pub unreadable: usize,
 }
 
+/// A sentence that is kept, with the text it answered when there is one. The same text is one allocation for all the sentences that
+/// answered it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Sentence {
+    pub text: String,
+    pub around: Option<Arc<str>>,
+}
+
+impl Sentence {
+    pub fn new(text: impl Into<String>) -> Sentence {
+        Sentence { text: text.into(), around: None }
+    }
+}
+
+impl std::fmt::Debug for Sentence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Sentence({} characters, around: {})", char_count(&self.text), self.around.as_ref().map_or(0, |a| char_count(a)))
+    }
+}
+
+/// What a bag file holds, as JSON, when some sentence has a text around it (else the file holds the list of the sentences, as it always did).
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct WithAround {
+    sentences: Vec<String>,
+    contexts: Vec<String>,
+    /// For each sentence the number of its text in `contexts`, or none.
+    #[serde(default)]
+    around: Vec<Option<usize>>,
+}
+
 /// The bag of sentences.
 pub struct Bag {
     dir: PathBuf,
     keys: Box<dyn KeyStore>,
     clock: Arc<dyn Clock>,
     key: Option<SecretKey>,
-    waiting: Vec<String>,
+    waiting: Vec<Sentence>,
+    /// The texts around that waiting sentences share: each is kept once.
+    contexts: HashSet<Arc<str>>,
     /// The last sentence added: a longer one that begins with it takes its place.
     last: Option<String>,
     fresh: u64,
@@ -401,7 +478,7 @@ fn open(key: &SecretKey, file: &[u8]) -> Result<Vec<u8>, BagError> {
 impl Bag {
     /// A bag in the folder `dir` (`<data>/bag`), with its key in `keys`. Nothing is touched until a bag is written or read.
     pub fn new(dir: impl Into<PathBuf>, keys: Box<dyn KeyStore>, clock: Arc<dyn Clock>) -> Bag {
-        Bag { dir: dir.into(), keys, clock, key: None, waiting: Vec::new(), last: None, fresh: 0 }
+        Bag { dir: dir.into(), keys, clock, key: None, waiting: Vec::new(), contexts: HashSet::new(), last: None, fresh: 0 }
     }
 
     pub fn shared(self) -> SharedBag {
@@ -430,8 +507,36 @@ impl Bag {
     /// What waits in memory is forgotten (the learning switch was turned off).
     pub fn forget_waiting(&mut self) {
         self.waiting.clear();
+        self.contexts.clear();
         self.last = None;
         self.fresh = 0;
+    }
+
+    /// The waiting sentences keep no text around them any more (the setting `text_around` was turned off).
+    pub fn forget_waiting_around(&mut self) {
+        for s in &mut self.waiting {
+            s.around = None;
+        }
+        self.contexts.clear();
+    }
+
+    /// The texts around that waiting sentences share are the ones some waiting sentence has.
+    fn tidy_contexts(&mut self) {
+        self.contexts.retain(|c| Arc::strong_count(c) > 1);
+    }
+
+    /// How many different texts around the waiting sentences have between them (the same text kept once).
+    pub fn waiting_contexts(&self) -> usize {
+        self.contexts.len()
+    }
+
+    fn intern(&mut self, around: &str) -> Arc<str> {
+        if let Some(a) = self.contexts.get(around) {
+            return a.clone();
+        }
+        let a: Arc<str> = Arc::from(around);
+        self.contexts.insert(a.clone());
+        a
     }
 
     /// The count of fresh sentences, and starts it again (a learning run has them).
@@ -451,46 +556,51 @@ impl Bag {
 
     // ---- taking sentences in
 
-    /// A finished stretch: its sentences that are still in the box (`in_box`) go through `clean` and wait. Returns how many were taken.
+    /// A finished stretch: its sentences that are still in the box (`in_box`) go through `clean` and wait, each with the text that was around
+    /// the box (`around`: cut to the last [`CONTEXT_WORDS`] words, and what `clean` refuses left out of it). Returns how many were taken.
     /// Written as a bag when 40 wait.
     pub fn add(&mut self, f: &Finished) -> Result<usize, BagError> {
         let mut taken = 0;
         let mut first = true;
+        let around = f.around.as_deref().and_then(|a| sentences::around_to_keep(a, CONTEXT_WORDS));
         for s in sentences::split(&f.stretch) {
             if !f.in_box.contains(&s) {
                 continue;
             }
             let Some(s) = sentences::clean(&s) else { continue };
             let was_first = std::mem::replace(&mut first, false);
-            if self.push(s, was_first) {
+            if self.push(s, around.as_deref(), was_first) {
                 taken += 1;
             }
         }
+        self.tidy_contexts();
         self.flush(WRITE_AT)?;
         Ok(taken)
     }
 
     /// Whether `s` was new. A sentence already waiting is dropped. The first sentence of a stretch that is the last one of the stretch
     /// before it, grown longer, takes its place; one that is that sentence's beginning is dropped.
-    fn push(&mut self, s: String, first_of_stretch: bool) -> bool {
+    fn push(&mut self, s: String, around: Option<&str>, first_of_stretch: bool) -> bool {
         if first_of_stretch && let Some(last) = &self.last {
             if s != *last && last.starts_with(&s) {
                 return false;
             }
             if s.len() > last.len()
                 && s.starts_with(last.as_str())
-                && let Some(at) = self.waiting.iter().rposition(|w| w == last)
+                && let Some(at) = self.waiting.iter().rposition(|w| w.text == *last)
             {
-                self.waiting[at] = s.clone();
+                let around = around.map(|a| self.intern(a));
+                self.waiting[at] = Sentence { text: s.clone(), around };
                 self.last = Some(s);
                 return true;
             }
         }
-        if self.waiting.contains(&s) {
+        if self.waiting.iter().any(|w| w.text == s) {
             self.last = Some(s);
             return false;
         }
-        self.waiting.push(s.clone());
+        let around = around.map(|a| self.intern(a));
+        self.waiting.push(Sentence { text: s.clone(), around });
         self.last = Some(s);
         self.fresh += 1;
         true
@@ -501,15 +611,27 @@ impl Bag {
         while self.waiting.len() >= at.max(1) {
             let mut batch = std::mem::take(&mut self.waiting);
             shuffle(&mut batch);
-            // As many as fit in one bag; the rest wait.
-            let mut size = 2;
+            // As many as fit in one bag (the room a text around takes counted once for all the sentences of the bag that share it); the
+            // rest wait.
+            let json_len = |t: &str| serde_json::to_string(t).map_or(usize::MAX / 4, |j| j.len() + 1);
+            let mut size = BAG_JSON_SLACK;
             let mut n = 0;
+            let mut seen: HashSet<&str> = HashSet::new();
             for s in &batch {
-                let add = serde_json::to_string(s).map_or(usize::MAX / 4, |j| j.len() + 1);
+                let mut add = json_len(&s.text);
+                if let Some(a) = &s.around {
+                    add += AROUND_SLACK;
+                    if !seen.contains(&**a) {
+                        add += json_len(a);
+                    }
+                }
                 if size + add > MAX_BAG_BYTES - HEADER - TAG_LEN {
                     break;
                 }
                 size += add;
+                if let Some(a) = &s.around {
+                    seen.insert(a);
+                }
                 n += 1;
             }
             let rest = batch.split_off(n.max(1).min(batch.len()));
@@ -520,6 +642,7 @@ impl Bag {
                 return Err(e);
             }
             self.waiting = rest;
+            self.tidy_contexts();
             if self.waiting.len() < at {
                 break;
             }
@@ -531,6 +654,7 @@ impl Bag {
     pub fn finish(&mut self) -> Result<(), BagError> {
         let r = if self.waiting.len() >= EXIT_AT { self.flush(1) } else { Ok(()) };
         self.waiting.clear();
+        self.contexts.clear();
         self.last = None;
         r
     }
@@ -551,8 +675,30 @@ impl Bag {
         v
     }
 
-    fn write_file(&self, path: &Path, key: &SecretKey, sentences: &[String], month: Month) -> Result<(), BagError> {
-        let plain = serde_json::to_vec(sentences).map_err(|_| BagError::Damaged)?;
+    /// What a bag file holds, as the plain bytes: the list of the sentences when none has a text around it, else the sentences with the
+    /// texts, each kept once.
+    fn plain_of(sentences: &[Sentence]) -> Result<Vec<u8>, BagError> {
+        let json = if sentences.iter().any(|s| s.around.is_some()) {
+            let mut w = WithAround::default();
+            let mut at: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+            for s in sentences {
+                w.sentences.push(s.text.clone());
+                w.around.push(s.around.as_deref().map(|a| {
+                    *at.entry(a).or_insert_with(|| {
+                        w.contexts.push(a.to_string());
+                        w.contexts.len() - 1
+                    })
+                }));
+            }
+            serde_json::to_vec(&w)
+        } else {
+            serde_json::to_vec(&sentences.iter().map(|s| s.text.as_str()).collect::<Vec<_>>())
+        };
+        json.map_err(|_| BagError::Damaged)
+    }
+
+    fn write_file(&self, path: &Path, key: &SecretKey, sentences: &[Sentence], month: Month) -> Result<(), BagError> {
+        let plain = Bag::plain_of(sentences)?;
         let bytes = seal(key, &plain);
         if bytes.len() > MAX_BAG_BYTES {
             return Err(BagError::Damaged);
@@ -573,7 +719,7 @@ impl Bag {
         Ok(result?)
     }
 
-    fn write_new(&mut self, sentences: &[String]) -> Result<(), BagError> {
+    fn write_new(&mut self, sentences: &[Sentence]) -> Result<(), BagError> {
         let key = self.key(true)?.ok_or_else(|| BagError::Key("no key".into()))?;
         let files = self.files();
         let next = files.last().map_or(1, |(n, _)| n + 1);
@@ -598,13 +744,23 @@ impl Bag {
         Month::of(ms)
     }
 
-    fn read_file(path: &Path, key: &SecretKey) -> Result<Vec<String>, BagError> {
+    /// The sentences of a bag file, of either kind (see the module's text); a text around that is not there is none.
+    fn read_file(path: &Path, key: &SecretKey) -> Result<Vec<Sentence>, BagError> {
         let meta = fs::metadata(path)?;
         if meta.len() as usize > MAX_BAG_BYTES {
             return Err(BagError::Damaged);
         }
         let plain = open(key, &fs::read(path)?)?;
-        serde_json::from_slice::<Vec<String>>(&plain).map_err(|_| BagError::Damaged)
+        if let Ok(list) = serde_json::from_slice::<Vec<String>>(&plain) {
+            return Ok(list.into_iter().map(Sentence::new).collect());
+        }
+        let w = serde_json::from_slice::<WithAround>(&plain).map_err(|_| BagError::Damaged)?;
+        let contexts: Vec<Arc<str>> = w.contexts.iter().map(|c| Arc::from(c.as_str())).collect();
+        Ok(w.sentences
+            .into_iter()
+            .enumerate()
+            .map(|(i, text)| Sentence { text, around: w.around.get(i).copied().flatten().and_then(|c| contexts.get(c).cloned()) })
+            .collect())
     }
 
     // ---- looking and deleting (the settings window)
@@ -620,8 +776,9 @@ impl Bag {
                         match Bag::read_file(p, &key) {
                             Ok(v) => {
                                 let month = Bag::month_of(p);
-                                for (i, text) in v.into_iter().enumerate() {
-                                    l.entries.push(Entry { at: SentenceRef { bag: Some(*n), index: i }, month, text });
+                                for (i, s) in v.into_iter().enumerate() {
+                                    let around = s.around.map(|a| a.to_string());
+                                    l.entries.push(Entry { at: SentenceRef { bag: Some(*n), index: i }, month, text: s.text, around });
                                 }
                             }
                             Err(_) => l.unreadable += 1,
@@ -632,8 +789,9 @@ impl Bag {
             }
         }
         let month = Month::of(self.clock.wall());
-        for (i, text) in self.waiting.iter().enumerate() {
-            l.entries.push(Entry { at: SentenceRef { bag: None, index: i }, month, text: text.clone() });
+        for (i, s) in self.waiting.iter().enumerate() {
+            let around = s.around.as_ref().map(|a| a.to_string());
+            l.entries.push(Entry { at: SentenceRef { bag: None, index: i }, month, text: s.text.clone(), around });
         }
         Ok(l)
     }
@@ -643,9 +801,12 @@ impl Bag {
         let Some(n) = at.bag else {
             if at.index < self.waiting.len() {
                 let gone = self.waiting.remove(at.index);
-                if self.last.as_ref() == Some(&gone) {
+                if self.last.as_ref() == Some(&gone.text) {
                     self.last = None;
                 }
+                // (Its text around goes with it, unless another waiting sentence answered the same.)
+                drop(gone);
+                self.tidy_contexts();
                 return Ok(true);
             }
             return Ok(false);
@@ -685,6 +846,7 @@ impl Bag {
         if month == Month::of(self.clock.wall()) {
             gone += self.waiting.len();
             self.waiting.clear();
+            self.contexts.clear();
             self.last = None;
         }
         Ok(gone)
@@ -696,6 +858,7 @@ impl Bag {
             fs::remove_file(&p)?;
         }
         self.waiting.clear();
+        self.contexts.clear();
         self.last = None;
         self.fresh = 0;
         self.key = None;
@@ -703,10 +866,14 @@ impl Bag {
         Ok(())
     }
 
-    /// Every sentence kept, for a learning run: the bags and what waits. The second number is how many bag files did not open.
-    pub fn texts(&mut self) -> Result<(Vec<String>, usize), BagError> {
+    /// Every sentence kept with the text it answered, for a learning run: the bags and what waits. The second number is how many bag
+    /// files did not open.
+    pub fn texts(&mut self) -> Result<(Vec<Sentence>, usize), BagError> {
         let l = self.list()?;
-        Ok((l.entries.into_iter().map(|e| e.text).collect(), l.unreadable))
+        Ok((
+            l.entries.into_iter().map(|e| Sentence { text: e.text, around: e.around.map(|a| Arc::from(a.as_str())) }).collect(),
+            l.unreadable,
+        ))
     }
 }
 
@@ -721,7 +888,7 @@ pub(crate) mod tests {
     }
 
     fn fin(stretch: &str) -> Finished {
-        Finished { stretch: stretch.into(), in_box: stretch.into() }
+        Finished::new(stretch, stretch)
     }
 
     /// A number in letters (no digits: four in a row are dropped).
@@ -744,21 +911,21 @@ pub(crate) mod tests {
     fn follower_counts_typing_only() {
         let mut f = Follower::new();
         let n = &Own::Nothing;
-        assert!(f.observe(0, 1, "", "", n).is_empty());
+        assert!(f.observe(0, 1, "", "", None, n).is_empty());
         let mut before = String::new();
         for c in "I went to the shop. ".chars() {
             before.push(c);
-            assert!(f.observe(10, 1, &before, "", n).is_empty());
+            assert!(f.observe(10, 1, &before, "", None, n).is_empty());
         }
         // A paste of many characters ends the stretch, and is not in it.
         let pasted = format!("{before}this was pasted from somewhere else");
-        let done = f.observe(20, 1, &pasted, "", n);
+        let done = f.observe(20, 1, &pasted, "", None, n);
         assert_eq!(done.len(), 1);
         assert_eq!(done[0].stretch, "I went to the shop. ");
         assert!(!f.has_typed());
         // Typing goes on after it.
         let more = format!("{pasted}ok");
-        f.observe(30, 1, &more, "", n);
+        f.observe(30, 1, &more, "", None, n);
         assert_eq!(f.end().unwrap().stretch, "ok");
     }
 
@@ -766,69 +933,69 @@ pub(crate) mod tests {
     fn follower_backspace_and_caret_jumps_and_focus() {
         let mut f = Follower::new();
         let n = &Own::Nothing;
-        f.observe(0, 1, "", "", n);
-        f.observe(1, 1, "hel", "", n);
-        f.observe(2, 1, "hell", "", n);
-        f.observe(3, 1, "hel", "", n);
-        f.observe(4, 1, "help", "", n);
+        f.observe(0, 1, "", "", None, n);
+        f.observe(1, 1, "hel", "", None, n);
+        f.observe(2, 1, "hell", "", None, n);
+        f.observe(3, 1, "hel", "", None, n);
+        f.observe(4, 1, "help", "", None, n);
         // The caret jumps: the text before it is another one.
-        let done = f.observe(5, 1, "he", "lp", n);
+        let done = f.observe(5, 1, "he", "lp", None, n);
         assert_eq!(done.len(), 1);
         assert_eq!(done[0].stretch, "help");
         assert_eq!(done[0].in_box, "help");
         // Another box.
-        f.observe(6, 1, "hex", "lp", n);
-        let done = f.observe(7, 2, "abc", "", n);
+        f.observe(6, 1, "hex", "lp", None, n);
+        let done = f.observe(7, 2, "abc", "", None, n);
         assert_eq!(done[0].stretch, "x");
         // Backspacing over what was not typed here.
-        f.observe(8, 2, "abcd", "", n);
-        f.observe(9, 2, "ab", "", n);
+        f.observe(8, 2, "abcd", "", None, n);
+        f.observe(9, 2, "ab", "", None, n);
         assert!(!f.has_typed());
     }
 
     fn type_into(f: &mut Follower, before: &mut String, text: &str) {
         for c in text.chars() {
             before.push(c);
-            assert!(f.observe(1, 1, before, "", &Own::Nothing).is_empty());
+            assert!(f.observe(1, 1, before, "", None, &Own::Nothing).is_empty());
         }
     }
 
     #[test]
     fn follower_takes_the_words_put_in_and_the_fixes() {
         let mut f = Follower::new();
-        f.observe(0, 1, "", "", &Own::Nothing);
+        f.observe(0, 1, "", "", None, &Own::Nothing);
         let mut before = String::new();
         type_into(&mut f, &mut before, "I like b");
         // Tab put the rest of the word in: more than four characters.
         before.push_str("ananas ");
-        assert!(f.observe(3, 1, &before, "", &Own::Inserted("ananas ".into())).is_empty());
+        assert!(f.observe(3, 1, &before, "", None, &Own::Inserted("ananas ".into())).is_empty());
         type_into(&mut f, &mut before, "and ");
         // A fix replaced a word typed wrong.
         let (start, end) = ("I like ".len(), "I like bananas".len());
         before.replace_range(start..end, "Bananas");
-        assert!(f.observe(6, 1, &before, "", &Own::Replaced { start, end, word: "Bananas".into() }).is_empty());
+        assert!(f.observe(6, 1, &before, "", None, &Own::Replaced { start, end, word: "Bananas".into() }).is_empty());
         assert_eq!(f.end().unwrap().stretch, "I like Bananas and ");
         // Without telling it, the same change is a stranger's: the stretch ends.
         let mut f = Follower::new();
-        f.observe(0, 1, "", "", &Own::Nothing);
+        f.observe(0, 1, "", "", None, &Own::Nothing);
         let mut before = String::new();
         type_into(&mut f, &mut before, "I like b");
         before.push_str("ananas ");
-        let done = f.observe(3, 1, &before, "", &Own::Nothing);
+        let done = f.observe(3, 1, &before, "", None, &Own::Nothing);
         assert_eq!(done[0].stretch, "I like b");
     }
 
     #[test]
     fn follower_ends_after_ten_idle_seconds() {
         let mut f = Follower::new();
-        f.observe(0, 1, "", "", &Own::Nothing);
-        f.observe(100, 1, "abc", "", &Own::Nothing);
+        f.observe(0, 1, "", "", None, &Own::Nothing);
+        f.observe(100, 1, "abc", "", None, &Own::Nothing);
         assert_eq!(f.due(), Some(10_100));
         assert!(f.tick(10_099).is_none());
         let d = f.tick(10_100).unwrap();
         assert_eq!(d.stretch, "abc");
         assert!(f.tick(30_000).is_none());
-        f.observe(30_001, 1, "abcd", "", &Own::Nothing);
+        f.observe(30_001, 1, "abcd", "", None, &Own::Nothing);
         assert_eq!(f.end().unwrap().stretch, "d");
     }
 
@@ -836,24 +1003,24 @@ pub(crate) mod tests {
     fn follower_with_a_sliding_window() {
         let mut f = Follower::new();
         let base = "x".repeat(2000);
-        f.observe(0, 1, &base, "", &Own::Nothing);
+        f.observe(0, 1, &base, "", None, &Own::Nothing);
         let b1 = format!("{}a", &base[1..]);
-        f.observe(1, 1, &b1, "", &Own::Nothing);
+        f.observe(1, 1, &b1, "", None, &Own::Nothing);
         let b2 = format!("{}b", &b1[1..]);
-        f.observe(2, 1, &b2, "", &Own::Nothing);
+        f.observe(2, 1, &b2, "", None, &Own::Nothing);
         assert_eq!(f.end().unwrap().stretch, "ab");
     }
 
     #[test]
     fn a_long_stretch_is_cut_at_its_last_sentence() {
         let mut f = Follower::new();
-        f.observe(0, 1, "", "", &Own::Nothing);
+        f.observe(0, 1, "", "", None, &Own::Nothing);
         let mut before = String::new();
         let mut done = Vec::new();
         for i in 0..40 {
             for c in format!("This is sentence {i} of a very long text. ").chars() {
                 before.push(c);
-                done.extend(f.observe(1, 1, &before, "", &Own::Nothing));
+                done.extend(f.observe(1, 1, &before, "", None, &Own::Nothing));
             }
         }
         assert!(!done.is_empty());
@@ -869,6 +1036,7 @@ pub(crate) mod tests {
         let f = Finished {
             stretch: "Meet me at noon today. My code is 123456 ok. Mail me at a@b.com now. Yes. I deleted this sentence later.".into(),
             in_box: "Meet me at noon today. My code is 123456 ok. Mail me at a@b.com now. Yes. ".into(),
+            around: None,
         };
         assert_eq!(bag.add(&f).unwrap(), 1);
         assert_eq!(bag.waiting(), 1);
@@ -1131,13 +1299,13 @@ pub(crate) mod tests {
         for i in 0..45 {
             let s = secret_sentence(i);
             let mut before = String::new();
-            f.observe(0, 1, "", "", &Own::Nothing);
+            f.observe(0, 1, "", "", None, &Own::Nothing);
             for c in s.chars() {
                 before.push(c);
-                f.observe(1, 1, &before, "", &Own::Nothing);
+                f.observe(1, 1, &before, "", None, &Own::Nothing);
                 said.push(format!("{f:?}"));
             }
-            for done in f.observe(2, 2, "", "", &Own::Nothing) {
+            for done in f.observe(2, 2, "", "", None, &Own::Nothing) {
                 said.push(format!("{done:?}"));
                 match bag.add(&done) {
                     Ok(n) => said.push(format!("{n}")),
@@ -1194,5 +1362,240 @@ pub(crate) mod tests {
             assert!(!String::from_utf8_lossy(&bytes).contains(SECRET), "{}", p.display());
         }
         assert!(!everything_in(&dir.path().join("two")).is_empty());
+    }
+
+    // ---- the text around the box
+
+    fn fin_around(stretch: &str, around: &str) -> Finished {
+        Finished { stretch: stretch.into(), in_box: stretch.into(), around: Some(around.into()) }
+    }
+
+    /// The plain bytes of the first bag file (decrypted with the bag's key).
+    fn plain_of_file(bag: &mut Bag, n: u64) -> Vec<u8> {
+        let key = bag.key(false).unwrap().unwrap();
+        open(&key, &fs::read(bag.dir().join(format!("{n}.bag"))).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_sentence_keeps_the_text_it_answered_cut_and_cleaned_and_a_shared_text_is_kept_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::new());
+        let mut bag = bag_in(dir.path(), &clock);
+        let around = "Thanks for the note. My number is 5551234 so call me. Are you free on Friday?";
+        for i in 0..3 {
+            assert_eq!(bag.add(&fin_around(&sentence(i), around)).unwrap(), 1);
+        }
+        assert_eq!(bag.waiting(), 3);
+        assert_eq!(bag.waiting_contexts(), 1, "the same text for all three is one");
+        let l = bag.list().unwrap();
+        assert!(l.entries.iter().all(|e| e.around.as_deref() == Some("Thanks for the note. Are you free on Friday?")));
+        // All refused, or none: no text around.
+        bag.add(&fin_around(&sentence(10), "Write to me at a@b.com or see https://x.org/y")).unwrap();
+        bag.add(&Finished::new(sentence(11), sentence(11))).unwrap();
+        let l = bag.list().unwrap();
+        assert_eq!(l.entries.iter().filter(|e| e.around.is_none()).count(), 2);
+        assert_eq!(bag.waiting_contexts(), 1);
+    }
+
+    #[test]
+    fn a_bag_file_with_texts_around_keeps_each_once_and_one_without_is_the_list_of_old() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::new());
+        let mut bag = bag_in(dir.path(), &clock);
+        // 40 sentences without: the plain text of the file is a list of strings, as it always was.
+        for i in 0..WRITE_AT {
+            bag.add(&Finished::new(sentence(i), sentence(i))).unwrap();
+        }
+        assert_eq!(bag.waiting(), 0);
+        let plain = plain_of_file(&mut bag, 1);
+        let list: Vec<String> = serde_json::from_slice(&plain).expect("a list of strings");
+        assert_eq!(list.len(), WRITE_AT);
+        // 40 with: 30 answer one text, 10 another. The file holds each text once.
+        for i in 0..WRITE_AT {
+            let around = if i < 30 { "Where shall we meet tomorrow?" } else { "What did you think of the film?" };
+            bag.add(&fin_around(&sentence(100 + i), around)).unwrap();
+        }
+        let plain = plain_of_file(&mut bag, 2);
+        let v: serde_json::Value = serde_json::from_slice(&plain).unwrap();
+        assert_eq!(v["sentences"].as_array().unwrap().len(), WRITE_AT);
+        assert_eq!(v["contexts"].as_array().unwrap().len(), 2);
+        assert_eq!(v["around"].as_array().unwrap().len(), WRITE_AT);
+        // Listed again, each sentence has its own text, in whatever order the file shuffled them.
+        let l = bag.list().unwrap();
+        assert_eq!(l.entries.len(), 2 * WRITE_AT);
+        for e in l.entries.iter().filter(|e| e.at.bag == Some(2)) {
+            let i = (0..WRITE_AT).find(|i| sentence(100 + i) == e.text).unwrap();
+            let want = if i < 30 { "Where shall we meet tomorrow?" } else { "What did you think of the film?" };
+            assert_eq!(e.around.as_deref(), Some(want));
+        }
+        assert!(l.entries.iter().filter(|e| e.at.bag == Some(1)).all(|e| e.around.is_none()));
+        // A mixed bag: some with, some without.
+        let mut batch = Vec::new();
+        for i in 0..6 {
+            batch.push(Sentence { text: sentence(i), around: (i % 2 == 0).then(|| Arc::from("A text.")) });
+        }
+        let plain = Bag::plain_of(&batch).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&plain).unwrap();
+        assert_eq!(v["contexts"], serde_json::json!(["A text."]));
+        assert_eq!(v["around"], serde_json::json!([0, null, 0, null, 0, null]));
+    }
+
+    #[test]
+    fn bags_of_before_and_odd_ones_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::new());
+        let mut bag = bag_in(dir.path(), &clock);
+        let key = bag.key(true).unwrap().unwrap();
+        let write = |n: u64, plain: &str| {
+            create_private_dir(&dir.path().join("bag")).unwrap();
+            fs::write(dir.path().join("bag").join(format!("{n}.bag")), seal(&key, plain.as_bytes())).unwrap();
+        };
+        // The list of strings a copy of the app that knew no texts around wrote.
+        write(1, r#"["The first old sentence here.", "The second old sentence here."]"#);
+        // An object whose list of numbers is short, has a number that is not there, or is not there at all: those sentences have none.
+        write(
+            2,
+            r#"{"sentences": ["One of three words.", "Two of three words.", "Three of three words."], "contexts": ["The text."], "around": [0, 7]}"#,
+        );
+        write(3, r#"{"sentences": ["Only the sentence stands here."], "contexts": []}"#);
+        let l = bag.list().unwrap();
+        assert_eq!(l.unreadable, 0);
+        let got: Vec<(u64, String, Option<String>)> =
+            l.entries.iter().map(|e| (e.at.bag.unwrap(), e.text.clone(), e.around.clone())).collect();
+        assert_eq!(got.len(), 6);
+        assert!(got.iter().filter(|g| g.0 == 1).all(|g| g.2.is_none()));
+        assert_eq!(got.iter().find(|g| g.1 == "One of three words.").unwrap().2.as_deref(), Some("The text."));
+        assert_eq!(got.iter().filter(|g| g.0 == 2 && g.2.is_none()).count(), 2);
+        assert_eq!(got.iter().find(|g| g.0 == 3).unwrap().2, None);
+        // Not JSON of either kind: damaged, counted, the rest still read.
+        write(4, r#"{"nothing": 1}"#);
+        write(5, "not json at all");
+        let l = bag.list().unwrap();
+        assert_eq!((l.entries.len(), l.unreadable), (6, 2));
+        // The texts for a learning run have the sentences with their texts.
+        let (texts, unreadable) = bag.texts().unwrap();
+        assert_eq!((texts.len(), unreadable), (6, 2));
+        assert_eq!(texts.iter().filter(|t| t.around.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn deleting_a_sentence_takes_its_text_with_it_and_keeps_the_text_others_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::new());
+        let mut bag = bag_in(dir.path(), &clock);
+        for i in 0..WRITE_AT {
+            let around = if i < 20 { "The first text around." } else { "The second text around." };
+            bag.add(&fin_around(&sentence(i), around)).unwrap();
+        }
+        let find = |bag: &mut Bag, text: &str| bag.list().unwrap().entries.into_iter().find(|e| e.text == text).map(|e| e.at);
+        // One of the two that answered the second text: the text stays, for the 19 others.
+        let at = find(&mut bag, &sentence(30)).unwrap();
+        assert!(bag.delete_sentence(at).unwrap());
+        let plain = String::from_utf8(plain_of_file(&mut bag, 1)).unwrap();
+        assert!(plain.contains("The second text around.") && plain.contains("The first text around."));
+        // Deleted every sentence that answered the second: the text is gone from the file.
+        for i in 20..WRITE_AT {
+            if let Some(at) = find(&mut bag, &sentence(i)) {
+                assert!(bag.delete_sentence(at).unwrap());
+            }
+        }
+        let plain = String::from_utf8(plain_of_file(&mut bag, 1)).unwrap();
+        assert!(!plain.contains("The second text around."), "{plain}");
+        assert!(plain.contains("The first text around."));
+        assert_eq!(bag.list().unwrap().entries.len(), 20);
+        // A month, then everything: no file is left.
+        let month = Month::of(clock.wall());
+        assert_eq!(bag.delete_month(month).unwrap(), 20);
+        assert!(bag.files().is_empty());
+    }
+
+    #[test]
+    fn what_waits_with_a_text_around_is_deleted_and_forgotten_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::new());
+        let mut bag = bag_in(dir.path(), &clock);
+        bag.add(&fin_around(&sentence(1), "Where shall we meet tomorrow?")).unwrap();
+        bag.add(&fin_around(&sentence(2), "Where shall we meet tomorrow?")).unwrap();
+        assert_eq!(bag.waiting_contexts(), 1);
+        let at = bag.list().unwrap().entries[0].at;
+        assert!(bag.delete_sentence(at).unwrap());
+        assert_eq!(bag.waiting_contexts(), 1, "the other sentence still answers it");
+        let at = bag.list().unwrap().entries[0].at;
+        assert!(bag.delete_sentence(at).unwrap());
+        assert_eq!(bag.waiting_contexts(), 0);
+        // Turned off: what waits keeps none, and the sentences stay.
+        bag.add(&fin_around(&sentence(3), "Another text around.")).unwrap();
+        bag.forget_waiting_around();
+        assert_eq!((bag.waiting(), bag.waiting_contexts()), (1, 0));
+        assert!(bag.list().unwrap().entries[0].around.is_none());
+        // Learning off: all of it.
+        bag.add(&fin_around(&sentence(4), "Another text around.")).unwrap();
+        bag.forget_waiting();
+        assert_eq!((bag.waiting(), bag.waiting_contexts()), (0, 0));
+    }
+
+    #[test]
+    fn a_sentence_that_grew_takes_the_text_it_answers_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::new());
+        let mut bag = bag_in(dir.path(), &clock);
+        bag.add(&fin_around("We could meet at the old cafe", "Where shall we meet?")).unwrap();
+        bag.add(&fin_around("We could meet at the old cafe on Friday.", "Where shall we meet?")).unwrap();
+        let l = bag.list().unwrap();
+        assert_eq!(l.entries.len(), 1);
+        assert_eq!(l.entries[0].text, "We could meet at the old cafe on Friday.");
+        assert_eq!(l.entries[0].around.as_deref(), Some("Where shall we meet?"));
+        assert_eq!(bag.waiting_contexts(), 1);
+    }
+
+    #[test]
+    fn texts_around_that_are_long_make_bags_that_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::new());
+        let mut bag = bag_in(dir.path(), &clock);
+        // 300 sentences, each with its own text around of 1,500 characters of a script with no spaces (6 KB each): a bag of 40 would be
+        // over its limit, so the bags hold fewer. No file is over it, and nothing is lost.
+        for i in 0..300 {
+            let around = format!("{}{}。", "字".repeat(1500), "文".repeat(1 + i));
+            assert_eq!(bag.add(&fin_around(&sentence(i), &around)).unwrap(), 1);
+        }
+        bag.finish().unwrap();
+        let files = bag.files();
+        assert!(files.len() > 300 / WRITE_AT, "{} files", files.len());
+        for (_, p) in &files {
+            assert!(fs::metadata(p).unwrap().len() as usize <= MAX_BAG_BYTES);
+        }
+        let l = bag.list().unwrap();
+        assert_eq!((l.entries.len(), l.unreadable), (300, 0));
+        assert!(l.entries.iter().all(|e| e.around.as_ref().is_some_and(|a| a.chars().count() <= sentences::AROUND_MAX_CHARS)));
+    }
+
+    #[test]
+    fn the_follower_gives_each_stretch_the_text_around_the_box_as_it_was_last_looked_at() {
+        let mut f = Follower::new();
+        let n = &Own::Nothing;
+        f.observe(0, 1, "", "", Some("First text."), n);
+        f.observe(1, 1, "Yes", "", Some("First text."), n);
+        f.observe(2, 1, "Yes I", "", Some("A newer text."), n);
+        // A pause: the stretch ends with the text around as it stands then.
+        let done = f.tick(20_000).unwrap();
+        assert_eq!(done.stretch, "Yes I");
+        assert_eq!(done.around.as_deref(), Some("A newer text."));
+        // The focus moves: the stretch that ends has its own box's, the next one has the new box's.
+        f.observe(20_001, 1, "Yes I do", "", Some("A newer text."), n);
+        let done = f.observe(20_002, 2, "", "", Some("Another box."), n);
+        assert_eq!((done.len(), done[0].around.as_deref()), (1, Some("A newer text.")));
+        f.observe(20_003, 2, "ok", "", Some("Another box."), n);
+        let done = f.end().unwrap();
+        assert_eq!(done.around.as_deref(), Some("Another box."));
+        // No text around: none. And forgetting it (the setting turned off) leaves the typed text.
+        f.observe(30_000, 3, "", "", None, n);
+        f.observe(30_001, 3, "abc", "", None, n);
+        assert_eq!(f.end().unwrap().around, None);
+        f.observe(40_000, 4, "", "", Some("Text."), n);
+        f.observe(40_001, 4, "abc", "", Some("Text."), n);
+        f.forget_around();
+        let done = f.end().unwrap();
+        assert_eq!((done.stretch.as_str(), done.around), ("abc", None));
     }
 }

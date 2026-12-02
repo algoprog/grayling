@@ -521,8 +521,14 @@ fn prepare(rel: &Release, opts: &LoadOptions, enc: &mut Encoder, req: &Request, 
     let target_text = vocab::last_words(ctx_text, typed_words).to_string();
     let reply = nfc(req.reply.as_deref().unwrap_or(""));
     let doc = nfc(req.doc.as_deref().unwrap_or(""));
-    let agent_ctx = if surface == Surface::Chat { vocab::last_words(&reply, ctx_words).to_string() } else { String::new() };
+    // The text a typed text answers is read on every surface, in the form the trainer learns a user line with a `reply` in (`<agent> reply
+    // <user>`): in a chat always, in a text, and in a document that has none of its own (the desktop app sends the text shown around the
+    // box as `reply` wherever the box is). A document that is given is read as before.
     let doc_ctx = if surface == Surface::Doc { vocab::last_words(&doc, ctx_words).to_string() } else { String::new() };
+    let answers = surface != Surface::Doc || doc_ctx.is_empty();
+    let agent_ctx = if answers { vocab::last_words(&reply, ctx_words).to_string() } else { String::new() };
+    // The prefix of a request that reads a reply is the chat one, whatever its surface.
+    let framing = if agent_ctx.is_empty() { surface } else { Surface::Chat };
     let agent_ids = enc.encode(&agent_ctx)?;
     let doc_ids = enc.encode(&doc_ctx)?;
     let target_ids = enc.encode(&target_text)?;
@@ -532,7 +538,7 @@ fn prepare(rel: &Release, opts: &LoadOptions, enc: &mut Encoder, req: &Request, 
     }
     llm_prompt.extend_from_slice(&target_ids);
     // the small model: its prefix, then the target; a target that would not fit is cut from the front
-    let mut slm_ids = vocab::prefix_from_ids(surface, &vocab::to_slm(&agent_ids), &[], &vocab::to_slm(&doc_ids), rel.max_ctx);
+    let mut slm_ids = vocab::prefix_from_ids(framing, &vocab::to_slm(&agent_ids), &[], &vocab::to_slm(&doc_ids), rel.max_ctx);
     let room = rel.slm.max_len as i64 - slm_ids.len() as i64 - opts.max_tokens as i64 * 2 - 1;
     let target = vocab::to_slm(&target_ids);
     if room > 0 {

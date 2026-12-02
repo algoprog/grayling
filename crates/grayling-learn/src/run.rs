@@ -502,6 +502,8 @@ impl Inner {
             ("--epochs", "1".into()),
             ("--holdout", "0".into()),
             ("--max-tokens", self.cfg.max_own_tokens.to_string()),
+            // The words of the text a sentence answered that go before it: the same number the engine reads when it suggests.
+            ("--ctx-words", grayling_protocol::CONTEXT_WORDS.to_string()),
             // Said outright, never `auto`: the processor unless the choice was a card.
             ("--threads", threads.to_string()),
             ("--device", pick.kind.as_str().into()),

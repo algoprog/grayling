@@ -355,5 +355,10 @@
  "Off. Programs that are open follow when you start them again.": "オフにしました。開いているプログラムは、次に起動したときに反映されます。",
  "macOS’s own grey words": "macOS 独自のグレーの単語",
  "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "2 つが同時に出ると邪魔をし合います。システム設定 → キーボード → テキスト入力 → 編集 →「インライン予測テキストを表示」で切り替えます。",
- "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Edge、Word、Outlook、Google ドキュメントなど、独自のグレーの単語があるプログラムやウェブページ。Tab で次のセルに移動するスプレッドシートも含みます。"
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Edge、Word、Outlook、Google ドキュメントなど、独自のグレーの単語があるプログラムやウェブページ。Tab で次のセルに移動するスプレッドシートも含みます。",
+ "Text around the box": "入力欄の周りのテキスト",
+ "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "入力欄の前にあるテキスト（返信するメッセージや、入力欄の上の質問）は、候補の精度を高め、書いた内容といっしょに学習されます。このコンピューターの外には出ません。",
+ "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "「入力欄の周りのテキスト」がオンのときは、入力欄の前に表示されているテキスト（返信するメッセージなど）が、各文といっしょに同じ方法で暗号化して保存され、文を削除すると一緒に削除されます。",
+ "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "「入力欄の周りのテキスト」がオンのときは、各文が返信先のテキストといっしょに保存されます。文を削除すると、そのテキストも削除されます。",
+ "Answering": "返信先"
 }

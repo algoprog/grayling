@@ -167,6 +167,65 @@ pub fn split(s: &str) -> Vec<String> {
     out
 }
 
+// ---- the text around a box
+
+/// The most characters of the text around a box that are sent or kept (the engine is given at most as many of a request's texts).
+pub const AROUND_MAX_CHARS: usize = grayling_typing::logic::MAX_CHARS;
+
+/// Python's `str.isspace()`, as the engine's and the trainer's cut of words takes it.
+fn is_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
+}
+
+/// The text from the `n`-th word from its end to the end of its last word: the cut of the engine (`vocab::last_words`) and of the trainer
+/// (`last_words`), so that what is kept and sent is read the same way. "" for `n` 0 or a text with no words.
+pub fn last_words(text: &str, n: usize) -> &str {
+    if n == 0 {
+        return "";
+    }
+    let mut starts = Vec::new();
+    let mut prev = true;
+    for (i, c) in text.char_indices() {
+        let ws = is_space(c);
+        if prev && !ws {
+            starts.push(i);
+        }
+        prev = ws;
+    }
+    let Some(&from) = starts.get(starts.len().saturating_sub(n)) else { return "" };
+    &text[from..text.trim_end_matches(is_space).len()]
+}
+
+/// The text around a box as a request gives it to the models (`reply`): its last `words` words, and at most [`AROUND_MAX_CHARS`]
+/// characters (a script with no spaces has few words). `None` when nothing is left.
+pub fn around_to_ask(around: &str, words: usize) -> Option<String> {
+    let cut = last_words(around, words);
+    let cut = grayling_typing::logic::tail(cut, AROUND_MAX_CHARS).trim();
+    (!cut.is_empty()).then(|| cut.to_string())
+}
+
+/// The text around a box as the bag keeps it: cut as [`around_to_ask`] cuts it, then every sentence that [`clean`] refuses (a number, an
+/// address, a link, something that looks like a password) is left out, and the others go on in their order, one space between. `None` when
+/// nothing is left.
+pub fn around_to_keep(around: &str, words: usize) -> Option<String> {
+    let cut = around_to_ask(around, words)?;
+    let mut kept: Vec<String> = Vec::new();
+    let mut from = 0;
+    let mut piece = |p: &str| {
+        if let Some(c) = clean(p) {
+            kept.push(c);
+        }
+    };
+    for b in boundaries(&cut) {
+        if b > from {
+            piece(&cut[from..b]);
+            from = b;
+        }
+    }
+    piece(&cut[from..]);
+    (!kept.is_empty()).then(|| kept.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,5 +309,51 @@ mod tests {
         assert_eq!(word_count("one two  three"), 3);
         assert_eq!(word_count("今日は天気"), 3);
         assert_eq!(word_count("... !!!"), 0);
+    }
+
+    #[test]
+    fn last_words_cuts_as_the_engine_and_the_trainer_do() {
+        assert_eq!(last_words("  one two  three \n\n", 2), "two  three");
+        assert_eq!(last_words("one two three", 3), "one two three");
+        assert_eq!(last_words("one two three", 99), "one two three");
+        assert_eq!(last_words("one two three", 0), "");
+        assert_eq!(last_words("   \n ", 5), "");
+        assert_eq!(last_words("", 5), "");
+        assert_eq!(last_words("a\u{1c}b c", 2), "b c", "Python's isspace counts U+001C");
+        let t: String = (0..130).map(|i| format!("w{i} ")).collect();
+        let cut = last_words(&t, 100);
+        assert_eq!(cut.split(' ').count(), 100);
+        assert!(cut.starts_with("w30 ") && cut.ends_with("w129"));
+    }
+
+    #[test]
+    fn the_text_around_is_cut_to_the_words_and_the_characters() {
+        assert_eq!(around_to_ask("  Where shall we meet tomorrow?  ", 100).as_deref(), Some("Where shall we meet tomorrow?"));
+        assert_eq!(around_to_ask("Where shall we meet tomorrow?", 2).as_deref(), Some("meet tomorrow?"));
+        assert_eq!(around_to_ask("Where shall we meet tomorrow?", 0), None);
+        assert_eq!(around_to_ask("  \n ", 100), None);
+        // No spaces: few words, so the characters bound it.
+        let long = "字".repeat(5000);
+        assert_eq!(around_to_ask(&long, 100).unwrap().chars().count(), AROUND_MAX_CHARS);
+    }
+
+    #[test]
+    fn the_text_around_that_is_kept_loses_what_clean_refuses_and_nothing_else() {
+        let t = "Thanks for your note. My number is 5551234 if you need it. Are you free on Friday? Write to me at a@b.com. See https://x.org/y.";
+        assert_eq!(around_to_keep(t, 100).as_deref(), Some("Thanks for your note. Are you free on Friday?"));
+        // The cut comes first: the first sentence is only its last words then.
+        assert_eq!(around_to_keep("Thanks for your note. Are you free on Friday?", 3).as_deref(), Some("free on Friday?"));
+        assert_eq!(
+            around_to_keep("Thanks for your note. Are you free on Friday?", 7).as_deref(),
+            Some("your note. Are you free on Friday?")
+        );
+        // Everything refused, or nothing there: nothing.
+        assert_eq!(around_to_keep("Call 555-1234 or write to me@x.org", 100), None);
+        assert_eq!(around_to_keep("", 100), None);
+        assert_eq!(around_to_keep("anything", 0), None);
+        // A password-looking word and a mixed one go.
+        assert_eq!(around_to_keep("Your code is hunter2x9 for now. Please reply soon.", 100).as_deref(), Some("Please reply soon."));
+        // Short ones are kept: a question above a field is a few words.
+        assert_eq!(around_to_keep("Your name", 100).as_deref(), Some("Your name"));
     }
 }

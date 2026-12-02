@@ -355,5 +355,10 @@
  "Off. Programs that are open follow when you start them again.": "Désactivés. Les programmes ouverts en tiendront compte quand vous les relancerez.",
  "macOS’s own grey words": "Mots gris propres à macOS",
  "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "Deux séries de mots gris se gênent. Dans Réglages Système → Clavier → Entrée de texte → Modifier : « Afficher les prédictions incorporées ».",
- "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Les programmes et pages web qui ont leurs propres mots gris, comme Edge, Word, Outlook et Google Docs, et les tableurs, où Tab passe à la cellule suivante."
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Les programmes et pages web qui ont leurs propres mots gris, comme Edge, Word, Outlook et Google Docs, et les tableurs, où Tab passe à la cellule suivante.",
+ "Text around the box": "Texte autour de la zone",
+ "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "Le texte qui précède la zone (un message auquel vous répondez, une question au-dessus d’un champ) aide les suggestions et est appris avec ce que vous écrivez. Il reste sur cet ordinateur.",
+ "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "Avec « Texte autour de la zone » activé, le texte qui précède la zone (un message auquel vous répondez) est conservé avec chaque phrase, chiffré de la même façon, et supprimé avec elle.",
+ "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "Chaque phrase est conservée avec le texte auquel elle répond, quand « Texte autour de la zone » est activé. Supprimer une phrase supprime aussi ce texte.",
+ "Answering": "En réponse à"
 }

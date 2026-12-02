@@ -20,11 +20,12 @@
 //!   again for 250 ms, doubling up to 4 s, so that it costs nothing.
 //! * **Nothing typed is logged.** This module has no log.
 
-use crate::bag::{Finished, Follower, Own, SharedBag};
+use crate::bag::{CONTEXT_WORDS, Finished, Follower, Own, SharedBag};
 use crate::clock::{Clock, Millis};
 use crate::link::{AskOptions, Link, LinkEvent, LinkSink, NoAnswer, Reply};
 use crate::policy::{Policy, Why};
 use crate::provider;
+use crate::sentences;
 use crate::settings::{Accept, Settings, SettingsFile};
 use crate::system::{BoxState, Chip, Event, GreyText, Key, Shown, Span, System};
 use grayling_typing::logic::{self, add_counts, add_verdict, chips_of, split_counts_default};
@@ -255,6 +256,8 @@ pub struct Looper {
     policy: Policy,
     sug: Suggester,
     follower: Follower,
+    /// The setting `text_around` as it was last looked at (turning it off clears what waits).
+    around_on: bool,
 
     // The world.
     permission: bool,
@@ -323,6 +326,7 @@ impl Looper {
     pub fn new(c: Config) -> Looper {
         let mut policy = Policy::new();
         policy.set_lists(c.settings.get());
+        let around_on = c.settings.get().text_around;
         let mut sug = Suggester::new(Place::Other, "desktop");
         sug.set_gate(Gate {
             enabled: false,
@@ -343,6 +347,7 @@ impl Looper {
             policy,
             sug,
             follower: Follower::new(),
+            around_on,
             permission: true,
             host_up: false,
             engine: None,
@@ -503,6 +508,15 @@ impl Looper {
         }
     }
 
+    /// The text shown around the box with the focus, as a request gives it to the models: its last [`CONTEXT_WORDS`] words. None when
+    /// the setting `text_around` is off, or the system has none.
+    fn around_to_ask(&self) -> Option<String> {
+        if !self.s().text_around {
+            return None;
+        }
+        sentences::around_to_ask(self.box_now.as_ref()?.around.as_deref()?, CONTEXT_WORDS)
+    }
+
     fn ask_options(&self) -> AskOptions {
         let s = self.s();
         let partial = self.sys.partial();
@@ -624,7 +638,7 @@ impl Looper {
                 self.recheck();
             }
             LinkEvent::Texts(ev) => {
-                let reply = provider::answer(&self.bag, &ev);
+                let reply = provider::answer(&self.bag, &ev, self.s().text_around);
                 self.link.texts_reply(reply);
             }
             LinkEvent::Answer { id, reply } => self.on_answer(id, reply),
@@ -792,7 +806,8 @@ impl Looper {
         } else {
             b.before.as_str()
         };
-        let done = self.follower.observe(now, b.id, before, &b.after, &own);
+        let around = b.around.as_deref().filter(|_| self.s().text_around);
+        let done = self.follower.observe(now, b.id, before, &b.after, around, &own);
         self.bag_add(done);
     }
 
@@ -975,8 +990,12 @@ impl Looper {
             let now = self.clock.mono();
             match e {
                 Effect::Show(_) => {}
-                Effect::Ask { request_id, request } => {
+                Effect::Ask { request_id, mut request } => {
                     let tab = self.box_now.as_ref().map_or(0, |b| b.id);
+                    // What the person is answering goes to the models as the text a typed text answers, wherever the box is.
+                    if request.reply.is_none() {
+                        request.reply = self.around_to_ask();
+                    }
                     self.asks.insert(request_id, tab);
                     self.ask_serial.insert(request_id, self.read_serial);
                     let o = self.ask_options();
@@ -1122,6 +1141,19 @@ impl Looper {
         self.policy.set_lists(self.settings.get());
         let was_paused = self.paused;
         self.paused = self.s().paused(wall);
+        let around = self.s().text_around;
+        if self.around_on != around {
+            self.around_on = around;
+            if !around {
+                // Turned off: what is followed goes on without it, and what waits keeps none.
+                self.follower.forget_around();
+                if let Ok(mut bag) = self.bag.lock() {
+                    bag.forget_waiting_around();
+                }
+            }
+            // What shows was asked for with or without it.
+            self.dirty = true;
+        }
         let learn = self.s().learn;
         if self.provided != Some(learn) {
             self.provided = Some(learn);

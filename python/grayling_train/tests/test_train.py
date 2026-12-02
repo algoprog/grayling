@@ -78,6 +78,23 @@ class SequenceTests(unittest.TestCase):
         self.assertEqual(V.last_words(reply, T.CTX_WORDS), ' '.join(words[30:]))
         self.assertEqual(T.CTX_WORDS, 100)
 
+    def test_the_reply_is_cut_to_the_words_the_run_says(self):
+        # `--ctx-words` is the engine's `context_words`: the learned prefix and the suggested one read the same last words
+        reply = ' '.join(f'r{i}' for i in range(40))
+        recs = [{'kind': 'user', 'text': 'please fix the bug', 'ts': 1, 'reply': reply}]
+        for n in (0, 1, 7, 40, 100):
+            (_, s), = T.build_sequences(recs, self.tokens, w_user=4.0, ctx_words=n)
+            ctx = ' '.join(reply.split()[-n:]) if n else ''
+            head = [V.BOS, V.AGENT] + self.ids(ctx) + [V.USER] if ctx else [V.BOS, V.USER]
+            self.assertEqual(s.ids.tolist(), head + self.ids('please fix the bug') + [V.EOS], n)
+            self.assertEqual(s.w[:len(head)].sum(), 0.0, n)
+        # the default is the engine's default, and the command line has it
+        (_, d), = T.build_sequences(recs, self.tokens, w_user=4.0)
+        (_, e), = T.build_sequences(recs, self.tokens, w_user=4.0, ctx_words=100)
+        self.assertEqual(d.ids.tolist(), e.ids.tolist())
+        with open(T.__file__, encoding='utf-8') as f:
+            self.assertIn('--ctx-words', f.read())
+
     def test_a_long_reply_keeps_its_last_tokens_only_and_no_loss_is_on_the_reply(self):
         reply = ' '.join(f'alpha{i} beta{i} gamma{i} delta{i}' for i in range(60))      # 240 words, more than 256 tokens with this tokenizer
         ids = self.ids(' '.join(reply.split()[-100:]))

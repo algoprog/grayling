@@ -14,6 +14,10 @@ computer (nothing you type), and where in the code to check it.
 - **No keyboard hook.** It does not watch the keyboard. It takes Tab, Esc and → (Ctrl+Space if you choose it), only while a suggestion
   shows, as hotkeys. On Linux every key passes through the input method on to the program; it looks only at those keys, at dead keys and
   Compose, and at the letters of a box whose program tells it no text (above), and keeps none.
+- **The text before the box**, when the program tells it (the message you are answering, the question above a field): at most its last 100
+  words, only while the setting **Text around the box** is on (Settings → Suggestions; on when you install). It is read as the box itself is,
+  through the same accessibility interface, handed to the models on this computer as the text your words answer, and kept only as the next
+  paragraph says. Off, it is not read at all.
 - Window titles are looked at only to notice private browser windows, and are never kept.
 
 It leaves alone, always: password boxes, password managers, system password prompts, the lock screen, and anything while the system says
@@ -27,7 +31,7 @@ program (`crates/grayling-app/src/policy.rs`).
 | The models it downloads | a cache folder; `grayling uninstall-data` |
 | Counts: suggestions shown, taken, right, keystrokes saved. Numbers only | Settings → About → Reset |
 | Words you kept as you typed them (Esc on a typo) | Settings → Suggestions → Forget |
-| Sentences to learn from, if learning is on | Settings → Learning: read them, delete one, or all |
+| Sentences to learn from, if learning is on, each with the text it answered, if Text around the box is on | Settings → Learning: read them, delete one (its text goes with it), or all |
 | A personal copy of the small model | Settings → Learning → Forget what it learned |
 
 The data folder is `~/.local/share/grayling` (Linux), `~/Library/Application Support/Grayling` (macOS) and `%USERPROFILE%\.grayling` (Windows: your own folder, not
@@ -40,6 +44,14 @@ no program and no window, encrypted with a key in your system's keychain (or in 
 say which). Left out: anything from the boxes above or from a private browser window, text that was pasted or already there, and every
 sentence with a run of four digits, a mail address, a link, a word that mixes letters and digits, or a very long word. At night, or when
 you press Learn now, a copy of the small model is trained on them, on your computer.
+
+**With Text around the box on (it is, when you install), each sentence is kept with the text that was shown before its box when you
+finished it** (at most its last 100 words, the same cut the models read): what you were answering, which is what lets Grayling learn how
+you answer. It goes into the same encrypted bag, under the same key, and the same text for many sentences is kept once. It is cut by the
+same rules: whatever has a run of four digits, a mail address, a link, a word that mixes letters and digits or a very long word is left
+out of it too, and nothing is kept from the boxes above or from a private window. Settings → Learning shows it beside the sentence and
+deleting the sentence deletes it. Turn the setting off and nothing is read, nothing more is kept with a sentence, and the texts already
+kept are not used to learn from (delete them if you want them gone). Like your sentences it is never sent anywhere.
 
 ## What leaves your computer
 

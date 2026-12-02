@@ -323,6 +323,47 @@ fn typed_words_and_context_words_limit_what_is_read() {
 }
 
 #[test]
+fn a_reply_is_read_on_every_surface_in_the_chat_form_the_trainer_learns_it_in() {
+    let mut e = engine();
+    let reply = (0..130).map(|i| format!("r{i}")).collect::<Vec<_>>().join(" ");
+    let typed = "one two three wor";
+    let chat_req = Request { reply: Some(reply.clone()), ..chat(typed) };
+    let want = prep(&mut e, &chat_req);
+    assert_eq!(&want.slm_ids[..2], &[vocab::BOS, vocab::AGENT]);
+    assert!(want.slm_ids.contains(&vocab::USER) && !want.slm_ids.contains(&vocab::DOC));
+    // 100 words, the load options' number, and the last ones
+    assert_eq!(want.ctx_text.split(' ').count(), 100);
+    assert!(want.ctx_text.starts_with("r30 ") && want.ctx_text.ends_with("r129"));
+    // a text and a document without one of its own read it just the same: the same ids for both models
+    for surface in [Surface::Text, Surface::Doc] {
+        let got = prep(&mut e, &Request { reply: Some(reply.clone()), ..req(surface, typed) });
+        assert_eq!(got.slm_ids, want.slm_ids, "{surface:?}: the small model's ids");
+        assert_eq!(got.llm_prompt, want.llm_prompt, "{surface:?}: the language model's prompt");
+        assert_eq!(got.ctx_text, want.ctx_text, "{surface:?}");
+    }
+    // `context_words` cuts it on each of them
+    for surface in [Surface::Chat, Surface::Text, Surface::Doc] {
+        let few = prep(&mut e, &Request { reply: Some(reply.clone()), context_words: Some(3), ..req(surface, typed) });
+        assert_eq!(few.ctx_text, "r127 r128 r129", "{surface:?}");
+        let none = prep(&mut e, &Request { reply: Some(reply.clone()), context_words: Some(0), ..req(surface, typed) });
+        assert_eq!(none.ctx_text, "", "{surface:?}");
+    }
+    // no reply: the prefixes of before
+    assert_eq!(&prep(&mut e, &text(typed)).slm_ids[..2], &[vocab::BOS, vocab::DOC]);
+    assert_eq!(&prep(&mut e, &req(Surface::Doc, typed)).slm_ids[..2], &[vocab::BOS, vocab::DOC]);
+    assert_eq!(&prep(&mut e, &chat(typed)).slm_ids[..2], &[vocab::BOS, vocab::USER]);
+    // a document that is given is read, and the reply is not (as before)
+    let with_doc = prep(&mut e, &Request { doc: Some("the document so far".into()), reply: Some(reply), ..req(Surface::Doc, typed) });
+    assert_eq!(with_doc.ctx_text, "the document so far");
+    assert_eq!(&with_doc.slm_ids[..2], &[vocab::BOS, vocab::DOC]);
+    // a text that answers something is suggested for, and the answer is the chat's when the plan is the same
+    let t = Request { reply: Some("Hello, how can I help you today?".into()), ..text("we are writing a message to the as") };
+    let c = Request { surface: Surface::Chat, cache: Some(false), ..t.clone() };
+    let (a_text, a_chat) = (suggest(&mut e, &t), suggest(&mut e, &c));
+    assert_eq!((a_text.word, a_text.next), (a_chat.word, a_chat.next));
+}
+
+#[test]
 fn empty_and_overlong_typed_words() {
     let mut e = engine();
     let out = suggest(&mut e, &text(""));

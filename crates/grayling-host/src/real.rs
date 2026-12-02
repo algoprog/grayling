@@ -48,7 +48,13 @@ impl Brain for RealBrain {
         // The thresholds the release's table was measured for the confidence along the decoded tokens; the app's own table is for the
         // word's whole chance. A folder of one's own has no table of the second kind, so it is measured the first way.
         let word_conf = if spec.calibration_marg.is_some() { WordConf::Marg } else { WordConf::Greedy };
-        let options = LoadOptions { fix: true, threads: spec.threads, word_conf, ..LoadOptions::default() };
+        let options = LoadOptions {
+            fix: true,
+            threads: spec.threads,
+            word_conf,
+            context_words: grayling_protocol::CONTEXT_WORDS,
+            ..LoadOptions::default()
+        };
         // (`Engine::load` replaces the language model with the one given, so it is given the one that runs now.)
         let loaded = self
             .engine

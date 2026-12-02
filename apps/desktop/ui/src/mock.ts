@@ -42,6 +42,7 @@ const defaults = (): DesktopSettings => ({
   fix_typos: true,
   space_after: true,
   learn: true,
+  text_around: true,
   with_screen_reader: false,
   accept: 'tab',
   left_out: [],
@@ -195,6 +196,14 @@ const POOL = [
   'I am sorry for the late reply, the last few days have been very busy.',
 ];
 
+/** What was shown before the box when a sentence was typed: a message answered, a question above a field. */
+const AROUND = [
+  'Are you free on Thursday afternoon for a short call about the new version?',
+  'Could you send me the draft when you have a moment? No rush.',
+  'What did you think of the results on the longer texts?',
+  'Name of the event, as it should appear on the invitation',
+];
+
 export function makeBag(total: number): BagItem[] {
   const months = bagMonths(total);
   const items: BagItem[] = [];
@@ -204,7 +213,9 @@ export function makeBag(total: number): BagItem[] {
       const base = POOL[(k * 7 + i) % POOL.length];
       // The same sentence returns now and then; a few words differ so that the list reads as people write.
       const text = k >= POOL.length ? base.replace(/\.$/, k % 3 === 0 ? ' again.' : k % 3 === 1 ? ' for now.' : ' as well.') : base;
-      items.push({ id: `s${k}`, text, month: m.month });
+      // About two in three answered something, and share the few texts that were around the box.
+      const around = k % 3 === 2 ? undefined : AROUND[(k * 5 + i) % AROUND.length];
+      items.push(around ? { id: `s${k}`, text, month: m.month, around } : { id: `s${k}`, text, month: m.month });
     }
   }
   // Shuffled, as the bags keep them: no order inside a month.
@@ -477,7 +488,7 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
     },
     bag_list: ({ query, month, offset, limit }) => {
       const q = String(query ?? '').toLowerCase();
-      const all = bag.filter((b) => (!month || b.month === month) && (!q || b.text.toLowerCase().includes(q)));
+      const all = bag.filter((b) => (!month || b.month === month) && (!q || b.text.toLowerCase().includes(q) || (b.around ?? '').toLowerCase().includes(q)));
       return { items: all.slice(offset, offset + limit), total: all.length };
     },
     bag_delete: ({ ids, month, all }) => {

@@ -115,11 +115,28 @@ characters that are neither letters nor spaces. The rest wait in memory; from 40
 where there is none, and the settings say so). No times, programs, windows or order within a bag; the file's time is set to the first
 of its month. At most 200 bags of 64 KB; the oldest go. The settings show the sentences and delete one, all, or a month's.
 
-The app is a provider (protocol.md): asked for texts it decrypts the bags and writes `{"kind": "doc", "text"}` lines.
+**The text around the box** (the setting `text_around`, on). A system that can read what is shown before the box (a message answered, a question
+above a field) says it in `BoxState::around`, at most its last 100 words. With the setting on, the loop sends the last `context_words`
+(`grayling_protocol::CONTEXT_WORDS`, 100: what the engine host loads the engine with, and what the trainer is given as `--ctx-words`) of
+it, and at most 2,000 characters, as the `reply` of every request, whatever the place of the box (`logic::request_of` gives a reply only in
+a message box; the loop puts it in at the `Ask`); the engine reads a `reply` on every surface and frames it as the trainer does
+(`<bos> <agent> reply <user> text`; a document that is given is read as before). With it off `around` is not used: no `reply`, nothing kept.
+
+The follower holds the text around the box as of its last look (`Stretch::around`), and a finished stretch has it (`Finished::around`).
+`Bag::add` cuts it again (`sentences::around_to_keep`: the last 100 words, then every sentence that `clean` refuses is dropped, one space
+between the rest) and keeps it with each sentence of the stretch; the same text is one allocation in memory and one entry in the file
+(`Sentence::around` is an `Arc<str>` of one set). A bag file's plain text is still the JSON list of the sentences when none has a text, else
+`{"sentences": [...], "contexts": [...], "around": [index or null for each sentence]}`; both kinds open, so bags written before are read as
+before (the file's first byte, the version, is the same). Deleting a sentence rewrites its bag with the texts that sentences still have;
+the settings list a sentence with its text (`around`). Turning the setting off drops the text from what is followed and from what waits in
+memory; the texts already in bag files stay until deleted, and are not used to learn from while it is off.
+
+The app is a provider (protocol.md): asked for texts it decrypts the bags and writes `{"kind": "user", "text", "reply"}` lines for the
+sentences kept with a text (the text as `reply`), and `{"kind": "doc", "text"}` lines for the others (with the setting off, all of them).
 
 ## Settings (`<data>/desktop.json`, only what differs)
 
-`enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `space_after` true (a space after a word that Tab or → takes, taken back when punctuation is typed next; not where nothing can be deleted safely) · `learn` true · `with_screen_reader` false (suggest while a screen reader runs, and say each suggestion aloud; off: the app is quiet then) ·
+`enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `space_after` true (a space after a word that Tab or → takes, taken back when punctuation is typed next; not where nothing can be deleted safely) · `learn` true · `text_around` true (read the text shown before the box: the models read it to suggest and the bag keeps it with the sentences learned from; off: neither) · `with_screen_reader` false (suggest while a screen reader runs, and say each suggestion aloud; off: the app is quiet then) ·
 `accept` "tab" ("tab", "right", "ctrl+space": which key takes the word) · `left_out` [] and `let_in` [] (programs by bundle or exe, over
 the list that comes with the app) · `size` 1.0 and `opacity` 0.55 (the grey text) · `autostart` true · `check_updates` true (update automatically: look a few times a day, download at once, install while nobody is typing; only where the app updates itself; see Updates) · `language` "" (the settings
 window's) · `welcomed` false. The host's own settings (model, learning schedule…) go through the host.

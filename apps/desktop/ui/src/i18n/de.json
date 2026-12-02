@@ -355,5 +355,10 @@
  "Off. Programs that are open follow when you start them again.": "Aus. Geöffnete Programme übernehmen das, sobald du sie neu startest.",
  "macOS’s own grey words": "Eigene graue Wörter von macOS",
  "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "Zwei Vorschlagsquellen kommen sich in die Quere. Unter Systemeinstellungen → Tastatur → Texteingabe → Bearbeiten: „Inline-Textvorschläge einblenden“.",
- "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Programme und Webseiten mit eigenen grauen Wörtern, etwa Edge, Word, Outlook und Google Docs, sowie Tabellenkalkulationen, in denen Tab zur nächsten Zelle springt."
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Programme und Webseiten mit eigenen grauen Wörtern, etwa Edge, Word, Outlook und Google Docs, sowie Tabellenkalkulationen, in denen Tab zur nächsten Zelle springt.",
+ "Text around the box": "Text um das Feld",
+ "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "Der Text vor dem Feld (eine Nachricht, die du beantwortest, eine Frage über einem Feld) hilft den Vorschlägen und wird zusammen mit dem gelernt, was du schreibst. Er bleibt auf diesem Computer.",
+ "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "Ist „Text um das Feld“ an, wird der Text vor dem Feld (eine Nachricht, die du beantwortest) mit jedem Satz gespeichert – genauso verschlüsselt – und mit ihm gelöscht.",
+ "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "Jeder Satz wird mit dem Text gespeichert, den er beantwortet, wenn „Text um das Feld“ an ist. Löschst du einen Satz, wird auch dieser Text gelöscht.",
+ "Answering": "Antwort auf"
 }

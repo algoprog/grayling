@@ -355,5 +355,10 @@
  "Off. Programs that are open follow when you start them again.": "Desativadas. Os programas abertos acompanham quando você os abrir de novo.",
  "macOS’s own grey words": "Palavras cinzas do próprio macOS",
  "Two sets get in each other’s way. In System Settings → Keyboard → Text Input → Edit: “Show inline predictive text”.": "Dois conjuntos de palavras cinzas se atrapalham. Em Ajustes do Sistema → Teclado → Entrada de Texto → Editar: “Exibir texto preditivo”.",
- "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Programas e páginas da web com palavras cinzas próprias, como Edge, Word, Outlook e Google Docs, e planilhas, em que Tab passa para a próxima célula."
+ "Programs and web pages that have grey words of their own, such as Edge, Word, Outlook and Google Docs, and spreadsheets, where Tab moves to the next cell.": "Programas e páginas da web com palavras cinzas próprias, como Edge, Word, Outlook e Google Docs, e planilhas, em que Tab passa para a próxima célula.",
+ "Text around the box": "Texto ao redor da caixa",
+ "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "O texto antes da caixa (uma mensagem que você responde, uma pergunta acima de um campo) ajuda as sugestões e é aprendido junto com o que você escreve. Ele fica neste computador.",
+ "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "Com “Texto ao redor da caixa” ativado, o texto que aparece antes da caixa (uma mensagem que você responde) é guardado com cada frase, criptografado do mesmo jeito, e apagado junto com ela.",
+ "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "Cada frase é guardada com o texto que ela responde, quando “Texto ao redor da caixa” está ativado. Apagar uma frase apaga também esse texto.",
+ "Answering": "Respondendo a"
 }

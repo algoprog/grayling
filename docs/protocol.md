@@ -129,8 +129,9 @@ engine       the version
   The kinds: `user` is what the person typed (learnt at the `user_weight`), `doc` more of their own writing (the same weight; sentences of a
   program that has no reply to give), `agent` text that others wrote and the person read (weight 1: it teaches the small model what the
   person reads, never their own words). A `user` line may carry `reply`: the text it answered, as the client shows it to the engine in a
-  request's `reply` when it suggests in that box. The trainer then learns the line as the engine will read it: `<bos> <agent> the last 100
-  words of reply <user> text`, no loss on what comes before the text, the `user_weight` on the text. So send `reply` exactly as a request
+  request's `reply` when it suggests in that box (the engine reads a `reply` on every surface, not only in a chat). The trainer then learns the
+  line as the engine will read it: `<bos> <agent> the last 100 words of reply <user> text` (100 is the engine's `context_words`, which the
+  host loads it with; the learning run is given the same number as `--ctx-words`), no loss on what comes before the text, the `user_weight` on the text. So send `reply` exactly as a request
   would (the text shown right before the box, in full: only its last 100 words are read, at most 256 tokens), and leave it out when
   there is none; a provider that sends none (every older one) learns as before, from `<bos> <user> text`. `reply` on a `doc` or an
   `agent` line is ignored.

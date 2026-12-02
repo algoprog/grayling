@@ -39,7 +39,10 @@ training); the language model is [Qwen3.5-0.8B-Base](https://huggingface.co/Qwen
    `typed words` (100) words. Chat: `agent_ctx` = the last 100 words of `reply`, `user_ctx` = "" (the typed text is the
    target's earlier part), as in the research's chat examples; `prev` (the person's previous message) goes in the
    session cache only. Doc: `doc_ctx` = the last 100 words of `doc` (the text before the caret's paragraph) and the
-   paragraph's text before the word as the target's earlier part. Text: no context but the typed text.
+   paragraph's text before the word as the target's earlier part. Text: no context but the typed text. **A `reply` is read on every
+   surface** (the desktop app sends the text shown before the box as `reply` wherever the box is): in a text, and in a document that has no
+   `doc` of its own, it is the agent context in the chat form, `<bos> <agent> reply <user>` (the form the trainer learns a user line with a
+   `reply` in), cut to the last `context_words` (100) words; a document that is given is read as before.
 2. **Token ids**: the LLM reads `build_prefix(plain)` tokenised, then the target's earlier part tokenised on its own
    (as the research did); the small model reads `prefix_from_ids(surface, agent, user, doc)` then the same target
    ids shifted. Both kept from one request to the next: the small model's state is extended when the new context

@@ -3,10 +3,10 @@ lowest priority, usually when the computer is idle).
 
   python -I train.py --texts texts.jsonl --base <release dir> --init <release dir | personal dir> --out <new personal dir>
       --replay <release dir>/replay --lr 5e-4 --batch-tokens 4096 --w-user 4 --replay-ratio 1.0 --epochs 1 --threads N
-      --device auto --resume --holdout 0 --max-tokens 4000000
+      --device auto --resume --holdout 0 --max-tokens 4000000 --ctx-words 100
 
-Each line of the texts file: {"kind": "user"|"agent"|"doc", "text", "ts", "session"?, "reply"?}; a user message carries the agent reply it
-answered. The recipe is the research's:
+Each line of the texts file: {"kind": "user"|"agent"|"doc", "text", "ts", "session"?, "reply"?}; a user message carries the text it
+answered (`reply`; cut to its last --ctx-words words, the number the engine reads). The recipe is the research's:
 - a user message is a chat sequence in the small model's own format, `<bos> <agent> reply <user> text... <eos>`, its tokens weighted
   --w-user (a message of more than 100 words is cut into pieces of 100, a later piece reading the 100 words before it); an agent reply
   is `<bos> <agent> chunk <eos>` and a document or note the person wrote `<bos> <doc> chunk <eos>` (chunks of 254 tokens; the person's
@@ -47,7 +47,11 @@ from .model import SLM, build_model, config_from_dict, state_for_save
 
 CHUNK_TOKENS = 254
 MAX_LEN = 1024
+# The words of the text a typed text answered (a user line's `reply`) that go before it: the engine reads the same number (`context_words`
+# of its request, 100 by default); `--ctx-words` says it for a run, so that what is learned and what is suggested from are cut alike.
 CTX_WORDS = 100
+# The words of the person's own earlier text that a later piece of a long message reads (the engine's `typed_words`).
+TYPED_WORDS = 100
 SEG_WORDS = 100
 RESUME_SECONDS = 600
 # The replay index's formats this reads (the file formats keep their old names too).
@@ -144,17 +148,18 @@ class Tokens:
         return self.memo[text]
 
 
-def build_sequences(records: list, tokens: Tokens, w_user: float, w_agent: float = 1.0) -> list:
-    """The training sequences of the records, in order, each tagged with the index of its record (a list of (record index, Seq))."""
+def build_sequences(records: list, tokens: Tokens, w_user: float, w_agent: float = 1.0, ctx_words: int = CTX_WORDS) -> list:
+    """The training sequences of the records, in order, each tagged with the index of its record (a list of (record index, Seq)). The reply a
+    user line answered is cut to its last `ctx_words` words."""
     pieces = []      # (record index, agent_ctx, user_ctx, seg, last)
     for ri, r in enumerate(records):
         if r['kind'] != 'user':
             continue
         text = r['text']
-        agent_ctx = V.last_words(r['reply'], CTX_WORDS)
+        agent_ctx = V.last_words(r['reply'], ctx_words)
         segs = V.segments(text, SEG_WORDS)
         for si, (a, b) in enumerate(segs):
-            user_ctx = '' if si == 0 else V.last_words(text[:a], CTX_WORDS)
+            user_ctx = '' if si == 0 else V.last_words(text[:a], TYPED_WORDS)
             pieces.append((ri, agent_ctx, user_ctx, text[a:b], si == len(segs) - 1))
     tokens.many([p[1] for p in pieces] + [p[2] for p in pieces] + [p[3] for p in pieces]
                 + [r['text'] for r in records if r['kind'] != 'user'])
@@ -538,6 +543,7 @@ def main(argv=None) -> None:
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--warmup', type=int, default=50)
     p.add_argument('--max-tokens', type=int, default=0, help="bound the person's own text to about this many tokens, the newest (0: no bound)")
+    p.add_argument('--ctx-words', type=int, default=CTX_WORDS, help=f'the last words of the text a typed text answered (its `reply`) that are read before it, as the engine reads them (default {CTX_WORDS})')
     p.add_argument('--holdout', type=float, default=None, help="the share of the person's messages, the latest, kept out for the dev loss (default 0.05 when starting from the release; 0 when --init is a personal model, whose later messages would otherwise never be learned from)")
     a = p.parse_args(argv)
     t_start = time.time()
@@ -571,7 +577,7 @@ def main(argv=None) -> None:
     records = read_texts(a.texts)
     tokens = Tokens(tok)
     records = cap_records(records, tokens, a.max_tokens)
-    built = build_sequences(records, tokens, st.w_user)
+    built = build_sequences(records, tokens, st.w_user, ctx_words=a.ctx_words)
     user_idx = sorted((ri for ri, r in enumerate(records) if r['kind'] == 'user'), key=lambda i: records[i]['ts'])
     n_dev = int(len(user_idx) * holdout) if len(user_idx) >= 20 else 0
     dev_records = set(user_idx[len(user_idx) - n_dev:]) if n_dev else set()
@@ -601,7 +607,7 @@ def main(argv=None) -> None:
     sig = hashlib.sha1(json.dumps([file_signature(a.texts), [st.lr, st.batch_tokens, st.w_user, st.replay_ratio, st.epochs, st.seed, warmup],
                                    base_cfg.get('slm'), [os.stat(os.path.join(init, 'model.safetensors')).st_size,
                                                          os.stat(os.path.join(init, 'model.safetensors')).st_mtime_ns],
-                                   len(replay) if replay is not None else 0, round(holdout, 6), a.max_tokens]).encode()).hexdigest()
+                                   len(replay) if replay is not None else 0, round(holdout, 6), a.max_tokens, a.ctx_words]).encode()).hexdigest()
     private_dir(a.out)
     step, trained_tokens = 0, 0
     if a.resume and os.path.isfile(os.path.join(resume_dir, 'state.pt')):

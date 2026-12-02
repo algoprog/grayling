@@ -15,6 +15,8 @@ export interface DesktopSettings {
   /** A space after a word that Tab or → takes, taken back when punctuation is typed next. */
   space_after: boolean;
   learn: boolean;
+  /** Read the text shown around the box: the models read it when suggesting and the bag keeps it with the sentences learned from. */
+  text_around: boolean;
   /** Suggest while a screen reader is on, and say each suggestion aloud (off: the app stays quiet then). */
   with_screen_reader: boolean;
   accept: Accept;
@@ -129,6 +131,8 @@ export interface BagItem {
   id: string;
   text: string;
   month: string;
+  /** The text it answered (the text shown before the box), kept with it; deleted with it. */
+  around?: string;
 }
 export interface BagPage {
   items: BagItem[];

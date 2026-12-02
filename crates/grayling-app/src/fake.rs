@@ -77,6 +77,8 @@ pub struct FakeInner {
     pub composing: bool,
     pub classes: Vec<String>,
     pub title: String,
+    /// The text shown around the box (`BoxState::around`).
+    pub around: Option<String>,
     pub permission: bool,
     /// What a read costs on the clock, in ms (the fake's clock moves inside it), and whether it still answers.
     pub read_cost_ms: u64,
@@ -137,6 +139,7 @@ impl FakeSystem {
             composing: false,
             classes: Vec::new(),
             title: String::new(),
+            around: None,
             permission: true,
             read_cost_ms: 0,
             read_answers: true,
@@ -193,6 +196,7 @@ impl FakeSystem {
             s.composing = false;
             s.classes.clear();
             s.title.clear();
+            s.around = None;
         });
         self.send(Event::Focus);
     }
@@ -347,6 +351,11 @@ impl FakeSystem {
         self.with(|s| s.classes = c.iter().map(|x| x.to_string()).collect());
     }
 
+    /// The text shown around the box, as the system reads it (None: it cannot say).
+    pub fn set_around(&self, t: Option<&str>) {
+        self.with(|s| s.around = t.map(str::to_string));
+    }
+
     pub fn set_title(&self, t: &str) {
         self.with(|s| s.title = t.to_string());
     }
@@ -463,6 +472,7 @@ impl System for FakeSystem {
             bs.editable = s.editable;
             bs.classes = s.classes.clone();
             bs.title = s.title.clone();
+            bs.around = s.around.clone();
             let mut c = caret_rect(chars_before);
             c.x += s.x_shift;
             bs.caret = (!s.caret_unreadable).then_some(c);

@@ -232,6 +232,48 @@ d('settings: what each control does', () => {
       await context.close();
     }
   });
+  it('has the switch "Text around the box", on by default, with its hint, and it changes the setting', async () => {
+    const { page, context } = await open({ scenario: 'ready', page: 'suggestions' });
+    try {
+      const on = sw(page, 'Text around the box');
+      await ex(on).attr('aria-checked', 'true');
+      await ex(page.getByText('The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.')).visible();
+      await on.click();
+      await ex(on).attr('aria-checked', 'false');
+      expect(await page.evaluate(() => (globalThis as any).__graylingMock.state().settings.text_around)).toBe(false);
+      await page.locator('label.row-label', { hasText: /^Text around the box$/ }).click();
+      await ex(on).attr('aria-checked', 'true');
+      expect(await page.evaluate(() => (globalThis as any).__graylingMock.state().settings.text_around)).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+  it('shows the text a sentence answered under it, finds it by it, and says that deleting the sentence deletes it', async () => {
+    const { page, context } = await open({ scenario: 'bag', page: 'learning' });
+    try {
+      await page.getByRole('button', { name: 'Show the sentences' }).click();
+      await ex(page.locator('.sentences li')).count(50);
+      const note = 'Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.';
+      await ex(page.getByText(note)).visible();
+      const withText = page.locator('.sentences li', { has: page.locator('.sentence-around') });
+      expect(await withText.count()).toBeGreaterThan(10);
+      expect(await page.locator('.sentences li').count()).toBeGreaterThan(await withText.count());
+      await ex(withText.first().locator('.sentence-around')).contains(/Thursday afternoon|draft|results|event/);
+      // Searching finds a sentence by the text it answered.
+      await page.getByRole('searchbox').fill('invitation');
+      await ex(page.locator('.sentences li').first()).contains(/invitation/);
+      await page.getByRole('searchbox').fill('thursday afternoon for a short call');
+      await ex(page.locator('.sentences li .sentence-around').first()).contains(/Thursday afternoon for a short call/);
+      // No sentences kept: no line.
+      await page.getByRole('searchbox').fill('');
+      await page.getByRole('button', { name: 'Delete all', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Delete all' }).click();
+      await ex(page.getByText('Nothing is kept right now.')).visible();
+      await ex(page.getByText(note)).count(0);
+    } finally {
+      await context.close();
+    }
+  });
   it('has no screen reader line when none runs, and the switch is off by default', async () => {
     const { page, context } = await open({ scenario: 'ready', page: 'suggestions' });
     try {
@@ -581,6 +623,7 @@ d('welcome: the four steps', () => {
       await ex(page.getByText('Grayling keeps sentences you finish, encrypted and shuffled, on this computer, and learns your words from them at night. You can read and delete them any time.')).visible();
       await page.getByText('What exactly is kept').click();
       await ex(page.getByText('Sentences of three words or more')).visible();
+      await ex(page.getByText('With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.')).visible();
       await learn.click();
       await ex(learn).attr('aria-checked', 'false');
       await learn.click();
