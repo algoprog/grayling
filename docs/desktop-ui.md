@@ -14,6 +14,7 @@ interface AppState {
   bag: { sentences: number; months: { month: string; sentences: number }[]; key: 'keychain' | 'file' | 'none' };
   problems: { kind: string; name?: string; text: string }[];  // e.g. { kind: "hotkey", name: "Tab" }: the pages say each kind in words
   update: { version: string; notes?: string; progress?: number } | null;
+  updated: { version: string; notes?: string } | null;  // this copy was updated by itself to this version and no page has said so yet: General shows "Updated to {version}" once
   autostart: boolean;
   update_by: 'app' | 'store' | 'package' | 'none';  // who brings new versions: the app itself, the Microsoft Store, a package manager, or nobody (no updater key)
   screen_reader: { running: boolean; quiet: boolean };  // a screen reader runs; quiet: it runs and settings.with_screen_reader is off (the app shows and reads nothing)
@@ -29,7 +30,7 @@ bag_delete({ ids?, month?, all? })           learn({ action })                  
 forget_kept()                 reset_counts()                  set_autostart({ on })
 programs() -> { id: string; name: string; state: 'on' | 'off' | 'never'; why?: Why; running: boolean }[]   // never: cannot be let in
 // Why = terminal | editor | remote | vm | passwords | prompt | lock | own_suggestions | spreadsheet | claimed | left_out | own: a code; the pages say it in words
-pick_program() -> { id, name } | null        check_update()   install_update()
+pick_program() -> { id, name } | null        check_update()   install_update()   updated_seen()  // the page showed `updated`: not again
 open_url({ url })             finish_welcome()                quit()
 try_suggest({ request }) -> SuggestResponse | null    // not an AppState: the try-it box of the welcome (see below)
 ```
@@ -78,8 +79,10 @@ model's `detail`. Anything else shows as it comes. Problems are said by `kind` (
 `overlay`, `loop`, `autostart`; `permission`, `input` and `host` have banners of their own) with `name`; `text` is the app's own sentence (in the
 person's language, as the tray says it) for a kind the pages do not know. A program's `why` is a code (above).
 
-**`check_updates`** (a setting of `desktop.json`, true): the updater looks once a day, only where `update_by` is `app`; General → Updates has the switch. The
-person's own "Check for updates" works either way.
+**`check_updates`** (a setting of `desktop.json`, true): **Update automatically**, only where `update_by` is `app`: the app looks every four hours, downloads at once and
+installs while nobody is typing (docs/desktop.md, "Updates"); General → Updates has the switch, hint "Looks a few times a day on github.com and installs new versions while
+you are not typing." Off: nothing by itself; the person's own "Check for updates" works either way. After an update that the app made by itself, `updated` has the
+version and its notes until the page has shown them once: General shows a banner "Updated to {version}" (the notes under it) and calls `updated_seen()`.
 
 **Words kept as typed, today's numbers.** "Words taken" is `taken + mid_taken + fix_taken` of `usage.today`, "keystrokes saved" is `saved + mid_saved`,
 "right of shown" is `(taken + typed_through + mid_taken + mid_through + fix_taken) / (shown + mid_shown + fix_shown)` (not shown until 5 were shown).

@@ -48,7 +48,7 @@ see text (`grayling fetch`, crates/grayling-fetch; for a newer version of the ap
 apps/desktop/src-tauri/src/updates.rs):
 
 - huggingface.co: the models, once (about 0.3 GB, or 1.1 GB with the language model).
-- github.com: llama.cpp, once; uv, the first time it learns; and, once a day, a look for a newer version of the app, which you can turn off (Settings → General → Updates, `check_updates` in `desktop.json`). The Microsoft Store and the Linux packages bring new versions themselves, and the app looks for none there.
+- github.com: llama.cpp, once; uv, the first time it learns; and, every four hours (and a minute after the app starts), a look for a newer version of the app and, when there is one, its download, which you can turn off (Settings → General → Updates → Update automatically, `check_updates` in `desktop.json`; then the app looks only when you press Check for updates). A new version is installed, and the app starts again, only when you have not typed for five minutes, which the app knows from the text boxes it already reads (no keyboard hook, no key log; nothing about it leaves your computer). The Microsoft Store and the Linux packages bring new versions themselves, and the app looks for none there.
 - pypi.org, download.pytorch.org: PyTorch and its Python, the first time it learns.
 
 The process that sees your text talks only to llama.cpp on your own computer (127.0.0.1).

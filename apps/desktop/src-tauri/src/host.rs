@@ -88,6 +88,14 @@ impl HostConn {
         self.client().filter(|c| !c.is_closed()).ok_or_else(|| "Grayling's engine is not running yet. Try again in a moment.".to_string())
     }
 
+    /// How many suggestions the engine host has answered since it started, for all its clients (the input method's among them), or None when
+    /// there is no connection. Linux: the app has no loop of its own, and the input method (another process) asks the host for a suggestion
+    /// when a box changes, so a count that moved says that somebody typed.
+    pub fn answered(&self) -> Option<u64> {
+        let st = self.client().filter(|c| !c.is_closed())?.state().ok()?;
+        Some(st.status.stats.map_or(0, |s| s.requests))
+    }
+
     /// Starts the thread that keeps the connection.
     pub fn start(self: &Arc<Self>) {
         let me = self.clone();

@@ -29,6 +29,6 @@ The release's `SHA256SUMS` has the checksum of each file. Nothing is packed or o
 
 [PRIVACY.md](../PRIVACY.md) says what the program reads, what it keeps and what it connects to. Nothing that is typed leaves the computer;
 the program connects to other computers only to fetch its models and the parts it needs to learn (once), and to look for a newer version of
-itself (once a day; a switch turns that off).
+itself (a few times a day, and it installs a new version while you are not typing; a switch turns that off).
 
 A file that looks tampered with, or a false alarm of a virus scanner: [SECURITY.md](../SECURITY.md) says how to report it.

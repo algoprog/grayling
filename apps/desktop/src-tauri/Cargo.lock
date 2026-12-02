@@ -1560,11 +1560,13 @@ dependencies = [
 name = "grayling-desktop"
 version = "0.1.6"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "grayling-app",
  "grayling-macos",
  "grayling-protocol",
  "grayling-windows",
+ "minisign-verify",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

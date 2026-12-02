@@ -25,6 +25,7 @@
     "allow-pick-program",
     "allow-check-update",
     "allow-install-update",
+    "allow-updated-seen",
     "allow-open-url",
     "allow-finish-welcome",
     "allow-quit",

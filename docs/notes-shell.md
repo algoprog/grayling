@@ -81,7 +81,7 @@ Linux (the container of docs/e2e-shell, and CI), and on macOS and Windows in the
   `problems` but not shown in the tray (by design).
 - **Crash safety** (`crashlog.rs`): a panic writes one line to `<data>/app.log` (256 KB, one older copy): the time, the version, the system,
   the thread's name and `file:line:column`, never the message. Nothing is uploaded.
-- **The updater** runs in a process of its own (`grayling-desktop --updates check|install`), so the process that reads text boxes never
+- **The updater** runs in a process of its own (`grayling-desktop --updates check|download|install`), so the process that reads text boxes never
   opens a network connection. It is built in only when the build has the public key (`plugins.updater.pubkey`, empty in the repository).
 - **Quit** (`Core::quit`): the tray's Quit and `--quit` ask the host `stop` with `if_alone` (limit 1 s, asked again within it while the host
   says it is not alone: the loop's own connection may not have been seen to close yet) and end either way. An update's restart does not stop
@@ -111,7 +111,14 @@ Linux (the container of docs/e2e-shell, and CI), and on macOS and Windows in the
   `ss`, `lsof` or `Get-NetTCPConnection`); the updater's has. Script facts: macOS has no `timeout`; a `ps | awk` whose command line holds
   the name it looks for finds itself; `com.apple.*` folders in the temporary folder are the system's; on Windows the test sets
   `GRAYLING_HOME` and `GRAYLING_FAKE` as the *user's* variables for the run, and the `.exe` of the NSIS folder of an earlier build is still
-  there when the next version is built: take the one of the version.
+  there when the next version is built: take the one of the version. **The update by itself** is the last part of both scripts: with `check_updates` off the app
+  does not look and the server is not asked; on, it looks (`GRAYLING_TEST_UPDATE_FIRST=3`, `_EVERY=10`), downloads at once (`update-auto downloaded` in `app.log`; the
+  package is in `<data>/update`), and, while the second client "types" (`update-holder.mjs` asks the host for a suggestion every second while the file
+  `<log>.type` exists; in these tests the app takes a moved count of the host's answers for typing on every system, as it does on Linux, because there is no
+  box to type in), installs nothing for longer than the quiet time (`GRAYLING_TEST_UPDATE_QUIET=15`); after the typing ends, 0.1.1 comes no sooner than the quiet
+  time after the last typing, one app runs, its log says `start hidden`, `<data>/updated.json` names 0.1.1, and the kept package is gone. These variables, like
+  the others, are honoured only with `GRAYLING_FAKE=1`, which also makes the app write `update-auto …` and `start …` lines to `app.log`. What the unit tests
+  cover: the schedule and the wait (`updating.rs`, times passed in), the loop's sign of a changed box (`tests/loop.rs`), the signature check of a kept package.
 - **The packed app**: `tools/smoke/desktop-smoke.sh` and `.ps1` run in the release workflow on each system; the macOS and Windows ones have
   only run in CI. The Windows one assumes Tauri's NSIS folder `%LOCALAPPDATA%\Grayling`.
 

@@ -32,6 +32,9 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "zip"] }
 tauri-plugin-opener = "2"
+# What the updater downloaded and kept is checked against its signature again before it is installed (the same crates the updater uses).
+base64 = "0.22"
+minisign-verify = "0.2"
 grayling-app = { path = "../../../crates/grayling-app" }
 grayling-protocol = { path = "../../../crates/grayling-protocol" }
 serde = { version = "1", features = ["derive"] }

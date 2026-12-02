@@ -5,6 +5,10 @@
 //
 // One line each time the connection changes: `<time> connected <host pid> <engine version>` or `<time> disconnected`. It never starts a host: when the
 // engine is replaced it connects to the new one by itself, which is what the test looks for. Ends on SIGTERM / SIGINT (and when its file `<log>.stop` appears).
+//
+// It also stands in for a person who types: while the file `<log>.type` exists it asks the engine host for a suggestion every second, as the input
+// method does when a box changes (the engine host's count of the suggestions it answered moves, which is what the app takes for typing where it has
+// no loop of its own). The line `typing` / `quiet` of the log says when that began and ended.
 import { appendFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { join, resolve, dirname } from 'node:path';
@@ -39,12 +43,29 @@ const look = async () => {
   }
 };
 say('started');
+let typing = false;
+let sent = 0;
+const type = async () => {
+  const want = existsSync(`${log}.type`);
+  if (want !== typing) {
+    typing = want;
+    say(want ? 'typing' : 'quiet');
+  }
+  if (!want || !g.connected) return;
+  try {
+    await g.suggestRaw({ text: `Thank you very much for ${sent++}`, place: 'other' });
+  } catch {
+    /* the host may be going away */
+  }
+};
 const timer = setInterval(() => {
   look().catch(() => {});
   if (existsSync(`${log}.stop`)) end();
 }, 300);
+const typer = setInterval(() => void type(), 1000);
 const end = async () => {
   clearInterval(timer);
+  clearInterval(typer);
   say('ending');
   await g.close().catch(() => {});
   process.exit(0);

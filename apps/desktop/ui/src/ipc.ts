@@ -97,6 +97,8 @@ export const ipc = {
   pickProgram: () => call<{ id: string; name: string } | null>('pick_program'),
   checkUpdate: () => act('check_update'),
   installUpdate: () => act('install_update'),
+  /** General showed what the update did ("Updated to …"): it is not shown again. */
+  updatedSeen: () => act('updated_seen'),
   openUrl: (url: string) => call<void>('open_url', { url }),
   finishWelcome: () => act('finish_welcome'),
   quit: () => call<void>('quit'),

@@ -15,6 +15,10 @@
   Get-NetUDPEndpoint) and the updater's process has; quitting ends the engine host when nobody else uses it. The passive NSIS installer runs the hooks of
   windows/hooks.nsh (they stop the engine host before files are replaced).
 
+  The last part is the update by itself (as update.sh's): with `check_updates` off nothing looks; on, the app looks, downloads at once, waits while the other client
+  "types" (asks the engine host for suggestions), installs after the quiet time and comes back hidden, with what to say once in Settings
+  (GRAYLING_TEST_UPDATE_FIRST / _EVERY / _QUIET: seconds, honoured only with GRAYLING_FAKE=1).
+
 .PARAMETER Old
   Grayling-0.1.0 setup program.
 .PARAMETER New
@@ -50,7 +54,7 @@ $App = Join-Path $InstallDir 'grayling-desktop.exe'
 $Node = (Get-Command node).Source
 $env:GRAYLING_HOME = $HomeDir
 $env:GRAYLING_FAKE = '1'
-Remove-Item Env:GRAYLING_PROGRAM, Env:GRAYLING_TEST_UPDATE, Env:GRAYLING_TEST_UPDATE_STALL -ErrorAction SilentlyContinue
+Remove-Item Env:GRAYLING_PROGRAM, Env:GRAYLING_TEST_UPDATE, Env:GRAYLING_TEST_UPDATE_STALL, Env:GRAYLING_TEST_UPDATE_FIRST, Env:GRAYLING_TEST_UPDATE_EVERY, Env:GRAYLING_TEST_UPDATE_QUIET -ErrorAction SilentlyContinue
 # The setup program that the updater runs starts the new app through the shell (explorer), which does not hand on this process's environment: the
 # two variables that make this a test are also the person's own, for the length of the run (set here, taken away in Cleanup).
 [Environment]::SetEnvironmentVariable('GRAYLING_HOME', $HomeDir, 'User')
@@ -359,6 +363,81 @@ Quit-App
 Check 'quitting ends the engine host too when nobody else uses it' (WaitFor 15 { (CountOf 'host') -eq 0 })
 Check 'nothing of ours is running' ((@(Procs)).Count -eq 0)
 Check "the engine host's files are gone" (-not (Test-Path (Join-Path $HomeDir 'engine.json')))
+
+# ---- the update by itself ---------------------------------------------------------------------------------------------------------
+
+# As update.sh's last part: with `check_updates` off nothing looks and the server is not asked; on, the app looks a few seconds after its start, downloads at
+# once, waits while the other client "types" (asks the engine host for a suggestion every second, as the input method does: the app takes a moved count of the
+# host's answers for typing in these tests), installs after the quiet time (GRAYLING_TEST_UPDATE_QUIET: 15 s; the real time is five minutes) and comes back hidden,
+# with what Settings says once. The app log says what it did.
+Say '== automatic updates'
+$Quiet = 15
+$AppLog = Join-Path $HomeDir 'app.log'
+function Log-Has($t) { [bool](Get-Content $AppLog -ErrorAction SilentlyContinue | Where-Object { $_ -match $t }) }
+function Log-Epoch($t) { $l = (Get-Content $AppLog -ErrorAction SilentlyContinue | Where-Object { $_ -match $t } | Select-Object -Last 1); if ($l) { [int](($l -split ' ')[0]) } else { 0 } }
+function Update-Dir-Empty { -not (Test-Path (Join-Path $HomeDir 'update')) -or (@(Get-ChildItem (Join-Path $HomeDir 'update') -Force -ErrorAction SilentlyContinue).Count -eq 0) }
+$autoEnv = @{ GRAYLING_TEST_UPDATE_FIRST = '3'; GRAYLING_TEST_UPDATE_EVERY = '10'; GRAYLING_TEST_UPDATE_QUIET = "$Quiet" }
+if (-not (Install-Old)) { Say 'could not install the old setup program again'; Finish }
+$beforeInstall = Install-Hash
+Set-Content -Path $ModeFile -Value 'ok'
+[IO.File]::WriteAllText((Join-Path $HomeDir 'desktop.json'), "{ `"welcomed`": true, `"precision`": 0.35, `"left_out`": [`"e2e.marker`"], `"check_updates`": false }`n")
+Set-Content -Path $AppLog -Value @()
+$serverLog = Join-Path $W 'server.log'
+$askedBefore = @(Get-Content $serverLog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'latest.json' }).Count
+Start-App $autoEnv
+if (-not (WaitFor 90 { Test-Path (Join-Path $HomeDir 'engine.json') })) { Bad 'the app did not start the engine host' }
+Start-Sleep -Seconds 25
+Check 'turned off: the app did not look (the log says nothing of it)' (-not (Log-Has 'update-auto'))
+Check 'turned off: the server was not asked' (@(Get-Content $serverLog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'latest.json' }).Count -eq $askedBefore)
+Check 'turned off: nothing was downloaded' (Update-Dir-Empty)
+Check 'turned off: the app started hidden (no window)' (Log-Has 'start hidden')
+Check 'turned off: still 0.1.0' ((Probe 'desktop') -eq '0.1.0')
+Quit-App
+# On: the one setting that is the person's, as it was.
+[IO.File]::WriteAllText((Join-Path $HomeDir 'desktop.json'), "{ `"welcomed`": true, `"precision`": 0.35, `"left_out`": [`"e2e.marker`"] }`n")
+$beforeData = Data-Hash
+Set-Content -Path $AppLog -Value @()
+Remove-Item (Join-Path $W 'holder.log'), (Join-Path $W 'holder.log.type') -ErrorAction SilentlyContinue
+Start-App $autoEnv
+if (-not (WaitFor 90 { Test-Path (Join-Path $HomeDir 'engine.json') })) { Bad 'the app did not start the engine host' }
+Start-Holder
+WaitFor 30 { (Probe 'clients') -match 'other' } | Out-Null
+New-Item -ItemType File -Force -Path (Join-Path $W 'holder.log.type') | Out-Null
+WaitFor 90 { Log-Has 'update-auto downloaded' } | Out-Null
+Check 'on: it looked by itself, found 0.1.1 and downloaded it at once' ((Log-Has 'update-auto found 0\.1\.1') -and (Log-Has 'update-auto downloaded'))
+Check 'the downloaded package waits in the data folder, and nothing is installed yet' (-not (Update-Dir-Empty))
+Check '...the installed copy is unchanged' ((Install-Hash) -eq $beforeInstall)
+# Typing goes on for longer than the quiet time that has passed since the start: nothing may be installed meanwhile.
+Start-Sleep -Seconds ($Quiet + 20)
+Check "while it is typed (for $($Quiet + 20) s, longer than the quiet time) nothing is installed" (-not (Log-Has 'update-auto installing'))
+Check '...the app still says 0.1.0' ((Probe 'desktop') -eq '0.1.0')
+Check '...and the other client was typing (its log says so)' ((Get-Content (Join-Path $W 'holder.log') -Raw) -match ' typing')
+Remove-Item (Join-Path $W 'holder.log.type') -ErrorAction SilentlyContinue
+$typingEnd = Now
+Say "     typing ended at $typingEnd"
+$doneIn = $null
+for ($i = 0; $i -lt 240; $i++) {
+  if ((Probe 'desktop') -eq '0.1.1' -and (Probe 'engine') -eq '0.1.1' -and (Holder-Last) -match 'connected .* 0\.1\.1') { $doneIn = (Now) - $typingEnd; break }
+  Start-Sleep -Milliseconds 500
+}
+if ($doneIn -ne $null) { Ok "0.1.1 runs by itself, $doneIn s after the typing ended" } else { Bad "0.1.1 is not running two minutes after the typing ended: app $(Probe 'desktop'), host $(Probe 'engine'), holder: $(Holder-Last)" }
+$installingAt = Log-Epoch 'update-auto installing'
+Say "     installing began at $installingAt (typing ended at $typingEnd; quiet time $Quiet s)"
+Check "it waited for the quiet time after the last typing" ($installingAt -ge ($typingEnd + $Quiet - 2))
+Start-Sleep -Seconds 5
+Check 'exactly one app is running' ((CountOf 'app') -eq 1)
+Check 'no updater process is left' ((CountOf 'updater') -eq 0)
+Check 'the new copy came back hidden (as at sign-in): its log says so, and no window was opened' ((Get-Content $AppLog -ErrorAction SilentlyContinue | Where-Object { $_ -match ' start ' } | Select-Object -Last 1) -match 'start hidden')
+Check "the new copy knows what happened: Settings has 'Updated to 0.1.1' to show once" ((Get-Content (Join-Path $HomeDir 'updated.json') -Raw -ErrorAction SilentlyContinue) -match '"version":"0\.1\.1"')
+Check 'what was downloaded is gone' (Update-Dir-Empty)
+Check 'the installed copy is the new one' ((Install-Hash) -ne $beforeInstall)
+Check 'desktop.json and the data are kept' ((Data-Hash) -eq $beforeData)
+WaitFor 60 { (Leftovers).Count -eq 0 } | Out-Null
+No-Leftovers 'the automatic update'
+Stop-Holder
+Start-Sleep -Seconds 1
+Quit-App
+Check 'quitting ends the engine host too when nobody else uses it' (WaitFor 15 { (CountOf 'host') -eq 0 })
 
 # The uninstaller, as a person would (the setup program of 0.1.1 put its own uninstall.exe there).
 Finish

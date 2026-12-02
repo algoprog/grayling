@@ -23,7 +23,7 @@ export interface DesktopSettings {
   size: number;
   opacity: number;
   autostart: boolean;
-  /** Look for a newer version once a day (only where the app updates itself). */
+  /** Update automatically (only where the app updates itself): look a few times a day, download at once, install while the person is not typing. */
   check_updates: boolean;
   language: string;
   welcomed: boolean;
@@ -103,6 +103,8 @@ export interface AppState {
   bag: { sentences: number; months: { month: string; sentences: number }[]; key: 'keychain' | 'file' | 'none' };
   problems: Problem[];
   update: { version: string; notes?: string; progress?: number } | null;
+  /** This copy was updated by itself to this version (with its notes) and no page has said so yet: General shows it once, then calls `updated_seen`. */
+  updated?: { version: string; notes?: string } | null;
   autostart: boolean;
   /** How this copy is brought up to date: the app itself, the Microsoft Store, a package manager, or not at all (a build without the updater's key). */
   update_by?: 'app' | 'store' | 'package' | 'none';

@@ -72,6 +72,14 @@ pub struct UpdateOut {
     pub progress: Option<f64>,
 }
 
+/// docs/desktop-ui.md, `updated`: this copy was installed by an automatic update, and the page has not said so yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UpdatedOut {
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+}
+
 /// docs/desktop-ui.md, `screen_reader`: whether a screen reader runs, and whether the app is quiet for that reason (it runs and the setting
 /// `with_screen_reader` is off).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -94,6 +102,8 @@ pub struct AppState {
     pub bag: BagOut,
     pub problems: Vec<Problem>,
     pub update: Option<UpdateOut>,
+    /// The version this copy was updated to by itself (with the version's notes), until a page has shown it once.
+    pub updated: Option<UpdatedOut>,
     pub autostart: bool,
     pub update_by: &'static str,
     pub screen_reader: ScreenReaderOut,
@@ -129,6 +139,7 @@ pub struct Core {
     pub engine: Engine,
     pub problems: Problems,
     pub update: UpdateState,
+    pub updated: Mutex<Option<UpdatedOut>>,
     pub input: Mutex<InputOut>,
     /// The `grayling` program that comes with the app.
     pub program: Option<PathBuf>,
@@ -167,6 +178,7 @@ impl Core {
             engine: Engine::new(),
             problems: Problems::new(),
             update: UpdateState::new(),
+            updated: Mutex::new(None),
             input: Mutex::new(InputOut {
                 needed: cfg!(target_os = "linux"),
                 installed: !cfg!(target_os = "linux"),
@@ -384,6 +396,7 @@ impl Core {
             bag: self.bag_out(),
             problems,
             update: self.update.out(),
+            updated: self.updated.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             autostart: self.autostart.load(Ordering::SeqCst),
             update_by: self.update_by(),
             screen_reader: self.screen_reader(&s),

@@ -48,7 +48,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Args {
             "--help" | "-h" => a.help = true,
             "--updates" => {
                 let job = it.next().unwrap_or_default();
-                a.updates = Some(if job == "install" { job } else { "check".to_string() });
+                a.updates = Some(if job == "install" || job == "download" { job } else { "check".to_string() });
             }
             _ => {}
         }
@@ -93,6 +93,7 @@ mod tests {
         assert_eq!(p(&["--settings", "about", "--hidden"]).settings_window(), Some("about"));
         assert_eq!(p(&["--hidden"]).settings_window(), None);
         assert_eq!(p(&["--updates", "install"]).updates.as_deref(), Some("install"));
+        assert_eq!(p(&["--updates", "download"]).updates.as_deref(), Some("download"));
         assert_eq!(p(&["--updates", "check"]).updates.as_deref(), Some("check"));
         assert_eq!(p(&["--updates"]).updates.as_deref(), Some("check"));
         assert!(p(&["--hidden"]).updates.is_none());

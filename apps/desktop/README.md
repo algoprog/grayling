@@ -58,3 +58,8 @@ the download, and the AppImage. The updater is **built in only when the build ha
 `TAURI_UPDATER_PUBKEY` and signs the files with the secret `TAURI_SIGNING_PRIVATE_KEY`. Make the pair once with
 `npx @tauri-apps/cli@2.13.0 signer generate -w grayling-updater.key`. The Microsoft Store's copy and the deb and rpm packages are updated by their
 own systems, and the page says so (`update_by` of the state).
+
+**Automatically, by default** (the setting `check_updates`, "Update automatically"): a look a minute after the start and then every four hours, the download at
+once (`--updates download`; the package waits in `<data>/update`), and the installation (`--updates install`, then the app starts again hidden, as at sign-in) when
+nobody has typed for five minutes and no window of the app is in use. The plan is `crates/grayling-app/src/updating.rs` (pure, tested with the times passed in);
+docs/desktop.md, "Updates", says it all. The tests of it are `tools/e2e/update.sh` and `update.ps1` (the last part of each).

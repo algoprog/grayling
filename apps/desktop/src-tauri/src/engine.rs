@@ -87,6 +87,12 @@ impl Engine {
         let _ = core;
     }
 
+    /// When the text of a box last changed, on the loop's clock (`Core::clock`): None when no loop runs or no text has changed since it began.
+    /// The app waits for a quiet moment with it before it installs an update (updates.rs).
+    pub fn last_change(&self) -> Option<grayling_app::clock::Millis> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).handle.as_ref().and_then(Handle::last_change)
+    }
+
     /// Whether a screen reader runs, and whether the loop is quiet for that reason (nothing runs without a loop: nothing is said then).
     pub fn screen_reader(&self) -> grayling_app::ScreenReader {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).handle.as_ref().map(Handle::screen_reader).unwrap_or_default()

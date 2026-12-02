@@ -7,6 +7,7 @@
 //! |---|---|
 //! | [`system`] | the seam: [`system::System`], [`system::BoxState`], [`system::Event`], [`system::Shown`] |
 //! | [`run`] | the loop ([`run::Looper`], on a thread: [`run::spawn`]) |
+//! | [`updating`] | when the app looks for a newer version, downloads it and installs it (pure: times are passed in) |
 //! | [`link`] | the connection to the engine host, behind a trait ([`link::Link`]), and the real one ([`link::HostLink`]) |
 //! | [`policy`] | which boxes are left alone, and which are not kept from (private windows) |
 //! | [`settings`] | `desktop.json` |
@@ -34,11 +35,12 @@ pub mod run;
 pub mod sentences;
 pub mod settings;
 pub mod system;
+pub mod updating;
 
 pub use bag::{Bag, SharedBag};
 pub use clock::{Clock, SystemClock};
 pub use link::{HostLink, Link};
-pub use run::{Config, Handle, Looper, ScreenReader, Speech, Spoken, plain_speech, spawn};
+pub use run::{ChangeSign, Config, Handle, Looper, ScreenReader, Speech, Spoken, plain_speech, spawn};
 pub use settings::{Settings, SettingsFile};
 pub use system::{BoxState, Event, Key, System};
 

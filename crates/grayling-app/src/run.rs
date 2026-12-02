@@ -31,7 +31,8 @@ use grayling_typing::logic::{self, add_counts, add_verdict, chips_of, split_coun
 use grayling_typing::types::{Counts, Judged, State, Where};
 use grayling_typing::{Effect, Effects, Field, Gate, Key as TKey, Place, Suggester};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -123,6 +124,25 @@ impl ScreenReaderSign {
     fn set(&self, v: ScreenReader) {
         self.running.store(v.running, Ordering::SeqCst);
         self.quiet.store(v.quiet, Ordering::SeqCst);
+    }
+}
+
+/// When the text of a box last changed under the person's hands, on the loop's clock: shared between the loop's thread and the shell, which
+/// waits for a quiet moment with it (the app installs a new version only when nobody has typed for a while). It is a time and nothing more;
+/// the loop notices a change by comparing a hash of the box's text with the one before, and keeps no text for it.
+#[derive(Debug, Default)]
+pub struct ChangeSign {
+    /// The time of the last change + 1 (0: none since the loop began).
+    at: AtomicU64,
+}
+
+impl ChangeSign {
+    pub fn get(&self) -> Option<Millis> {
+        self.at.load(Ordering::SeqCst).checked_sub(1)
+    }
+
+    fn set(&self, now: Millis) {
+        self.at.store(now.saturating_add(1), Ordering::SeqCst);
     }
 }
 
@@ -247,6 +267,9 @@ pub struct Looper {
     screen_reader: bool,
     screen_reader_due: Millis,
     sign: Arc<ScreenReaderSign>,
+    /// When a box's text last changed, and the box and the hash of the text it had when it was read last (nothing else of it is kept).
+    changed: Arc<ChangeSign>,
+    last_text: Option<(u64, u64)>,
     /// What stands now and since when, and what was said already (while it stands).
     talk: Option<(Spoken, Millis)>,
     spoken: Option<Spoken>,
@@ -329,6 +352,8 @@ impl Looper {
             screen_reader: false,
             screen_reader_due: 0,
             sign: Arc::new(ScreenReaderSign::default()),
+            changed: Arc::new(ChangeSign::default()),
+            last_text: None,
             talk: None,
             spoken: None,
             box_now: None,
@@ -411,6 +436,27 @@ impl Looper {
     /// The sign the shell reads from another thread.
     pub fn sign(&self) -> Arc<ScreenReaderSign> {
         self.sign.clone()
+    }
+
+    /// The sign of the last change of a box's text, which the shell reads from another thread.
+    pub fn changed_sign(&self) -> Arc<ChangeSign> {
+        self.changed.clone()
+    }
+
+    /// Notes that a box was read: when it is the box read before and its text is not the one it had, the person (or a program) changed it.
+    fn note_text(&mut self, b: &BoxState) {
+        let mut h = DefaultHasher::new();
+        b.before.hash(&mut h);
+        b.picked.hash(&mut h);
+        b.after.hash(&mut h);
+        let now = (b.id, h.finish());
+        if let Some((id, hash)) = self.last_text
+            && id == now.0
+            && hash != now.1
+        {
+            self.changed.set(self.clock.mono());
+        }
+        self.last_text = Some(now);
     }
 
     fn publish_sign(&self) {
@@ -694,6 +740,7 @@ impl Looper {
     /// What follows from a box that was read: what is learned, whether it is left alone. The box's field when suggestions show in it.
     fn prepare(&mut self, b: BoxState) -> Option<Field> {
         let now = self.clock.mono();
+        self.note_text(&b);
         let moved = self.focus_box != Some(b.id);
         if moved {
             self.elsewhere = None;
@@ -1225,9 +1272,15 @@ pub struct Handle {
     tx: Sender<Input>,
     join: Option<JoinHandle<()>>,
     sign: Arc<ScreenReaderSign>,
+    changed: Arc<ChangeSign>,
 }
 
 impl Handle {
+    /// When the text of a box last changed (on the loop's clock, `Config::clock`), or None when none has since the loop began.
+    pub fn last_change(&self) -> Option<Millis> {
+        self.changed.get()
+    }
+
     /// Whether a screen reader runs, and whether the loop is quiet for that reason (the tray and Settings say so).
     pub fn screen_reader(&self) -> ScreenReader {
         self.sign.get()
@@ -1267,6 +1320,7 @@ pub fn spawn(config: Config) -> Result<Handle, String> {
     let (tx, rx): (Sender<Input>, Receiver<Input>) = mpsc::channel();
     let mut looper = Looper::new(config);
     let sign = looper.sign();
+    let changed = looper.changed_sign();
     // The system's events come on a channel of their own and are forwarded.
     let (etx, erx) = mpsc::channel::<Event>();
     let t2 = tx.clone();
@@ -1314,5 +1368,5 @@ pub fn spawn(config: Config) -> Result<Handle, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Handle { tx, join: Some(join), sign })
+    Ok(Handle { tx, join: Some(join), sign, changed })
 }

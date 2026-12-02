@@ -112,6 +112,12 @@ pub fn any_open(app: &AppHandle) -> bool {
     !app.webview_windows().is_empty()
 }
 
+/// Whether a window of the app is open and in use: the welcome (the first start, with its downloads) while it is open, and Settings while it has
+/// the focus. A window that stands open behind the person's work is not in use, and does not keep an update from being installed.
+pub fn in_use(app: &AppHandle) -> bool {
+    app.webview_windows().iter().any(|(label, w)| label == WELCOME || w.is_focused().unwrap_or(true))
+}
+
 /// Called when a window is destroyed. When no other window of the app is left, the app goes back to the menu bar: no Dock icon and no entry
 /// in Cmd+Tab, as at sign-in. The destroyed window may still be listed while its event is handled, so it is not counted.
 #[cfg(target_os = "macos")]

@@ -27,6 +27,8 @@ describe('the mock of the contract', () => {
     expect(scenarioState('learning').state.host.status?.training?.progress).toEqual({ done: 3, total: 10 });
     expect(scenarioState('bag').state.bag.sentences).toBe(1240);
     expect(scenarioState('update').state.update?.version).toBe('0.2.0');
+    expect(scenarioState('updated').state.updated?.version).toBe('0.2.0');
+    expect(scenarioState('ready').state.updated ?? null).toBeNull();
     expect(scenarioState('host-gone').state.host.connected).toBe(false);
     expect(scenarioState('no-llm').state.host.status?.llm?.state).toBe('memory');
     expect(scenarioState('paused').state.settings.paused_until).toBeGreaterThan(Date.now());
@@ -52,7 +54,7 @@ describe('the mock of the contract', () => {
     expect(tomorrow).toBeLessThanOrEqual(Date.now() + 31 * 3600_000);
     expect((await ask(b, 'pause', { minutes: 0 })).settings.paused_until).toBe(0);
     expect((await ask(b, 'pause', { minutes: 60 })).settings.paused_until).toBeGreaterThan(Date.now());
-    for (const c of ['ask_permission', 'open_permission_settings', 'set_up_input_source', 'set_up_models', 'forget_kept', 'reset_counts', 'check_update', 'install_update', 'finish_welcome']) {
+    for (const c of ['ask_permission', 'open_permission_settings', 'set_up_input_source', 'set_up_models', 'forget_kept', 'reset_counts', 'check_update', 'install_update', 'updated_seen', 'finish_welcome']) {
       const s = await ask(b, c, c === 'set_up_models' ? { small_only: true } : {});
       expect(s.settings).toBeDefined();
     }

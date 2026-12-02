@@ -121,8 +121,27 @@ The app is a provider (protocol.md): asked for texts it decrypts the bags and wr
 
 `enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `space_after` true (a space after a word that Tab or → takes, taken back when punctuation is typed next; not where nothing can be deleted safely) · `learn` true · `with_screen_reader` false (suggest while a screen reader runs, and say each suggestion aloud; off: the app is quiet then) ·
 `accept` "tab" ("tab", "right", "ctrl+space": which key takes the word) · `left_out` [] and `let_in` [] (programs by bundle or exe, over
-the list that comes with the app) · `size` 1.0 and `opacity` 0.55 (the grey text) · `autostart` true · `check_updates` true (the updater looks once a day, only where the app updates itself) · `language` "" (the settings
+the list that comes with the app) · `size` 1.0 and `opacity` 0.55 (the grey text) · `autostart` true · `check_updates` true (update automatically: look a few times a day, download at once, install while nobody is typing; only where the app updates itself; see Updates) · `language` "" (the settings
 window's) · `welcomed` false. The host's own settings (model, learning schedule…) go through the host.
+
+## Updates
+
+Where the app updates itself (macOS and Windows installed from the download, and the AppImage; the Microsoft Store's copy and the deb and rpm packages are
+updated by their own systems, and Settings says so), **it does so by default**, while the setting `check_updates` ("Update automatically", on) is on:
+
+1. It looks at github.com (the latest release's `latest.json`) a minute after it starts, and then every four hours (`grayling_app::updating::CHECK_EVERY_MS`).
+2. What it finds it downloads at once, and keeps in `<data>/update` (the updater's own signature check is made again when it is installed).
+3. It installs it, and starts again, when **nobody has typed for five minutes** (`QUIET_MS`) and **no window of the app is in use** (the welcome while it is open;
+   Settings while it has the focus). "Typed" is what the loop knows: the text of the box it read last changed (`Handle::last_change`; it keeps a hash of the
+   text for that, nothing else). The app's own start counts as a moment of use. There is no keyboard hook and no system-wide input listener. On Linux, where the
+   input method is another process, the app asks the engine host how many suggestions it has answered every ten seconds, and a count that moved is typing. Where the
+   loop does not read (paused, a screen reader with the setting off, no permission) there is no typing to see, and an installation is not held back.
+4. The app comes back as it was at sign-in (`--hidden`: in the menu bar or the tray, no window), and Settings → General says **"Updated to {version}"** with the version's
+   notes (from `latest.json`) the first time it is opened (`updated` of the state, `<data>/updated.json`, `updated_seen`).
+
+The plan is `crates/grayling-app/src/updating.rs` (pure; its tests give the times), what it asks for is done by `apps/desktop/src-tauri/src/updates.rs`, in the updater's
+process (`grayling-desktop --updates check|download|install`). A failed look, download or installation is tried again after 15 minutes. With the setting off nothing
+is looked at by itself; **Check for updates** still works and offers what it finds (Install and restart installs it, from the download kept or a new one).
 
 ## macOS
 

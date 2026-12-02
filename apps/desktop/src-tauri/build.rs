@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "pick_program",
     "check_update",
     "install_update",
+    "updated_seen",
     "open_url",
     "finish_welcome",
     "quit",

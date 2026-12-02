@@ -240,6 +240,7 @@ pub fn run() {
             commands::pick_program,
             commands::check_update,
             commands::install_update,
+            commands::updated_seen,
             commands::open_url,
             commands::finish_welcome,
             commands::quit,
@@ -287,8 +288,10 @@ pub fn run() {
             supervise(core.clone());
             read_program_version(core.clone());
             programs::track_front(core.clone());
+            updates::load_updated(&core);
             if core.updater_on.load(Ordering::SeqCst) {
-                updates::start_checking(core.clone());
+                updates::clean_cache();
+                updates::start_checking(handle.clone(), core.clone());
             }
             updates::test_hook(&handle, &core);
             if cfg!(windows) {
@@ -297,6 +300,7 @@ pub fn run() {
             // At sign-in (`--hidden`, or the Store's startup task) the tray is enough. A start by hand opens a window: the welcome the first
             // time, Settings after.
             let hidden = args.hidden || (core.channel == updates::Channel::Store && updates::started_by_startup_task());
+            updates::note("start", if args.settings_window().is_none() && hidden { "hidden" } else { "window" });
             if let Some(page) = args.settings_window() {
                 panes::open_settings(&handle, &core, Some(page));
             } else if !hidden {

@@ -16,6 +16,7 @@ export const SCENARIOS = [
   'no-llm', // no language model for lack of memory
   'bag', // 1,240 sentences in the bag
   'update', // an update waiting
+  'updated', // the app updated itself, and General has not said so yet
   'problem', // a hotkey another program holds
   'screen-reader', // a screen reader runs, and the setting is off: quiet
 ] as const;
@@ -151,6 +152,9 @@ export function scenarioState(name: string, platformParam?: string | null): { st
       break;
     case 'update':
       state.update = { version: '0.2.0', notes: 'Suggestions inside a text are quicker and ignore more kinds of boxes. Fixes for the Linux input source.' };
+      break;
+    case 'updated':
+      state.updated = { version: '0.2.0', notes: 'Suggestions inside a text are quicker and ignore more kinds of boxes. Fixes for the Linux input source.' };
       break;
     case 'problem':
       state.problems = [{ kind: 'hotkey', name: 'Tab', text: 'Another program is using the Tab key, so Grayling cannot take suggestions with it. Close that program, or choose another key in Settings.' }];
@@ -523,6 +527,7 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
       }
       return reply();
     },
+    updated_seen: () => ((state.updated = null), reply()),
     open_url: () => undefined,
     finish_welcome: () => ((state.settings.welcomed = true), reply()),
     quit: () => undefined,

@@ -20,7 +20,10 @@
 #   - the update: within two minutes 0.1.1 runs (the app's and the engine host's version), one app and one `grayling serve`, the other client is connected again
 #     by itself, desktop.json and the data are kept, nothing is left over, a second start (`--settings`) is answered by the running app;
 #   - the process that reads text boxes has no TCP or UDP socket at any time (sampled every 0.2 s from outside), the updater's process has;
-#   - quitting ends the engine host too when nobody else uses it (and does not while the other client is there).
+#   - quitting ends the engine host too when nobody else uses it (and does not while the other client is there);
+#   - the update by itself (last): with `check_updates` off nothing is looked at; on, the app looks, downloads at once, waits while the other client "types"
+#     (asks the engine host for suggestions), installs after the quiet time, and comes back hidden, with what to say once in Settings
+#     (GRAYLING_TEST_UPDATE_FIRST / _EVERY / _QUIET: seconds, honoured only with GRAYLING_FAKE=1).
 set -u
 
 os="" old="" new="" badsig="" work=""
@@ -83,7 +86,7 @@ case "$os" in
 esac
 export GRAYLING_HOME="$HOME_DIR"
 export GRAYLING_FAKE=1
-unset GRAYLING_PROGRAM GRAYLING_TEST_UPDATE GRAYLING_TEST_UPDATE_STALL
+unset GRAYLING_PROGRAM GRAYLING_TEST_UPDATE GRAYLING_TEST_UPDATE_STALL GRAYLING_TEST_UPDATE_FIRST GRAYLING_TEST_UPDATE_EVERY GRAYLING_TEST_UPDATE_QUIET
 
 # What is running of ours: "pid kind" for kind app (the process that reads text boxes), updater (`--updates`), host (`grayling serve`).
 # Linux: by the program each process runs (the AppImage's AppRun starts it as `grayling-desktop --settings`, with no path). macOS: by the path.
@@ -188,9 +191,10 @@ install_hash() {
   esac
 }
 
-# Files made since the start that look like ours (by their own names): temporary folders, leftovers of an installation.
+# Files made since the start that look like ours (by their own names): temporary folders, leftovers of an installation. (macOS: `com.algoprog.grayling` is the
+# running app's own folder, whose time moves each time the app starts: not a leftover.)
 LEFT_RE='grayling|tauri|updat|\.old$|\.part$|\.tmp$|backup|appimage'
-looks_ours() { while read -r f; do [ -n "$f" ] || continue; case "$f" in *com.apple.*) continue ;; esac; b="${f##*/}"; echo "$b" | grep -qiE "$LEFT_RE" && echo "$f"; done; }
+looks_ours() { while read -r f; do [ -n "$f" ] || continue; case "$f" in *com.apple.*) continue ;; esac; [ "${f##*/}" = com.algoprog.grayling ] && continue; b="${f##*/}"; echo "$b" | grep -qiE "$LEFT_RE" && echo "$f"; done; }
 leftovers() {
   {
     find "$TMP_ROOT" -mindepth 1 -maxdepth 2 -newer "$W/t0" 2>/dev/null | grep -v "^$W" | grep -v '\.mount_' | grep -v 'appimage_extracted' | looks_ours
@@ -409,6 +413,76 @@ quit_app
 check "quitting ends the engine host too when nobody else uses it" wait_for 15 count_is host 0
 check "nothing of ours is running" sh -c "! ps -eo args= | grep -F -e '$APP_MARK' -e '$HOST_MARK' | grep -v grep | grep -q ."
 check "the engine host's files are gone" sh -c "[ ! -f '$HOME_DIR/engine.json' ]"
+
+# ---- the update by itself ---------------------------------------------------------------------------------------------------------
+
+# Turned off (`check_updates` false): nothing looks, nothing downloads, nothing is asked of the server. Then on, which is how it comes: the app looks a few seconds
+# after its start (GRAYLING_TEST_UPDATE_FIRST), downloads what it finds at once, and installs it when nothing has been typed for 15 s
+# (GRAYLING_TEST_UPDATE_QUIET; the real time is five minutes). The person who types is the other client, which asks the engine host for a suggestion every second as the
+# input method does (the app, here, takes a moved count of the host's answers for typing on every system, as it does on Linux). The app log says what it did.
+say "== automatic updates"
+QUIET=15
+applog_epoch() { grep "$1" "$HOME_DIR/app.log" 2>/dev/null | tail -n 1 | cut -d' ' -f1; }
+have_log() { grep -q "$1" "$HOME_DIR/app.log" 2>/dev/null; }
+install_old || { say "could not install the old package again"; exit 1; }
+before_install="$(install_hash)"
+echo ok > "$mode_file"
+printf '{ "welcomed": true, "precision": 0.35, "left_out": ["e2e.marker"], "check_updates": false }\n' > "$HOME_DIR/desktop.json"
+: > "$HOME_DIR/app.log"
+asked_before="$(grep -c 'latest.json' "$W/server.log" 2>/dev/null)"
+start_app GRAYLING_TEST_UPDATE_FIRST=3 GRAYLING_TEST_UPDATE_EVERY=10 GRAYLING_TEST_UPDATE_QUIET=$QUIET
+wait_for 90 test -f "$HOME_DIR/engine.json" || { bad "the app did not start the engine host"; }
+sleep 25
+check "turned off: the app did not look (the log says nothing of it)" sh -c "! grep -q 'update-auto' '$HOME_DIR/app.log'"
+check "turned off: the server was not asked" test "$(grep -c 'latest.json' "$W/server.log" 2>/dev/null)" = "$asked_before"
+check "turned off: nothing was downloaded" test -z "$(ls "$HOME_DIR/update" 2>/dev/null)"
+check "turned off: the app started hidden (no window)" have_log "start hidden"
+check "turned off: still 0.1.0" test "$(app_version)" = "0.1.0"
+quit_app
+# On: the one setting that is the person's, as it was.
+printf '{ "welcomed": true, "precision": 0.35, "left_out": ["e2e.marker"] }\n' > "$HOME_DIR/desktop.json"
+before_data="$(data_hash)"
+: > "$HOME_DIR/app.log"
+rm -f "$W/holder.log" "$W/holder.log.type"
+start_app GRAYLING_TEST_UPDATE_FIRST=3 GRAYLING_TEST_UPDATE_EVERY=10 GRAYLING_TEST_UPDATE_QUIET=$QUIET
+wait_for 90 test -f "$HOME_DIR/engine.json" || { bad "the app did not start the engine host"; }
+start_holder
+wait_for 30 has_client other || true
+touch "$W/holder.log.type"
+wait_for 90 have_log "update-auto downloaded"
+check "on: it looked by itself, found 0.1.1 and downloaded it at once" sh -c "grep -q 'update-auto found 0.1.1' '$HOME_DIR/app.log' && grep -q 'update-auto downloaded' '$HOME_DIR/app.log'"
+check "the downloaded package waits in the data folder, and nothing is installed yet" sh -c "[ -n \"\$(ls '$HOME_DIR/update' 2>/dev/null)\" ]"
+check "...the installed copy is unchanged" test "$(install_hash)" = "$before_install"
+# Typing goes on for longer than the quiet time that has passed since the start: nothing may be installed meanwhile.
+sleep $((QUIET + 20))
+check "while it is typed (for $((QUIET + 20)) s, longer than the quiet time) nothing is installed" sh -c "! grep -q 'update-auto installing' '$HOME_DIR/app.log'"
+check "...the app still says 0.1.0" test "$(app_version)" = "0.1.0"
+check "...and the other client was typing (its log says so)" grep -q " typing" "$W/holder.log"
+rm -f "$W/holder.log.type"
+typing_end="$(now)"
+say "     typing ended at $typing_end"
+done_in=""
+for _ in $(seq 1 240); do
+  if [ "$(app_version)" = "0.1.1" ] && [ "$(host_version)" = "0.1.1" ] && echo "$(holder_last)" | grep -q "connected .* 0.1.1"; then done_in=$(( $(now) - typing_end )); break; fi
+  sleep 0.5
+done
+if [ -n "$done_in" ]; then ok "0.1.1 runs by itself, $done_in s after the typing ended"; else bad "0.1.1 is not running two minutes after the typing ended: app $(app_version), host $(host_version), holder: $(holder_last)"; fi
+installing_at="$(applog_epoch 'update-auto installing')"
+say "     installing began at ${installing_at:-?} (typing ended at $typing_end; quiet time $QUIET s)"
+if [ -n "$installing_at" ] && [ "$installing_at" -ge $((typing_end + QUIET - 2)) ]; then ok "it waited for the quiet time after the last typing"; else bad "it installed ${installing_at:-never}, which is less than $QUIET s after the typing ended ($typing_end)"; fi
+sleep 5
+check "exactly one app is running" test "$(count_of app)" = 1
+check "no updater process is left" test "$(count_of updater)" = 0
+check "the new copy came back hidden (as at sign-in): its log says so, and no window was opened" sh -c "grep 'start ' '$HOME_DIR/app.log' | tail -n 1 | grep -q 'start hidden'"
+check "the new copy knows what happened: Settings has 'Updated to 0.1.1' to show once" sh -c "grep -q '\"version\":\"0.1.1\"' '$HOME_DIR/updated.json'"
+check "what was downloaded is gone" test -z "$(ls "$HOME_DIR/update" 2>/dev/null)"
+check "the installed copy is the new one" test "$(install_hash)" != "$before_install"
+check "desktop.json and the data are kept" test "$(data_hash)" = "$before_data"
+no_leftovers "the automatic update"
+stop_holder
+sleep 1
+quit_app
+check "quitting ends the engine host too when nobody else uses it" wait_for 15 count_is host 0
 
 say ""
 say "update test: $PASS passed, $FAIL failed"

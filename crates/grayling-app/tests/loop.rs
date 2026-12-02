@@ -971,3 +971,32 @@ fn nothing_is_spoken_when_no_screen_reader_runs() {
     r.advance(3_000);
     assert!(r.sys.announced().is_empty());
 }
+
+// ---- when the text of a box last changed (the app waits for a quiet moment with it before it installs an update)
+
+#[test]
+fn the_loop_knows_when_the_text_of_a_box_last_changed_and_a_move_to_another_box_is_not_a_change() {
+    let (mut r, _d) = rig();
+    let sign = r.looper.changed_sign();
+    assert_eq!(sign.get(), None);
+    r.sys.focus(editor(), 1, "");
+    r.advance(20);
+    assert_eq!(sign.get(), None, "a box that was read is not a box that changed");
+    r.advance(10_000);
+    r.sys.type_str("Hel");
+    r.advance(300);
+    let first = sign.get().expect("typing changes the text");
+    assert!(first >= 10_000, "{first}");
+    // Nothing typed: the time stays; the box is read again (the caret is looked at) and its text is the same.
+    r.advance(30_000);
+    assert_eq!(sign.get(), Some(first));
+    r.sys.type_str("lo");
+    r.advance(300);
+    assert!(sign.get().unwrap() >= first + 30_000);
+    // Focus moves to another box: that is not typing.
+    let seen = sign.get();
+    r.advance(20_000);
+    r.sys.focus(editor(), 2, "other text");
+    r.advance(300);
+    assert_eq!(sign.get(), seen);
+}

@@ -476,6 +476,24 @@ d('settings: what each control does', () => {
       await context.close();
     }
   });
+  it('says once what an update the app made by itself installed, with its notes', async () => {
+    const { page, context } = await open({ scenario: 'updated' });
+    try {
+      await ex(page.getByText('Updated to 0.2.0')).visible();
+      await ex(page.getByText('Suggestions inside a text are quicker', { exact: false }).first()).visible();
+      // The app was told at once that it was shown: the state no longer has it, and the words stay for this window.
+      await page.waitForFunction(() => (globalThis as any).__graylingMock.state().updated === null);
+      await ex(page.getByText('Updated to 0.2.0')).visible();
+    } finally {
+      await context.close();
+    }
+    const other = await open({ scenario: 'ready' });
+    try {
+      expect(await other.page.getByText('Updated to', { exact: false }).count()).toBe(0);
+    } finally {
+      await other.context.close();
+    }
+  });
   it('checks for updates and says there is none', async () => {
     const { page, context } = await open({ scenario: 'ready' });
     try {
@@ -850,10 +868,10 @@ d('round two: words that follow the app', () => {
       await context.close();
     }
   });
-  it('has the switch for the daily look for updates where the app updates itself, and says who does where it does not', async () => {
+  it('has the switch for updating automatically where the app updates itself, and says who does where it does not', async () => {
     const a = await open({ scenario: 'ready' });
     try {
-      const look = sw(a.page, 'Look for new versions');
+      const look = sw(a.page, 'Update automatically');
       await ex(look).attr('aria-checked', 'true');
       await look.click();
       await ex(look).attr('aria-checked', 'false');
@@ -865,7 +883,7 @@ d('round two: words that follow the app', () => {
       const b = await open({ scenario: 'ready', by });
       try {
         await ex(b.page.getByText(words)).visible();
-        expect(await b.page.getByRole('switch', { name: 'Look for new versions' }).count()).toBe(0);
+        expect(await b.page.getByRole('switch', { name: 'Update automatically' }).count()).toBe(0);
         expect(await b.page.getByRole('button', { name: 'Check for updates' }).count()).toBe(0);
       } finally {
         await b.context.close();

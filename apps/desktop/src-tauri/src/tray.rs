@@ -358,6 +358,7 @@ mod tests {
             bag: BagOut { sentences: 0, months: vec![], key: "file" },
             problems,
             update: None,
+            updated: None,
             autostart: true,
             update_by: "app",
             screen_reader: crate::core::ScreenReaderOut::default(),

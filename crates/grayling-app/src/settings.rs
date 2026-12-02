@@ -71,7 +71,8 @@ pub struct Settings {
     /// Of the grey text (0.1–1).
     pub opacity: f64,
     pub autostart: bool,
-    /// Look for a newer version of the app once a day (github.com), where the app updates itself.
+    /// Update automatically (where the app updates itself): look for a newer version a minute after the start and every four hours (github.com), download it
+    /// at once, and install it while nobody is typing (docs/desktop.md, "Updates"). Off: only the person's own "Check for updates" looks.
     pub check_updates: bool,
     /// The settings window's language; "" follows the system.
     pub language: String,

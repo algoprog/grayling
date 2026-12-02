@@ -50,8 +50,10 @@ contract.
 - **`setup` and `memory`** are on the host's status (docs/protocol.md) and passed on by the app as they are. The host tells no time left:
   the pages work it out from the pace of the download after 8 s of the same one, or, for learning, from `training.started_at` and `progress`
   after a minute and 5 %.
-- **`check_updates`** (true) is a setting of `desktop.json`: the updater looks once a day, only while it is on and only where the app
-  updates itself (`update_by: "app"`); General → Updates has the switch and says who brings new versions where it is not the app.
+- **`check_updates`** (true) is a setting of `desktop.json`, shown as **Update automatically**: the app looks every four hours, downloads at once and installs
+  while nobody is typing, only while it is on and only where the app updates itself (`update_by: "app"`); General → Updates has the switch and says who brings
+  new versions where it is not the app. `updated` (the version an automatic update installed, with its notes) is shown once as a banner at the top of General: the
+  page keeps it for its own window and calls `updated_seen` at once, so that no later window shows it again.
 - **The typing line** (welcome and Suggestions preview) shows what the program really does: the rest of the word in grey and one next word,
   dimmer; Tab takes a word at a time. The demo sentence is five parts in every language (`typed|rest|word|word|word`). On Linux the first
   promise of the welcome says "It is your input method: keys pass straight through, and none is kept."

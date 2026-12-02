@@ -241,7 +241,18 @@ pub async fn check_update(core: Core_<'_>) -> Result<AppState, String> {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn install_update(app: AppHandle, core: Core_<'_>) -> Result<AppState, String> {
     let core = core.inner().clone();
-    blocking(move || updates::install(&app, &core).map(|()| core.state())).await?
+    blocking(move || updates::install(&app, &core, updates::How::Asked).map(|()| core.state())).await?
+}
+
+/// The page showed what the update did ("Updated to …"): it is not shown again.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn updated_seen(core: Core_<'_>) -> Result<AppState, String> {
+    let core = core.inner().clone();
+    blocking(move || {
+        updates::forget_updated(&core);
+        core.state()
+    })
+    .await
 }
 
 /// Opens a link in the person's browser: https, and only a short list of places.
@@ -285,7 +296,7 @@ pub async fn try_suggest(core: Core_<'_>, request: Value) -> Result<Value, Strin
 }
 
 /// The commands, for the build script (the permissions of the capabilities file are made from these names) and the handler.
-pub const NAMES: [&str; 23] = [
+pub const NAMES: [&str; 24] = [
     "app_state",
     "set_settings",
     "set_host_settings",
@@ -304,6 +315,7 @@ pub const NAMES: [&str; 23] = [
     "pick_program",
     "check_update",
     "install_update",
+    "updated_seen",
     "open_url",
     "finish_welcome",
     "quit",

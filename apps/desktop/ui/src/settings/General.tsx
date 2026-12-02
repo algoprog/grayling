@@ -1,4 +1,5 @@
-import { useSignal } from '@preact/signals';
+import { signal, useSignal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
 import { Announce, Banner, Button, Dot, Group, PageTitle, Progress, Row, Select, Switch } from '../components/ui';
 import { downloading, plain, problemText, visibleProblems } from '../hostwords';
 import { fmtMB, fmtNum, fmtPercent, fmtSpan, fmtUntil } from '../format';
@@ -78,6 +79,9 @@ export function StatusCard({ s }: { s: AppState }) {
   );
 }
 
+/** What the app's own update did, once: kept here when the page first sees it (the app is told at once, so that no later window shows it again). */
+const updatedBanner = signal<{ version: string; notes?: string } | null>(null);
+
 /** What a notice above already says, with a button: the state card would only say it again. */
 const NOTICED = ['host-gone', 'permission', 'input', 'failed'];
 
@@ -138,6 +142,12 @@ function Notices({ s }: { s: AppState }) {
         {problemText(p)}
       </Banner>,
     );
+  if (updatedBanner.value)
+    out.push(
+      <Banner key="updated" tone="good" title={t('Updated to {version}', { version: updatedBanner.value.version })}>
+        {updatedBanner.value.notes}
+      </Banner>,
+    );
   if (s.update && s.update.progress === undefined)
     out.push(
       <Banner key="update" tone="good" title={t('Version {version} is ready', { version: s.update.version })} actions={<Button small kind="primary" icon="download" onClick={() => void quietly(ipc.installUpdate())}>{t('Install and restart')}</Button>}>
@@ -188,6 +198,12 @@ export function General() {
   };
   const up = s.update;
   const by = s.update_by ?? 'app';
+  useEffect(() => {
+    if (s.updated && !updatedBanner.value) {
+      updatedBanner.value = s.updated;
+      void quietly(ipc.updatedSeen());
+    }
+  }, [s.updated]);
   return (
     <>
       <PageTitle>{t('General')}</PageTitle>
@@ -263,7 +279,7 @@ export function General() {
           </Row>
         )}
         {by === 'app' && (
-          <Row label={t('Look for new versions')} hint={t('Once a day, on github.com.')}>
+          <Row label={t('Update automatically')} hint={t('Looks a few times a day on github.com and installs new versions while you are not typing.')}>
             <Switch on={s.settings.check_updates} onChange={(check_updates) => void setSetting({ check_updates })} />
           </Row>
         )}
