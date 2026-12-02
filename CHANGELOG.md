@@ -1,5 +1,15 @@
 # Changes
 
+## 0.1.8 · 2 December 2026
+
+- **Suggestions that fit what you are answering.** With **Text around the box** (Settings → Suggestions, on when you install), Grayling
+  reads the text shown before the box, such as the message you are answering or the question above a field, gives it to the models,
+  and keeps it with the sentences it learns from: encrypted, filtered as your sentences are, shown beside each sentence in Settings →
+  Learning and deleted with it, never sent anywhere. On one person's messages, learning this way saved 5 to 6 more keys in 100. On macOS
+  and Windows; Firefox, and text drawn as pictures, are not read. Turn it off and nothing is read.
+- **Leaving a program out takes effect at once**, also while you are typing in it.
+- For developers: a request's `reply` is read on every kind of box, and learning cuts it to the same number of words as the engine.
+
 ## 0.1.7 · 2 December 2026
 
 - **Updates install by themselves**, on by default: Grayling looks for a new version a minute after it starts and every 4 hours,

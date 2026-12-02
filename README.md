@@ -57,8 +57,11 @@ Reading what you type is what a keylogger does, so Grayling is built not to be o
 - **No keyboard hook, no key log.** It reads the text box you are in through the system's accessibility interface (on Linux it is the
   input method), and takes Tab, Esc and → only while a suggestion shows.
 - **Never** in password fields, terminals, password managers or programs you leave out.
-- **What it learns from** are sentences you finished: shuffled, encrypted, with no time, program or window, and without anything that
-  looks like a number, an address, a link or a password.
+- **What it learns from** are sentences you finished, with the text they answered: shuffled, encrypted, with no time, program or
+  window, and without anything that looks like a number, an address, a link or a password.
+- **The text before the box** (the message you are answering, the question above a field) is read the way the box is, helps the
+  suggestions, and is kept with the sentence you wrote, in the same encrypted bag, without anything that looks like a number, an
+  address, a link or a password. It never leaves your computer. One switch turns it off: Settings → Suggestions → Text around the box.
 - **Offline.** Models are downloaded once, by a separate process. The part that sees your text opens no connection outside your computer.
 
 [PRIVACY.md](PRIVACY.md) says all of it, with where to look in the code. How the downloads are signed, and by whom:
