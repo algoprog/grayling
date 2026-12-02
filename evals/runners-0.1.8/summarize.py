@@ -51,8 +51,8 @@ def job_md(folder, title=None):
         lat = load(folder, "latency_%s.json" % plan)
         if lat:
             s = load(folder, "latency_%s.summary.json" % plan) or lat
-            w("**Latency, %s** — %d texts, %d requests, `%s`; load seen %s to %s; llama-server %s; plans %s\n" % (
-                {"small": "small model alone", "both": "both models"}[plan], s["texts"], s["requests"], s["binary"], s["load_min_max"][0], s["load_min_max"][1], json.dumps(s.get("llama_server")), json.dumps(s["plans"])))
+            w("**Latency, %s** — %d texts, %d requests, `%s`; load seen %s; llama-server %s; plans %s\n" % (
+                {"small": "small model alone", "both": "both models"}[plan], s["texts"], s["requests"], s["binary"], ("%.1f to %.1f" % tuple(s["load_min_max"])) if max(s["load_min_max"]) > 0 else "n/a (Windows)", json.dumps(s.get("llama_server")), json.dumps(s["plans"])))
             w("| keys | n | median | mean | p90 | p99 | client median | client p90 |")
             w("|---|---:|---:|---:|---:|---:|---:|---:|")
             e, c = lat_stats(lat["raw"], plan), lat_stats(lat["raw"], plan, 1)

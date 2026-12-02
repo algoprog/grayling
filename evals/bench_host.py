@@ -240,7 +240,9 @@ def cold(a):
             while time.time() - t0 < 120:
                 hp, lp = pids()
                 m = rss(hp)
-                if (m is None or m[0] < 80) and lp is None:
+                # Linux: the engine's own memory is given back (malloc_trim). macOS and Windows keep the pages in the process: there, llama-server gone and
+                # a few seconds past the idle time (4 s) are the sign
+                if lp is None and (m is None or m[0] < 80 or (not LINUX and time.time() - t0 > 12)):
                     break
                 time.sleep(0.5)
             hp, lp = pids()
@@ -286,7 +288,7 @@ def memory(a):
             while time.time() - t0 < 60:
                 hp, lp = pids()
                 m = rss(hp)
-                if (m is None or m[0] < 80) and lp is None:
+                if lp is None and (m is None or m[0] < 80 or (not LINUX and time.time() - t0 > 12)):
                     break
                 time.sleep(0.5)
             hp, lp = pids()
@@ -312,7 +314,7 @@ def machine(a):
         while time.time() - t0 < a.wait:
             host.suggest("Please let me know if you have any ques", 0.2, "bench")
             st = host.call("GET", "/v1/state")[2]["status"]
-            if st.get("llm", {}).get("state") in ("ready", "off", "failed", "unavailable"):
+            if st.get("llm", {}).get("state") in ("ready", "off", "failed", "unavailable", "memory"):
                 break
             time.sleep(1)
         ans = host.suggest("The weather is nice today and ", 0.2, "bench")
