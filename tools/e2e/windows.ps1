@@ -18,9 +18,9 @@
 param(
     [string]$Harness = "target\debug\examples\windows-harness.exe",
     [string]$Out = "e2e-out",
-    [int]$HarnessSeconds = 600,
+    [int]$HarnessSeconds = 1800,
     [double]$Patience = 1.0,
-    # 'fonts': only the grey text's font in Edge and Chrome (the rest of the run is left out).
+    # 'fonts': only the grey text's font in Edge and Chrome (the rest of the run is left out); 'around': only the text around the box (win-around.ps1).
     [string]$Only = '',
     # The fonts the app carries (apps/desktop/src-tauri/fonts): the harness is told where they are, as the app finds them in its resources.
     [string]$Fonts = '',
@@ -43,6 +43,7 @@ $script:Shots = 0
 $script:Procs = New-Object System.Collections.ArrayList
 
 . (Join-Path $PSScriptRoot "win-lib.ps1")
+. (Join-Path $PSScriptRoot "win-around.ps1")
 
 function Shot-Placed([string]$name) {
     Pump-Log
@@ -814,7 +815,7 @@ try {
     try { Stop-Process -Id $pp.Id -Force -ErrorAction SilentlyContinue } catch { }
 
     # ================= the harness =================
-    $hp = Start-Process -FilePath $Harness -ArgumentList @('--seconds', $HarnessSeconds, '--data', "`"$data`"", '--fonts', "`"$Fonts`"") -RedirectStandardOutput $script:LogPath -RedirectStandardError $script:ErrPath -PassThru -WindowStyle Hidden
+    $hp = Start-Process -FilePath $Harness -ArgumentList @('--seconds', $HarnessSeconds, '--data', "`"$data`"", '--fonts', "`"$Fonts`"", '--no-around-file', "`"$(Join-Path $data 'no-around')`"") -RedirectStandardOutput $script:LogPath -RedirectStandardError $script:ErrPath -PassThru -WindowStyle Hidden
     $ready = Wait-Ev { param($e) $e.ev -eq 'ready' } 0 20
     if ($ready -eq $null) {
         Fail 'the harness starts' ("no 'ready' line in 20 s; stderr: " + $(if (Test-Path $script:ErrPath) { (Get-Content $script:ErrPath -Raw) } else { '' }))
@@ -823,6 +824,7 @@ try {
     Ok 'the harness starts'
     foreach ($p in @(Events-Since 0 { param($e) $e.ev -eq 'problem' })) { Say "problem at start: $($p.msg)" }
     if ($Only -eq 'fonts') { Run-Fonts; throw 'only fonts' }
+    if ($Only -eq 'around') { Run-Around; throw 'only fonts' }
 
     # ================= Notepad =================
     Say 'Notepad'
@@ -999,6 +1001,9 @@ user_pref("accessibility.uia.enable", true);
 
     # ================= the font of the grey text in a page with web fonts =================
     Run-Fonts
+
+    # ================= the text shown around the box =================
+    Run-Around
 
     # ================= WordPad (a RichEdit) =================
     Say 'WordPad'
@@ -1208,6 +1213,10 @@ finally {
     if ($script:Latency.Count -gt 0) {
         $l = @($script:Latency | Sort-Object)
         $summary += ("keystroke to grey text/chip (ms, the loop's change to the overlay being told): n=" + $l.Count + " min=" + $l[0] + " median=" + $l[[int]($l.Count / 2)] + " max=" + $l[$l.Count - 1])
+    }
+    if ($script:AroundNotes.Count -gt 0) {
+        $summary += 'the text around the box (lengths, hashes of its last 40 characters, what reading it costs):'
+        foreach ($n in $script:AroundNotes) { $summary += "  $n" }
     }
     $summary += 'focus facts (control types, classes, frameworks, paths):'
     foreach ($f in $facts) { $summary += "  $($f.msg)" }

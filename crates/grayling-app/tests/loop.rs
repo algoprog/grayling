@@ -800,6 +800,23 @@ fn the_system_is_told_when_suggestions_are_wanted_and_when_they_are_not() {
 }
 
 #[test]
+fn a_program_left_out_while_it_is_typed_in_is_not_wanted_at_once() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    assert_eq!(r.sys.wanted().last(), Some(&true), "{:?}", r.sys.wanted());
+    // The person leaves the program out in the middle of typing: the system is told in the same step, before any read of the box (a system
+    // that reads more than the box, as the text around it, stops at once).
+    let reads = r.sys.reads();
+    r.change_settings(serde_json::json!({ "left_out": ["com.apple.TextEdit"] }));
+    assert_eq!(r.sys.wanted().last(), Some(&false), "left out, no read yet: {:?}", r.sys.wanted());
+    assert_eq!(r.sys.reads(), reads, "no read was needed to say so");
+    // And wanted again when the program is let back in (at the next read of the box).
+    r.change_settings(serde_json::json!({ "left_out": [] }));
+    r.advance(100);
+    assert_eq!(r.sys.wanted().last(), Some(&true), "{:?}", r.sys.wanted());
+}
+
+#[test]
 fn when_the_caret_cannot_be_read_nothing_shows_and_no_key_is_held() {
     let (mut r, _d) = rig();
     hello(&mut r);

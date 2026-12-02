@@ -110,6 +110,8 @@ mod harness {
         sign: std::sync::atomic::AtomicBool,
         /// The monitors' rectangles last asked for (a line is printed when they change).
         screens: Mutex<Vec<Rect>>,
+        /// While this file exists the text around the box is not read (to measure what it costs).
+        no_around: Option<std::path::PathBuf>,
     }
 
     impl System for Tap {
@@ -141,6 +143,9 @@ mod harness {
         }
 
         fn read(&mut self) -> Option<BoxState> {
+            if let Some(f) = &self.no_around {
+                grayling_windows::set_text_around(!f.exists());
+            }
             let t0 = Instant::now();
             let b = self.inner.read();
             if let Ok(mut r) = self.reads.lock() {
@@ -153,11 +158,17 @@ mod harness {
                         "before": b.before.chars().count(), "picked": b.picked.chars().count(), "after": b.after.chars().count(),
                         "caret": rect(&b.caret), "bounds": rect(&b.bounds), "secure": b.secure, "editable": b.editable,
                         "composing": b.composing, "rtl": b.rtl, "classes": b.classes, "own_suggestions": b.own_suggestions,
+                        // The text around the box: its length in characters and a hash of its last 40 (null: none), and how many reads of it
+                        // the system has made so far (a program the loop does not want has none).
+                        "around": b.around.as_ref().map(|a| a.chars().count()),
+                        "around_tail": b.around.as_ref().map(|a| grayling_windows::tail_hash(a, 40)),
+                        "around_reads": grayling_windows::around_reads(),
                         "font": b.font.as_ref().map(|f| json!({"family": f.family, "size": f.size, "color": f.color, "bold": f.bold, "italic": f.italic})),
                     });
                     if e2e() {
                         v["text"] = json!(b.text());
                         v["caret_at"] = json!(b.before.chars().count());
+                        v["text_around"] = json!(b.around);
                     }
                     v
                 }
@@ -243,6 +254,12 @@ mod harness {
 
         fn permission(&self) -> bool {
             self.inner.permission()
+        }
+
+        fn wanted(&mut self, on: bool) {
+            self.inner.wanted(on);
+            // (How many reads of the text around the system has begun, as `set(false)` returned: from then on it does not move.)
+            line("wanted", json!({ "on": on, "around_reads": grayling_windows::around_reads() }));
         }
 
         fn ask_permission(&mut self) {
@@ -372,6 +389,7 @@ mod harness {
             last_changed: Arc::new(Mutex::new(None)),
             sign: Default::default(),
             screens: Default::default(),
+            no_around: None,
         };
         let (tx, rx) = channel::<Event>();
         if let Err(e) = tap.start(tx) {
@@ -547,6 +565,7 @@ mod harness {
                 last_changed: Arc::new(Mutex::new(None)),
                 sign: Default::default(),
                 screens: Default::default(),
+                no_around: arg("--no-around-file").map(std::path::PathBuf::from),
             }),
             link: Box::new(link),
             clock,
@@ -567,6 +586,17 @@ mod harness {
         let mut last_stats = Instant::now();
         while t0.elapsed() < Duration::from_secs(seconds) && handle.is_running() && !data.join("stop").exists() {
             std::thread::sleep(Duration::from_millis(100));
+            // The test asks for the numbers of a stretch: a file `stats-reset` starts one (the reads so far are forgotten), `stats-now` says them.
+            if data.join("stats-reset").exists() {
+                let _ = std::fs::remove_file(data.join("stats-reset"));
+                if let Ok(mut r) = reads.lock() {
+                    r.clear();
+                }
+            }
+            if data.join("stats-now").exists() {
+                let _ = std::fs::remove_file(data.join("stats-now"));
+                stats(&reads);
+            }
             if last_stats.elapsed() > Duration::from_secs(10) {
                 stats(&reads);
                 last_stats = Instant::now();

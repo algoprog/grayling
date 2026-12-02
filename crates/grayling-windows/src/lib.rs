@@ -11,11 +11,14 @@
 //! The parts that are pure Rust ([`text`], [`geom`], [`keys`], [`diag`]) build and are tested on every system. The rest exists on Windows
 //! only: on other systems this crate is empty, so that the workspace builds everywhere.
 
+pub mod around;
 pub mod diag;
 pub mod geom;
 pub mod keys;
 pub mod layout;
 pub mod text;
+
+pub use around::{reads as around_reads, set_enabled as set_text_around, tail_hash};
 
 #[cfg(windows)]
 mod win;

@@ -5,6 +5,7 @@
 //! so that a program that hung does not make a queue of old work. A thread that is stuck inside a program for more than 5 s is
 //! abandoned and a new one made ([`STUCK_AFTER`]); the old one ends when it returns, seeing that it is not the current one.
 
+use crate::around::Wanted;
 use crate::diag::{Diag, Problem};
 use crate::win::com::{ComGuard, hr};
 use crate::win::emit::Emitter;
@@ -36,7 +37,7 @@ fn epoch() -> Instant {
     *START.get_or_init(Instant::now)
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     epoch().elapsed().as_millis() as u64 + 1
 }
 
@@ -49,6 +50,8 @@ pub enum Cmd {
     Read {
         reply: Sender<ReadOut>,
         deadline: Instant,
+        /// The loop's own read (false: the system's, while it waits for a program to take what it typed).
+        looked: bool,
     },
     /// The bounding rectangles of stretches of the last box read (byte spans of its text).
     Rects {
@@ -148,6 +151,12 @@ pub struct Worker {
     pub guess_cache: Option<crate::win::read::GuessCache>,
     /// When the command being done must be done: a replacement that is late is not typed (the loop has been told it failed).
     pub deadline: Option<Instant>,
+    /// Whether the loop wants suggestions in the program with the focus (`System::wanted`): the text around a box is read only while it does.
+    pub wanted: Arc<Wanted>,
+    /// The text around the box: its thread, and what it last found for the box.
+    pub around: crate::win::around::Side,
+    /// Whether the read being done is the loop's own (see [`Cmd::Read`]).
+    pub looked: bool,
 }
 
 impl Worker {
@@ -216,10 +225,11 @@ struct ThreadArgs {
     diag: Diag,
     emitter: Emitter,
     last_exe: Arc<Mutex<String>>,
+    wanted: Arc<Wanted>,
 }
 
 fn thread_main(args: ThreadArgs) {
-    let ThreadArgs { my_gen, current, rx, tx, busy, alive, diag, emitter, last_exe } = args;
+    let ThreadArgs { my_gen, current, rx, tx, busy, alive, diag, emitter, last_exe, wanted } = args;
     crate::win::perf::register("uia");
     let _com = ComGuard::mta();
     // SAFETY: sets this thread's DPI awareness; no pointers.
@@ -278,6 +288,9 @@ fn thread_main(args: ThreadArgs) {
         look_cache: None,
         guess_cache: None,
         deadline: None,
+        wanted,
+        around: Default::default(),
+        looked: true,
     };
     drop(tx);
     loop {
@@ -302,6 +315,7 @@ fn thread_main(args: ThreadArgs) {
         // SAFETY: COM calls on interfaces this thread owns.
         unsafe {
             w.unbind();
+            w.around.stop();
             let _ = w.auto.RemoveFocusChangedEventHandler(&w.focus_handler);
         }
     }
@@ -314,8 +328,9 @@ impl Worker {
         match cmd {
             Cmd::Stop => return true,
             Cmd::FocusChanged => self.on_focus_changed(),
-            Cmd::Read { reply, deadline } => {
+            Cmd::Read { reply, deadline, looked } => {
                 if Instant::now() < deadline {
+                    self.looked = looked;
                     let state = self.read_box();
                     let _ = reply.send(ReadOut { state });
                 }
@@ -360,11 +375,12 @@ pub struct Uia {
     current: Arc<AtomicU64>,
     handle: Option<Handle>,
     spawned_at: Option<Instant>,
+    wanted: Arc<Wanted>,
 }
 
 impl Uia {
-    pub fn new(diag: Diag, emitter: Emitter) -> Uia {
-        Uia { diag, emitter, current: Arc::new(AtomicU64::new(0)), handle: None, spawned_at: None }
+    pub fn new(diag: Diag, emitter: Emitter, wanted: Arc<Wanted>) -> Uia {
+        Uia { diag, emitter, current: Arc::new(AtomicU64::new(0)), handle: None, spawned_at: None, wanted }
     }
 
     fn spawn(&mut self) {
@@ -383,6 +399,7 @@ impl Uia {
             diag: self.diag.clone(),
             emitter: self.emitter.clone(),
             last_exe: exe.clone(),
+            wanted: self.wanted.clone(),
         };
         let join = std::thread::Builder::new().name("grayling-uia".into()).spawn(move || thread_main(args)).ok();
         self.spawned_at = Some(Instant::now());
@@ -413,14 +430,14 @@ impl Uia {
         self.handle.as_ref().filter(|h| h.alive.load(Ordering::SeqCst))
     }
 
-    pub fn read(&mut self, limit: Duration) -> Option<BoxState> {
+    pub fn read(&mut self, limit: Duration, looked: bool) -> Option<BoxState> {
         let h = self.ensure().map(|h| h.tx.clone());
         let Some(tx) = h else {
             std::thread::sleep(limit);
             return None;
         };
         let (rtx, rrx) = channel();
-        if tx.send(Cmd::Read { reply: rtx, deadline: Instant::now() + limit }).is_err() {
+        if tx.send(Cmd::Read { reply: rtx, deadline: Instant::now() + limit, looked }).is_err() {
             return None;
         }
         match rrx.recv_timeout(limit + SLACK) {

@@ -136,6 +136,70 @@ Threads:
   failed read of a WPF box (no text source, once, 340 ms after the grey text showed) hid the suggestion and released Tab. `GetFocusedElement` answering with the
   timeout `0x80131505` (Edge, once, when Tab was pressed) is asked again once.
 
+### The text around the box
+
+`BoxState::around` is the text shown before the box in its window, which the person is answering (the messages above a composer, the mail and its
+subject, the question above a field): the last 100 whole words (at most 1 500 characters; a line break between blocks stays one `\n`), newest
+last, `None` when there is nothing. Code: `src/win/around.rs` (the reading), `src/around.rs` (the rules that are pure, tested on every system:
+the cut, `source_of`, the gate `allowed`, `Due`, `Strikes`).
+
+- **How it is read.** On a thread of its own (`grayling-around`, its own `IUIAutomation` with 100 ms limits), so that the box's reads never wait for
+  it. *Web content* (the framework is `Chrome`: Chrome, Edge, Electron): the nearest ancestor of the box that is a Document with a TextPattern gives
+  `RangeFromChild(box)`; a clone of it collapsed at its start and moved 1 100 characters back (`MoveEndpointByUnit`) is the text, whatever is
+  scrolled out of the window. A page with no Document above the box is not read (the walk would reach the browser's own toolbar, the address).
+  *Native programs*, and a page whose range gave nothing: the raw tree from the box: its previous siblings (each from its last child backwards),
+  then the parent's previous siblings, up to the window or the Document, never their siblings; `Text` and `Hyperlink` give their name, `Edit`
+  and `ComboBox` (a subject line) their value, a list item its children (else its name); buttons, menus, pictures, tabs and tool bars nothing;
+  an element that is off the screen or a password (`IsPassword`) is skipped with what is below it. One cache request fetches the properties in
+  one call into the program. On the runners the page's range gave all 100 words of the chat page, the mail with its subject (the input's value is
+  in the range) and the form with its question; a WinForms window's tree gave its labels (not the password box's text).
+- **When.** The system asks the thread from the box's *third* read by the loop on, at least 150 ms after the first (`Due`), and again when the
+  last request is 3 s old; the box keeps the last result between (never on each key: 80 keys in 4.5 s asked for it at most 3 times). A result that
+  differs from the one before says `Changed`, so that the loop reads the box again and has it. The system's own reads while it waits for a program
+  to take typed text (`insert`, `replace`) do not count.
+- **Budget (what was chosen).** A read of more than 30 ms is given up (nothing of it is used, the box keeps the previous text) and the program gets a
+  strike; three in a row and the program is not read for 60 s, then 120 s… up to 10 minutes; one read within the budget forgives. On the runners
+  a range read took 11–17 ms (the chat page, 100 words; 4–5 ms for the shorter pages) and a native tree 9 ms; the first read of a WinForms window's
+  tree went over 30 ms twice (its provider answers each property with a call of its own, so the cache request asks only for four, and a text box's
+  value for that box alone) and was asked again 3 s later, within the budget. A walk that the budget stopped is given up whole: a first version used its
+  partial text (the first label only), which the e2e caught.
+- **Never, and how it is made sure.** The reading follows the loop's own decision, not a copy of it: `System::wanted` says whether the loop
+  wants suggestions in the program with the focus (false while paused, and for a program the person left out, one that comes with the app's list
+  and is not let in, or one a client of the host claims), and the loop says it only **after its first look at a box** (`Policy::decide` runs on
+  the box it has read; `wanted` is told at the end of the same step). So nothing is read before `wanted(true)` was told, and a box is not read
+  before the loop has read it twice more (and 150 ms have passed): a program the person has just left out is never read, whatever the focus
+  came from. On top of that (`around::allowed`): not for a secure box, one that cannot be edited, is composing, completes by itself or is
+  Grayling's own; never in a program that cannot be let in (password managers, password prompts, the lock screen) or a private window (by its
+  title), whatever the person lets in. Masked runs (two or more `•`, `●`, `*`) are dropped from a range's text. The e2e shows it: a program the person
+  left out and one named `KeePass` are read by the system (the loop gets their boxes) and get no text around and not one read of it
+  (`around_reads` does not move); a password box with the focus gets none. **A program left out while it is typed in:** the loop says `wanted(false)` in the
+  same step as the settings change (`Looper::recheck` sets `program_left_out`; it did so only at the next read of the box before), and the reading
+  asks it itself, not only when a read is scheduled: `Wanted::begin_read` (one lock with the count of reads) lets a read begin only while it is true, so
+  once `set(false)` has returned no read begins and `around_reads` does not move; a read under way then (or when the switch goes off, or the box
+  is cleared) is **dropped whole** when it ends (`Wanted::holds`: the epoch moves at each change): its text is neither handed to the box nor
+  kept, the loop is not told `Changed`, and the next read of the box clears what was kept and what was asked or found for it. The e2e leaves the
+  program out in the middle of typing and checks that the count is frozen and no later read of the box has text around it.
+- **The switch.** `grayling_windows::set_text_around(bool)` (the setting `text_around`) and `GRAYLING_NO_AROUND=1` turn the reading off, for every
+  box from the next read; the harness's `--no-around-file FILE` turns it off while the file exists (the cost test below).
+- **Reports.** A fact for each read: `around path=range|tree|no-document chars=… words=… tail=<hash of the last 40 characters> nodes=… over=…
+  given_up=… ms=…`; never the text. The harness's `read` line has `around` (characters), `around_tail` and `around_reads` (reads so far), and
+  with `GRAYLING_E2E=1` the text. `GRAYLING_AROUND_ONLY=tree|range` forces one way (for trials).
+- **Cost** (the e2e's around phase, `-Only around`, and again inside the full run: the same typing, one key every 60 ms for 17 s, with the reading
+  off and on, twice each, in Chrome on the chat page; the harness process holds the loop and the system; "off" is the same build with the
+  reading switched off by `--no-around-file`). Server 2022: reads of the box, median 32.7 and 32.0 ms off, 32.5 and 32.3 ms on, 95th percentile 47.7
+  and 35.2 off, 36.6 and 35.5 on; CPU 3.9 and 2.5 % of one core off, 2.4 and 1.3 % on. Server 2025: median 19.7 and 19.7 off, 19.8 and 20.2 on, 95th
+  percentile 24.5 and 21.2 off, 21.6 and 22.2 on; CPU 10.2 and 12.4 % off, 10.7 and 10.8 % on. The reads of the text around, 6 in 17 s: 10 ms
+  median (2025) and 16 ms (2022) on the chat page with its 100 words, 3–6 ms on the shorter pages; a WinForms window's tree 24–30 ms (close to the budget;
+  twice over it, then asked again 3 s later). A runner's numbers vary by a few points of CPU and the box's reads by a half from run to run (an earlier
+  run: 25 ms median on 2022 and 40 on 2025, the CPU of one pair 7.7 and 16.4 %): **no change is seen** in the reads' median or tail, and the CPU of the
+  reading is below the noise (6 reads of 10–16 ms in 17 s is about 0.5 % of a core). The e2e fails only a reading that runs away (8 points).
+- **Not covered.** Firefox: **no text is read around a Firefox box** (its UI Automation is slow, and with a second client asking, the e2e's Firefox reads of the box
+  slowed down and its grey text failed; it is left out until that is looked into); a page inside an `iframe` with its own Document (the
+  nearest Document is the frame's: the text of the page around the frame is not read); programs that give no tree text (a canvas, a game, a
+  terminal) or text drawn as pictures; a native window whose controls the tree gives in another order than the screen's (the tree order is what
+  is read, not the geometry); a RichEdit above the box (an `Edit` is read by its ValuePattern, a RichEdit's text by no pattern the walk asks);
+  a Windows 11 x64 desktop and arm64 (the runs were Server 2022 and 2025).
+
 ### Keys, typing and replacing
 
 - **`RegisterHotKey` has no pass-through.** `pass(key)` releases that hotkey, types the key with `SendInput`, and the hub registers it again

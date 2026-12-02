@@ -3,6 +3,7 @@
 //! Threads: the loop's (which calls this), the UI Automation thread ([`Uia`]), the hub ([`Hub`]: hotkeys, WinEvents, session) and the
 //! overlay ([`Overlay`]). Everything the loop asks goes to the thread that owns the thing, with a time limit.
 
+use crate::around::Wanted;
 use crate::diag::{Diag, Problem};
 use crate::geom::union;
 use crate::layout::{LineFont, Spread};
@@ -94,6 +95,8 @@ pub struct WinSystem {
     screens: Mutex<Option<(u64, Vec<Rect>)>>,
     cap: Arc<Mutex<String>>,
     limit: Duration,
+    /// What the loop said last of wanting suggestions in the program with the focus (the text around a box is read only while it does).
+    wanted: Arc<Wanted>,
 }
 
 impl Default for WinSystem {
@@ -128,6 +131,7 @@ impl WinSystem {
             screens: Mutex::new(None),
             cap: Arc::new(Mutex::new("Tab".to_string())),
             limit: Duration::from_millis(800),
+            wanted: Arc::new(Wanted::default()),
         }
     }
 
@@ -181,13 +185,30 @@ impl WinSystem {
         v
     }
 
+    /// Reads the box. `looked`: the loop's own read, which counts towards the loop's first look at the box (`around::Due`); the system's reads while
+    /// it waits for a program to take what it typed do not.
+    fn read_as(&mut self, looked: bool) -> Option<BoxState> {
+        let uia = self.uia.as_mut()?;
+        let b = perf::READS.time(|| uia.read(self.limit, looked))?;
+        if let Some(line) = perf::report() {
+            self.diag.fact(&line);
+        }
+        self.last = Some(Last {
+            id: b.id,
+            digest: digest_parts(&b.before, &b.picked, &b.after),
+            typed_tail: word_tail(&b.before),
+            app: b.app.clone(),
+        });
+        Some(b)
+    }
+
     /// Reads the box until its text is not what it was (`before`: the digest of the last read), for at most [`CHANGE_WAIT`]: typing is
     /// done by the program a moment after `SendInput` returns. True when a change was seen.
     fn wait_changed(&mut self, before: Option<u64>) -> bool {
         let t0 = Instant::now();
         while t0.elapsed() < CHANGE_WAIT {
             std::thread::sleep(Duration::from_millis(6));
-            if self.read().is_none() {
+            if self.read_as(false).is_none() {
                 return false;
             }
             if self.last.as_ref().map(|l| l.digest) != before {
@@ -320,9 +341,9 @@ impl System for WinSystem {
         self.emitter.set_sender(events);
         let hub = Hub::start(self.emitter.clone(), self.diag.clone()).map_err(|e| format!("the hotkey and event thread: {e}"))?;
         let overlay = Overlay::start(self.diag.clone()).map_err(|e| format!("the overlay: {e}"))?;
-        let mut uia = Uia::new(self.diag.clone(), self.emitter.clone());
+        let mut uia = Uia::new(self.diag.clone(), self.emitter.clone(), self.wanted.clone());
         // Start the UI Automation thread now, so that its handlers are there before the first read.
-        let _ = uia.read(Duration::from_millis(1));
+        let _ = uia.read(Duration::from_millis(1), false);
         self.hub = Some(hub);
         self.overlay = Some(overlay);
         self.uia = Some(uia);
@@ -333,18 +354,7 @@ impl System for WinSystem {
     }
 
     fn read(&mut self) -> Option<BoxState> {
-        let uia = self.uia.as_mut()?;
-        let b = perf::READS.time(|| uia.read(self.limit))?;
-        if let Some(line) = perf::report() {
-            self.diag.fact(&line);
-        }
-        self.last = Some(Last {
-            id: b.id,
-            digest: digest_parts(&b.before, &b.picked, &b.after),
-            typed_tail: word_tail(&b.before),
-            app: b.app.clone(),
-        });
-        Some(b)
+        self.read_as(true)
     }
 
     /// The monitors' rectangles in the units of the boxes' (physical pixels of the virtual screen): a box outside every one of them is one nobody sees.
@@ -433,7 +443,13 @@ impl System for WinSystem {
         }
     }
 
+    /// Whether the loop wants suggestions in the program with the focus: the text around a box is read only while it does (and never before it has said so).
+    fn wanted(&mut self, on: bool) {
+        self.wanted.set(on);
+    }
+
     fn stop(&mut self) {
+        self.wanted.set(false);
         if let Some(o) = &self.overlay {
             o.show(Frame::default());
         }

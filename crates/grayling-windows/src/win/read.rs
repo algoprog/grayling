@@ -518,6 +518,9 @@ impl Worker {
         b.own_suggestions = cls.own_suggestions;
         b.composing =
             crate::win::perf::R_COMPOSING.time(|| self.composing(&el, gti.as_ref(), got.path == Path::Classic, cls.framework == "Chrome"));
+        // The text shown around the box: after what the loop's policy looks at in the box (above), and only for a box it wants suggestions in.
+        // (Not in Firefox: its UI Automation answers slowly, and a second client asking at the same time slowed its reads of the box down in the e2e.)
+        b.around = if cls.framework == "Gecko" { None } else { self.around_for(&el, &b, cls.framework == "Chrome", self.looked) };
         // One line for each change of what is read and how, not for each letter typed: the counts go in the line, not in its key.
         let key = format!(
             "focus {kind} path={} caret={how} editable={} font={} aria=[{}] own_suggestions={}",

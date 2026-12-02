@@ -1126,6 +1126,8 @@ impl Looper {
     fn recheck(&mut self) {
         if let Some(b) = self.box_now.clone() {
             let d = self.policy.decide(&b);
+            // The program is left out (or claimed) now: the system is told at once (`reconcile`), not at the next read of the box.
+            self.program_left_out = matches!(d.left_alone, Some(Why::LeftOut | Why::Listed(_) | Why::Claimed));
             if d.left_alone.is_some() {
                 self.end_stretch();
                 self.hide_all();
