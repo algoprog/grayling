@@ -1,0 +1,37 @@
+{
+ "what": "memory",
+ "load": "20.84",
+ "quant": "q8 (default)",
+ "small": {
+  "host_loaded": [
+   220.8,
+   195.5
+  ],
+  "llama": null,
+  "llama_server": null,
+  "host_unloaded": [
+   19.7,
+   9.5
+  ],
+  "llama_after_unload": null
+ },
+ "both": {
+  "host_loaded": [
+   202.3,
+   195.6
+  ],
+  "llama": [
+   369.6,
+   782.4
+  ],
+  "llama_server": {
+   "model": "Qwen3.5-0.8B-Base-Q8_0.gguf",
+   "threads": 4
+  },
+  "host_unloaded": [
+   25.1,
+   9.6
+  ],
+  "llama_after_unload": null
+ }
+}

@@ -29,3 +29,10 @@ python3 evals/score.py                                      # needs numpy; stric
 
 `score.py` uses the newest file of each folder in `runs/`; a system that has `word`/`next`/`theta` in its records (Grayling's) is scored by
 the Tab key, the others by their lists of suggestions (`s`).
+
+## Numbers for Grayling's README (0.1.6)
+
+`bench_host.py` (latency, the first suggestion after the models were let go, memory of the host and of llama-server, at the app's settings),
+`make_public_texts.py` and `score_public.py` (typing saved on FLORES-200's 193 spaced languages and on Enron email, with `run_grayling.py`'s runs and
+`score.py`'s own functions, as it works: the space after Tab, at More 0.2 and Balanced 0.4). What was measured, how, and the records: `readme-0.1.6/`.
+`python3 evals/run_grayling.py --system grayling --texts FILE --out DIR --threads 4` runs any file of texts (`id`, `text`, `lang`).

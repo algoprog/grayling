@@ -1,0 +1,94 @@
+{
+ "what": "latency",
+ "plan": "both",
+ "threads_setting": "default (0)",
+ "binary": "grayling 0.1.6 (protocol 1)",
+ "texts": 152,
+ "requests": 15521,
+ "load_average_seen": [
+  19.08,
+  20.0,
+  18.06,
+  15.3,
+  14.98,
+  17.52,
+  16.93,
+  15.35,
+  16.75,
+  26.51,
+  23.95,
+  20.77,
+  30.64,
+  16.62,
+  16.99,
+  15.4,
+  15.97,
+  18.4
+ ],
+ "load_min_max": [
+  14.98,
+  30.64
+ ],
+ "client_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 50.4,
+   "mean": 91.0,
+   "p90": 225.5,
+   "p99": 649.4
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 15.2,
+   "mean": 92.0,
+   "p90": 281.6,
+   "p99": 727.5
+  }
+ },
+ "engine_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 49.2,
+   "mean": 89.8,
+   "p90": 223.9,
+   "p99": 647.9
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 13.8,
+   "mean": 90.9,
+   "p90": 280.2,
+   "p99": 726.2
+  }
+ },
+ "plans": {
+  "llm": 8882,
+  "mix": 5713,
+  "slm": 926
+ },
+ "memory_mb": {
+  "host": [
+   276.0,
+   195.6
+  ],
+  "llama": [
+   550.7,
+   782.3
+  ]
+ },
+ "settings": {
+  "llm": "auto",
+  "personalise": false,
+  "quant": "q8",
+  "schedule": "nightly",
+  "threads": 0,
+  "train_gpu": true,
+  "train_threads": 0,
+  "user_weight": 4
+ },
+ "llama_server": {
+  "model": "Qwen3.5-0.8B-Base-Q8_0.gguf",
+  "threads": 4
+ },
+ "cpu": "AMD Ryzen Threadripper PRO 9955WX 16-Cores"
+}

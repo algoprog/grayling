@@ -33,3 +33,14 @@ The texts are shared under the licence of their source (Apache-2.0 for the messa
    Spanish questions that begin with `¿` do not pass (the character is not in the list).
 
 A text is typed into an empty box of its own, character by character, exactly as it stands.
+
+## Public texts for the README's numbers (`public_flores.jsonl`, `public_enron_ids.txt`)
+
+Typing saved on public texts beyond the comparison (`make_public_texts.py`, `score_public.py`; the numbers are in `readme-0.1.6/`):
+
+- `public_flores.jsonl`: FLORES-200 devtest (CC BY-SA 4.0), the 193 languages that are written with spaces (the 204 of the files, without Chinese,
+  Japanese, Thai, Lao, Khmer, Burmese, Shan, Tibetan, Dzongkha and Cantonese), 5 sentences each in the order of the SHA-256 of the sentence (as
+  above, with no filter of letters), each cut after its 16th word: 965 texts, 92,480 characters. `id` is `<lang>_<Script>-devtest-<line>`.
+- `public_enron_ids.txt`: the ids of 200 of the 700 test emails of the model card (Enron emails by corbt/enron-emails: mail the US Federal
+  Energy Regulatory Commission made public), in the order of the SHA-256 of the id, each cut after its 12th word (the card's rule): 13,277
+  characters. The texts are not kept here (they are real people's mail); `make_public_texts.py --enron FILE` makes them from the data set.

@@ -138,6 +138,7 @@ def main():
     ap.add_argument("--texts", default=os.path.join(HERE, "data", "texts.jsonl"))
     ap.add_argument("--out", default=os.path.join(HERE, "runs"))
     ap.add_argument("--limit", type=int, default=0, help="the first N texts only (a trial)")
+    ap.add_argument("--threads", type=int, default=8, help="the host's `threads` setting (the engine takes at most 4 of them, llama-server all)")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--ready-timeout", type=int, default=3600, help="seconds to wait for the host to be set up and ready")
     ap.add_argument("--date", default=datetime.date.today().isoformat())
@@ -161,7 +162,7 @@ def main():
     host = Host()
     try:
         log("host at", host.url)
-        host.call("PUT", "/v1/settings", {"personalise": False, "threads": 8, "llm": sysdef["llm"]})
+        host.call("PUT", "/v1/settings", {"personalise": False, "threads": a.threads, "llm": sysdef["llm"], "quant": "q8"})
         host.call("POST", "/v1/warm")
         t0, last, last_t = time.time(), None, 0.0
         while True:
@@ -183,15 +184,19 @@ def main():
         log("ready; llm:", state["status"].get("llm"), "model:", state["status"].get("model"))
         for w in ("Please let me know if you have any ques", "The weather is nice today and ", "Hello"):  # warm up (not recorded)
             host.suggest(w, DEFAULT_PRECISION, "eval")
+        if sysdef["llm"] != "off" and host.suggest("The weather is nice today and ", DEFAULT_PRECISION, "eval")["plan"] == "slm":
+            # the host can leave the engine without the language model when llama-server came up while the engine was loading: a run of both
+            # models must not go on as a run of the small model (the exit code says so; run it again)
+            raise SystemExit("the language model is not connected to the engine (plan slm): not a run of both models")
         mode = "a" if (a.resume and os.path.exists(path)) else "w"
         cpu = next((l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), platform.processor()) if os.path.exists("/proc/cpuinfo") else platform.processor()
         header = {
             "system": a.system, "version": versions() + "; grayling-49m@db7f41395e51 (small model, marg word confidence); word list words.bin@bc27b489a638 (183 languages, 23 MB) ON"
             + ("; Qwen3.5-0.8B-Base Q8_0@12458f0e52ed through llama.cpp b12498 llama-server" if sysdef["llm"] != "off" else ""),
-            "device": cpu + ", CPU only (CUDA_VISIBLE_DEVICES empty), 8 threads, nice 10",
+            "device": cpu + ", CPU only (CUDA_VISIBLE_DEVICES empty), %d threads (the engine takes at most 4, llama-server the number), nice 10" % a.threads,
             "os": platform.platform(), "date": a.date, "auto_space": False, "wait_ms": 0,
             "settings": {"surface": "text", "context": "none (no earlier text, nothing after the caret)", "learning": "off (personalise false)",
-                         "personal_model": "none", "llm": sysdef["llm"], "threads": 8, "fix": False, "next_word": True,
+                         "personal_model": "none", "llm": sysdef["llm"], "threads": a.threads, "fix": False, "next_word": True,
                          "word_list": "on: the host loads words.bin from the release folder and asks for it in every request that is not inside a text "
                                       "(min_prefix 2, m 20, lam 0.25, weigh 4, budget 3, time guard 25 ms; docs/suggestions.md); the rows after a path are kept "
                                       "from one request to the next of the same context",
