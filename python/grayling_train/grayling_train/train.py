@@ -65,7 +65,7 @@ def personal_format(base_cfg: dict) -> str:
     return f'{fam}-personal/1'
 CPU_MICRO_TOKENS = 1024       # padded tokens of one forward and backward on the CPU: the activations kept for the backward pass are most of a run's
                               # peak memory (about 0.3 MB a token). At 100,000 words on 4 threads the peak was 2.2 GB, against 2.5 GB at 2048
-                              # (about 10% faster) and 3.0 GB at 4096; 512 saved 0.2 GB more and was at least a quarter slower than 2048
+                              # (8 to 10% faster) and 3.0 GB at 4096 (about 12% faster); 512 saved 0.2 GB more for roughly a quarter more time than 2048
 DEVICE_MICRO_TOKENS = 1024    # on a graphics card or an Apple GPU, whose memory is smaller
 
 
