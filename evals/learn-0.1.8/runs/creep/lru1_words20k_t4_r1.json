@@ -1,0 +1,786 @@
+{
+ "extra_env": {
+  "LRU_CACHE_CAPACITY": "1"
+ },
+ "pad_to": 0,
+ "census": true,
+ "name": "lru1_words20k_t4_r1",
+ "tag": "lru1",
+ "texts": "words20k",
+ "threads": 4,
+ "rep": 1,
+ "plain_cpu": false,
+ "micro_tokens": 0,
+ "alloc": null,
+ "trainer_hash": "fd5bfffdeda1",
+ "seed": 1796207754,
+ "exit": 0,
+ "minor_page_faults": 25178738,
+ "started": "2026-12-02T11:13:52+0000",
+ "words": 20036,
+ "records": 859,
+ "own_tokens": 27910,
+ "steps": 27,
+ "wall_s": 140.4,
+ "cpu_s": 462.5,
+ "user_s": 420.07,
+ "system_s": 42.45,
+ "to_first_step_s": 4.575,
+ "own_tokens_per_s": 198.8,
+ "words_per_s": 142.7,
+ "peak_rss_MB": 3459,
+ "sampled_peak": {
+  "rss_MB": 3388,
+  "own_MB": 3249,
+  "file_MB": 143,
+  "swapped_MB": 0,
+  "threads": 10,
+  "processes": 1
+ },
+ "work_folder_peak_bytes": 195854336,
+ "written_bytes": {
+  "config.json": 579,
+  "model.safetensors": 195076024,
+  "meta.json": 277
+ },
+ "load": {
+  "before": "11:13:52 up 21 days,  7:55,  0 user,  load average: 27.31, 25.27, 23.07",
+  "after": "11:16:12 up 21 days,  7:58,  0 user,  load average: 29.99, 27.62, 24.29",
+  "mean_1min": 30.7,
+  "min_1min": 27.11,
+  "max_1min": 35.52
+ },
+ "memory_available_MB_min": 44046,
+ "command": [
+  "/usr/bin/time",
+  "-v",
+  "-o",
+  "$WORK/runs/lru1_words20k_t4_r1/time.txt",
+  "nice",
+  "-n",
+  "19",
+  "$WORK/data/venv/bin/python",
+  "-I",
+  "$WORK/py-fd5bfffdeda1/variant.py",
+  "--texts",
+  "$WORK/runs/lru1_words20k_t4_r1/texts.jsonl",
+  "--base",
+  "$WORK/model",
+  "--init",
+  "$WORK/model",
+  "--out",
+  "$WORK/runs/lru1_words20k_t4_r1/out",
+  "--replay",
+  "$WORK/model/replay",
+  "--lr",
+  "5e-4",
+  "--batch-tokens",
+  "4096",
+  "--w-user",
+  "4",
+  "--replay-ratio",
+  "0.5",
+  "--epochs",
+  "1",
+  "--holdout",
+  "0",
+  "--max-tokens",
+  "4000000",
+  "--ctx-words",
+  "100",
+  "--threads",
+  "4",
+  "--device",
+  "cpu",
+  "--resume",
+  "--seed",
+  "1796207754"
+ ],
+ "env": {
+  "LANG": "en_US.UTF-8",
+  "HOME": "$WORK/home",
+  "PYTHONDONTWRITEBYTECODE": "1",
+  "PYTHONUNBUFFERED": "1",
+  "CUDA_VISIBLE_DEVICES": "",
+  "TOKENIZERS_PARALLELISM": "false",
+  "OMP_NUM_THREADS": "4",
+  "MKL_NUM_THREADS": "4",
+  "CENSUS": "1",
+  "LRU_CACHE_CAPACITY": "1"
+ },
+ "done": {
+  "done": true,
+  "tokens": 27910,
+  "seconds": 137.8,
+  "languages": {
+   "eng_Latn": 13194,
+   "spa_Latn": 5848,
+   "rus_Cyrl": 5198,
+   "deu_Latn": 1579,
+   "fra_Latn": 695,
+   "por_Latn": 747,
+   "knc_Latn": 25,
+   "ast_Latn": 19
+  }
+ },
+ "other_lines": [
+  {
+   "census": 1,
+   "rss_MB": 470,
+   "rss_after_collect_MB": 474,
+   "in_use_MB": 296,
+   "free_in_arenas_MB": 40,
+   "mapped_blocks_MB": 131,
+   "tensors": 117,
+   "tensor_MB": 195,
+   "tensors_over_10MB": {
+    "127": 1
+   }
+  },
+  {
+   "census": 2,
+   "rss_MB": 1418,
+   "rss_after_collect_MB": 1426,
+   "in_use_MB": 1186,
+   "free_in_arenas_MB": 1003,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 3,
+   "rss_MB": 1442,
+   "rss_after_collect_MB": 1456,
+   "in_use_MB": 1209,
+   "free_in_arenas_MB": 1236,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 4,
+   "rss_MB": 1465,
+   "rss_after_collect_MB": 1480,
+   "in_use_MB": 1229,
+   "free_in_arenas_MB": 1232,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 5,
+   "rss_MB": 1488,
+   "rss_after_collect_MB": 1505,
+   "in_use_MB": 1248,
+   "free_in_arenas_MB": 1215,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 6,
+   "rss_MB": 1506,
+   "rss_after_collect_MB": 1520,
+   "in_use_MB": 1265,
+   "free_in_arenas_MB": 1201,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 7,
+   "rss_MB": 1530,
+   "rss_after_collect_MB": 1540,
+   "in_use_MB": 1285,
+   "free_in_arenas_MB": 1185,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 8,
+   "rss_MB": 1546,
+   "rss_after_collect_MB": 1561,
+   "in_use_MB": 1300,
+   "free_in_arenas_MB": 1412,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 9,
+   "rss_MB": 1559,
+   "rss_after_collect_MB": 1573,
+   "in_use_MB": 1311,
+   "free_in_arenas_MB": 1550,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 10,
+   "rss_MB": 1582,
+   "rss_after_collect_MB": 1596,
+   "in_use_MB": 1332,
+   "free_in_arenas_MB": 1532,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 11,
+   "rss_MB": 1605,
+   "rss_after_collect_MB": 1622,
+   "in_use_MB": 1353,
+   "free_in_arenas_MB": 1517,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 12,
+   "rss_MB": 1627,
+   "rss_after_collect_MB": 1640,
+   "in_use_MB": 1372,
+   "free_in_arenas_MB": 1503,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 13,
+   "rss_MB": 1647,
+   "rss_after_collect_MB": 1658,
+   "in_use_MB": 1390,
+   "free_in_arenas_MB": 1488,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 14,
+   "rss_MB": 1670,
+   "rss_after_collect_MB": 1682,
+   "in_use_MB": 1411,
+   "free_in_arenas_MB": 1471,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 15,
+   "rss_MB": 1691,
+   "rss_after_collect_MB": 1706,
+   "in_use_MB": 1430,
+   "free_in_arenas_MB": 1453,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 16,
+   "rss_MB": 1713,
+   "rss_after_collect_MB": 1726,
+   "in_use_MB": 1451,
+   "free_in_arenas_MB": 1629,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 17,
+   "rss_MB": 1739,
+   "rss_after_collect_MB": 1752,
+   "in_use_MB": 1472,
+   "free_in_arenas_MB": 1612,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 18,
+   "rss_MB": 1753,
+   "rss_after_collect_MB": 1768,
+   "in_use_MB": 1484,
+   "free_in_arenas_MB": 1603,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 19,
+   "rss_MB": 1775,
+   "rss_after_collect_MB": 1792,
+   "in_use_MB": 1505,
+   "free_in_arenas_MB": 1586,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 20,
+   "rss_MB": 1793,
+   "rss_after_collect_MB": 1807,
+   "in_use_MB": 1521,
+   "free_in_arenas_MB": 1572,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 21,
+   "rss_MB": 1796,
+   "rss_after_collect_MB": 1815,
+   "in_use_MB": 1522,
+   "free_in_arenas_MB": 1576,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 22,
+   "rss_MB": 1797,
+   "rss_after_collect_MB": 1817,
+   "in_use_MB": 1521,
+   "free_in_arenas_MB": 1576,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 23,
+   "rss_MB": 1798,
+   "rss_after_collect_MB": 1814,
+   "in_use_MB": 1521,
+   "free_in_arenas_MB": 1576,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 24,
+   "rss_MB": 1799,
+   "rss_after_collect_MB": 1818,
+   "in_use_MB": 1522,
+   "free_in_arenas_MB": 1578,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 25,
+   "rss_MB": 1800,
+   "rss_after_collect_MB": 1821,
+   "in_use_MB": 1521,
+   "free_in_arenas_MB": 1581,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 26,
+   "rss_MB": 1802,
+   "rss_after_collect_MB": 1818,
+   "in_use_MB": 1521,
+   "free_in_arenas_MB": 1582,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 27,
+   "rss_MB": 1803,
+   "rss_after_collect_MB": 1818,
+   "in_use_MB": 1521,
+   "free_in_arenas_MB": 1582,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  },
+  {
+   "census": 28,
+   "rss_MB": 1803,
+   "rss_after_collect_MB": 1821,
+   "in_use_MB": 1521,
+   "free_in_arenas_MB": 1583,
+   "mapped_blocks_MB": 765,
+   "tensors": 580,
+   "tensor_MB": 1035,
+   "tensors_over_10MB": {
+    "127": 5,
+    "64": 2
+   }
+  }
+ ],
+ "time_v": {
+  "Command being timed": "\"nice -n 19 $WORK/data/venv/bin/python -I $WORK/py-fd5bfffdeda1/variant.py --texts $WORK/runs/lru1_words20k_t4_r1/texts.jsonl --base $WORK/model --init $WORK/model --out $WORK/runs/lru1_words20k_t4_r1/out --replay $WORK/model/replay --lr 5e-4 --batch-tokens 4096 --w-user 4 --replay-ratio 0.5 --epochs 1 --holdout 0 --max-tokens 4000000 --ctx-words 100 --threads 4 --device cpu --resume --seed 1796207754\"",
+  "User time (seconds)": "420.07",
+  "System time (seconds)": "42.45",
+  "Percent of CPU this job got": "329%",
+  "Elapsed (wall clock) time (h:mm:ss or m:ss)": "2:20.41",
+  "Average shared text size (kbytes)": "0",
+  "Average unshared data size (kbytes)": "0",
+  "Average stack size (kbytes)": "0",
+  "Average total size (kbytes)": "0",
+  "Maximum resident set size (kbytes)": "3378260",
+  "Average resident set size (kbytes)": "0",
+  "Major (requiring I/O) page faults": "0",
+  "Minor (reclaiming a frame) page faults": "25178738",
+  "Voluntary context switches": "6377",
+  "Involuntary context switches": "69794",
+  "Swaps": "0",
+  "File system inputs": "16",
+  "File system outputs": "381288",
+  "Socket messages sent": "0",
+  "Socket messages received": "0",
+  "Signals delivered": "0",
+  "Page size (bytes)": "4096",
+  "Exit status": "0"
+ },
+ "progress_columns": [
+  "seconds",
+  "step",
+  "steps",
+  "loss",
+  "rss_MB",
+  "peak_rss_MB_so_far"
+ ],
+ "progress": [
+  [
+   4.575,
+   0,
+   27,
+   null,
+   582,
+   835
+  ],
+  [
+   9.469,
+   1,
+   27,
+   4.14111,
+   1300,
+   2708
+  ],
+  [
+   13.989,
+   2,
+   27,
+   4.64094,
+   1333,
+   2971
+  ],
+  [
+   19.597,
+   3,
+   27,
+   4.1693,
+   1357,
+   2971
+  ],
+  [
+   24.271,
+   4,
+   27,
+   4.90865,
+   1379,
+   2971
+  ],
+  [
+   29.433,
+   5,
+   27,
+   4.70558,
+   1394,
+   2971
+  ],
+  [
+   34.594,
+   6,
+   27,
+   5.18746,
+   1416,
+   2971
+  ],
+  [
+   39.541,
+   7,
+   27,
+   4.8883,
+   1434,
+   2977
+  ],
+  [
+   45.116,
+   8,
+   27,
+   4.82056,
+   1447,
+   3147
+  ],
+  [
+   50.586,
+   9,
+   27,
+   4.98694,
+   1470,
+   3147
+  ],
+  [
+   56.811,
+   10,
+   27,
+   4.32256,
+   1622,
+   3147
+  ],
+  [
+   63.07,
+   11,
+   27,
+   4.64228,
+   1523,
+   3147
+  ],
+  [
+   67.569,
+   12,
+   27,
+   4.42419,
+   1546,
+   3208
+  ],
+  [
+   72.427,
+   13,
+   27,
+   4.5253,
+   1563,
+   3223
+  ],
+  [
+   77.231,
+   14,
+   27,
+   4.91793,
+   1579,
+   3223
+  ],
+  [
+   81.681,
+   15,
+   27,
+   4.61992,
+   1609,
+   3328
+  ],
+  [
+   86.35,
+   16,
+   27,
+   5.0249,
+   1635,
+   3417
+  ],
+  [
+   91.536,
+   17,
+   27,
+   4.97465,
+   1649,
+   3419
+  ],
+  [
+   95.991,
+   18,
+   27,
+   4.90583,
+   1674,
+   3459
+  ],
+  [
+   100.333,
+   19,
+   27,
+   4.73686,
+   1690,
+   3459
+  ],
+  [
+   105.338,
+   20,
+   27,
+   5.0893,
+   1690,
+   3459
+  ],
+  [
+   109.969,
+   21,
+   27,
+   4.31651,
+   1719,
+   3459
+  ],
+  [
+   114.455,
+   22,
+   27,
+   5.0063,
+   1687,
+   3459
+  ],
+  [
+   119.164,
+   23,
+   27,
+   4.10565,
+   1692,
+   3459
+  ],
+  [
+   123.778,
+   24,
+   27,
+   4.66635,
+   1726,
+   3459
+  ],
+  [
+   129.093,
+   25,
+   27,
+   4.53162,
+   1712,
+   3459
+  ],
+  [
+   133.52,
+   26,
+   27,
+   5.14261,
+   1696,
+   3459
+  ],
+  [
+   138.551,
+   27,
+   27,
+   4.47164,
+   1917,
+   3459
+  ]
+ ],
+ "setup_rss_MB": 582,
+ "setup_peak_MB": 835,
+ "machine": {
+  "cpu": "AMD Ryzen Threadripper PRO 9955WX 16-Cores",
+  "logical_cpus": 32,
+  "memory_GiB": 125.1,
+  "kernel": "6.8.0-147-generic"
+ }
+}

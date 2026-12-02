@@ -1,0 +1,123 @@
+{
+ "variants": [
+  {
+   "rows": 1024,
+   "micro": 4096,
+   "trim": 0,
+   "step_s": 1.564,
+   "cpu_s": 6.024,
+   "wall_against_first": 1.0,
+   "cpu_against_first": 1.0,
+   "steps_timed": 12
+  },
+  {
+   "rows": 512,
+   "micro": 4096,
+   "trim": 0,
+   "step_s": 1.668,
+   "cpu_s": 6.404,
+   "wall_against_first": 1.059,
+   "cpu_against_first": 1.054,
+   "steps_timed": 12
+  },
+  {
+   "rows": 256,
+   "micro": 4096,
+   "trim": 0,
+   "step_s": 1.866,
+   "cpu_s": 7.09,
+   "wall_against_first": 1.18,
+   "cpu_against_first": 1.16,
+   "steps_timed": 12
+  },
+  {
+   "rows": 256,
+   "micro": 4096,
+   "trim": 1,
+   "step_s": 1.998,
+   "cpu_s": 7.395,
+   "wall_against_first": 1.264,
+   "cpu_against_first": 1.23,
+   "steps_timed": 12
+  },
+  {
+   "rows": 1024,
+   "micro": 2048,
+   "trim": 0,
+   "step_s": 1.657,
+   "cpu_s": 6.374,
+   "wall_against_first": 1.048,
+   "cpu_against_first": 1.058,
+   "steps_timed": 12
+  },
+  {
+   "rows": 256,
+   "micro": 2048,
+   "trim": 1,
+   "step_s": 1.982,
+   "cpu_s": 7.457,
+   "wall_against_first": 1.265,
+   "cpu_against_first": 1.244,
+   "steps_timed": 12
+  },
+  {
+   "rows": 1024,
+   "micro": 1024,
+   "trim": 0,
+   "step_s": 1.92,
+   "cpu_s": 7.412,
+   "wall_against_first": 1.184,
+   "cpu_against_first": 1.208,
+   "steps_timed": 12
+  },
+  {
+   "rows": 512,
+   "micro": 1024,
+   "trim": 0,
+   "step_s": 1.965,
+   "cpu_s": 7.648,
+   "wall_against_first": 1.253,
+   "cpu_against_first": 1.246,
+   "steps_timed": 12
+  },
+  {
+   "rows": 256,
+   "micro": 1024,
+   "trim": 0,
+   "step_s": 2.106,
+   "cpu_s": 8.071,
+   "wall_against_first": 1.317,
+   "cpu_against_first": 1.325,
+   "steps_timed": 12
+  },
+  {
+   "rows": 512,
+   "micro": 1024,
+   "trim": 1,
+   "step_s": 2.051,
+   "cpu_s": 7.78,
+   "wall_against_first": 1.316,
+   "cpu_against_first": 1.308,
+   "steps_timed": 12
+  },
+  {
+   "rows": 256,
+   "micro": 1024,
+   "trim": 1,
+   "step_s": 2.241,
+   "cpu_s": 8.485,
+   "wall_against_first": 1.402,
+   "cpu_against_first": 1.388,
+   "steps_timed": 12
+  }
+ ],
+ "rounds": 3,
+ "load_before": "18:02:11 up 21 days, 14:44,  2 users,  load average: 11.58, 12.30, 12.99",
+ "load_after": "18:10:50 up 21 days, 14:52,  2 users,  load average: 11.55, 11.35, 12.16",
+ "machine": {
+  "cpu": "AMD Ryzen Threadripper PRO 9955WX 16-Cores",
+  "logical_cpus": 32,
+  "memory_GiB": 125.1,
+  "kernel": "6.8.0-147-generic"
+ }
+}

@@ -1,0 +1,406 @@
+{
+ "texts": "words100k",
+ "threads": 4,
+ "micro_tokens": 4096,
+ "seed": 1796208059,
+ "steps": 3,
+ "load_before": "10:40:59 up 21 days,  7:22,  0 user,  load average: 19.83, 21.01, 19.12",
+ "load_after": "10:41:17 up 21 days,  7:23,  0 user,  load average: 20.89, 21.18, 19.20",
+ "stages": [
+  {
+   "stage": "python",
+   "seconds": 0.0,
+   "rss_MB": 13,
+   "peak_MB": 13,
+   "own_MB": 4,
+   "file_MB": 8
+  },
+  {
+   "stage": "libraries imported",
+   "seconds": 0.89,
+   "rss_MB": 237,
+   "peak_MB": 237,
+   "own_MB": 153,
+   "file_MB": 84
+  },
+  {
+   "stage": "before the model (tokenizer loaded)",
+   "seconds": 1.52,
+   "rss_MB": 356,
+   "peak_MB": 360,
+   "own_MB": 263,
+   "file_MB": 93
+  },
+  {
+   "stage": "model built",
+   "seconds": 1.93,
+   "rss_MB": 721,
+   "peak_MB": 721,
+   "own_MB": 431,
+   "file_MB": 290,
+   "parameters": 48766336,
+   "parameter_bytes": 195065344
+  },
+  {
+   "stage": "texts read and tokenized, plan made",
+   "seconds": 4.23,
+   "rss_MB": 762,
+   "peak_MB": 834,
+   "own_MB": 663,
+   "file_MB": 100
+  },
+  {
+   "stage": "step 1: before",
+   "seconds": 5.4,
+   "rss_MB": 807,
+   "peak_MB": 807,
+   "own_MB": 706,
+   "file_MB": 102,
+   "micro_batches": 2,
+   "sequences": 34,
+   "longest": 189,
+   "bf16": true
+  },
+  {
+   "stage": "step 1 micro-batch 1: body forward done",
+   "seconds": 5.82,
+   "rss_MB": 1947,
+   "peak_MB": 1947,
+   "own_MB": 1835,
+   "file_MB": 112,
+   "shape": [
+    21,
+    187
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 1: before the output layer",
+   "seconds": 5.82,
+   "rss_MB": 1948,
+   "peak_MB": 1948,
+   "own_MB": 1835,
+   "file_MB": 113,
+   "positions": 863,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 1: output block 1 (L)",
+   "seconds": 5.84,
+   "rss_MB": 2012,
+   "peak_MB": 2012,
+   "own_MB": 1899,
+   "file_MB": 113,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 1: output block 2 (d)",
+   "seconds": 6.18,
+   "rss_MB": 2450,
+   "peak_MB": 2450,
+   "own_MB": 2335,
+   "file_MB": 114,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 1: output layer done",
+   "seconds": 6.34,
+   "rss_MB": 2212,
+   "peak_MB": 2637,
+   "own_MB": 2098,
+   "file_MB": 114
+  },
+  {
+   "stage": "step 1 micro-batch 2: body forward done",
+   "seconds": 7.17,
+   "rss_MB": 2233,
+   "peak_MB": 2356,
+   "own_MB": 2117,
+   "file_MB": 116,
+   "shape": [
+    13,
+    188
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 2: before the output layer",
+   "seconds": 7.17,
+   "rss_MB": 2233,
+   "peak_MB": 2233,
+   "own_MB": 2117,
+   "file_MB": 116,
+   "positions": 1983,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 2: output block 1 (L)",
+   "seconds": 7.17,
+   "rss_MB": 2169,
+   "peak_MB": 2229,
+   "own_MB": 2053,
+   "file_MB": 116,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 2: output block 2 (d)",
+   "seconds": 7.51,
+   "rss_MB": 2678,
+   "peak_MB": 2678,
+   "own_MB": 2562,
+   "file_MB": 116,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 2: output block 3 (L)",
+   "seconds": 7.65,
+   "rss_MB": 2869,
+   "peak_MB": 2869,
+   "own_MB": 2752,
+   "file_MB": 116,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 2: output block 4 (d)",
+   "seconds": 8.04,
+   "rss_MB": 2836,
+   "peak_MB": 2864,
+   "own_MB": 2720,
+   "file_MB": 116,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 2: output layer done",
+   "seconds": 8.25,
+   "rss_MB": 2360,
+   "peak_MB": 2958,
+   "own_MB": 2244,
+   "file_MB": 116
+  },
+  {
+   "stage": "step 1: forward and backward done",
+   "seconds": 8.76,
+   "rss_MB": 2241,
+   "peak_MB": 2490,
+   "own_MB": 2124,
+   "file_MB": 116
+  },
+  {
+   "stage": "step 1: gradients clipped, before AdamW",
+   "seconds": 8.79,
+   "rss_MB": 2241,
+   "peak_MB": 2241,
+   "own_MB": 2124,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1: AdamW done",
+   "seconds": 8.99,
+   "rss_MB": 2496,
+   "peak_MB": 2745,
+   "own_MB": 2379,
+   "file_MB": 117,
+   "moments_bytes": 390131148
+  },
+  {
+   "stage": "step 2: before",
+   "seconds": 9.01,
+   "rss_MB": 2370,
+   "peak_MB": 2492,
+   "own_MB": 2252,
+   "file_MB": 118,
+   "micro_batches": 2,
+   "sequences": 44,
+   "longest": 143,
+   "bf16": true
+  },
+  {
+   "stage": "step 2 micro-batch 1: body forward done",
+   "seconds": 9.32,
+   "rss_MB": 2631,
+   "peak_MB": 2631,
+   "own_MB": 2513,
+   "file_MB": 118,
+   "shape": [
+    28,
+    142
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 1: before the output layer",
+   "seconds": 9.32,
+   "rss_MB": 2631,
+   "peak_MB": 2631,
+   "own_MB": 2513,
+   "file_MB": 118,
+   "positions": 695,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 1: output layer done",
+   "seconds": 9.69,
+   "rss_MB": 2766,
+   "peak_MB": 3106,
+   "own_MB": 2648,
+   "file_MB": 118
+  },
+  {
+   "stage": "step 2 micro-batch 2: body forward done",
+   "seconds": 10.61,
+   "rss_MB": 2787,
+   "peak_MB": 2909,
+   "own_MB": 2669,
+   "file_MB": 118,
+   "shape": [
+    16,
+    142
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 2: before the output layer",
+   "seconds": 10.61,
+   "rss_MB": 2787,
+   "peak_MB": 2787,
+   "own_MB": 2669,
+   "file_MB": 118,
+   "positions": 2012,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 2: output layer done",
+   "seconds": 11.88,
+   "rss_MB": 2914,
+   "peak_MB": 3527,
+   "own_MB": 2796,
+   "file_MB": 118
+  },
+  {
+   "stage": "step 2: forward and backward done",
+   "seconds": 12.31,
+   "rss_MB": 2788,
+   "peak_MB": 3037,
+   "own_MB": 2669,
+   "file_MB": 118
+  },
+  {
+   "stage": "step 2: gradients clipped, before AdamW",
+   "seconds": 12.34,
+   "rss_MB": 2788,
+   "peak_MB": 2788,
+   "own_MB": 2669,
+   "file_MB": 118
+  },
+  {
+   "stage": "step 2: AdamW done",
+   "seconds": 12.48,
+   "rss_MB": 2788,
+   "peak_MB": 3037,
+   "own_MB": 2669,
+   "file_MB": 118,
+   "moments_bytes": 390131148
+  },
+  {
+   "stage": "step 3: before",
+   "seconds": 12.49,
+   "rss_MB": 2661,
+   "peak_MB": 2784,
+   "own_MB": 2542,
+   "file_MB": 119,
+   "micro_batches": 2,
+   "sequences": 39,
+   "longest": 161,
+   "bf16": true
+  },
+  {
+   "stage": "step 3 micro-batch 1: body forward done",
+   "seconds": 12.79,
+   "rss_MB": 2751,
+   "peak_MB": 2751,
+   "own_MB": 2631,
+   "file_MB": 119,
+   "shape": [
+    25,
+    160
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 1: before the output layer",
+   "seconds": 12.8,
+   "rss_MB": 2751,
+   "peak_MB": 2751,
+   "own_MB": 2631,
+   "file_MB": 119,
+   "positions": 828,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 1: output layer done",
+   "seconds": 13.31,
+   "rss_MB": 2886,
+   "peak_MB": 3292,
+   "own_MB": 2766,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 3 micro-batch 2: body forward done",
+   "seconds": 14.15,
+   "rss_MB": 2904,
+   "peak_MB": 3026,
+   "own_MB": 2784,
+   "file_MB": 119,
+   "shape": [
+    14,
+    160
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 2: before the output layer",
+   "seconds": 14.15,
+   "rss_MB": 2904,
+   "peak_MB": 2904,
+   "own_MB": 2784,
+   "file_MB": 119,
+   "positions": 1973,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 2: output layer done",
+   "seconds": 15.39,
+   "rss_MB": 3031,
+   "peak_MB": 3625,
+   "own_MB": 2911,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 3: forward and backward done",
+   "seconds": 15.85,
+   "rss_MB": 2904,
+   "peak_MB": 3153,
+   "own_MB": 2785,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 3: gradients clipped, before AdamW",
+   "seconds": 15.88,
+   "rss_MB": 2904,
+   "peak_MB": 2904,
+   "own_MB": 2785,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 3: AdamW done",
+   "seconds": 16.03,
+   "rss_MB": 2904,
+   "peak_MB": 3153,
+   "own_MB": 2785,
+   "file_MB": 119,
+   "moments_bytes": 390131148
+  }
+ ],
+ "trainer_hash": "78413c1ef60c",
+ "tag": "before"
+}

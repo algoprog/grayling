@@ -1,0 +1,10 @@
+{
+ "note": "20,000 words, 4 threads, seed 1796207754: the personal weights after a run; before = old trainer (4096), control = old trainer at 1024 micro tokens, after = new trainer",
+ "moved_by_learning_norm": 17.6272411671638,
+ "after_minus_before_over_moved": 0.04109562773253467,
+ "control_minus_before_over_moved": 0.03951621192860506,
+ "after_minus_control_over_moved": 0.027994555733618774,
+ "cos_update_before_vs_before": 0.9999999999885322,
+ "cos_update_control_vs_before": 0.999219277099255,
+ "cos_update_after_vs_before": 0.9991556012676572
+}

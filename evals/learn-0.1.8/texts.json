@@ -1,0 +1,98 @@
+{
+ "source": "OpenAssistant/oasst2",
+ "revision": "179dd21fc55192153d94adb0e0ce8f69e222bf75",
+ "file": "2023-11-05_oasst2_ready.messages.jsonl.gz",
+ "file_sha256": "a9f240c4c77aa1378364f70d37e753c07ba284e247b019d700e1947a0e5da751",
+ "languages": [
+  "en",
+  "es",
+  "ru",
+  "de",
+  "fr",
+  "pt-BR"
+ ],
+ "sets": {
+  "words20k": {
+   "records": 859,
+   "words": 20036,
+   "words_by_language": {
+    "en": 10716,
+    "es": 4343,
+    "ru": 2867,
+    "de": 1054,
+    "fr": 508,
+    "pt-BR": 548
+   },
+   "bytes": 757406,
+   "user_lines": 859,
+   "with_reply": 605,
+   "sha256": "07690604db7b759920c99ccffbead29e27e15a0a55b6cb63bffe47e4b538627c"
+  },
+  "words100k": {
+   "records": 4063,
+   "words": 100007,
+   "words_by_language": {
+    "en": 54348,
+    "es": 22941,
+    "ru": 12169,
+    "de": 4457,
+    "fr": 3844,
+    "pt-BR": 2248
+   },
+   "bytes": 3569697,
+   "user_lines": 4063,
+   "with_reply": 2900,
+   "sha256": "16b378627951bc3a735afa7ff8a549155526d215f5192e9bf519d4928260f8d7"
+  },
+  "words500k": {
+   "records": 21793,
+   "words": 500001,
+   "words_by_language": {
+    "en": 273335,
+    "es": 111470,
+    "ru": 59125,
+    "de": 26411,
+    "fr": 17542,
+    "pt-BR": 12118
+   },
+   "bytes": 19052399,
+   "user_lines": 21793,
+   "with_reply": 15594,
+   "sha256": "f25abb4cc9ceca98ff9a6501a760abb36b591eda8787efb6d551b09c6d4fb5e2"
+  },
+  "sent100k-around": {
+   "records": 8166,
+   "words": 100012,
+   "words_by_language": {
+    "en": 54713,
+    "es": 22416,
+    "ru": 12459,
+    "fr": 3531,
+    "de": 4678,
+    "pt-BR": 2215
+   },
+   "bytes": 3891706,
+   "user_lines": 5692,
+   "with_reply": 5692,
+   "sha256": "0ec42d6bc44bcf9f8b245928245daa482f8e35f18fb74064b161a798f780559c",
+   "desktop_bag_words_at_most": 619071
+  },
+  "sent100k-plain": {
+   "records": 8166,
+   "words": 100012,
+   "words_by_language": {
+    "en": 54713,
+    "es": 22416,
+    "ru": 12459,
+    "fr": 3531,
+    "de": 4678,
+    "pt-BR": 2215
+   },
+   "bytes": 1051927,
+   "user_lines": 0,
+   "with_reply": 0,
+   "sha256": "62452386edc0d4589e8078d4c57812a9f422b51aedad268f9ab8b8f3eb46844f",
+   "desktop_bag_words_at_most": 1938333
+  }
+ }
+}

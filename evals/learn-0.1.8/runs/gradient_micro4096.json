@@ -1,0 +1,87 @@
+{
+ "micro_before": 4096,
+ "micro_after": 4096,
+ "batches": [
+  {
+   "batch": 1,
+   "sequences": 37,
+   "loss_old": 4.155335381336496,
+   "loss_new": 4.155335586109509,
+   "loss_float32": 4.154076027305253,
+   "new_vs_old": {
+    "loss_difference": 2.0477301365673384e-07,
+    "gradient_difference_norm_over_norm": 0.001388385441503901,
+    "largest_element_difference_over_largest_element": 0.0029027296968269388,
+    "cosine": 0.9999990411432178
+   },
+   "old_vs_float32": {
+    "loss_difference": 0.0012593540312426654,
+    "gradient_difference_norm_over_norm": 0.04035207982890537,
+    "largest_element_difference_over_largest_element": 0.05252188030169769,
+    "cosine": 0.9991912606723476
+   },
+   "new_vs_float32": {
+    "loss_difference": 0.0012595588042563222,
+    "gradient_difference_norm_over_norm": 0.04056088992271712,
+    "largest_element_difference_over_largest_element": 0.055577066820209554,
+    "cosine": 0.9991831736098614
+   }
+  },
+  {
+   "batch": 2,
+   "sequences": 51,
+   "loss_old": 4.2877092513775255,
+   "loss_new": 4.287708945532708,
+   "loss_float32": 4.288037766941356,
+   "new_vs_old": {
+    "loss_difference": -3.0584481702788935e-07,
+    "gradient_difference_norm_over_norm": 0.0013058731293084643,
+    "largest_element_difference_over_largest_element": 0.0013677813528260236,
+    "cosine": 0.9999991479053353
+   },
+   "old_vs_float32": {
+    "loss_difference": -0.0003285155638304005,
+    "gradient_difference_norm_over_norm": 0.06092706281710863,
+    "largest_element_difference_over_largest_element": 0.14931952778680146,
+    "cosine": 0.998168691302695
+   },
+   "new_vs_float32": {
+    "loss_difference": -0.00032882140864742837,
+    "gradient_difference_norm_over_norm": 0.0609452484214486,
+    "largest_element_difference_over_largest_element": 0.15027119309967304,
+    "cosine": 0.9981678238401598
+   }
+  },
+  {
+   "batch": 3,
+   "sequences": 11,
+   "loss_old": 3.9990887495890473,
+   "loss_new": 3.9990886578585854,
+   "loss_float32": 4.000305095517096,
+   "new_vs_old": {
+    "loss_difference": -9.173046189303591e-08,
+    "gradient_difference_norm_over_norm": 0.0010379312565748284,
+    "largest_element_difference_over_largest_element": 0.0021538240190738496,
+    "cosine": 0.999999461357985
+   },
+   "old_vs_float32": {
+    "loss_difference": -0.0012163459280483124,
+    "gradient_difference_norm_over_norm": 0.04977325153704682,
+    "largest_element_difference_over_largest_element": 0.08063550026778163,
+    "cosine": 0.9987619075010363
+   },
+   "new_vs_float32": {
+    "loss_difference": -0.0012164376585102055,
+    "gradient_difference_norm_over_norm": 0.049756968056327476,
+    "largest_element_difference_over_largest_element": 0.08088740093669654,
+    "cosine": 0.9987627200454152
+   }
+  }
+ ],
+ "machine": {
+  "cpu": "AMD Ryzen Threadripper PRO 9955WX 16-Cores",
+  "logical_cpus": 32,
+  "memory_GiB": 125.1,
+  "kernel": "6.8.0-147-generic"
+ }
+}

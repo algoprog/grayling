@@ -1,0 +1,392 @@
+{
+ "extra_env": null,
+ "pad_to": 0,
+ "census": false,
+ "name": "pair_words20k_t4_micro1024_r1",
+ "tag": "pair",
+ "texts": "words20k",
+ "threads": 4,
+ "rep": 1,
+ "plain_cpu": false,
+ "micro_tokens": 1024,
+ "alloc": null,
+ "trainer_hash": "69ceeead9bb9",
+ "seed": 1796207754,
+ "exit": 0,
+ "minor_page_faults": 28436352,
+ "started": "2026-12-02T13:01:40+0000",
+ "words": 20036,
+ "records": 859,
+ "own_tokens": 27910,
+ "steps": 27,
+ "wall_s": 96.8,
+ "cpu_s": 349.5,
+ "user_s": 313.07,
+ "system_s": 36.43,
+ "to_first_step_s": 3.73,
+ "own_tokens_per_s": 288.3,
+ "words_per_s": 206.9,
+ "peak_rss_MB": 2118,
+ "sampled_peak": {
+  "rss_MB": 2122,
+  "own_MB": 1981,
+  "file_MB": 143,
+  "swapped_MB": 0,
+  "threads": 7,
+  "processes": 1
+ },
+ "work_folder_peak_bytes": 62308352,
+ "written_bytes": {
+  "config.json": 579,
+  "model.safetensors": 195076024,
+  "meta.json": 277
+ },
+ "load": {
+  "before": "13:01:40 up 21 days,  9:43,  0 user,  load average: 17.10, 18.38, 19.45",
+  "after": "13:03:17 up 21 days,  9:45,  0 user,  load average: 21.31, 19.07, 19.56",
+  "mean_1min": 17.8,
+  "min_1min": 16.55,
+  "max_1min": 21.31
+ },
+ "memory_available_MB_min": 48679,
+ "command": [
+  "/usr/bin/time",
+  "-v",
+  "-o",
+  "$WORK/runs/pair_words20k_t4_micro1024_r1/time.txt",
+  "nice",
+  "-n",
+  "19",
+  "$WORK/data/venv/bin/python",
+  "-I",
+  "$WORK/py-69ceeead9bb9/train.py",
+  "--texts",
+  "$WORK/runs/pair_words20k_t4_micro1024_r1/texts.jsonl",
+  "--base",
+  "$WORK/model",
+  "--init",
+  "$WORK/model",
+  "--out",
+  "$WORK/runs/pair_words20k_t4_micro1024_r1/out",
+  "--replay",
+  "$WORK/model/replay",
+  "--lr",
+  "5e-4",
+  "--batch-tokens",
+  "4096",
+  "--w-user",
+  "4",
+  "--replay-ratio",
+  "0.5",
+  "--epochs",
+  "1",
+  "--holdout",
+  "0",
+  "--max-tokens",
+  "4000000",
+  "--ctx-words",
+  "100",
+  "--threads",
+  "4",
+  "--device",
+  "cpu",
+  "--resume",
+  "--seed",
+  "1796207754",
+  "--micro-tokens",
+  "1024"
+ ],
+ "env": {
+  "LANG": "en_US.UTF-8",
+  "HOME": "$WORK/home",
+  "PYTHONDONTWRITEBYTECODE": "1",
+  "PYTHONUNBUFFERED": "1",
+  "CUDA_VISIBLE_DEVICES": "",
+  "TOKENIZERS_PARALLELISM": "false",
+  "OMP_NUM_THREADS": "4",
+  "MKL_NUM_THREADS": "4"
+ },
+ "done": {
+  "done": true,
+  "tokens": 27910,
+  "seconds": 95.0,
+  "languages": {
+   "eng_Latn": 13194,
+   "spa_Latn": 5848,
+   "rus_Cyrl": 5198,
+   "deu_Latn": 1579,
+   "fra_Latn": 695,
+   "por_Latn": 747,
+   "knc_Latn": 25,
+   "ast_Latn": 19
+  }
+ },
+ "other_lines": [],
+ "time_v": {
+  "Command being timed": "\"nice -n 19 $WORK/data/venv/bin/python -I $WORK/py-69ceeead9bb9/train.py --texts $WORK/runs/pair_words20k_t4_micro1024_r1/texts.jsonl --base $WORK/model --init $WORK/model --out $WORK/runs/pair_words20k_t4_micro1024_r1/out --replay $WORK/model/replay --lr 5e-4 --batch-tokens 4096 --w-user 4 --replay-ratio 0.5 --epochs 1 --holdout 0 --max-tokens 4000000 --ctx-words 100 --threads 4 --device cpu --resume --seed 1796207754 --micro-tokens 1024\"",
+  "User time (seconds)": "313.07",
+  "System time (seconds)": "36.43",
+  "Percent of CPU this job got": "360%",
+  "Elapsed (wall clock) time (h:mm:ss or m:ss)": "1:36.82",
+  "Average shared text size (kbytes)": "0",
+  "Average unshared data size (kbytes)": "0",
+  "Average stack size (kbytes)": "0",
+  "Average total size (kbytes)": "0",
+  "Maximum resident set size (kbytes)": "2068344",
+  "Average resident set size (kbytes)": "0",
+  "Major (requiring I/O) page faults": "2",
+  "Minor (reclaiming a frame) page faults": "28436352",
+  "Voluntary context switches": "33597",
+  "Involuntary context switches": "13669",
+  "Swaps": "0",
+  "File system inputs": "48",
+  "File system outputs": "381288",
+  "Socket messages sent": "0",
+  "Socket messages received": "0",
+  "Signals delivered": "0",
+  "Page size (bytes)": "4096",
+  "Exit status": "0"
+ },
+ "progress_columns": [
+  "seconds",
+  "step",
+  "steps",
+  "loss",
+  "rss_MB",
+  "peak_rss_MB_so_far"
+ ],
+ "progress": [
+  [
+   3.73,
+   0,
+   27,
+   null,
+   580,
+   833
+  ],
+  [
+   6.692,
+   1,
+   27,
+   4.14128,
+   1288,
+   1935
+  ],
+  [
+   9.311,
+   2,
+   27,
+   4.64236,
+   1299,
+   2050
+  ],
+  [
+   12.846,
+   3,
+   27,
+   4.17477,
+   1320,
+   2092
+  ],
+  [
+   15.613,
+   4,
+   27,
+   4.90324,
+   1301,
+   2092
+  ],
+  [
+   18.715,
+   5,
+   27,
+   4.68853,
+   1295,
+   2092
+  ],
+  [
+   22.19,
+   6,
+   27,
+   5.17765,
+   1296,
+   2092
+  ],
+  [
+   25.422,
+   7,
+   27,
+   4.88604,
+   1314,
+   2092
+  ],
+  [
+   28.843,
+   8,
+   27,
+   4.82664,
+   1313,
+   2092
+  ],
+  [
+   32.107,
+   9,
+   27,
+   4.98394,
+   1302,
+   2093
+  ],
+  [
+   35.256,
+   10,
+   27,
+   4.32324,
+   1301,
+   2112
+  ],
+  [
+   38.338,
+   11,
+   27,
+   4.64691,
+   1306,
+   2112
+  ],
+  [
+   41.338,
+   12,
+   27,
+   4.42732,
+   1314,
+   2112
+  ],
+  [
+   44.696,
+   13,
+   27,
+   4.52989,
+   1311,
+   2112
+  ],
+  [
+   48.128,
+   14,
+   27,
+   4.92436,
+   1310,
+   2112
+  ],
+  [
+   51.924,
+   15,
+   27,
+   4.62973,
+   1316,
+   2112
+  ],
+  [
+   55.298,
+   16,
+   27,
+   5.02661,
+   1311,
+   2113
+  ],
+  [
+   58.865,
+   17,
+   27,
+   4.97519,
+   1306,
+   2113
+  ],
+  [
+   62.091,
+   18,
+   27,
+   4.91223,
+   1318,
+   2113
+  ],
+  [
+   65.189,
+   19,
+   27,
+   4.7382,
+   1313,
+   2113
+  ],
+  [
+   68.409,
+   20,
+   27,
+   5.08865,
+   1321,
+   2113
+  ],
+  [
+   71.598,
+   21,
+   27,
+   4.3152,
+   1322,
+   2113
+  ],
+  [
+   75.033,
+   22,
+   27,
+   5.00894,
+   1308,
+   2113
+  ],
+  [
+   77.814,
+   23,
+   27,
+   4.10715,
+   1310,
+   2113
+  ],
+  [
+   80.902,
+   24,
+   27,
+   4.66923,
+   1324,
+   2116
+  ],
+  [
+   86.284,
+   25,
+   27,
+   4.53194,
+   1325,
+   2118
+  ],
+  [
+   90.569,
+   26,
+   27,
+   5.134,
+   1318,
+   2118
+  ],
+  [
+   95.49,
+   27,
+   27,
+   4.47316,
+   1543,
+   2118
+  ]
+ ],
+ "setup_rss_MB": 580,
+ "setup_peak_MB": 833,
+ "machine": {
+  "cpu": "AMD Ryzen Threadripper PRO 9955WX 16-Cores",
+  "logical_cpus": 32,
+  "memory_GiB": 125.1,
+  "kernel": "6.8.0-147-generic"
+ }
+}

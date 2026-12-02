@@ -1,0 +1,1906 @@
+{
+ "texts": "words100k",
+ "threads": 4,
+ "micro_tokens": 512,
+ "seed": 1796208077,
+ "steps": 3,
+ "load_before": "10:41:17 up 21 days,  7:23,  0 user,  load average: 20.89, 21.18, 19.20",
+ "load_after": "10:41:41 up 21 days,  7:23,  0 user,  load average: 20.50, 21.04, 19.21",
+ "stages": [
+  {
+   "stage": "python",
+   "seconds": 0.0,
+   "rss_MB": 13,
+   "peak_MB": 13,
+   "own_MB": 4,
+   "file_MB": 8
+  },
+  {
+   "stage": "libraries imported",
+   "seconds": 0.93,
+   "rss_MB": 237,
+   "peak_MB": 237,
+   "own_MB": 153,
+   "file_MB": 84
+  },
+  {
+   "stage": "before the model (tokenizer loaded)",
+   "seconds": 1.62,
+   "rss_MB": 356,
+   "peak_MB": 360,
+   "own_MB": 263,
+   "file_MB": 93
+  },
+  {
+   "stage": "model built",
+   "seconds": 2.01,
+   "rss_MB": 721,
+   "peak_MB": 721,
+   "own_MB": 431,
+   "file_MB": 290,
+   "parameters": 48766336,
+   "parameter_bytes": 195065344
+  },
+  {
+   "stage": "texts read and tokenized, plan made",
+   "seconds": 4.13,
+   "rss_MB": 762,
+   "peak_MB": 834,
+   "own_MB": 663,
+   "file_MB": 100
+  },
+  {
+   "stage": "step 1: before",
+   "seconds": 5.17,
+   "rss_MB": 808,
+   "peak_MB": 808,
+   "own_MB": 706,
+   "file_MB": 102,
+   "micro_batches": 15,
+   "sequences": 48,
+   "longest": 131,
+   "bf16": true
+  },
+  {
+   "stage": "step 1 micro-batch 1: body forward done",
+   "seconds": 5.24,
+   "rss_MB": 895,
+   "peak_MB": 895,
+   "own_MB": 783,
+   "file_MB": 112,
+   "shape": [
+    4,
+    122
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 1: before the output layer",
+   "seconds": 5.24,
+   "rss_MB": 896,
+   "peak_MB": 896,
+   "own_MB": 783,
+   "file_MB": 113,
+   "positions": 187,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 1: output block 1 (L)",
+   "seconds": 5.25,
+   "rss_MB": 960,
+   "peak_MB": 960,
+   "own_MB": 846,
+   "file_MB": 113,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 1: output block 2 (d)",
+   "seconds": 5.34,
+   "rss_MB": 1067,
+   "peak_MB": 1067,
+   "own_MB": 953,
+   "file_MB": 114,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 1: output layer done",
+   "seconds": 5.39,
+   "rss_MB": 1165,
+   "peak_MB": 1254,
+   "own_MB": 1050,
+   "file_MB": 114
+  },
+  {
+   "stage": "step 1 micro-batch 2: body forward done",
+   "seconds": 5.58,
+   "rss_MB": 1286,
+   "peak_MB": 1326,
+   "own_MB": 1170,
+   "file_MB": 116,
+   "shape": [
+    4,
+    124
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 2: before the output layer",
+   "seconds": 5.59,
+   "rss_MB": 1286,
+   "peak_MB": 1286,
+   "own_MB": 1170,
+   "file_MB": 116,
+   "positions": 164,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 2: output block 1 (L)",
+   "seconds": 5.59,
+   "rss_MB": 1223,
+   "peak_MB": 1283,
+   "own_MB": 1106,
+   "file_MB": 116,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 2: output block 2 (d)",
+   "seconds": 5.66,
+   "rss_MB": 1317,
+   "peak_MB": 1317,
+   "own_MB": 1201,
+   "file_MB": 116,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 2: output layer done",
+   "seconds": 5.7,
+   "rss_MB": 1426,
+   "peak_MB": 1505,
+   "own_MB": 1310,
+   "file_MB": 116
+  },
+  {
+   "stage": "step 1 micro-batch 3: body forward done",
+   "seconds": 5.91,
+   "rss_MB": 1308,
+   "peak_MB": 1556,
+   "own_MB": 1192,
+   "file_MB": 117,
+   "shape": [
+    4,
+    125
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 3: before the output layer",
+   "seconds": 5.91,
+   "rss_MB": 1308,
+   "peak_MB": 1308,
+   "own_MB": 1192,
+   "file_MB": 117,
+   "positions": 33,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 3: output block 1 (L)",
+   "seconds": 5.92,
+   "rss_MB": 1245,
+   "peak_MB": 1305,
+   "own_MB": 1128,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 3: output block 2 (d)",
+   "seconds": 5.95,
+   "rss_MB": 1264,
+   "peak_MB": 1264,
+   "own_MB": 1148,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 3: output layer done",
+   "seconds": 5.99,
+   "rss_MB": 1439,
+   "peak_MB": 1451,
+   "own_MB": 1322,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 4: body forward done",
+   "seconds": 6.3,
+   "rss_MB": 1347,
+   "peak_MB": 1568,
+   "own_MB": 1231,
+   "file_MB": 117,
+   "shape": [
+    4,
+    126
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 4: before the output layer",
+   "seconds": 6.3,
+   "rss_MB": 1347,
+   "peak_MB": 1347,
+   "own_MB": 1231,
+   "file_MB": 117,
+   "positions": 117,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 4: output block 1 (L)",
+   "seconds": 6.31,
+   "rss_MB": 1284,
+   "peak_MB": 1343,
+   "own_MB": 1167,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 4: output block 2 (d)",
+   "seconds": 6.4,
+   "rss_MB": 1354,
+   "peak_MB": 1354,
+   "own_MB": 1237,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 4: output layer done",
+   "seconds": 6.45,
+   "rss_MB": 1486,
+   "peak_MB": 1540,
+   "own_MB": 1370,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 5: body forward done",
+   "seconds": 6.68,
+   "rss_MB": 1388,
+   "peak_MB": 1615,
+   "own_MB": 1272,
+   "file_MB": 117,
+   "shape": [
+    4,
+    127
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 5: before the output layer",
+   "seconds": 6.68,
+   "rss_MB": 1388,
+   "peak_MB": 1388,
+   "own_MB": 1272,
+   "file_MB": 117,
+   "positions": 62,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 5: output block 1 (L)",
+   "seconds": 6.69,
+   "rss_MB": 1325,
+   "peak_MB": 1384,
+   "own_MB": 1208,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 5: output block 2 (d)",
+   "seconds": 6.73,
+   "rss_MB": 1362,
+   "peak_MB": 1362,
+   "own_MB": 1245,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 5: output layer done",
+   "seconds": 6.77,
+   "rss_MB": 1522,
+   "peak_MB": 1548,
+   "own_MB": 1405,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 6: body forward done",
+   "seconds": 6.99,
+   "rss_MB": 1402,
+   "peak_MB": 1652,
+   "own_MB": 1285,
+   "file_MB": 117,
+   "shape": [
+    3,
+    128
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 6: before the output layer",
+   "seconds": 6.99,
+   "rss_MB": 1402,
+   "peak_MB": 1402,
+   "own_MB": 1285,
+   "file_MB": 117,
+   "positions": 70,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 6: output block 1 (L)",
+   "seconds": 7.0,
+   "rss_MB": 1338,
+   "peak_MB": 1398,
+   "own_MB": 1222,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 6: output block 2 (d)",
+   "seconds": 7.04,
+   "rss_MB": 1373,
+   "peak_MB": 1373,
+   "own_MB": 1256,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 6: output layer done",
+   "seconds": 7.08,
+   "rss_MB": 1529,
+   "peak_MB": 1560,
+   "own_MB": 1412,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 7: body forward done",
+   "seconds": 7.3,
+   "rss_MB": 1405,
+   "peak_MB": 1655,
+   "own_MB": 1289,
+   "file_MB": 117,
+   "shape": [
+    3,
+    129
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 7: before the output layer",
+   "seconds": 7.31,
+   "rss_MB": 1405,
+   "peak_MB": 1405,
+   "own_MB": 1289,
+   "file_MB": 117,
+   "positions": 41,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 7: output block 1 (L)",
+   "seconds": 7.31,
+   "rss_MB": 1342,
+   "peak_MB": 1401,
+   "own_MB": 1225,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 7: output block 2 (d)",
+   "seconds": 7.34,
+   "rss_MB": 1362,
+   "peak_MB": 1362,
+   "own_MB": 1245,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 7: output layer done",
+   "seconds": 7.38,
+   "rss_MB": 1532,
+   "peak_MB": 1548,
+   "own_MB": 1416,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 8: body forward done",
+   "seconds": 7.61,
+   "rss_MB": 1423,
+   "peak_MB": 1662,
+   "own_MB": 1306,
+   "file_MB": 117,
+   "shape": [
+    3,
+    130
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 8: before the output layer",
+   "seconds": 7.61,
+   "rss_MB": 1423,
+   "peak_MB": 1423,
+   "own_MB": 1306,
+   "file_MB": 117,
+   "positions": 48,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 8: output block 1 (L)",
+   "seconds": 7.62,
+   "rss_MB": 1359,
+   "peak_MB": 1418,
+   "own_MB": 1242,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 8: output block 2 (d)",
+   "seconds": 7.65,
+   "rss_MB": 1387,
+   "peak_MB": 1387,
+   "own_MB": 1271,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 8: output layer done",
+   "seconds": 7.68,
+   "rss_MB": 1554,
+   "peak_MB": 1573,
+   "own_MB": 1437,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 9: body forward done",
+   "seconds": 7.87,
+   "rss_MB": 1439,
+   "peak_MB": 1682,
+   "own_MB": 1322,
+   "file_MB": 117,
+   "shape": [
+    3,
+    130
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 9: before the output layer",
+   "seconds": 7.87,
+   "rss_MB": 1439,
+   "peak_MB": 1439,
+   "own_MB": 1322,
+   "file_MB": 117,
+   "positions": 40,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 9: output block 1 (L)",
+   "seconds": 7.87,
+   "rss_MB": 1376,
+   "peak_MB": 1434,
+   "own_MB": 1259,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 9: output block 2 (d)",
+   "seconds": 7.89,
+   "rss_MB": 1399,
+   "peak_MB": 1399,
+   "own_MB": 1283,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 9: output layer done",
+   "seconds": 7.92,
+   "rss_MB": 1570,
+   "peak_MB": 1585,
+   "own_MB": 1453,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 10: body forward done",
+   "seconds": 8.13,
+   "rss_MB": 1449,
+   "peak_MB": 1693,
+   "own_MB": 1332,
+   "file_MB": 117,
+   "shape": [
+    3,
+    130
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 10: before the output layer",
+   "seconds": 8.13,
+   "rss_MB": 1449,
+   "peak_MB": 1449,
+   "own_MB": 1332,
+   "file_MB": 117,
+   "positions": 160,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 10: output block 1 (L)",
+   "seconds": 8.14,
+   "rss_MB": 1386,
+   "peak_MB": 1444,
+   "own_MB": 1269,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 10: output block 2 (d)",
+   "seconds": 8.22,
+   "rss_MB": 1479,
+   "peak_MB": 1479,
+   "own_MB": 1362,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 10: output layer done",
+   "seconds": 8.28,
+   "rss_MB": 1590,
+   "peak_MB": 1665,
+   "own_MB": 1473,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 11: body forward done",
+   "seconds": 8.5,
+   "rss_MB": 1463,
+   "peak_MB": 1713,
+   "own_MB": 1346,
+   "file_MB": 117,
+   "shape": [
+    3,
+    130
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 11: before the output layer",
+   "seconds": 8.5,
+   "rss_MB": 1463,
+   "peak_MB": 1463,
+   "own_MB": 1346,
+   "file_MB": 117,
+   "positions": 387,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 11: output block 1 (L)",
+   "seconds": 8.5,
+   "rss_MB": 1400,
+   "peak_MB": 1458,
+   "own_MB": 1283,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 11: output block 2 (d)",
+   "seconds": 8.69,
+   "rss_MB": 1594,
+   "peak_MB": 1594,
+   "own_MB": 1478,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 11: output layer done",
+   "seconds": 8.79,
+   "rss_MB": 1593,
+   "peak_MB": 1780,
+   "own_MB": 1476,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 12: body forward done",
+   "seconds": 9.02,
+   "rss_MB": 1466,
+   "peak_MB": 1715,
+   "own_MB": 1349,
+   "file_MB": 117,
+   "shape": [
+    3,
+    130
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 12: before the output layer",
+   "seconds": 9.02,
+   "rss_MB": 1466,
+   "peak_MB": 1466,
+   "own_MB": 1349,
+   "file_MB": 117,
+   "positions": 387,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 12: output block 1 (L)",
+   "seconds": 9.03,
+   "rss_MB": 1402,
+   "peak_MB": 1461,
+   "own_MB": 1285,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 12: output block 2 (d)",
+   "seconds": 9.19,
+   "rss_MB": 1606,
+   "peak_MB": 1606,
+   "own_MB": 1489,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 12: output layer done",
+   "seconds": 9.26,
+   "rss_MB": 1605,
+   "peak_MB": 1792,
+   "own_MB": 1488,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 13: body forward done",
+   "seconds": 9.49,
+   "rss_MB": 1478,
+   "peak_MB": 1727,
+   "own_MB": 1361,
+   "file_MB": 117,
+   "shape": [
+    3,
+    130
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 13: before the output layer",
+   "seconds": 9.49,
+   "rss_MB": 1478,
+   "peak_MB": 1478,
+   "own_MB": 1361,
+   "file_MB": 117,
+   "positions": 387,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 13: output block 1 (L)",
+   "seconds": 9.5,
+   "rss_MB": 1414,
+   "peak_MB": 1472,
+   "own_MB": 1297,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 13: output block 2 (d)",
+   "seconds": 9.68,
+   "rss_MB": 1607,
+   "peak_MB": 1607,
+   "own_MB": 1490,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 13: output layer done",
+   "seconds": 9.76,
+   "rss_MB": 1606,
+   "peak_MB": 1792,
+   "own_MB": 1489,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 14: body forward done",
+   "seconds": 9.96,
+   "rss_MB": 1478,
+   "peak_MB": 1728,
+   "own_MB": 1362,
+   "file_MB": 117,
+   "shape": [
+    3,
+    130
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 14: before the output layer",
+   "seconds": 9.96,
+   "rss_MB": 1478,
+   "peak_MB": 1478,
+   "own_MB": 1362,
+   "file_MB": 117,
+   "positions": 387,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 14: output block 1 (L)",
+   "seconds": 9.97,
+   "rss_MB": 1415,
+   "peak_MB": 1473,
+   "own_MB": 1298,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 14: output block 2 (d)",
+   "seconds": 10.12,
+   "rss_MB": 1609,
+   "peak_MB": 1609,
+   "own_MB": 1492,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 14: output layer done",
+   "seconds": 10.21,
+   "rss_MB": 1607,
+   "peak_MB": 1794,
+   "own_MB": 1490,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1 micro-batch 15: body forward done",
+   "seconds": 10.42,
+   "rss_MB": 1480,
+   "peak_MB": 1729,
+   "own_MB": 1363,
+   "file_MB": 117,
+   "shape": [
+    1,
+    130
+   ]
+  },
+  {
+   "stage": "step 1 micro-batch 15: before the output layer",
+   "seconds": 10.42,
+   "rss_MB": 1480,
+   "peak_MB": 1480,
+   "own_MB": 1363,
+   "file_MB": 117,
+   "positions": 129,
+   "rank": 128
+  },
+  {
+   "stage": "step 1 micro-batch 15: output block 1 (L)",
+   "seconds": 10.43,
+   "rss_MB": 1417,
+   "peak_MB": 1475,
+   "own_MB": 1300,
+   "file_MB": 117,
+   "bytes": 508571648,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 15: output block 2 (d)",
+   "seconds": 10.52,
+   "rss_MB": 1481,
+   "peak_MB": 1481,
+   "own_MB": 1364,
+   "file_MB": 117,
+   "bytes": 63571456,
+   "made_anew": true
+  },
+  {
+   "stage": "step 1 micro-batch 15: output layer done",
+   "seconds": 10.56,
+   "rss_MB": 1607,
+   "peak_MB": 1666,
+   "own_MB": 1491,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1: forward and backward done",
+   "seconds": 10.68,
+   "rss_MB": 1480,
+   "peak_MB": 1729,
+   "own_MB": 1364,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1: gradients clipped, before AdamW",
+   "seconds": 10.72,
+   "rss_MB": 1481,
+   "peak_MB": 1481,
+   "own_MB": 1364,
+   "file_MB": 117
+  },
+  {
+   "stage": "step 1: AdamW done",
+   "seconds": 10.9,
+   "rss_MB": 1814,
+   "peak_MB": 2063,
+   "own_MB": 1696,
+   "file_MB": 118,
+   "moments_bytes": 390131148
+  },
+  {
+   "stage": "step 2: before",
+   "seconds": 10.92,
+   "rss_MB": 1688,
+   "peak_MB": 1810,
+   "own_MB": 1569,
+   "file_MB": 119,
+   "micro_batches": 17,
+   "sequences": 34,
+   "longest": 182,
+   "bf16": true
+  },
+  {
+   "stage": "step 2 micro-batch 1: body forward done",
+   "seconds": 10.96,
+   "rss_MB": 1688,
+   "peak_MB": 1688,
+   "own_MB": 1569,
+   "file_MB": 119,
+   "shape": [
+    2,
+    146
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 1: before the output layer",
+   "seconds": 10.96,
+   "rss_MB": 1688,
+   "peak_MB": 1688,
+   "own_MB": 1569,
+   "file_MB": 119,
+   "positions": 162,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 1: output layer done",
+   "seconds": 11.09,
+   "rss_MB": 1816,
+   "peak_MB": 1891,
+   "own_MB": 1697,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 2: body forward done",
+   "seconds": 11.26,
+   "rss_MB": 1879,
+   "peak_MB": 1959,
+   "own_MB": 1760,
+   "file_MB": 119,
+   "shape": [
+    2,
+    176
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 2: before the output layer",
+   "seconds": 11.27,
+   "rss_MB": 1879,
+   "peak_MB": 1879,
+   "own_MB": 1760,
+   "file_MB": 119,
+   "positions": 99,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 2: output layer done",
+   "seconds": 11.35,
+   "rss_MB": 2018,
+   "peak_MB": 2061,
+   "own_MB": 1899,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 3: body forward done",
+   "seconds": 11.59,
+   "rss_MB": 1917,
+   "peak_MB": 2146,
+   "own_MB": 1798,
+   "file_MB": 119,
+   "shape": [
+    2,
+    177
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 3: before the output layer",
+   "seconds": 11.59,
+   "rss_MB": 1918,
+   "peak_MB": 1918,
+   "own_MB": 1799,
+   "file_MB": 119,
+   "positions": 213,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 3: output layer done",
+   "seconds": 11.75,
+   "rss_MB": 2059,
+   "peak_MB": 2159,
+   "own_MB": 1940,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 4: body forward done",
+   "seconds": 11.97,
+   "rss_MB": 1951,
+   "peak_MB": 2187,
+   "own_MB": 1832,
+   "file_MB": 119,
+   "shape": [
+    2,
+    178
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 4: before the output layer",
+   "seconds": 11.97,
+   "rss_MB": 1951,
+   "peak_MB": 1951,
+   "own_MB": 1832,
+   "file_MB": 119,
+   "positions": 99,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 4: output layer done",
+   "seconds": 12.06,
+   "rss_MB": 2089,
+   "peak_MB": 2132,
+   "own_MB": 1970,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 5: body forward done",
+   "seconds": 12.29,
+   "rss_MB": 1972,
+   "peak_MB": 2218,
+   "own_MB": 1853,
+   "file_MB": 119,
+   "shape": [
+    2,
+    178
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 5: before the output layer",
+   "seconds": 12.29,
+   "rss_MB": 1972,
+   "peak_MB": 1972,
+   "own_MB": 1853,
+   "file_MB": 119,
+   "positions": 75,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 5: output layer done",
+   "seconds": 12.38,
+   "rss_MB": 2108,
+   "peak_MB": 2140,
+   "own_MB": 1989,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 6: body forward done",
+   "seconds": 12.59,
+   "rss_MB": 1981,
+   "peak_MB": 2230,
+   "own_MB": 1862,
+   "file_MB": 119,
+   "shape": [
+    2,
+    178
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 6: before the output layer",
+   "seconds": 12.59,
+   "rss_MB": 1981,
+   "peak_MB": 1981,
+   "own_MB": 1862,
+   "file_MB": 119,
+   "positions": 107,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 6: output layer done",
+   "seconds": 12.71,
+   "rss_MB": 2114,
+   "peak_MB": 2162,
+   "own_MB": 1995,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 7: body forward done",
+   "seconds": 12.92,
+   "rss_MB": 1988,
+   "peak_MB": 2236,
+   "own_MB": 1869,
+   "file_MB": 119,
+   "shape": [
+    2,
+    179
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 7: before the output layer",
+   "seconds": 12.92,
+   "rss_MB": 1988,
+   "peak_MB": 1988,
+   "own_MB": 1869,
+   "file_MB": 119,
+   "positions": 73,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 7: output layer done",
+   "seconds": 13.0,
+   "rss_MB": 2123,
+   "peak_MB": 2154,
+   "own_MB": 2005,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 8: body forward done",
+   "seconds": 13.17,
+   "rss_MB": 2014,
+   "peak_MB": 2251,
+   "own_MB": 1895,
+   "file_MB": 119,
+   "shape": [
+    2,
+    180
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 8: before the output layer",
+   "seconds": 13.17,
+   "rss_MB": 2014,
+   "peak_MB": 2014,
+   "own_MB": 1896,
+   "file_MB": 119,
+   "positions": 36,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 8: output layer done",
+   "seconds": 13.22,
+   "rss_MB": 2146,
+   "peak_MB": 2159,
+   "own_MB": 2027,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 9: body forward done",
+   "seconds": 13.39,
+   "rss_MB": 2043,
+   "peak_MB": 2275,
+   "own_MB": 1924,
+   "file_MB": 119,
+   "shape": [
+    2,
+    180
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 9: before the output layer",
+   "seconds": 13.39,
+   "rss_MB": 2043,
+   "peak_MB": 2043,
+   "own_MB": 1924,
+   "file_MB": 119,
+   "positions": 43,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 9: output layer done",
+   "seconds": 13.46,
+   "rss_MB": 2176,
+   "peak_MB": 2192,
+   "own_MB": 2057,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 10: body forward done",
+   "seconds": 13.65,
+   "rss_MB": 2052,
+   "peak_MB": 2298,
+   "own_MB": 1933,
+   "file_MB": 119,
+   "shape": [
+    2,
+    181
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 10: before the output layer",
+   "seconds": 13.65,
+   "rss_MB": 2052,
+   "peak_MB": 2052,
+   "own_MB": 1933,
+   "file_MB": 119,
+   "positions": 75,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 10: output layer done",
+   "seconds": 13.72,
+   "rss_MB": 2187,
+   "peak_MB": 2220,
+   "own_MB": 2069,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 11: body forward done",
+   "seconds": 13.89,
+   "rss_MB": 2072,
+   "peak_MB": 2312,
+   "own_MB": 1953,
+   "file_MB": 119,
+   "shape": [
+    2,
+    181
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 11: before the output layer",
+   "seconds": 13.89,
+   "rss_MB": 2072,
+   "peak_MB": 2072,
+   "own_MB": 1953,
+   "file_MB": 119,
+   "positions": 52,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 11: output layer done",
+   "seconds": 13.95,
+   "rss_MB": 2205,
+   "peak_MB": 2225,
+   "own_MB": 2086,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 12: body forward done",
+   "seconds": 14.12,
+   "rss_MB": 2078,
+   "peak_MB": 2327,
+   "own_MB": 1959,
+   "file_MB": 119,
+   "shape": [
+    2,
+    181
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 12: before the output layer",
+   "seconds": 14.12,
+   "rss_MB": 2078,
+   "peak_MB": 2078,
+   "own_MB": 1959,
+   "file_MB": 119,
+   "positions": 71,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 12: output layer done",
+   "seconds": 14.2,
+   "rss_MB": 2211,
+   "peak_MB": 2241,
+   "own_MB": 2092,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 13: body forward done",
+   "seconds": 14.43,
+   "rss_MB": 2084,
+   "peak_MB": 2332,
+   "own_MB": 1965,
+   "file_MB": 119,
+   "shape": [
+    2,
+    181
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 13: before the output layer",
+   "seconds": 14.43,
+   "rss_MB": 2084,
+   "peak_MB": 2084,
+   "own_MB": 1965,
+   "file_MB": 119,
+   "positions": 360,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 13: output layer done",
+   "seconds": 14.66,
+   "rss_MB": 2223,
+   "peak_MB": 2396,
+   "own_MB": 2104,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 14: body forward done",
+   "seconds": 14.82,
+   "rss_MB": 2096,
+   "peak_MB": 2345,
+   "own_MB": 1977,
+   "file_MB": 119,
+   "shape": [
+    2,
+    181
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 14: before the output layer",
+   "seconds": 14.83,
+   "rss_MB": 2096,
+   "peak_MB": 2096,
+   "own_MB": 1977,
+   "file_MB": 119,
+   "positions": 360,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 14: output layer done",
+   "seconds": 15.04,
+   "rss_MB": 2224,
+   "peak_MB": 2397,
+   "own_MB": 2105,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 15: body forward done",
+   "seconds": 15.26,
+   "rss_MB": 2097,
+   "peak_MB": 2345,
+   "own_MB": 1978,
+   "file_MB": 119,
+   "shape": [
+    2,
+    181
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 15: before the output layer",
+   "seconds": 15.26,
+   "rss_MB": 2097,
+   "peak_MB": 2097,
+   "own_MB": 1978,
+   "file_MB": 119,
+   "positions": 360,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 15: output layer done",
+   "seconds": 15.52,
+   "rss_MB": 2224,
+   "peak_MB": 2397,
+   "own_MB": 2105,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 16: body forward done",
+   "seconds": 15.73,
+   "rss_MB": 2097,
+   "peak_MB": 2346,
+   "own_MB": 1978,
+   "file_MB": 119,
+   "shape": [
+    2,
+    181
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 16: before the output layer",
+   "seconds": 15.73,
+   "rss_MB": 2097,
+   "peak_MB": 2097,
+   "own_MB": 1978,
+   "file_MB": 119,
+   "positions": 360,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 16: output layer done",
+   "seconds": 15.96,
+   "rss_MB": 2224,
+   "peak_MB": 2397,
+   "own_MB": 2105,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2 micro-batch 17: body forward done",
+   "seconds": 16.16,
+   "rss_MB": 2097,
+   "peak_MB": 2346,
+   "own_MB": 1978,
+   "file_MB": 119,
+   "shape": [
+    2,
+    181
+   ]
+  },
+  {
+   "stage": "step 2 micro-batch 17: before the output layer",
+   "seconds": 16.17,
+   "rss_MB": 2097,
+   "peak_MB": 2097,
+   "own_MB": 1978,
+   "file_MB": 119,
+   "positions": 360,
+   "rank": 128
+  },
+  {
+   "stage": "step 2 micro-batch 17: output layer done",
+   "seconds": 16.38,
+   "rss_MB": 2224,
+   "peak_MB": 2397,
+   "own_MB": 2105,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2: forward and backward done",
+   "seconds": 16.54,
+   "rss_MB": 2097,
+   "peak_MB": 2346,
+   "own_MB": 1978,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2: gradients clipped, before AdamW",
+   "seconds": 16.58,
+   "rss_MB": 2097,
+   "peak_MB": 2097,
+   "own_MB": 1978,
+   "file_MB": 119
+  },
+  {
+   "stage": "step 2: AdamW done",
+   "seconds": 16.72,
+   "rss_MB": 2097,
+   "peak_MB": 2345,
+   "own_MB": 1978,
+   "file_MB": 119,
+   "moments_bytes": 390131148
+  },
+  {
+   "stage": "step 3: before",
+   "seconds": 16.74,
+   "rss_MB": 1971,
+   "peak_MB": 2092,
+   "own_MB": 1851,
+   "file_MB": 120,
+   "micro_batches": 16,
+   "sequences": 32,
+   "longest": 191,
+   "bf16": true
+  },
+  {
+   "stage": "step 3 micro-batch 1: body forward done",
+   "seconds": 16.81,
+   "rss_MB": 1971,
+   "peak_MB": 1971,
+   "own_MB": 1851,
+   "file_MB": 120,
+   "shape": [
+    2,
+    186
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 1: before the output layer",
+   "seconds": 16.81,
+   "rss_MB": 1971,
+   "peak_MB": 1971,
+   "own_MB": 1851,
+   "file_MB": 120,
+   "positions": 28,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 1: output layer done",
+   "seconds": 16.89,
+   "rss_MB": 2098,
+   "peak_MB": 2106,
+   "own_MB": 1978,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 2: body forward done",
+   "seconds": 17.06,
+   "rss_MB": 2120,
+   "peak_MB": 2226,
+   "own_MB": 2000,
+   "file_MB": 120,
+   "shape": [
+    2,
+    186
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 2: before the output layer",
+   "seconds": 17.06,
+   "rss_MB": 2120,
+   "peak_MB": 2120,
+   "own_MB": 2000,
+   "file_MB": 120,
+   "positions": 62,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 2: output layer done",
+   "seconds": 17.14,
+   "rss_MB": 2253,
+   "peak_MB": 2278,
+   "own_MB": 2134,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 3: body forward done",
+   "seconds": 17.35,
+   "rss_MB": 2126,
+   "peak_MB": 2374,
+   "own_MB": 2006,
+   "file_MB": 120,
+   "shape": [
+    2,
+    186
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 3: before the output layer",
+   "seconds": 17.35,
+   "rss_MB": 2126,
+   "peak_MB": 2126,
+   "own_MB": 2006,
+   "file_MB": 120,
+   "positions": 65,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 3: output layer done",
+   "seconds": 17.45,
+   "rss_MB": 2256,
+   "peak_MB": 2282,
+   "own_MB": 2136,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 4: body forward done",
+   "seconds": 17.65,
+   "rss_MB": 2129,
+   "peak_MB": 2377,
+   "own_MB": 2010,
+   "file_MB": 120,
+   "shape": [
+    2,
+    187
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 4: before the output layer",
+   "seconds": 17.65,
+   "rss_MB": 2129,
+   "peak_MB": 2129,
+   "own_MB": 2010,
+   "file_MB": 120,
+   "positions": 27,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 4: output layer done",
+   "seconds": 17.7,
+   "rss_MB": 2260,
+   "peak_MB": 2268,
+   "own_MB": 2141,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 5: body forward done",
+   "seconds": 17.86,
+   "rss_MB": 2158,
+   "peak_MB": 2391,
+   "own_MB": 2038,
+   "file_MB": 120,
+   "shape": [
+    2,
+    187
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 5: before the output layer",
+   "seconds": 17.86,
+   "rss_MB": 2158,
+   "peak_MB": 2158,
+   "own_MB": 2038,
+   "file_MB": 120,
+   "positions": 106,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 5: output layer done",
+   "seconds": 17.95,
+   "rss_MB": 2297,
+   "peak_MB": 2344,
+   "own_MB": 2178,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 6: body forward done",
+   "seconds": 18.11,
+   "rss_MB": 2170,
+   "peak_MB": 2419,
+   "own_MB": 2051,
+   "file_MB": 120,
+   "shape": [
+    2,
+    188
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 6: before the output layer",
+   "seconds": 18.11,
+   "rss_MB": 2170,
+   "peak_MB": 2170,
+   "own_MB": 2051,
+   "file_MB": 120,
+   "positions": 77,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 6: output layer done",
+   "seconds": 18.18,
+   "rss_MB": 2303,
+   "peak_MB": 2336,
+   "own_MB": 2184,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 7: body forward done",
+   "seconds": 18.45,
+   "rss_MB": 2197,
+   "peak_MB": 2432,
+   "own_MB": 2078,
+   "file_MB": 120,
+   "shape": [
+    2,
+    189
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 7: before the output layer",
+   "seconds": 18.45,
+   "rss_MB": 2197,
+   "peak_MB": 2197,
+   "own_MB": 2078,
+   "file_MB": 120,
+   "positions": 56,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 7: output layer done",
+   "seconds": 18.54,
+   "rss_MB": 2331,
+   "peak_MB": 2354,
+   "own_MB": 2211,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 8: body forward done",
+   "seconds": 18.74,
+   "rss_MB": 2224,
+   "peak_MB": 2459,
+   "own_MB": 2105,
+   "file_MB": 120,
+   "shape": [
+    2,
+    189
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 8: before the output layer",
+   "seconds": 18.74,
+   "rss_MB": 2224,
+   "peak_MB": 2224,
+   "own_MB": 2105,
+   "file_MB": 120,
+   "positions": 57,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 8: output layer done",
+   "seconds": 18.8,
+   "rss_MB": 2358,
+   "peak_MB": 2381,
+   "own_MB": 2238,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 9: body forward done",
+   "seconds": 19.01,
+   "rss_MB": 2236,
+   "peak_MB": 2480,
+   "own_MB": 2117,
+   "file_MB": 120,
+   "shape": [
+    2,
+    190
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 9: before the output layer",
+   "seconds": 19.01,
+   "rss_MB": 2236,
+   "peak_MB": 2236,
+   "own_MB": 2117,
+   "file_MB": 120,
+   "positions": 150,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 9: output layer done",
+   "seconds": 19.15,
+   "rss_MB": 2378,
+   "peak_MB": 2447,
+   "own_MB": 2259,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 10: body forward done",
+   "seconds": 19.42,
+   "rss_MB": 2261,
+   "peak_MB": 2506,
+   "own_MB": 2142,
+   "file_MB": 120,
+   "shape": [
+    2,
+    190
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 10: before the output layer",
+   "seconds": 19.42,
+   "rss_MB": 2262,
+   "peak_MB": 2262,
+   "own_MB": 2142,
+   "file_MB": 120,
+   "positions": 86,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 10: output layer done",
+   "seconds": 19.51,
+   "rss_MB": 2399,
+   "peak_MB": 2436,
+   "own_MB": 2279,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 11: body forward done",
+   "seconds": 19.71,
+   "rss_MB": 2272,
+   "peak_MB": 2521,
+   "own_MB": 2152,
+   "file_MB": 120,
+   "shape": [
+    2,
+    190
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 11: before the output layer",
+   "seconds": 19.71,
+   "rss_MB": 2272,
+   "peak_MB": 2272,
+   "own_MB": 2152,
+   "file_MB": 120,
+   "positions": 230,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 11: output layer done",
+   "seconds": 19.88,
+   "rss_MB": 2408,
+   "peak_MB": 2517,
+   "own_MB": 2288,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 12: body forward done",
+   "seconds": 20.12,
+   "rss_MB": 2281,
+   "peak_MB": 2530,
+   "own_MB": 2161,
+   "file_MB": 120,
+   "shape": [
+    2,
+    190
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 12: before the output layer",
+   "seconds": 20.12,
+   "rss_MB": 2281,
+   "peak_MB": 2281,
+   "own_MB": 2161,
+   "file_MB": 120,
+   "positions": 378,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 12: output layer done",
+   "seconds": 20.4,
+   "rss_MB": 2412,
+   "peak_MB": 2594,
+   "own_MB": 2292,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 13: body forward done",
+   "seconds": 20.6,
+   "rss_MB": 2285,
+   "peak_MB": 2533,
+   "own_MB": 2165,
+   "file_MB": 120,
+   "shape": [
+    2,
+    190
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 13: before the output layer",
+   "seconds": 20.6,
+   "rss_MB": 2285,
+   "peak_MB": 2285,
+   "own_MB": 2165,
+   "file_MB": 120,
+   "positions": 378,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 13: output layer done",
+   "seconds": 20.83,
+   "rss_MB": 2414,
+   "peak_MB": 2595,
+   "own_MB": 2294,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 14: body forward done",
+   "seconds": 21.03,
+   "rss_MB": 2286,
+   "peak_MB": 2535,
+   "own_MB": 2167,
+   "file_MB": 120,
+   "shape": [
+    2,
+    190
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 14: before the output layer",
+   "seconds": 21.03,
+   "rss_MB": 2286,
+   "peak_MB": 2286,
+   "own_MB": 2167,
+   "file_MB": 120,
+   "positions": 378,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 14: output layer done",
+   "seconds": 21.32,
+   "rss_MB": 2415,
+   "peak_MB": 2596,
+   "own_MB": 2295,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 15: body forward done",
+   "seconds": 21.54,
+   "rss_MB": 2288,
+   "peak_MB": 2536,
+   "own_MB": 2168,
+   "file_MB": 120,
+   "shape": [
+    2,
+    190
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 15: before the output layer",
+   "seconds": 21.54,
+   "rss_MB": 2288,
+   "peak_MB": 2288,
+   "own_MB": 2168,
+   "file_MB": 120,
+   "positions": 378,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 15: output layer done",
+   "seconds": 21.82,
+   "rss_MB": 2415,
+   "peak_MB": 2597,
+   "own_MB": 2295,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3 micro-batch 16: body forward done",
+   "seconds": 22.02,
+   "rss_MB": 2288,
+   "peak_MB": 2536,
+   "own_MB": 2168,
+   "file_MB": 120,
+   "shape": [
+    2,
+    190
+   ]
+  },
+  {
+   "stage": "step 3 micro-batch 16: before the output layer",
+   "seconds": 22.02,
+   "rss_MB": 2288,
+   "peak_MB": 2288,
+   "own_MB": 2168,
+   "file_MB": 120,
+   "positions": 378,
+   "rank": 128
+  },
+  {
+   "stage": "step 3 micro-batch 16: output layer done",
+   "seconds": 22.25,
+   "rss_MB": 2415,
+   "peak_MB": 2597,
+   "own_MB": 2295,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3: forward and backward done",
+   "seconds": 22.42,
+   "rss_MB": 2288,
+   "peak_MB": 2537,
+   "own_MB": 2168,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3: gradients clipped, before AdamW",
+   "seconds": 22.46,
+   "rss_MB": 2288,
+   "peak_MB": 2288,
+   "own_MB": 2168,
+   "file_MB": 120
+  },
+  {
+   "stage": "step 3: AdamW done",
+   "seconds": 22.6,
+   "rss_MB": 2288,
+   "peak_MB": 2537,
+   "own_MB": 2168,
+   "file_MB": 120,
+   "moments_bytes": 390131148
+  }
+ ],
+ "trainer_hash": "78413c1ef60c",
+ "tag": "before"
+}

@@ -1,0 +1,393 @@
+{
+ "extra_env": null,
+ "pad_to": 0,
+ "census": false,
+ "name": "pair_words20k_t4_micro1024_keep_r2",
+ "tag": "pair",
+ "texts": "words20k",
+ "threads": 4,
+ "rep": 2,
+ "plain_cpu": false,
+ "micro_tokens": 1024,
+ "alloc": "keep",
+ "trainer_hash": "69ceeead9bb9",
+ "seed": 1796207754,
+ "exit": 0,
+ "minor_page_faults": 26102544,
+ "started": "2026-12-02T13:05:30+0000",
+ "words": 20036,
+ "records": 859,
+ "own_tokens": 27910,
+ "steps": 27,
+ "wall_s": 129.2,
+ "cpu_s": 455.9,
+ "user_s": 411.52,
+ "system_s": 44.41,
+ "to_first_step_s": 7.546,
+ "own_tokens_per_s": 216.1,
+ "words_per_s": 155.1,
+ "peak_rss_MB": 2128,
+ "sampled_peak": {
+  "rss_MB": 2118,
+  "own_MB": 1979,
+  "file_MB": 143,
+  "swapped_MB": 0,
+  "threads": 7,
+  "processes": 1
+ },
+ "work_folder_peak_bytes": 195854336,
+ "written_bytes": {
+  "config.json": 579,
+  "model.safetensors": 195076024,
+  "meta.json": 277
+ },
+ "load": {
+  "before": "13:05:30 up 21 days,  9:47,  0 user,  load average: 25.01, 21.60, 20.45",
+  "after": "13:07:39 up 21 days,  9:49,  0 user,  load average: 24.89, 22.78, 21.04",
+  "mean_1min": 25.0,
+  "min_1min": 24.55,
+  "max_1min": 25.54
+ },
+ "memory_available_MB_min": 48556,
+ "command": [
+  "/usr/bin/time",
+  "-v",
+  "-o",
+  "$WORK/runs/pair_words20k_t4_micro1024_keep_r2/time.txt",
+  "nice",
+  "-n",
+  "19",
+  "$WORK/data/venv/bin/python",
+  "-I",
+  "$WORK/py-69ceeead9bb9/variant.py",
+  "--texts",
+  "$WORK/runs/pair_words20k_t4_micro1024_keep_r2/texts.jsonl",
+  "--base",
+  "$WORK/model",
+  "--init",
+  "$WORK/model",
+  "--out",
+  "$WORK/runs/pair_words20k_t4_micro1024_keep_r2/out",
+  "--replay",
+  "$WORK/model/replay",
+  "--lr",
+  "5e-4",
+  "--batch-tokens",
+  "4096",
+  "--w-user",
+  "4",
+  "--replay-ratio",
+  "0.5",
+  "--epochs",
+  "1",
+  "--holdout",
+  "0",
+  "--max-tokens",
+  "4000000",
+  "--ctx-words",
+  "100",
+  "--threads",
+  "4",
+  "--device",
+  "cpu",
+  "--resume",
+  "--seed",
+  "1796207754",
+  "--micro-tokens",
+  "1024"
+ ],
+ "env": {
+  "LANG": "en_US.UTF-8",
+  "HOME": "$WORK/home",
+  "PYTHONDONTWRITEBYTECODE": "1",
+  "PYTHONUNBUFFERED": "1",
+  "CUDA_VISIBLE_DEVICES": "",
+  "TOKENIZERS_PARALLELISM": "false",
+  "OMP_NUM_THREADS": "4",
+  "MKL_NUM_THREADS": "4",
+  "ALLOC_MODE": "keep"
+ },
+ "done": {
+  "done": true,
+  "tokens": 27910,
+  "seconds": 126.9,
+  "languages": {
+   "eng_Latn": 13194,
+   "spa_Latn": 5848,
+   "rus_Cyrl": 5198,
+   "deu_Latn": 1579,
+   "fra_Latn": 695,
+   "por_Latn": 747,
+   "knc_Latn": 25,
+   "ast_Latn": 19
+  }
+ },
+ "other_lines": [],
+ "time_v": {
+  "Command being timed": "\"nice -n 19 $WORK/data/venv/bin/python -I $WORK/py-69ceeead9bb9/variant.py --texts $WORK/runs/pair_words20k_t4_micro1024_keep_r2/texts.jsonl --base $WORK/model --init $WORK/model --out $WORK/runs/pair_words20k_t4_micro1024_keep_r2/out --replay $WORK/model/replay --lr 5e-4 --batch-tokens 4096 --w-user 4 --replay-ratio 0.5 --epochs 1 --holdout 0 --max-tokens 4000000 --ctx-words 100 --threads 4 --device cpu --resume --seed 1796207754 --micro-tokens 1024\"",
+  "User time (seconds)": "411.52",
+  "System time (seconds)": "44.41",
+  "Percent of CPU this job got": "352%",
+  "Elapsed (wall clock) time (h:mm:ss or m:ss)": "2:09.18",
+  "Average shared text size (kbytes)": "0",
+  "Average unshared data size (kbytes)": "0",
+  "Average stack size (kbytes)": "0",
+  "Average total size (kbytes)": "0",
+  "Maximum resident set size (kbytes)": "2077792",
+  "Average resident set size (kbytes)": "0",
+  "Major (requiring I/O) page faults": "0",
+  "Minor (reclaiming a frame) page faults": "26102544",
+  "Voluntary context switches": "34160",
+  "Involuntary context switches": "39827",
+  "Swaps": "0",
+  "File system inputs": "40",
+  "File system outputs": "381288",
+  "Socket messages sent": "0",
+  "Socket messages received": "0",
+  "Signals delivered": "0",
+  "Page size (bytes)": "4096",
+  "Exit status": "0"
+ },
+ "progress_columns": [
+  "seconds",
+  "step",
+  "steps",
+  "loss",
+  "rss_MB",
+  "peak_rss_MB_so_far"
+ ],
+ "progress": [
+  [
+   7.546,
+   0,
+   27,
+   null,
+   570,
+   833
+  ],
+  [
+   11.871,
+   1,
+   27,
+   4.14128,
+   1554,
+   1930
+  ],
+  [
+   15.83,
+   2,
+   27,
+   4.64236,
+   1600,
+   2060
+  ],
+  [
+   20.835,
+   3,
+   27,
+   4.17477,
+   1719,
+   2091
+  ],
+  [
+   24.628,
+   4,
+   27,
+   4.90324,
+   1651,
+   2091
+  ],
+  [
+   29.447,
+   5,
+   27,
+   4.68853,
+   1645,
+   2095
+  ],
+  [
+   34.055,
+   6,
+   27,
+   5.17765,
+   1676,
+   2095
+  ],
+  [
+   38.484,
+   7,
+   27,
+   4.88604,
+   1685,
+   2095
+  ],
+  [
+   43.262,
+   8,
+   27,
+   4.82664,
+   1695,
+   2095
+  ],
+  [
+   47.478,
+   9,
+   27,
+   4.98394,
+   1688,
+   2099
+  ],
+  [
+   52.055,
+   10,
+   27,
+   4.32324,
+   1660,
+   2104
+  ],
+  [
+   56.599,
+   11,
+   27,
+   4.64691,
+   1703,
+   2104
+  ],
+  [
+   60.879,
+   12,
+   27,
+   4.42732,
+   1652,
+   2104
+  ],
+  [
+   65.268,
+   13,
+   27,
+   4.52989,
+   1670,
+   2104
+  ],
+  [
+   69.643,
+   14,
+   27,
+   4.92436,
+   1695,
+   2104
+  ],
+  [
+   74.444,
+   15,
+   27,
+   4.62973,
+   1697,
+   2104
+  ],
+  [
+   78.929,
+   16,
+   27,
+   5.02661,
+   1731,
+   2104
+  ],
+  [
+   83.657,
+   17,
+   27,
+   4.97519,
+   1733,
+   2108
+  ],
+  [
+   88.036,
+   18,
+   27,
+   4.91223,
+   1748,
+   2122
+  ],
+  [
+   92.31,
+   19,
+   27,
+   4.7382,
+   1706,
+   2122
+  ],
+  [
+   96.989,
+   20,
+   27,
+   5.08865,
+   1722,
+   2122
+  ],
+  [
+   101.568,
+   21,
+   27,
+   4.3152,
+   1717,
+   2122
+  ],
+  [
+   106.217,
+   22,
+   27,
+   5.00894,
+   1737,
+   2122
+  ],
+  [
+   110.398,
+   23,
+   27,
+   4.10715,
+   1706,
+   2122
+  ],
+  [
+   114.682,
+   24,
+   27,
+   4.66923,
+   1664,
+   2122
+  ],
+  [
+   119.188,
+   25,
+   27,
+   4.53194,
+   1702,
+   2122
+  ],
+  [
+   123.296,
+   26,
+   27,
+   5.134,
+   1667,
+   2122
+  ],
+  [
+   127.739,
+   27,
+   27,
+   4.47316,
+   2007,
+   2128
+  ]
+ ],
+ "setup_rss_MB": 570,
+ "setup_peak_MB": 833,
+ "machine": {
+  "cpu": "AMD Ryzen Threadripper PRO 9955WX 16-Cores",
+  "logical_cpus": 32,
+  "memory_GiB": 125.1,
+  "kernel": "6.8.0-147-generic"
+ }
+}
