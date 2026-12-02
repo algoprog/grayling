@@ -56,7 +56,6 @@ jobs:
         shell: bash
     env:
       OUT: ${{ github.workspace }}/out
-      GRAYLING_EVALS_WORK: ${{ runner.temp }}/grayling-bench
     steps:
       - uses: actions/checkout@v4
 
@@ -77,6 +76,7 @@ jobs:
             *) echo "no target for ${{ matrix.os }}"; exit 1 ;;
           esac
           echo "target=$t" >> "$GITHUB_OUTPUT"
+          echo "GRAYLING_EVALS_WORK=$RUNNER_TEMP/grayling-bench" >> "$GITHUB_ENV"
           mkdir -p "$OUT"
 
       - name: The newest release's program
