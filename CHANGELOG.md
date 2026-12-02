@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.7 · 2 December 2026
+
+- **Updates install by themselves**, on by default: Grayling looks for a new version a minute after it starts and every 4 hours,
+  downloads it, and installs it while you are not typing; it comes back in the menu bar, and Settings says once what was installed. The
+  switch is **Update automatically** (General). The deb and rpm packages and the Microsoft Store's copy are updated by their own systems.
+- **A web app's own font from the first letter**: in Gmail the grey text is in Arial from the first letter you type. A page's font found
+  by the width of what you typed is used only when the width can tell it apart, so a short line never gets a font of another kind.
+- For developers: a provider's texts can give each typed text the `reply` it answered, which learning puts before it.
+
 ## 0.1.6 · 1 December 2026
 
 - **Words finished as a phone's keyboard does.** Once you have typed two letters of a word, Grayling also weighs the commonest words
