@@ -14,7 +14,8 @@ Turkish). Keys saved by the first suggestion, with Grayling at its default (**Mo
 | macOS text candidates | 35.0% | 34.2% | 3.6% |
 | Gboard (Android) | 35.0% | 28.3% | 26.9% |
 | macOS word completions | 25.0% | 25.0% | 3.4% |
-| Windows text suggestions | 26.1% | 19.5% | 15.0% |
+| Windows text suggestions, physical keyboard (read from screenshots, English only) | 31.9% | 25.3% | |
+| Windows touch-keyboard predictions (its API) | 26.1% | 19.5% | 15.0% |
 | iPhone inline predictions (grey text) | 14.1% | 16.4% | |
 | Microsoft Edge text prediction (grey text) | 10.5% | 9.7% | 0.1% |
 

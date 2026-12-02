@@ -37,14 +37,15 @@ The same sentences typed key by key into each program, as it comes. The share of
 | macOS text candidates | 34% | 4% |
 | Gboard (Android) | 28% | 27% |
 | macOS word completions | 25% | 3% |
-| Windows text suggestions | 20% | 15% |
+| Windows text suggestions | 25% | |
 | iPhone inline predictions (grey text) | 16% | |
 | Microsoft Edge text prediction (grey text) | 10% | 0% |
 
 Sentences of FLORES-200 that Grayling never saw in training, in English and in Spanish, German, French, Portuguese, Italian, Greek,
 Polish and Turkish; Grayling with both its models (computers with 8 GB of memory or more; the small model alone saves 31% and 20%).
 Phone keyboards also show a strip of three words: counting a tap on any of them, the iPhone keyboard saves 47% and 39%, Gboard 38% and
-37%. [Every program, with intervals and how each was driven](docs/results.md#beside-phone-keyboards).
+37%. Windows' strip was read from screenshots, in English only. [Every program, with intervals and how each was driven](docs/results.md#beside-phone-keyboards);
+[Grayling beside other autocomplete apps](docs/alternatives.md).
 
 ## Get it
 
@@ -81,6 +82,7 @@ engine.suggest(text="Please let me know if you have any ques")["word"]   # 'tion
 
 - [Using Grayling](docs/using.md): the keys, where it works, what it needs
 - [Results](docs/results.md): typing saved, typos caught, speed and memory, and the comparison with phone keyboards
+- [Other autocomplete](docs/alternatives.md): the other apps, keyboards and models, and how Grayling differs
 - [Privacy](PRIVACY.md): what it reads and keeps, and where to look in the code
 - [How suggestions are made](docs/suggestions.md): a small model of our own, [grayling-49m](https://huggingface.co/algoprog/grayling-49m),
   and [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B-Base) through [llama.cpp](https://github.com/ggml-org/llama.cpp)
