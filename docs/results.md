@@ -2,8 +2,32 @@
 
 ## Typing saved
 
-The share of the keys you would press that suggestions press for you, when taking one costs one Tab, decoded exactly as the program
-does it, at 40% of shown suggestions right (**Balanced**):
+### Grayling as it works
+
+`grayling 0.1.6` through its HTTP API (`evals/run_grayling.py`): texts typed key by key, learning off, the word list on, the language
+model at 8 bits, and the Tab key scored as the app takes it, with the space it adds (`evals/score_public.py`). In brackets, 95%
+intervals from 10,000 bootstrap draws over the texts.
+
+| Test | Precision | Both models | Small model alone |
+|---|---|---|---|
+| FLORES-200 devtest, 193 languages with spaces, 5 sentences each, first 16 words | More (default) | | 10.7% [10.2, 11.3] |
+| | Balanced | | 5.3% [4.9, 5.6] |
+| The same, every second language (97) | More (default) | **13.4%** [12.4, 14.4] | 10.5% [9.7, 11.3] |
+| | Balanced | 7.5% [6.7, 8.3] | 5.1% [4.6, 5.7] |
+| Email (Enron), 200 of the model card's 700 test emails, first 12 words | More (default) | **34.9%** [33.4, 36.5] | 32.5% [30.8, 34.1] |
+| | Balanced | 28.4% [26.9, 29.9] | 24.2% [22.7, 25.8] |
+
+The language model adds to the small one in every row, paired on the same texts: on FLORES +2.9 points [+2.3, +3.5] at More and +2.4
+[+1.8, +2.9] at Balanced, on email +2.5 [+1.4, +3.6] and +4.2 [+3.2, +5.2]. Grayling beside phone keyboards and the suggestions of
+other programs, on longer texts: [evals/report.md](../evals/report.md). The records, and how each number was made:
+[evals/readme-0.1.6](../evals/readme-0.1.6/results.md).
+
+### The models' own test
+
+From the models' training: the research scorer, decoded as the engine does it, on whole texts (20 FLORES sentences per language), at a
+threshold set on each test so that 40% of the suggestions shown are right. The app's thresholds are set once, on other texts; on the
+texts above they turned out stricter (at Balanced, 46% to 59% of the words shown were right), so the app shows fewer words there and
+saves fewer keys. The two tables do not compare.
 
 | Test | Qwen3.5-0.8B alone | Grayling: both models | Small model alone |
 |---|---|---|---|
@@ -36,14 +60,36 @@ model alone and both models, two ways of measuring confidence): no answer differ
 
 ## Speed and memory
 
-On an AMD Threadripper PRO 9955WX that was busy with other work, 2 threads, the 991 requests above (median / 90th percentile):
+`grayling 0.1.6` at the app's settings (2 threads for the small model, 4 for llama-server, the language model at 8 bits, More, the word
+list on), on an AMD Threadripper PRO 9955WX that was busy with other work (load 13 to 31 on 32 threads): the 152 texts of the comparison
+typed key by key through the HTTP API, 15,521 requests. Milliseconds of the engine's own time per key, median / 90th / 99th percentile
+(`evals/bench_host.py`):
 
-| | This engine | The Python engine |
+| | All keys | Start of a word | After 1 letter | After 2 letters or more |
+|---|---|---|---|---|
+| Small model alone | 21.8 / 68.6 / 155 | 24.9 / 41.6 / 66 | 17.8 / 35.0 / 70 | 22.2 / 84.6 / 167 |
+| …with 4 threads | 14.7 / 44.8 / 91 | 16.2 / 25.0 / 40 | 12.0 / 21.8 / 42 | 15.8 / 53.6 / 97 |
+| With Qwen3.5-0.8B | 54.2 / 233 / 668 | 83.0 / 186 / 293 | 92.6 / 169 / 344 | 12.1 / 289 / 745 |
+| …with 4 threads for the small model | 44.3 / 187 / 499 | 66.8 / 149 / 236 | 75.6 / 138 / 263 | 10.6 / 234 / 553 |
+
+With both models most of the time is llama.cpp's, at the start of a word and after its first letter; from the second letter on, what
+was worked out for the word is kept, and half the keys take about 12 ms. When llama-server does not answer within 2 seconds the small
+model answers alone: on this busy computer that was 926 of the 15,521 keys at the default threads, and 1 with 4. A graphics chip is
+used on a Mac.
+
+The first suggestion after the models were let go takes about a second (957 to 1,212 ms in three runs), from the small model; the
+first with the language model in it came 1.7 and 2.6 seconds after the request in two of three runs. In the third the engine was never
+given the language model, which had come up while the small model loaded: fixed in 0.1.8.
+
+Memory, from `/proc/<pid>/status`: the process's own (`RssAnon`) and what is mapped from the model files (`RssFile`, which the system
+can take back when it needs the room):
+
+| | Own | Mapped from the files |
 |---|---|---|
-| Small model alone | 28.7 / 64.3 ms | 35.1 / 80.2 ms |
-| With Qwen3.5-0.8B (8-bit, llama.cpp on the processor) | 171 / 331 ms | 195 / 346 ms |
-| Loading the small model | under 1 ms | 130 ms |
-| Memory, models loaded | 146 MB of its own + 191 MB mapped from the file | about 600 MB |
-| Memory, models unloaded | 35 MB | the process ends |
+| The engine, models loaded (the small model and the word list) | 193 to 221 MB | 196 MB |
+| llama-server, Qwen3.5-0.8B at 8 bits | 370 MB | 782 MB |
+| llama-server, Qwen3.5-0.8B at 4 bits | 678 MB | 545 MB |
+| The engine, models let go | 25 MB | 10 MB |
 
-Most of the time with both models is llama.cpp's: a suggestion takes about five steps of 27 ms. A graphics chip is used on a Mac.
+Against the Python engine it was ported from (0.1.0, the 991 requests above, 2 threads): the small model took 28.7 / 64.3 ms against
+35.1 / 80.2 ms, both models 171 / 331 ms against 195 / 346 ms, and loading the small model under 1 ms against 130 ms.

@@ -5,7 +5,12 @@
 <p align="center"><b>Small grey words that swim ahead of your cursor.</b><br>
 Free, open source, about 200 languages, and nothing you type leaves your computer.</p>
 
-<p align="center"><a href="#get-it">Get it</a> · <a href="#use-it-in-your-own-app">Use it in your own app</a> · <a href="PRIVACY.md">Privacy</a> · <a href="docs/accessibility.md">Accessibility</a> · <a href="docs/suggestions.md">How it works</a></p>
+<p align="center"><a href="#get-it">Get it</a> · <a href="#what-it-does">What it does</a> · <a href="#how-good-is-it">How good is it?</a> · <a href="#use-it-in-your-own-app">For developers</a> · <a href="PRIVACY.md">Privacy</a> · <a href="docs/accessibility.md">Accessibility</a> · <a href="docs/suggestions.md">How it works</a></p>
+
+Type `any ques` in any text box and `tions` appears in grey after the cursor. Press **Tab** and it is yours. Grayling finishes the
+word you are typing and shows the next one, in the programs you already use, on macOS, Windows and Linux. On a computer with 8 GB of
+memory it saves about 4 in every 10 keys you would press in English, more than a phone keyboard's first suggestion ([how it compares](#how-good-is-it)). It runs on your
+own computer, and it can be built into your own app.
 
 <p align="center">
   <picture>
@@ -13,9 +18,6 @@ Free, open source, about 200 languages, and nothing you type leaves your compute
     <img src="docs/images/demo-light.gif" width="800" alt="A mail being written: the rest of each word shows in grey and Tab takes it. A word typed wrong gets a dotted line and the right word on a label. Then the same in Japanese and Greek, and a word put inside a finished sentence.">
   </picture>
 </p>
-
-Grayling finishes the word you are typing, and shows the next one, in grey. **Tab** takes it. It works in the text boxes of
-the programs you already use, on macOS, Windows and Linux, and it can be built into your own app.
 
 ## Get it
 
@@ -26,29 +28,40 @@ the programs you already use, on macOS, Windows and Linux, and it can be built i
 | **Linux** with IBus (GNOME, Cinnamon, Xfce…) | For x64: [deb](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-x64.deb), [rpm](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-x64.rpm) or [AppImage](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-x64.AppImage). For Arm: [deb](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-arm64.deb), [rpm](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-arm64.rpm) or [AppImage](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-arm64.AppImage) |
 
 The first start says what Grayling reads and keeps, and downloads the models once: about 0.3 GB, or 1.1 GB with the larger one, which
-suggests better and needs 8 GB of memory.
-
-**Where it works.** In most text boxes of most programs. Every version is tried in TextEdit, Notes, Safari and Chrome on macOS; in Notepad,
-WordPad, Chrome, Firefox and .NET programs on Windows; and in GTK and Qt programs, Firefox, Chrome, Electron programs and GNOME's
-editors on Linux (with IBus, on X11 and on GNOME with Wayland). It stays out of terminals, code editors, password managers, remote
-desktops and spreadsheets, and of programs that suggest words themselves (Edge, Word, Outlook, Google Docs), until you let it in.
-Not yet: Japanese, Chinese and Korean input methods on macOS and Windows while they are on, and fcitx5 on Linux.
+suggests better and needs 8 GB of memory. After that it keeps itself up to date: a new version installs while you are not typing (the
+deb and rpm packages are updated by your system instead).
 
 ## What it does
 
-- **The rest of the word, and the next one.** Type `any ques` and `tions` appears after the cursor. Tab takes the word, → takes the
-  next one too, Esc hides it. Tab puts a space after the word, as a phone's keyboard does (so you go straight on with the next word), and
-  takes it back when the next thing you type is a comma, a period or another mark that belongs right after a word. One switch turns the
-  space off.
-- **Inside a text as well.** In the middle of a sentence the word shows on a small label over the cursor, chosen to fit what
-  follows. Your text does not move.
-- **Words typed wrong.** `definately` gets a dotted line and the right word on a label: Tab puts it in, Esc keeps yours for good.
-  There is no spelling dictionary; the same models judge from the context, in any language they know.
+- **The rest of the word, and the next one.** Tab takes the word, → takes the next one too, Esc hides it.
+- **A space after the word**, as a phone keyboard does. Punctuation typed next takes it back. One switch turns it off.
+- **Inside a text as well.** In the middle of a sentence the word shows on a small label over the cursor. Your text does not move.
+- **Words typed wrong.** `definately` gets a dotted line and the right word on a label: Tab puts it in, Esc keeps yours for good. No
+  spelling dictionary: the same models judge from the context, in any language they know.
+- **It fits what you are answering.** On macOS and Windows it also reads the text shown before the box, such as the message you are
+  replying to or the question above a field. One switch turns that off.
+- **Words finished from a list** of each language's common words, once you have typed two letters.
+- **The program's own font and size** for the grey text.
 - **Quiet.** It shows a word only when it is sure enough, and you choose how sure.
-- **It learns how you write**, on your computer: the names, terms and phrases you use. One switch turns that off, and you can read
-  and delete what it keeps.
-- **Once.** A box shows one set of suggestions: where an app or a page has Grayling in it, the desktop app stays out. Everything that uses
-  Grayling on your computer shares one engine, so it never runs twice.
+- **It learns how you write**, on your computer: your names, terms and phrases. You can read and delete what it keeps, or turn learning off.
+- **One engine** for every program that uses Grayling on your computer, so it never runs twice and a box shows one set of suggestions.
+
+## Where it works
+
+Most text boxes of most programs. Every version is tried in:
+
+| | |
+|---|---|
+| **macOS** | TextEdit, Notes, Safari, Chrome |
+| **Windows** | Notepad, WordPad, Chrome, Firefox, .NET programs |
+| **Linux** (with IBus, on X11 and on GNOME with Wayland) | GTK and Qt programs, Firefox, Chrome, Electron programs, GNOME's editors |
+
+**Left alone, always:** password fields, password managers, system password prompts and the lock screen.
+
+**Left alone until you let them in:** terminals, code editors, remote desktops, virtual machines, spreadsheets, and programs that
+suggest words themselves (Edge, Word, Outlook, Google Docs).
+
+**Not yet:** Japanese, Chinese and Korean input methods on macOS and Windows while they are on, and fcitx5 on Linux.
 
 ## Your words stay yours
 
@@ -56,32 +69,18 @@ Reading what you type is what a keylogger does, so Grayling is built not to be o
 
 - **No keyboard hook, no key log.** It reads the text box you are in through the system's accessibility interface (on Linux it is the
   input method), and takes Tab, Esc and → only while a suggestion shows.
-- **Never** in password fields, terminals, password managers or programs you leave out.
+- **Offline.** Models are downloaded once, by a separate process. The part that sees your text opens no connection outside your computer.
 - **What it learns from** are sentences you finished, with the text they answered: shuffled, encrypted, with no time, program or
   window, and without anything that looks like a number, an address, a link or a password.
 - **The text before the box** (the message you are answering, the question above a field) is read the way the box is, helps the
   suggestions, and is kept with the sentence you wrote, in the same encrypted bag, without anything that looks like a number, an
   address, a link or a password. It never leaves your computer. One switch turns it off: Settings → Suggestions → Text around the box.
-- **Offline.** Models are downloaded once, by a separate process. The part that sees your text opens no connection outside your computer.
 
 [PRIVACY.md](PRIVACY.md) says all of it, with where to look in the code. How the downloads are signed, and by whom:
 [code signing policy](docs/code-signing.md). While a screen reader is on, Grayling stays quiet unless you ask it to speak:
 [accessibility](docs/accessibility.md).
 
 ## How good is it?
-
-| | |
-|---|---|
-| Typing saved, sentences in 193 languages (FLORES-200) | 10.3% of the keys, at 40% of suggestions right |
-| Typing saved, email (Enron) | 33.0% |
-| Typing saved, one person's chat, after learning from it | 31.3% |
-| Typing mistakes people corrected on GitHub (1,558) | 60% get the right word; 92% of the fixes shown are right |
-| Right words wrongly marked | 11 of 5,453 (9 of them were mistakes after all) |
-| Time for a suggestion, small model alone | about 28 ms on an ordinary processor |
-| …with Qwen3.5-0.8B beside it | about 160 ms |
-| Memory, small model alone | about 150 MB, and 190 MB the system can take back at any time |
-
-How these were measured, and where it is weak, is in [docs/results.md](docs/results.md).
 
 ### Beside phone keyboards
 
@@ -96,13 +95,35 @@ Turkish). Keys saved by the first suggestion, with Grayling at its default (**Mo
 | Gboard (Android) | 35.0% | 28.3% | 26.9% |
 | iPhone keyboard (QuickType) | 34.1% | 34.8% | 30.6% |
 
-With both models, Grayling's one grey word saves more keys than either keyboard's first suggestion in every group, and every 95%
-paired interval is above zero; the messages flatter it, since its small model read most of the OpenAssistant conversations while it
-was trained (the FLORES-200 sentences were kept out). Phone keyboards also show a strip of three words. Counting a tap on any of the three, Gboard saves 43.6%,
-37.9% and 36.6%: level with Grayling on English messages, behind it on English sentences and a little ahead in the other languages; the
-iPhone keyboard saves 46.5%, 47.4% and 39.1%, 2 to 4 points ahead in all three. The small model alone trails both keyboards outside
-English. Every program's numbers with their intervals (also macOS, Windows and Edge, other Android keyboards and Linux input methods),
-and how each was driven: [evals/report.md](evals/report.md).
+- With both models, Grayling's one grey word saves more keys than either keyboard's first suggestion in every group, and every 95%
+  paired interval is above zero.
+- The messages flatter it: its small model read most of the OpenAssistant conversations while it was trained (the FLORES-200
+  sentences were kept out).
+- Phone keyboards also show a strip of three words. Counting a tap on any of the three, Gboard saves 43.6%, 37.9% and 36.6%: level
+  with Grayling on English messages, behind it on English sentences and a little ahead in the other languages. The iPhone keyboard saves
+  46.5%, 47.4% and 39.1%, 2 to 4 points ahead in all three.
+- The small model alone trails both keyboards outside English.
+
+Every program's numbers with their intervals (also macOS, Windows and Edge, other Android keyboards and Linux input methods), and how
+each was driven: [evals/report.md](evals/report.md).
+
+### Typing saved, mistakes caught, speed
+
+Grayling as it works, at its default (**More**). The FLORES-200 and email texts are their first 16 and 12 words, and most of the 193
+languages have far less text on the web than English:
+
+| | |
+|---|---|
+| Typing saved, sentences in 193 languages (FLORES-200) | 10.7% of the keys with the small model alone; with both models, 13.4% on half of the languages (10.5% there with the small one alone) |
+| Typing saved, email (Enron) | 34.9% with both models, 32.5% with the small model alone |
+| Typing mistakes people corrected on GitHub (1,558) | 60% get the right word; 92% of the fixes shown are right |
+| Right words wrongly marked | 11 of 5,453 (9 of them were mistakes after all) |
+| Time for a suggestion, small model alone | about 22 ms (9 keys in 10 within 69 ms), on 2 cores of a workstation processor busy with other work |
+| …with Qwen3.5-0.8B beside it | about 54 ms (9 keys in 10 within 233 ms) |
+| Memory, small model alone | about 0.2 GB, plus 0.2 GB of the model's file that the system can take back when it needs the room |
+| Memory, with Qwen3.5-0.8B | about 0.6 GB, plus 1 GB of model files that the system can take back |
+
+How these were measured, and where it is weak, is in [docs/results.md](docs/results.md).
 
 ## Use it in your own app
 
@@ -139,9 +160,10 @@ kept learning from you; its card has the results and how it was trained), and, w
 [Qwen3.5-0.8B-Base](https://huggingface.co/Qwen/Qwen3.5-0.8B-Base) ([the GGUF files](https://huggingface.co/ggml-org/Qwen3.5-0.8B-Base-GGUF))
 through [llama.cpp](https://github.com/ggml-org/llama.cpp). Their guesses are mixed word piece by word piece, decoded inside the letters
 you have typed, and shown when the chance of the whole word is high enough. From the second letter of a word on, the commonest words of
-the language that begin with the letters typed (a word list counted in the pretraining text, 23 MB for 183 languages) are weighed too, by what
-the models say of each and how common each is. The engine is written in Rust and runs on an ordinary
-processor. [docs/suggestions.md](docs/suggestions.md) is the whole story; [docs/design.md](docs/design.md) is how the parts fit.
+the language that begin with the letters typed (a word list counted in the pretraining text, 23 MB for 183 languages) are weighed too.
+On macOS and Windows the text shown before the box (up to 100 words) goes before what you typed, as the message you are answering.
+The engine is written in Rust and runs on an ordinary processor. [docs/suggestions.md](docs/suggestions.md) is the whole story;
+[docs/design.md](docs/design.md) is how the parts fit.
 
 ## Build it
 
