@@ -67,6 +67,45 @@ class SequenceTests(unittest.TestCase):
         self.assertEqual(s.w.tolist(), [0.0] * len(prefix) + [4.0] * (len(s.ids) - len(prefix)))
         self.assertEqual(s.kind, 'chat')
 
+    def test_a_reply_is_cut_to_its_last_100_words_as_the_engine_cuts_it(self):
+        # the engine reads `vocab::last_words(reply, context_words = 100)` before the typed text; the trainer must read the same words
+        cyc = ['the', 'quick', 'brown', 'fox', 'jumps', 'over', 'lazy']
+        words = [cyc[i % 7] for i in range(130)]
+        reply = '  ' + ' '.join(words) + ' \n\n'
+        (_, s), = T.build_sequences([{'kind': 'user', 'text': 'please fix the bug', 'ts': 1, 'reply': reply}], self.tokens, w_user=4.0)
+        want = [V.BOS, V.AGENT] + self.ids(' '.join(words[30:])) + [V.USER] + self.ids('please fix the bug') + [V.EOS]
+        self.assertEqual(s.ids.tolist(), want)
+        self.assertEqual(V.last_words(reply, T.CTX_WORDS), ' '.join(words[30:]))
+        self.assertEqual(T.CTX_WORDS, 100)
+
+    def test_a_long_reply_keeps_its_last_tokens_only_and_no_loss_is_on_the_reply(self):
+        reply = ' '.join(f'alpha{i} beta{i} gamma{i} delta{i}' for i in range(60))      # 240 words, more than 256 tokens with this tokenizer
+        ids = self.ids(' '.join(reply.split()[-100:]))
+        recs = [{'kind': 'user', 'text': 'please fix the bug', 'ts': 1, 'reply': reply}]
+        (_, s), = T.build_sequences(recs, self.tokens, w_user=4.0)
+        part = s.ids.tolist()
+        a, u = part.index(V.AGENT), part.index(V.USER)
+        self.assertEqual(part[a + 1:u], ids[-V.MAX_CTX_TOKENS:])                  # each context part keeps its last 256 tokens (the engine's max_ctx_tokens)
+        self.assertEqual(s.w[:u + 1].sum(), 0.0)                                  # nothing before the typed text is learnt from: no loss on the reply
+        self.assertEqual(set(s.w[u + 1:].tolist()), {4.0})                        # the typed text, its end included, at the user weight
+
+    def test_a_reply_only_changes_a_user_line(self):
+        recs = [{'kind': 'agent', 'text': 'The answer is here.', 'ts': 1, 'reply': 'something else'},
+                {'kind': 'doc', 'text': 'My own notes.', 'ts': 2, 'reply': 'something else'},
+                {'kind': 'user', 'text': 'My own notes.', 'ts': 3, 'reply': ''}]
+        (_, u), (_, a), (_, d) = T.build_sequences(recs, self.tokens, w_user=4.0)     # the user lines first, then the others
+        self.assertEqual(a.ids.tolist(), [V.BOS, V.AGENT] + self.ids('The answer is here.') + [V.EOS])
+        self.assertEqual(d.ids.tolist(), [V.BOS, V.DOC] + self.ids('My own notes.') + [V.EOS])
+        self.assertEqual(u.ids.tolist(), [V.BOS, V.USER] + self.ids('My own notes.') + [V.EOS])      # an older provider, with no reply at all: as before
+
+    def test_every_piece_of_a_long_message_reads_the_reply(self):
+        words = [f'w{i}' for i in range(230)]
+        recs = [{'kind': 'user', 'text': ' '.join(words), 'ts': 1, 'reply': 'Hello how can I help you'}]
+        seqs = [s for _, s in T.build_sequences(recs, self.tokens, 4.0)]
+        head = [V.BOS, V.AGENT] + self.ids('Hello how can I help you') + [V.USER]
+        self.assertEqual([s.ids[:len(head)].tolist() for s in seqs], [head] * 3)
+        self.assertTrue(all(s.w[:len(head)].sum() == 0 for s in seqs))
+
     def test_a_message_without_a_reply_has_the_short_prefix(self):
         (ri, s), = T.build_sequences([{'kind': 'user', 'text': 'hello', 'ts': 1, 'reply': ''}], self.tokens, 4.0)
         self.assertEqual(s.ids[:2].tolist(), [V.BOS, V.USER])

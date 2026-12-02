@@ -129,6 +129,11 @@ export interface TextLine {
   /** Milliseconds since 1970. */
   ts: number;
   session?: string;
+  /**
+   * Only on `user` lines: the text this one answered, as the client gives it in a request's `reply` when it suggests in that box (the
+   * trainer reads its last 100 words, at most 256 tokens). The line is then learnt with the reply before it, as the engine will read it
+   * when suggesting; a line without one is learnt as typed text alone. Ignored on `agent` and `doc` lines.
+   */
   reply?: string;
 }
 

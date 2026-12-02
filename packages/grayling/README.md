@@ -158,7 +158,7 @@ others reject with the code `unavailable`.
 | `keep(word)`, `forgetKept()` | words kept as typed: never offered as a typo again, to any program |
 | `learn('now' \| 'pause' \| 'stop' \| 'forget')` | the learning of the personal model |
 | `session(id, texts, own)` | the earlier text of a chat session, for the session cache |
-| `provide(fn \| null, typedAt)` | says this client has texts to learn from; `fn({ file, since, until, freshSince, signal })` writes them to `file` itself and returns the counts, or returns lines (`{ kind: 'user' \| 'agent' \| 'doc', text, ts }`: an array, an iterable or an async iterable) that the client writes and counts |
+| `provide(fn \| null, typedAt)` | says this client has texts to learn from; `fn({ file, since, until, freshSince, signal })` writes them to `file` itself and returns the counts, or returns lines (`{ kind: 'user' \| 'agent' \| 'doc', text, ts, session?, reply? }`, `reply` on a `user` line being the text it answered, as a request's `reply`: an array, an iterable or an async iterable) that the client writes and counts |
 | `claim(apps)` | programs of yours that show suggestions of their own (`{ bundle, exe, wmClass }`): the desktop app leaves them alone |
 | `adopt(what)`, `info()`, `stopHost()`, `close()` | bring in what an earlier version of your app kept (it is copied from, never moved, but for the Python environments, which are moved in the background when they are real folders: docs/protocol.md; `models` is the folder that holds the model folders); the engine's process, folders and clients; ask the engine to end (`stopHost({ ifAlone: true })`: only when no other connection uses it; either way this client ends); end this client (the engine goes on) |
 

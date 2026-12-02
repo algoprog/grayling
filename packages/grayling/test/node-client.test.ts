@@ -518,7 +518,7 @@ describe('providing texts', () => {
     await g.provide((j) => {
       job = j;
       const lines: TextLine[] = [
-        { kind: 'user', text: 'hello', ts: 600, session: 's' },
+        { kind: 'user', text: 'hello', ts: 600, session: 's', reply: 'Shall I fix it?' },
         { kind: 'user', text: 'old', ts: 200 },
         { kind: 'agent', text: 'hi there', ts: 700, reply: 'x' },
         { kind: 'doc', text: 'ünï', ts: 300 },
@@ -533,7 +533,8 @@ describe('providing texts', () => {
     assert.deepEqual({ ref: r.ref, user: r.user, agent: r.agent, doc: r.doc, fresh: r.fresh }, { ref: 'r1', user: 2, agent: 1, doc: 1, fresh: 1 });
     const written = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.equal(written.length, 4);
-    assert.deepEqual(written[0], { kind: 'user', text: 'hello', ts: 600, session: 's' });
+    assert.deepEqual(written[0], { kind: 'user', text: 'hello', ts: 600, session: 's', reply: 'Shall I fix it?' }); // the reply a user line answered is handed over as it is
+    assert.equal('reply' in written[1], false); // and a line without one has none
     assert.equal(written[3].text, 'ünï');
     // The file stays private.
     if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600); // Windows has no such modes (the folder's access rules keep it private)

@@ -126,6 +126,14 @@ engine       the version
   "doc", "text", "ts", "session"?, "reply"?}`, later than `since`, not later than `until`) to `file` (an empty private file that
   exists), and sends `texts` `{"ref", "user", "agent", "doc", "fresh"}` (how many of each, and how many of the person's own are newer
   than `fresh_since`), or `{"ref", "error"}`. Ten minutes at most. The files are deleted when the run ends.
+  The kinds: `user` is what the person typed (learnt at the `user_weight`), `doc` more of their own writing (the same weight; sentences of a
+  program that has no reply to give), `agent` text that others wrote and the person read (weight 1: it teaches the small model what the
+  person reads, never their own words). A `user` line may carry `reply`: the text it answered, as the client shows it to the engine in a
+  request's `reply` when it suggests in that box. The trainer then learns the line as the engine will read it: `<bos> <agent> the last 100
+  words of reply <user> text`, no loss on what comes before the text, the `user_weight` on the text. So send `reply` exactly as a request
+  would (the text shown right before the box, in full: only its last 100 words are read, at most 256 tokens), and leave it out when
+  there is none; a provider that sends none (every older one) learns as before, from `<bos> <user> text`. `reply` on a `doc` or an
+  `agent` line is ignored.
 - A run waits until every provider that was seen in the last 14 days is connected, so that nothing one of them taught is lost.
 
 ## Claims
