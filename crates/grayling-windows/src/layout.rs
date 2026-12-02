@@ -58,34 +58,51 @@ pub fn snap_zoom(ratio: f64) -> Option<f64> {
 /// The fonts tried for a web font no table knows, by the width of the text already on the line.
 pub const GUESS_FONTS: &[&str] =
     &["Segoe UI", "Arial", "Calibri", "Georgia", "Times New Roman", "Verdana", "Tahoma", "Consolas", "Courier New", "Lato", "Inter"];
-/// The text must have this many characters, its width must be within this much of the program's (1.5 %, beyond what the size's own rounding
-/// allows: see `choose_font`), and the font must beat Segoe UI by this much (one point of percent).
-pub const GUESS_MIN_CHARS: usize = 8;
-pub const GUESS_TOLERANCE: f64 = 0.015;
-pub const GUESS_MARGIN: f64 = 0.01;
-/// The text has grown by this many characters since it was measured: it is measured again.
+/// The text must have this many characters (`grayling_app::fonts::choose_by_width` says when a width decides). It is measured again when it has grown by
+/// `GUESS_REMEASURE` characters, or by `GUESS_RETRY` while no font is chosen yet (the width could not tell the fonts apart).
+pub const GUESS_MIN_CHARS: usize = grayling_app::fonts::FIT_MIN_CHARS;
 pub const GUESS_REMEASURE: usize = 8;
+pub const GUESS_RETRY: usize = 3;
+
+/// The most characters measured for the width, across the caret's line and the lines before it in the same box.
+pub const GUESS_MAX_CHARS: usize = 40;
+
+/// Whether the font by width is chosen again: `measured` characters were measured last time (`decided`: a font was chosen, or all 40 characters were
+/// there), `available` are there now (the caret's line and the lines before it, at most 40). Again when too little was measured (under 8) and more text
+/// has come since, when no font is chosen yet and the text has grown by 3 characters, and else when it has grown by 8.
+pub fn guess_again(measured: usize, available: usize, decided: bool) -> bool {
+    if measured < GUESS_MIN_CHARS {
+        available > measured
+    } else if !decided {
+        available >= measured + GUESS_RETRY
+    } else {
+        available >= measured + GUESS_REMEASURE
+    }
+}
+
+/// The lines of the text before the caret above the caret's own, nearest first, blank ones left out: what the lines before the caret's in a program's
+/// ranges must say for them to be the box's (a range moved up by a line can leave the box for another one on the page).
+pub fn lines_above(before: &str) -> Vec<&str> {
+    let mut v: Vec<&str> = before.split(['\n', '\r', '\u{2028}', '\u{2029}']).collect();
+    v.pop();
+    v.reverse();
+    v.retain(|l| !l.is_empty());
+    v
+}
+
+/// A line of the box (as the program's range gives it) as a piece for the width: its trailing line breaks off, `None` when nothing is left, when
+/// a break is inside it, or, for a line before the caret's (`earlier`), when it ends in a space (a wrapped row's trailing space has no rectangle
+/// of its own, so its width would not be the text's).
+pub fn line_piece(text: &str, earlier: bool) -> Option<&str> {
+    let t = text.trim_end_matches(['\n', '\r', '\u{2028}', '\u{2029}']);
+    let broken = t.contains(['\n', '\r', '\u{2028}', '\u{2029}']);
+    if t.is_empty() || broken || (earlier && t.ends_with(char::is_whitespace)) { None } else { Some(t) }
+}
 
 /// How far a width may be off for the size alone: Chromium says a font's size in half points (15 px comes as 15.33), so the real size is up to a
 /// quarter point (`dpi` / 72 px) either side of the one said, which is that much of `px` as a share of the width.
 pub fn size_slack(px: f64, dpi: u32) -> f64 {
     if px > 0.0 { 0.25 * f64::from(dpi.max(48)) / 72.0 / px } else { 0.0 }
-}
-
-/// The font of a page's web font that no table knows, from the width of the text on the line: `widths` is the width of the same text at the
-/// program's size in each font that exists (`GUESS_FONTS`' names; "Segoe UI" must be among them), `program_w` the width the program gives it,
-/// `chars` its length, `slack` what the size's rounding allows (`size_slack`; it is taken off each width's distance first). The best fit, only when it
-/// is within 1.5 % of the program's width, at least one point of percent nearer than Segoe UI and the text has 8 characters or more; `None`
-/// (Segoe UI) otherwise.
-pub fn choose_font<'a>(program_w: f64, chars: usize, slack: f64, widths: &[(&'a str, f64)]) -> Option<&'a str> {
-    if chars < GUESS_MIN_CHARS || !(program_w.is_finite() && program_w > 0.0) {
-        return None;
-    }
-    let err = |w: f64| ((w - program_w).abs() / program_w - slack.max(0.0)).max(0.0);
-    let segoe = widths.iter().find(|(n, _)| *n == "Segoe UI").map(|(_, w)| err(*w))?;
-    let (name, best) =
-        widths.iter().filter(|(_, w)| w.is_finite() && *w > 0.0).map(|(n, w)| (*n, err(*w))).min_by(|a, b| a.1.total_cmp(&b.1))?;
-    (name != "Segoe UI" && best <= GUESS_TOLERANCE && segoe - best >= GUESS_MARGIN).then_some(name)
 }
 
 /// The colour of the grey text: the program's own, else black on a light theme and white on a dark one (the alpha is the person's
@@ -208,26 +225,30 @@ mod tests {
     }
 
     #[test]
-    fn a_web_font_is_found_by_the_width_of_the_text() {
-        let w = |lato: f64| [("Segoe UI", 300.0), ("Arial", 310.0), ("Lato", lato), ("Georgia", 335.0)];
-        // Lato fits within 1.5 % and is much nearer than Segoe UI.
-        assert_eq!(choose_font(285.0, 30, 0.0, &w(286.0)), Some("Lato"));
-        // Too far from the program's width (2 % off).
-        assert_eq!(choose_font(285.0, 30, 0.0, &w(291.0)), None);
-        // Segoe UI is the nearest: nothing to change.
-        assert_eq!(choose_font(301.0, 30, 0.0, &w(286.0)), None);
-        // Near, but not a point of percent nearer than Segoe UI (Segoe 1.2 % off, Arial 0.5 %).
-        assert_eq!(choose_font(296.5, 30, 0.0, &[("Segoe UI", 300.0), ("Arial", 295.0)]), None);
-        // Too short a text, or no width.
-        assert_eq!(choose_font(285.0, 7, 0.0, &w(285.0)), None);
-        assert_eq!(choose_font(0.0, 30, 0.0, &w(285.0)), None);
-        // The size's rounding (15 px said as 15.33, 2.2 %) is allowed for: Lato measured at the said size is 2.2 % wide, still a fit; a font 5 % off is not.
-        assert_eq!(choose_font(285.0, 30, 0.022, &w(291.0)), Some("Lato"));
-        assert_eq!(choose_font(285.0, 30, 0.022, &[("Segoe UI", 300.0), ("Arial", 300.0), ("Lato", 306.0)]), None);
-        assert!((size_slack(15.333, 96) - 0.0217).abs() < 0.0005);
-        assert_eq!(size_slack(0.0, 96), 0.0);
-        // Without Segoe UI among the widths there is nothing to beat.
-        assert_eq!(choose_font(285.0, 30, 0.0, &[("Lato", 285.0)]), None);
+    fn lines_before_the_caret_help_the_width_and_are_measured_again_when_more_text_comes() {
+        // The caret's line: its breaks off, nothing in the middle.
+        assert_eq!(line_piece("Hi,\n", false), Some("Hi,"));
+        assert_eq!(line_piece("Hi, ", false), Some("Hi, "));
+        assert_eq!(line_piece("Hi,\r\n", true), Some("Hi,"));
+        assert_eq!(line_piece("Hi,\nthere", false), None);
+        assert_eq!(line_piece("\n", false), None);
+        assert_eq!(line_piece("", true), None);
+        // The lines above the caret's, nearest first, blank ones out.
+        assert_eq!(lines_above("a\nb\r\n\r\nc"), ["b", "a"]);
+        assert!(lines_above("only").is_empty());
+        assert!(lines_above("").is_empty());
+        // A line before it ends in a space: the width of that space is not in the rectangle.
+        assert_eq!(line_piece("Hi, ", true), None);
+        // Measured again: 8 more characters, or too little so far and more text.
+        assert!(!guess_again(5, 5, false));
+        assert!(guess_again(5, 6, false));
+        assert!(!guess_again(12, 19, true));
+        assert!(guess_again(12, 20, true));
+        // No font chosen yet: again as the line grows.
+        assert!(!guess_again(12, 14, false));
+        assert!(guess_again(12, 15, false));
+        assert!(!guess_again(40, 40, true));
+        assert!(!guess_again(9, 9, false));
     }
 
     #[test]

@@ -307,8 +307,10 @@ pub struct LookCache {
 pub struct GuessCache {
     id: u64,
     line: i64,
-    /// Characters on the logical line (up to 40) when it was measured.
+    /// Characters measured (the caret's line and the lines before it, up to 40) when it was measured.
     typed: usize,
+    /// Whether a font was chosen then, or the characters were all there were room for: else it is looked at again as the line grows.
+    decided: bool,
     family: Option<String>,
     /// What was measured, to be said once as a fact.
     note: String,
@@ -485,7 +487,13 @@ impl Worker {
                     a,
                     w,
                     dpi,
-                    (cls.framework == "Chrome").then_some(Chromium { app: &b.app, guess: &mut self.guess_cache, id, line }),
+                    (cls.framework == "Chrome").then_some(Chromium {
+                        app: &b.app,
+                        title: &b.title,
+                        guess: &mut self.guess_cache,
+                        id,
+                        line,
+                    }),
                 ),
                 // A classic control read by messages: its own font, from the control.
                 (None, Some(ed)) => classic_font(ed),
@@ -938,14 +946,16 @@ fn classic_font(ed: EditWindow) -> Option<Font> {
 /// What the font of a Chromium box needs besides the range: the program, and where the choice by width is kept (for the box `id` and the caret's `line`).
 struct Chromium<'a> {
     app: &'a App,
+    /// The window's title (a web app is found by it; only compared).
+    title: &'a str,
     guess: &'a mut Option<GuessCache>,
     id: u64,
     line: i64,
 }
 
-/// The font a web font no table knows is, from the width of the text on the caret's line (`Fonts::guess`): the text from the line's start to the
-/// caret, 40 characters at most, and the width its range's rectangle gives. Made again when the line has grown by 8 characters, else the
-/// choice is kept (the same box and line); a line that wraps or is shorter than 8 characters gives none.
+/// The font a web font no table knows is, from the width of the text before the caret (`Fonts::guess`): the caret's line from its start to the caret and
+/// the lines before it in the box, 40 characters in all at most, and the width each line's range gives. Made again when the text has grown by 8
+/// characters (or while it is too short and more comes), else the choice is kept (the same box and line); under 8 characters in all gives none.
 fn guess_font(
     anchor: &IUIAutomationTextRange,
     w: &Window,
@@ -955,47 +965,110 @@ fn guess_font(
     ch: &mut Chromium,
 ) -> Option<String> {
     let (cache, id, line) = (&mut *ch.guess, ch.id, ch.line);
-    let typed = w.before.text.rsplit('\n').next().map_or(0, |l| l.chars().count()).min(crate::layout::GUESS_MIN_CHARS * 5);
+    let is_break = |c: &char| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}');
+    let available = w.before.text.chars().rev().filter(|c| !is_break(c)).take(crate::layout::GUESS_MAX_CHARS).count();
     if let Some(c) = cache.as_ref().filter(|c| c.id == id && c.line == line)
-        && (typed < c.typed + crate::layout::GUESS_REMEASURE
-            && !(c.typed < crate::layout::GUESS_MIN_CHARS && typed >= crate::layout::GUESS_MIN_CHARS))
+        && !crate::layout::guess_again(c.typed, available, c.decided)
     {
         return c.family.clone();
     }
-    let (family, note) = measure_line(anchor, font, fonts, dpi);
-    *cache = Some(GuessCache { id, line, typed, family: family.clone(), note, said: false });
+    let (family, note, typed) = measure_line(anchor, &w.before.text, font, fonts, dpi);
+    // A font chosen for this line stays when a later look cannot tell (the line grew, and its tail is a text that does not tell the fonts apart).
+    let family = family.or_else(|| cache.as_ref().filter(|c| c.id == id && c.line == line).and_then(|c| c.family.clone()));
+    let decided = family.is_some() || typed >= crate::layout::GUESS_MAX_CHARS;
+    *cache = Some(GuessCache { id, line, typed, decided, family: family.clone(), note, said: false });
     family
 }
 
-/// The width the program gives to the text from the line's start to the caret (40 characters back at most) and what `Fonts::guess` makes of it.
-fn measure_line(anchor: &IUIAutomationTextRange, font: &Font, fonts: &crate::win::fonts::Fonts, dpi: u32) -> (Option<String>, String) {
-    let no = |why: &str| (None, why.to_string());
+/// A line's range (or the stretch of it the budget allows) as a piece for the width: its text (the last `left` characters of it) and its rectangle's width and
+/// height; `None` when it is not one stretch of one line (see `layout::line_piece`).
+fn piece_of(r: &IUIAutomationTextRange, left: usize, earlier: bool, expect: Option<&str>) -> Option<(String, f64, f64)> {
+    let units = text_of(r, 400)?;
+    let text = String::from_utf16_lossy(&units);
+    let text = crate::layout::line_piece(&text, earlier)?.to_string();
+    // A line above the caret's is the box's only when the box's own text says so.
+    if expect.is_some_and(|e| e != text) {
+        return None;
+    }
+    let n = text.chars().count();
+    // SAFETY: COM calls on a range we hold (a clone, so the line's own range stays).
+    let (r, text) = if n > left {
+        let cut = n - left;
+        let c = unsafe { r.Clone().ok()? };
+        // (Line breaks at the end of the range are not in the text, so the cut is counted from its start.)
+        unsafe { c.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, CHARACTER, cut as i32).ok()? };
+        (c, text.chars().skip(cut).collect::<String>())
+    } else {
+        (unsafe { r.Clone().ok()? }, text)
+    };
+    let rects = rects_of_range(&r);
+    // One line only: the rectangles of a range that wraps are not one stretch of text.
+    let first = rects.first()?;
+    if rects.iter().any(|c| (c.y - first.y).abs() > 2.0) {
+        return None;
+    }
+    Some((text, rects.iter().map(|c| c.w).sum::<f64>(), first.h))
+}
+
+/// The width the program gives to the text from the caret's line's start to the caret and to the lines before it (40 characters back at most), what
+/// `Fonts::guess` makes of it, and how many characters were measured.
+fn measure_line(
+    anchor: &IUIAutomationTextRange,
+    before: &str,
+    font: &Font,
+    fonts: &crate::win::fonts::Fonts,
+    dpi: u32,
+) -> (Option<String>, String, usize) {
+    let no = |why: &str| (None, why.to_string(), 0);
+    let max = crate::layout::GUESS_MAX_CHARS;
     // SAFETY: COM calls on ranges we hold.
-    let (text, width, char_h) = unsafe {
-        let Ok(r) = anchor.Clone() else { return no("no range") };
-        if r.ExpandToEnclosingUnit(TextUnit_Line).is_err() {
+    let (line, mut pieces, char_h) = unsafe {
+        let Ok(line) = anchor.Clone() else { return no("no range") };
+        if line.ExpandToEnclosingUnit(TextUnit_Line).is_err() {
             return no("the line is not a unit of the range");
         }
+        let Ok(r) = line.Clone() else { return no("no range") };
         if r.MoveEndpointByRange(TextPatternRangeEndpoint_End, anchor, TextPatternRangeEndpoint_Start).is_err() {
             return no("the range does not end at the caret");
         }
-        let Some(units) = text_of(&r, 400) else { return no("no text of the line") };
-        let mut text = String::from_utf16_lossy(&units);
-        let n = text.chars().count();
-        if n > crate::layout::GUESS_MIN_CHARS * 5 {
-            let cut = (n - crate::layout::GUESS_MIN_CHARS * 5) as i32;
-            let _ = r.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, CHARACTER, cut);
-            text = text.chars().skip(cut as usize).collect();
+        let first = piece_of(&r, max, false, None);
+        // (A caret on an empty line has no text on it: the lines before it are measured.)
+        let empty = text_of(&r, 4).is_some_and(|t| t.is_empty());
+        if first.is_none() && !empty {
+            return no("the text on the line is not one stretch of one line");
         }
-        let rects = rects_of_range(&r);
-        // One line only: the rectangles of a range that wraps are not one stretch of text.
-        let Some(first) = rects.first() else { return no("no rectangle for the text on the line") };
-        if text.contains('\n') || rects.iter().any(|c| (c.y - first.y).abs() > 2.0) {
-            return no("the text is on more than one line");
+        match first {
+            Some((t, w, h)) => (line, vec![(t, w)], h),
+            None => (line, Vec::new(), 0.0),
         }
-        (text, rects.iter().map(|c| c.w).sum::<f64>(), first.h)
     };
-    fonts.guess(font, &text, width, char_h, dpi)
+    // The lines above the caret's, while there is room for them and they are the box's own lines (the text before the caret says what they are: a range moved
+    // up by a line can leave the box): the program's own lines (`Move` by a line); a blank line is passed over, any other that cannot be measured ends it.
+    let mut char_h = char_h;
+    let mut chars: usize = pieces.iter().map(|p| p.0.chars().count()).sum();
+    let mut above = crate::layout::lines_above(before).into_iter().peekable();
+    for _ in 0..8 {
+        let Some(expect) = above.peek().copied() else { break };
+        // SAFETY: COM call on a range we hold; `Move` gives the number of lines moved.
+        if chars >= max || unsafe { line.Move(TextUnit_Line, -1) }.unwrap_or(0) == 0 {
+            break;
+        }
+        if let Some((t, w, h)) = piece_of(&line, max - chars, !pieces.is_empty(), Some(expect)) {
+            chars += t.chars().count();
+            if char_h == 0.0 {
+                char_h = h;
+            }
+            pieces.insert(0, (t, w));
+            above.next();
+        } else if text_of(&line, 4).is_none_or(|t| crate::layout::line_piece(&String::from_utf16_lossy(&t), false).is_some()) {
+            break;
+        }
+    }
+    if pieces.is_empty() || char_h <= 0.0 {
+        return no("no text on the line or the lines before it");
+    }
+    let (family, note) = fonts.guess(font, &pieces, char_h, dpi);
+    (family, note, chars)
 }
 
 /// The font of the character before the caret (else the one after it): family, size in physical pixels, colour; `None` when the program
@@ -1032,13 +1105,17 @@ fn font_of(anchor: &IUIAutomationTextRange, w: &Window, dpi: u32, chromium: Opti
     if let (Some(mut ch), Some(px)) = (chromium, font.size)
         && let Some(fonts) = crate::win::fonts::shared()
     {
-        let mut res = fonts.resolve(Some(&font), ch.app);
+        let mut res = fonts.resolve(Some(&font), ch.app, ch.title);
         // A web font that no table knows: the font its text's width on the line says it is (Segoe UI when none fits).
         if !res.found
             && let Some(name) = guess_font(anchor, w, dpi, &font, fonts, &mut ch)
         {
             font.family = Some(name);
-            res = fonts.resolve(Some(&font), ch.app);
+            res = fonts.resolve(Some(&font), ch.app, ch.title);
+        }
+        // The family it is, said outright: the grey text is drawn in it without the window's title.
+        if res.found {
+            font.family = Some(res.face.family.clone());
         }
         let char_h = crate::win::read::rects_of_range(&r).first().map(|c| c.h);
         // Only a font that was found has a height to compare with (Segoe UI instead of a page's font would be a guess).

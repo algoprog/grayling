@@ -682,14 +682,22 @@ fn is_browser_segment(seg: &str) -> bool {
     fold(seg).split(|c: char| !c.is_alphanumeric()).any(|w| BROWSER_WORDS.contains(&w))
 }
 
-/// The kind of web app a window's title says it is, if any: the app's name is a part of the title between separators, and the last
-/// one before the browser's own name (`Budget - Google Sheets - Google Chrome`) or at its end. A page that only mentions a name (`How to
-/// use Google Docs - Wikipedia - Firefox`) is not. Looked at as private windows are: compared, never kept.
-pub fn title_kind(title: &str) -> Option<Kind> {
+/// Whether a window's title says it is a web app of one of `names`: the name is a part of the title between separators, and the last one
+/// before the browser's own name (`Budget - Google Sheets - Google Chrome`) or at its end. A page that only mentions a name (`How to use
+/// Google Docs - Wikipedia - Firefox`) is not. Looked at as private windows are: compared, never kept.
+pub fn title_names_app(title: &str, names: &[&str]) -> bool {
+    title_app_index(title, |p| names.iter().any(|n| squash(n) == p)).is_some()
+}
+
+fn squash(s: &str) -> String {
+    fold(s).split_whitespace().collect::<String>()
+}
+
+/// The index of the first of `title`'s segments that `is_app` accepts (given squashed) and that stands where an app's name does.
+fn title_app_index(title: &str, is_app: impl Fn(&str) -> bool) -> Option<usize> {
     if title.is_empty() {
         return None;
     }
-    let squash = |s: &str| fold(s).split_whitespace().collect::<String>();
     let parts = segments(title);
     for (i, p) in parts.iter().enumerate() {
         let p = squash(p);
@@ -697,16 +705,16 @@ pub fn title_kind(title: &str) -> Option<Kind> {
             continue;
         }
         let rest_is_browser = parts.get(i + 1).is_none_or(|n| is_browser_segment(n));
-        if !rest_is_browser {
-            continue;
-        }
-        for (kind, names) in TITLES {
-            if names.iter().any(|n| squash(n) == p) {
-                return Some(*kind);
-            }
+        if rest_is_browser && is_app(&p) {
+            return Some(i);
         }
     }
     None
+}
+
+/// The kind of web app a window's title says it is, if any (see [`title_names_app`]).
+pub fn title_kind(title: &str) -> Option<Kind> {
+    TITLES.iter().find(|(_, names)| title_names_app(title, names)).map(|(kind, _)| *kind)
 }
 
 // ---- pages that have Grayling in them, in browsers that do not say so ----

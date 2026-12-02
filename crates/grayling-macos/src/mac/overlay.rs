@@ -431,7 +431,7 @@ fn ns_rect(r: Rect) -> NSRect {
 /// when none of them is on this Mac.
 fn font_for(f: &Option<Font>, app: &App, size: f64) -> Retained<NSFont> {
     let (bold, italic) = f.as_ref().map_or((false, false), |f| (f.bold, f.italic));
-    let names = grayling_app::fonts::candidates(f.as_ref().and_then(|f| f.family.as_deref()), app);
+    let names = grayling_app::fonts::candidates(f.as_ref().and_then(|f| f.family.as_deref()), app, "");
     super::face::resolve_or_system(&names, size, bold, italic)
 }
 

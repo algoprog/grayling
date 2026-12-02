@@ -196,29 +196,52 @@ impl Fonts {
         }
     }
 
-    /// The font of a page's web font that has no name here, chosen by the width of `text` (what stands on the caret's line) at `font`'s size
-    /// against `program_w`, the width the program gives it (`layout::choose_font`): the name of a family that exists, or `None` (Segoe UI). The page's
-    /// zoom is not in the size the program says (Chromium), so each font is measured at the zoom its height says (`char_h`, the height of the program's
-    /// characters; `layout::snap_zoom`), and a font whose height fits at no zoom is left out.
-    pub fn guess(&self, font: &Font, text: &str, program_w: f64, char_h: f64, dpi: u32) -> (Option<String>, String) {
+    /// The font of a page's web font that has no name here, chosen by the width of `pieces` (what stands on the caret's line and the lines before it:
+    /// each stretch's text and the width the program gives it) at `font`'s size against the program's width in all, `grayling_app::fonts::choose_by_width`: the name of
+    /// a family that exists, or `None` (Segoe UI). The page's zoom is not in the size the program says (Chromium), so each font is measured at the zoom
+    /// its height says (`char_h`, the height of the program's characters; `layout::snap_zoom`), and a font whose height fits at no zoom is left out.
+    pub fn guess(&self, font: &Font, pieces: &[(String, f64)], char_h: f64, dpi: u32) -> (Option<String>, String) {
         let Some(px) = font.size else { return (None, "no size".into()) };
+        let program_w: f64 = pieces.iter().map(|p| p.1).sum();
+        let chars: usize = pieces.iter().map(|p| p.0.chars().count()).sum();
         let widths: Vec<(&str, f64)> = layout::GUESS_FONTS
             .iter()
+            .filter(|n| **n != "Segoe UI")
             .filter_map(|name| {
                 let bundled = self.find(name)?;
                 let face = Face { family: (*name).into(), bundled, bold: font.bold, italic: font.italic };
                 let zoom = layout::snap_zoom(char_h / self.line_height(&face, px)?)?;
-                Some((*name, self.width_of(&face, px * zoom, text)?))
+                let w = pieces.iter().map(|p| self.width_of(&face, px * zoom, &p.0)).sum::<Option<f64>>()?;
+                Some((*name, w))
             })
             .collect();
         let slack = layout::size_slack(px, dpi);
-        let chosen = layout::choose_font(program_w, text.chars().count(), slack, &widths).map(str::to_string);
+        // Segoe UI is the system's font, the one the fonts must beat.
+        let segoe = {
+            let face = Face::segoe();
+            layout::snap_zoom(char_h / self.line_height(&face, px).unwrap_or(f64::NAN))
+                .and_then(|zoom| pieces.iter().map(|p| self.width_of(&face, px * zoom, &p.0)).sum::<Option<f64>>())
+                .unwrap_or(f64::NAN)
+        };
+        let noise = grayling_app::fonts::fit_noise(pieces.len(), program_w, grayling_app::fonts::NOISE_PX_WINDOWS);
+        let chosen = grayling_app::fonts::choose_by_width(
+            program_w,
+            chars,
+            pieces.len(),
+            slack,
+            grayling_app::fonts::NOISE_PX_WINDOWS,
+            segoe,
+            &widths,
+        )
+        .map(str::to_string);
         // What was measured, for the facts (never the text): the width the program gives and how far each font is from it.
         let near: Vec<String> = widths.iter().map(|(n, w)| format!("{n} {:+.1}%", (w / program_w - 1.0) * 100.0)).collect();
         let note = format!(
-            "{} chars, program width {program_w:.1} px, character {char_h:.0} px, size {px:.2} px, slack {:.1}%: {}; chosen {}",
-            text.chars().count(),
+            "{chars} chars on {} lines, program width {program_w:.1} px, character {char_h:.0} px, size {px:.2} px, slack {:.1}%, noise {:.1}%: Segoe UI {:+.1}%, {}; chosen {}",
+            pieces.len(),
             slack * 100.0,
+            noise * 100.0,
+            (segoe / program_w - 1.0) * 100.0,
             near.join(", "),
             chosen.as_deref().unwrap_or("none")
         );
@@ -233,11 +256,11 @@ impl Fonts {
         self.bundled_collection().filter(|b| has(b, family)).map(|_| true)
     }
 
-    /// The face for the grey text of a box of `app` whose font is `font`: the first family of [`fonts::candidates`] that exists, else Segoe UI;
-    /// bold and italic as the program says.
-    pub fn resolve(&self, font: Option<&Font>, app: &App) -> Resolved {
+    /// The face for the grey text of a box of `app` (in a window titled `title`: a web app is found by it, and only compared, never kept) whose
+    /// font is `font`: the first family of [`fonts::candidates`] that exists, else Segoe UI; bold and italic as the program says.
+    pub fn resolve(&self, font: Option<&Font>, app: &App, title: &str) -> Resolved {
         let reported = font.and_then(|f| f.family.as_deref());
-        let key = format!("{reported:?}|{:?}|{:?}", app.exe, app.name);
+        let key = format!("{reported:?}|{:?}|{:?}|{:?}", app.exe, app.name, fonts::web_app_font(title));
         let mut r = {
             let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
             if known.len() > 64 {
@@ -246,7 +269,7 @@ impl Fonts {
             known
                 .entry(key)
                 .or_insert_with(|| {
-                    fonts::candidates(reported, app)
+                    fonts::candidates(reported, app, title)
                         .into_iter()
                         .find_map(|name| {
                             self.find(&name).map(|bundled| Resolved {

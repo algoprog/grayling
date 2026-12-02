@@ -356,6 +356,20 @@ $2
 <script>wire('$3');</script>
 FONTEOF
 }
+# The web apps pages (macos.sh, "Fonts"): a page titled as Gmail's inbox is, whose compose box is a contenteditable in Arial at 13.333px (Gmail's own: Arial,
+# Helvetica,sans-serif); and a contenteditable in Georgia for two short lines. Their titles stay as they are (they are what is looked at).
+cat >"$OUT/pages/gmail.html" <<'GMAILEOF'
+<!doctype html><meta charset="utf-8"><title>Inbox - me@example.com - Gmail</title>
+<style>body{margin:30px;font:16px Helvetica} div.ce{display:block;width:520px;min-height:120px;margin:10px 0;border:1px solid #888;padding:6px;font:13.333px Arial,Helvetica,sans-serif}</style>
+<div id="ce" class="ce" contenteditable="true" role="textbox" aria-multiline="true" autofocus></div>
+<script>document.getElementById('ce').focus();</script>
+GMAILEOF
+cat >"$OUT/pages/lines-georgia.html" <<'LINESEOF'
+<!doctype html><meta charset="utf-8"><title>Notes</title>
+<style>body{margin:30px;font:16px Helvetica} div.ce{display:block;width:520px;min-height:120px;margin:10px 0;border:1px solid #888;padding:6px;font:15px/22px Georgia,serif}</style>
+<div id="ce" class="ce" contenteditable="true" role="textbox" aria-multiline="true" autofocus></div>
+<script>document.getElementById('ce').focus();</script>
+LINESEOF
 fontpage lato-ta '<textarea id="ta" rows="4" autofocus></textarea>' ta '"Slack-Lato", sans-serif'
 fontpage lato-ce '<div id="ce" class="ce" contenteditable="true" autofocus></div>' ce '"Slack-Lato", sans-serif'
 fontpage georgia-ta '<textarea id="ta" rows="4" autofocus></textarea>' ta 'Georgia, serif'

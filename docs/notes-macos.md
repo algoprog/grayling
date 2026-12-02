@@ -104,19 +104,34 @@ when the loop gets to them. Text Input Sources are called on the main thread onl
   **Chrome** gives `AXFontSize` and nothing else (`AXFontBold` and `AXFontItalic` only when true), and its size is the page's CSS pixels
   without the page's zoom (15 at 100% and at 125%) while its rectangles are in points. Both of Chrome's boxes (textarea, contenteditable) are
   read through ranges; a contenteditable has rectangles for text markers only.
-  The grey text is drawn in `fonts::candidates(name, app)`: each name the program gives, the font a known web font is, the font the program is
-  known to use (Slack's Lato); the first that exists on the Mac (`NSFont(name:)`, then the family with the bold and italic traits) wins, else
+  The grey text is drawn in `fonts::candidates(name, app, title)`: each name the program gives, the font a known web font is, the font the web
+  app of the window's title draws its editor in (the title ends with the app's name as Google Docs' does, `policy::title_names_app`; compared,
+  never kept: **Gmail → Arial**, from Gmail's own CSS `font-family: Arial, Helvetica, sans-serif` for its compose box; no other app is in the
+  table, as none could be verified without signing in), the font the program is known to use (Slack's Lato); the first that exists on the Mac (`NSFont(name:)`, then the family with the bold and italic traits) wins, else
   the system font. The bundled Lato and Inter are registered for this process at start (`register_fonts`, `CTFontManagerRegisterFontsForURL`,
   process scope). A program that names no font (Chrome) gets its text looked at, at most once a second for a line (`FontMemo`):
   - the **zoom**: the page zoom level at which the character's rectangle has the height Chromium makes of the font's ascent and descent
     (each rounded) at the size given (`logic::zoom_for_height`); with no such level, the ratio of the rectangle's height to our font's line
     height, taken for a zoom level within 3.5% of it, and left alone within 4% (`logic::zoomed_size`). 125% gives 18.75 for 15;
-  - the **font**, when no candidate exists: the text before the caret on its line (the last 40 characters of the line, shortened until their
-    rectangle is one line high; by markers the program's own line, `AXLeftLineTextMarkerRangeForTextMarker`, else at most 24 characters walked back
-    to) is set in the system font and in Helvetica Neue, Arial, Georgia, Times New Roman, Verdana, Menlo, Courier New, Lato and Inter (each at its
-    own zoom level), and the one whose width is within 1.5% of the rectangle's and at least a point of percent closer than the system font's is
-    taken (`logic::pick_font`; 8 or more characters). The choice is kept for the line until it has grown or shrunk by 8 characters; a line with
-    too little text is looked at again at the next read.
+  - the **font**, when no candidate exists: the text before the caret in the box, 40 characters at most in all, from the caret's line and the lines
+    before it (`logic::line_pieces`: each line's own rectangle, widths and texts added; a line before the caret's is taken only when the line after it
+    is whole, and not when it ends in a space, whose width a rectangle does not have). The caret's line: its last characters, shortened until their
+    rectangle is one line high; by markers the program's own line, `AXLeftLineTextMarkerRangeForTextMarker`, and the lines before it by the marker
+    before its start (up to three steps, until the line's text ends what is left of the box's text before the caret: Chrome's text has no break between
+    the blocks of a contenteditable, `Hi,` and `m` on two lines are `Hi,m`), else at most 24 characters walked back
+    to. All of it is set in the system font and in Helvetica Neue, Arial, Georgia, Times New Roman, Verdana, Menlo, Courier New, Lato and Inter (each at its
+    own zoom level), 8 or more characters in all.
+  The font is taken only when the width can tell (`grayling_app::fonts::choose_by_width`, one rule for both systems): the noise of measuring is 1 pt a
+    line measured as a share of the summed width (`fonts::NOISE_PX_MAC`: the pages' own Lato and Georgia were within 0.04 to 0.3 % of the program's width in 18
+    probes of 236 to 300 pt, at most 0.6 pt; 9 characters on 2 lines are 57 pt: 3.5 %), and the best font must be within max(1.5 %, noise), nearer than every font
+    of another kind (serif Georgia and Times New Roman, mono Menlo, Courier New, the rest sans) by more than the noise, and nearer than the system font by
+    max(1 point, noise). Else the system font is drawn and the line is looked at again as it grows (every 3 characters, up to 40); a font chosen for the line
+    stays when a later look cannot tell. The e2e pages type a line of digits and words (`Call 555-0123 or 555-0199 before 10:30 on 21 May`, found by probing
+    which sentences the width tells Lato and Georgia by: "how to m" alone does not), and a text of 40 characters can still be undecided (Georgia against the
+    system font for the same sentence is a tie). A choice is kept for the line until it has grown or shrunk by 8 characters; a line with too little
+    text is looked at again at the next read.
+  The title's font is a guess for the whole window: it is taken before the width fit, so Gmail's other boxes (its search box) get Arial too, and a
+  message typed in another font of Gmail's own is drawn in Arial; a pop-out compose window, whose title is the subject, is not found by it.
   The baseline of the grey text is checked in the e2e pictures (`tools/e2e/fontmetrics.py`): the x-height and the baseline of the typed "m"
   and the grey "a" within one device pixel.
 

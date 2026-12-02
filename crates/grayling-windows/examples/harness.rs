@@ -322,7 +322,12 @@ mod harness {
     /// A small brain: knows a few words.
     fn brain(r: &Request) -> Reply {
         let t = r.text.as_str();
-        let a = if t.ends_with("ques") {
+        // (Chromium may give no line break between the lines of a contenteditable, or \r\n.)
+        let lines = t.replace(['\n', '\r'], "");
+        let a = if lines.ends_with("Hi,m") {
+            // The web apps page (tools/e2e/windows.ps1, fonts): "Hi," and "m" on a line of its own, as in a mail; lines of two short words.
+            Some(answer("y", " name"))
+        } else if t.ends_with("ques") {
             Some(answer("tions", ""))
         } else if t.ends_with("tomor") {
             Some(answer("row", ""))

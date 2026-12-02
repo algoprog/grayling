@@ -570,10 +570,9 @@ $script:FontsReport = Join-Path $Out 'fonts-report.txt'
 $script:FontPx100 = @{}
 function Report([string]$m) { Say $m; Add-Content -Path $script:FontsReport -Value $m -Encoding UTF8 }
 
-function Fonts-Page {
-    $lato = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes((Join-Path $Fonts 'Lato-Regular.ttf')))
-    # Page-Inter is Inter under a name nothing here knows: Chromium says the name inside the font file, so the file's "Inter" is made "Zeta5" (same length: the tables stay
-    # where they are), in the name table's UTF-16 and ASCII forms. Nothing then leads from the name to a font: the grey text's font is found by the width of the text.
+# Inter under a name nothing here knows, as base64: Chromium says the name inside the font file, so the file's "Inter" is made "Zeta5" (same length: the tables stay
+# where they are), in the name table's UTF-16 and ASCII forms. Nothing then leads from the name to a font: the grey text's font is found by the width of the text.
+function Patched-Inter {
     $ib = [System.IO.File]::ReadAllBytes((Join-Path $Fonts 'Inter-Variable.ttf'))
     $find = @([byte[]][char[]]'Inter', [byte[]](0,73,0,110,0,116,0,101,0,114))
     $put = @([byte[]][char[]]'Zeta5', [byte[]](0,90,0,101,0,116,0,97,0,53))
@@ -589,7 +588,12 @@ function Fonts-Page {
         }
     }
     Report "Page-Inter: the font's own name made unknown ($patched places changed)"
-    $inter = [Convert]::ToBase64String($ib)
+    return [Convert]::ToBase64String($ib)
+}
+
+function Fonts-Page {
+    $lato = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes((Join-Path $Fonts 'Lato-Regular.ttf')))
+    $inter = Patched-Inter
     $html = @'
 <!doctype html><meta charset="utf-8"><title>start</title>
 <style>
@@ -681,12 +685,93 @@ function Test-FontsIn([string]$label, [string]$exePath, [string]$exeRx, [string[
             $c = @{ Name = "$label $zoom%"; Win = $bw; Exe = $exeRx; Kind = 'title'; Id = $b.Id; Zoom = $zoom }
             # Go to the box: F9 cycles the four.
             for ($k = 0; $k -lt 4; $k++) { $t = [Win]::Title($bw.Hwnd); if ($t.StartsWith('T|' + $b.Id + '|')) { break }; Send-Keys '{F9}'; Start-Sleep -Milliseconds 500 }
-            Test-FontBox $c $b.Tag $b.Want
+            # (At 100 % the width of 39 characters tells Inter from Georgia by 0.6 % against a noise of 0.7 %: no font is chosen then, and Segoe UI is drawn, never a
+            # font of another kind; at 125 % Georgia does not fit the page's height at any zoom, and Inter is chosen.)
+            $want = $b.Want
+            if ($b.Id -eq 'pi' -and $zoom -eq 100 -and $want -ne '') { $want = 'drawn in (Inter|Segoe UI) ' }
+            Test-FontBox $c $b.Tag $want
         }
     }
     [void][Win]::Press([uint16]0x30, $true, $false, $false)
     Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -like 'T|*' } | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 800
+}
+
+# Web apps found by the window's title (Gmail's compose box is in Arial, 13.333 px) and the width of the text across lines: a page titled as Gmail's inbox is, whose
+# box is a contenteditable in Arial; and a text area in "Page-Inter" (Inter under a name no table knows) for two short lines. "Hi," and a letter on a line of its own are the
+# start of a mail: the grey text must be in the page's font at the page's size from that first letter.
+function Webapps-Pages {
+    $gmail = @'
+<!doctype html><meta charset="utf-8"><title>Inbox - me@example.com - Gmail</title>
+<style>body{margin:16px;font:15px/22px Segoe UI} div[contenteditable]{box-sizing:border-box;width:640px;height:120px;margin:8px 0;padding:6px;border:1px solid #888;font:13.333px Arial,Helvetica,sans-serif}</style>
+<div id="ce" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="false"></div>
+<script>document.getElementById('ce').focus();</script>
+'@
+    $lines = @'
+<!doctype html><meta charset="utf-8"><title>Notes</title>
+<style>
+@font-face{font-family:"Page-Inter";src:url(data:font/ttf;base64,@INTER@) format("truetype");font-weight:100 900}
+body{margin:16px;font:15px/22px Segoe UI} textarea{display:block;box-sizing:border-box;width:640px;height:120px;margin:8px 0;padding:6px;border:1px solid #888;font:15px/22px "Page-Inter",sans-serif}</style>
+<textarea id="ce" spellcheck="false"></textarea>
+<script>document.fonts.load('15px "Page-Inter"').then(function(){document.getElementById('ce').focus()});document.getElementById('ce').focus();</script>
+'@
+    $lines = $lines.Replace('@INTER@', (Patched-Inter))
+    $g = Join-Path $Out 'webapp-gmail.html'; $l = Join-Path $Out 'webapp-lines.html'
+    Set-Content -Path $g -Value $gmail -Encoding UTF8
+    Set-Content -Path $l -Value $lines -Encoding UTF8
+    return @{ Gmail = ('file:///' + ($g -replace '\\', '/')); Lines = ('file:///' + ($l -replace '\\', '/')) }
+}
+
+# Two lines into the box of the page in the window $bw: $line1, Enter, then $line2 until the grey word $word shows. The family drawn (a regex), the size ($px, 0: not
+# checked) and, for the width ($byWidth), the fact that the font was found from text on two lines.
+function Test-WebApp($c, [string]$name, [string]$line1, [string]$line2, [string]$word, [string]$want, [double]$px, [bool]$byWidth) {
+    Ensure-Front $c
+    Send-Text $line1 120
+    Send-Keys '{ENTER}'
+    Start-Sleep -Milliseconds 500
+    $m = Mark
+    Send-Text $line2
+    $e = Wait-Ev { param($e) Ev-GreyIs $e $word } $m 15
+    if ($e -eq $null) { Fail "${name}: grey text shows" "no show of '$word'; last read: $(Last-Read $c.Exe | ConvertTo-Json -Compress)"; Shot "$name-nogrey"; return }
+    $p = Wait-Ev { param($e) $e.ev -eq 'placed' -and $e.grey -ne $null } $m 5
+    Start-Sleep -Milliseconds 400
+    $rd = Last-Read $c.Exe
+    $drawn = @(Events-Since 0 { param($e) $e.ev -eq 'fact' -and $e.msg -like 'grey font:*' }) | Select-Object -Last 1
+    $facts = @(Events-Since $m { param($e) $e.ev -eq 'fact' -and $e.msg -like 'font by width:*' })
+    $f = if ($rd) { $rd.font } else { $null }
+    Report ("${name}: the program says " + ($f | ConvertTo-Json -Compress) + "; " + $(if ($drawn) { $drawn.msg } else { 'no font fact' }))
+    foreach ($fa in $facts) { Report ("${name}: " + $fa.msg) }
+    if ($want -ne '') { Check "${name}: the grey text is drawn in $want" ($drawn -ne $null -and $drawn.msg -match $want) $(if ($drawn) { $drawn.msg } else { 'no fact of the font' }) }
+    if ($px -gt 0) {
+        $got = if ($drawn -ne $null -and $drawn.msg -match ', ([0-9.]+) px') { [double]$Matches[1] } else { 0 }
+        Check "${name}: the size drawn is the page's ($px px, within 0.8)" ([Math]::Abs($got - $px) -le 0.8) "drawn at $got px"
+    }
+    if ($byWidth) { Check "${name}: the font was found by the width of the text on 2 lines" (@($facts | Where-Object { $_.msg -match ' on 2 lines' }).Count -gt 0) ((@($facts) | ForEach-Object { $_.msg }) -join ' // ') }
+    Shot-Placed ($name -replace '[^A-Za-z0-9]+', '-')
+    if ($p -ne $null) { [void](Check-Baseline $name $p.grey) }
+}
+
+function Test-WebAppsIn([string]$label, [string]$exePath, [string]$exeRx, [string]$profileName) {
+    Say "web apps in $label"
+    $urls = Webapps-Pages
+    foreach ($pg in @(
+        @{ Tag = 'gmail'; Url = $urls.Gmail; Title = 'Inbox - me@example.com - Gmail'; L1 = 'Hi,'; L2 = 'm'; Word = 'y'; Want = 'drawn in Arial \('; Px = 13.333; Width = $false },
+        @{ Tag = 'two lines'; Url = $urls.Lines; Title = 'Notes'; L1 = 'Please let me know if you have any'; L2 = 'ques'; Word = 'tions'; Want = $(if ($Guess) { 'drawn in (Inter|Segoe UI) ' } else { '' }); Px = 0; Width = [bool]$Guess }
+    )) {
+        $bargs = @("--app=$($pg.Url)", "--user-data-dir=`"$(Join-Path $Out $profileName)`"", '--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=900,500', '--window-position=40,40')
+        $bp = Start-Process $exePath -ArgumentList $bargs -PassThru
+        $t = $pg.Title
+        $bw = Find-Window { param($w) $w.Title -eq $t } 45
+        if ($bw -eq $null) { Fail "${label} $($pg.Tag): the page opens" 'no window with the page title'; Get-Process | Where-Object { $_.Id -eq $bp.Id } | Stop-Process -Force -ErrorAction SilentlyContinue; continue }
+        $ok = Focus-Program $bw $exeRx 0.3 0.25
+        Check "${label} $($pg.Tag): in front and read by the harness" $ok 'not read'
+        if ($ok) {
+            $c = @{ Name = "$label web app"; Win = $bw; Exe = $exeRx; Kind = 'title'; Id = 'ce'; Zoom = 100 }
+            Test-WebApp $c "$label $($pg.Tag)" $pg.L1 $pg.L2 $pg.Word $pg.Want $pg.Px $pg.Width
+        }
+        Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -eq $t } | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 800
+    }
 }
 
 function Run-Fonts {
@@ -697,10 +782,10 @@ function Run-Fonts {
     if ($fedge) {
         Set-Content -Path (Join-Path $data 'desktop.json') -Value '{"let_in": ["msedge"]}' -Encoding ASCII
         Start-Sleep -Milliseconds 2500
-        try { Test-FontsIn 'edge' $fedge '(?i)msedge' (FArgs 'fonts-edge-profile') }
+        try { Test-FontsIn 'edge' $fedge '(?i)msedge' (FArgs 'fonts-edge-profile'); Test-WebAppsIn 'edge' $fedge '(?i)msedge' 'fonts-edge-profile' }
         finally { Remove-Item -Path (Join-Path $data 'desktop.json') -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 2500 }
     } else { Skip 'fonts in edge' 'msedge.exe is not installed' }
-    if ($fchrome) { Test-FontsIn 'chrome' $fchrome '(?i)chrome' (FArgs 'fonts-chrome-profile') } else { Skip 'fonts in chrome' 'chrome.exe is not installed' }
+    if ($fchrome) { Test-FontsIn 'chrome' $fchrome '(?i)chrome' (FArgs 'fonts-chrome-profile'); Test-WebAppsIn 'chrome' $fchrome '(?i)chrome' 'fonts-chrome-profile' } else { Skip 'fonts in chrome' 'chrome.exe is not installed' }
 }
 
 try {

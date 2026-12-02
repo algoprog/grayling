@@ -73,7 +73,8 @@ Threads:
   (15 px comes as 15.33) **without the page's zoom**, and weight and italic as the page has them.
 - **Which font draws the grey text** (`win/fonts.rs`). A family DirectWrite does not have is drawn as some other font, so the grey text is
   never asked for one: the families to try come from `grayling_app::fonts::candidates` (what the program says, the font a known web font
-  is, the font a known program draws with), and the first that exists wins, in the system's fonts or among the fonts the app carries
+  is, the font the web app of the window's title draws its editor in (Gmail: Arial; found by the title as Google Docs is, compared and never
+  kept, and the cache key holds the font, not the title), the font a known program draws with), and the first that exists wins, in the system's fonts or among the fonts the app carries
   (Lato, Inter: `apps/desktop/src-tauri/fonts`, the Windows app's resources under `fonts/`, loaded once into a collection of their own by
   `grayling_windows::use_fonts(dir)`: `IDWriteFactory5` font set, which needs Windows 10 1703); else Segoe UI. A classic control's font
   (GDI's face) is not looked up: it is the control's own. The harness is told the folder with `--fonts`. Bold and italic go to
@@ -81,12 +82,19 @@ Threads:
 - **A page's zoom** is found, for Chromium, from the height of the program's character (its rectangle) against ascent + descent of the font
   found, at the size the program says (`layout::zoom_ratio`): more than 4 % apart, the size is scaled by the ratio (0.5 to 3). It is done only
   when a font was found; against Segoe UI in place of a page's font the height says nothing.
-- **A web font no table knows** (a name that leads to no font here) is found by the text already on the line: from the line's start to the
-  caret, 40 characters at most (`ExpandToEnclosingUnit(Line)`, its range's rectangle: a line that wraps or has fewer than 8 characters gives
-  nothing), against the same text in Segoe UI, Arial, Calibri, Georgia, Times New Roman, Verdana, Tahoma, Consolas, Courier New, Lato and
-  Inter where they exist, each at the zoom its height says (`layout::snap_zoom`, the levels browsers offer). The best is taken only within 1.5 %
-  of the program's width, a point of percent nearer than Segoe UI (`layout::choose_font`); else Segoe UI. It is kept for the box and the
-  line, and made again when the line has grown by 8 characters.
+- **A web font no table knows** (a name that leads to no font here) is found by the text already before the caret: from the line's start to the
+  caret (`ExpandToEnclosingUnit(Line)`, its range's rectangle: a line that wraps gives nothing) and the lines before it in the box (`Move` by a
+  line, each one's own rectangle; a blank line is passed, a line that ends in a space or wraps ends it), 40 characters in all at most and 8 at
+  least (so `Hi,` and `So my` on two lines are enough), the texts' widths added, against the same text in Segoe UI, Arial, Calibri, Georgia, Times New Roman, Verdana, Tahoma, Consolas, Courier New, Lato and
+  Inter where they exist, each at the zoom its height says (`layout::snap_zoom`, the levels browsers offer). The best is taken only when the width
+  can tell (`grayling_app::fonts::choose_by_width`, the same rule as on macOS): the noise of measuring is 2 px a line measured as a share of the summed
+  width (`fonts::NOISE_PX_WINDOWS`: the page's own Inter was 0.4 to 0.6 % off beyond the size's rounding, 1.2 to 1.7 px of 250 to 290 px; 9 characters on 2
+  lines are 67 px wide: 6 %), and the best must be within max(1.5 %, noise) of the program's width (after the rounding of the size), nearer than every
+  font of another kind (serif Georgia and Times New Roman, mono Consolas and Courier New, the rest sans) by more than the noise, and nearer than Segoe UI
+  by max(1 point, noise); else Segoe UI, and the line is looked at again as it grows (every 3 characters, up to 40). Windows 11 ARM took Times New Roman
+  for an Inter page on 9 characters (Times -1.4 %, Inter +2.6 %), which no longer decides; Inter and Georgia on the e2e page's 39 characters are 0.6 %
+  apart against a noise of 0.7 %, so at 100 % Segoe UI is drawn there (at 125 % Georgia fits at no zoom and Inter is chosen). A font chosen for the line
+  stays when a later look cannot tell. It is kept for the box and the line, and made again when the line has grown by 8 characters.
 - **The program** is the file name without `.exe` (`QueryFullProcessImageNameW`); for `ApplicationFrameHost` the pid is that of the
   `Windows.UI.Core.CoreWindow` child of the foreground window. `classes` is the element's `ClassName` split on spaces plus those of up to
   three ancestors (stopping at a Document or Window), so that a wrapper carrying `grayling-box` is found.

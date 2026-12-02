@@ -88,6 +88,15 @@ mod real {
         if t.ends_with("how to m") {
             return Reply::Answer(Box::new(answer("ake", " the")));
         }
+        // The web apps page (tools/e2e/macos.sh, "Fonts"): a Gmail-like box with "Hi," and "m" on a line of its own, and lines of two short words
+        // (Chrome's text has no line break between the lines of a contenteditable).
+        let flat = t.replace(['\n', '\r'], "");
+        if flat.ends_with("Hi,m") {
+            return Reply::Answer(Box::new(answer("y", " name")));
+        }
+        if flat.ends_with("ques") {
+            return Reply::Answer(Box::new(answer("tions", " and")));
+        }
         let w = trailing_word(t);
         if w.chars().count() >= 3 {
             let lower = w.to_lowercase();

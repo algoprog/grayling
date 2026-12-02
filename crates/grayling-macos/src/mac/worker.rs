@@ -967,17 +967,18 @@ impl Core {
         }
         let (caret, caret_path) = reader::caret_rect(&el, &text, b.bounds.as_ref());
         b.caret = caret;
-        b.font = reader::font_at(&el, &text, &b.app, id, b.caret.as_ref(), &mut f.font_memo);
-        if f.classes_at.elapsed() > Duration::from_secs(1) {
-            f.classes = reader::classes(&el);
-            f.classes_at = Instant::now();
-        }
-        b.classes = f.classes.clone();
+        // The window's title: a web app is found by it, for its font as for the rules of its kind.
         if f.title_at.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
             f.title = reader::window_title(&el);
             f.title_at = Some(Instant::now());
         }
         b.title = f.title.clone();
+        b.font = reader::font_at(&el, &text, &b.app, &f.title, id, b.caret.as_ref(), &mut f.font_memo);
+        if f.classes_at.elapsed() > Duration::from_secs(1) {
+            f.classes = reader::classes(&el);
+            f.classes_at = Instant::now();
+        }
+        b.classes = f.classes.clone();
         b.rtl = logic::is_rtl(&b.after) || logic::is_rtl(&text.texts.before);
         f.sig = Some((text.caret as isize, text.sel_len as isize, text.total.map_or(-1, |t| t as i64)));
         b.before = text.texts.before.clone();

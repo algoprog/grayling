@@ -106,7 +106,7 @@ jq -c 'select(.kind=="armed")' "$LOG" | head -n 3 | sed 's/^/        /'
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 # Fonts: the grey text in the font, at the size and on the baseline of the page's text. A textarea and a contenteditable in "Slack-Lato" (an @font-face
-# of Lato under another name, as Slack has it) and in Georgia, 15px/22px; "how to m" is typed until "ake the" shows, a picture is taken and measured
+# of Lato under another name, as Slack has it) and in Georgia, 15px/22px; a line and " how to m" are typed until "ake the" shows, a picture is taken and measured
 # (tools/e2e/fontmetrics.py), and what the system read of the font is said. Safari, then Chrome at 100% and at 125% page zoom.
 # E2E_ONLY=fonts runs this phase alone.
 fonts_try() { # LABEL OPENER PAGE [TAG] [EXPECTED-FONT-REGEX] [EXPECTED-SIZE]
@@ -114,7 +114,9 @@ fonts_try() { # LABEL OPENER PAGE [TAG] [EXPECTED-FONT-REGEX] [EXPECTED-SIZE]
   name="fonts-$label-$pg$tag"
   $opener "$pg"
   M=$(mark)
-  type_text "how to m"
+  # (A line of digits and words whose width tells the page's font from the other kinds and from the system's: "how to m" alone is too short to.)
+  type_text "Call 555-0123 or 555-0199 before 10:30 on 21 May"
+  type_text " how to m"
   if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
     sleep 0.8
     pic "$name"
@@ -133,6 +135,44 @@ fonts_try() { # LABEL OPENER PAGE [TAG] [EXPECTED-FONT-REGEX] [EXPECTED-SIZE]
     fi
     if echo "$gf" | jq -e --argjson s "$size" '(.font_size - $s) | fabs < 0.8' >/dev/null 2>&1; then ok "$name: size $(echo "$gf" | jq -r .font_size)"; else fail "$name: the size is $(echo "$gf" | jq -r .font_size), wanted $size" "$fr"; fi
     fontmetrics "$name"
+  else
+    fail "$name: no grey text" "$(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="font_read" or .kind=="tap_show")' | tail -n 3 | tr '\n' ' ')"
+    pic "$name-nothing"
+  fi
+}
+# Two lines typed into a contenteditable, the second only a few letters (the width of so little text says nothing about the font alone): the font of the
+# grey text from the first letters. HOW is what is looked for: "named" (the font a web app's title leads to: the grey text is in $4 from the first letter of
+# the line) or "width" (found by the width of the text across the two lines: a font_widths line of 2 lines that picked $4).
+fonts_lines_try() { # LABEL OPENER PAGE EXPECTED-FONT-REGEX EXPECTED-SIZE LINE1 LINE2 HOW
+  local label="$1" opener="$2" pg="$3" want="$4" size="$5" l1="$6" l2="$7" how="$8" name M fr gf got n
+  name="fonts-$label-$pg"
+  $opener "$pg"
+  type_text "$l1"
+  press 36
+  sleep 0.6
+  M=$(mark)
+  type_text "$l2"
+  if wait_for "$M" '.kind=="tap_show" and .yes==true and .grey==true' 10; then
+    sleep 0.8
+    pic "$name"
+    zoom "$name"
+    fr="$(since "$M" | jq -c 'select(.kind=="font_read")' | tail -n 1)"
+    gf="$(since "$M" | jq -c 'select(.kind=="grey_frame")' | tail -n 1)"
+    say "$name: font_read: $fr"
+    say "$name: grey_frame: $gf"
+    say "$name: font_chosen: $(since "$M" | jq -c 'select(.kind=="font_chosen")' | head -n 3 | tr '\n' ' ')"
+    say "$name: font_widths: $(since "$M" | jq -c 'select(.kind=="font_widths")' | head -n 4 | tr '\n' ' ')"
+    say "$name: font_lines: $(since "$M" | jq -c 'select(.kind=="font_lines")' | head -n 8 | tr '\n' ' ')"
+    got="$(echo "$gf" | jq -r '.font')"
+    if echo "$got" | grep -Eqi "$want"; then ok "$name: the grey text is in $got"; else fail "$name: the grey text is in '$got', wanted $want" "$gf"; fi
+    if echo "$gf" | jq -e --argjson s "$size" '(.font_size - $s) | fabs < 0.8' >/dev/null 2>&1; then ok "$name: size $(echo "$gf" | jq -r .font_size)"; else fail "$name: the size is $(echo "$gf" | jq -r .font_size), wanted $size" "$fr"; fi
+    if [ "$how" = "named" ]; then
+      n="$(count_since "$M" ".kind==\"font_chosen\" and .how==\"named\" and (.resolved|test(\"$want\";\"i\"))")"
+      if [ "${n:-0}" -gt 0 ]; then ok "$name: the font came from the window's title, not from the text's width"; else fail "$name: the font was not found by name" "$(since "$M" | jq -c 'select(.kind=="font_chosen")' | head -n 2 | tr '\n' ' ')"; fi
+    else
+      n="$(count_since "$M" ".kind==\"font_widths\" and .lines>=2")"
+      if [ "${n:-0}" -gt 0 ]; then ok "$name: the width of the text across 2 lines was measured ($n times; picked: $(since "$M" | jq -r 'select(.kind=="font_widths" and .lines>=2) | .picked' | sort | uniq -c | tr '\n' ' '))"; else fail "$name: the width across the lines was not measured" "$(since "$M" | jq -c 'select(.kind=="font_widths")' | head -n 3 | tr '\n' ' ')"; fi
+    fi
   else
     fail "$name: no grey text" "$(since "$M" | jq -c 'select(.kind=="caret_none" or .kind=="font_read" or .kind=="tap_show")' | tail -n 3 | tr '\n' ' ')"
     pic "$name-nothing"
@@ -186,6 +226,9 @@ fonts_phase() {
     fonts_try Chrome fonts_chrome_open georgia-ta -z125 Georgia 18.75
     osa -e 'tell application "System Events" to key code 29 using command down' >/dev/null
     sleep 1
+    # Web apps by the window's title: Gmail's compose box in Arial from the first letter of a line ("Hi," then "m": 4 letters in all); a line of words and the first letters of one on the next, in Georgia.
+    fonts_lines_try Chrome fonts_chrome_open gmail 'Arial' 13.333 'Hi,' 'm' named
+    fonts_lines_try Chrome fonts_chrome_open lines-georgia 'Georgia|SystemUI|SFNS|SFPro|SF Pro' 15 'Please let me know if you have any' 'ques' width
     osa -e 'tell application "Google Chrome" to quit' >/dev/null 2>&1
     kill "$FCPID" 2>/dev/null
   else

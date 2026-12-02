@@ -479,34 +479,67 @@ pub fn zoomed_size(size: f64, rect_h: f64, line_h: f64) -> f64 {
     size * snapped.clamp(0.5, 3.0)
 }
 
-/// How the text before the caret on its line is as wide in a font as in the program's, in percent of the program's (0 is the same width).
-fn width_error(program_w: f64, w: f64) -> f64 {
-    if program_w > 0.0 { (w - program_w).abs() / program_w * 100.0 } else { f64::INFINITY }
-}
+/// A font by width is looked at again when the text has grown by this many characters while none is chosen yet (the width could not tell the fonts
+/// apart), else by 8.
+pub const FIT_RETRY: usize = 3;
 
-/// The font the program draws its text in, when it names none, from the width of the text before the caret on its line: `program_w` is the
-/// width of the text as the program shows it, `chars` its length in characters, `system_w` its width in the system's font and `others` its
-/// width in each font tried (name, width). The best of them is taken only if it is within 1.5% of the program's width and at least one
-/// point of percent closer than the system font, and only when the text has 8 or more characters; `None` means the system font stays.
-pub fn pick_font(program_w: f64, chars: usize, system_w: f64, others: &[(String, f64)]) -> Option<String> {
-    if chars < 8 || program_w <= 0.0 || program_w.is_nan() {
-        return None;
-    }
-    let (name, err) = others
-        .iter()
-        .filter(|(_, w)| *w > 0.0)
-        .map(|(n, w)| (n, width_error(program_w, *w)))
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))?;
-    (err <= 1.5 && err <= width_error(program_w, system_w) - 1.0).then(|| name.clone())
-}
-
-/// Whether the font of a line is chosen again: a line not seen before, or one that has grown or shrunk by 8 characters or more since it was chosen.
-/// `seen` is the line (as the caller identifies it) and its length when it was last measured.
-pub fn measure_again<L: PartialEq>(seen: Option<(L, usize)>, line: L, chars: usize) -> bool {
+/// Whether the font of a line is chosen again: a line not seen before, one that has grown by `step` characters or more (`FIT_RETRY` while no font is
+/// chosen and there is room for more text, else 8) or shrunk by 8 or more since it was chosen. `seen` is the line (as the caller identifies it) and its
+/// length when it was last measured.
+pub fn measure_again<L: PartialEq>(seen: Option<(L, usize)>, line: L, chars: usize, step: usize) -> bool {
     match seen {
-        Some((l, n)) if l == line => chars >= n + 8 || chars + 8 <= n,
+        Some((l, n)) if l == line => chars >= n + step || chars + 8 <= n,
         _ => true,
     }
+}
+
+/// The most characters of the text before the caret that the width of a line is measured for (across the lines).
+pub const FIT_CHARS: usize = 40;
+
+/// A stretch of one line of the text before the caret, for measuring a font by its width.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinePiece {
+    /// Its characters, with no line break.
+    pub text: String,
+    /// The UTF-16 units from its end to the caret (the line breaks between are counted).
+    pub end_units: usize,
+    /// Whether it starts where its line starts (a stretch cut by the character limit does not, and nothing comes before it then).
+    pub whole: bool,
+}
+
+fn is_break(c: char) -> bool {
+    c == '\n' || c == '\r' || c == '\u{2028}' || c == '\u{2029}'
+}
+
+/// The stretches of the lines at the end of `before` (the text before the caret), in reading order and not more than `max` characters in
+/// all, the caret's line last: a line is taken whole while the characters allow it, then its last characters; empty lines give none.
+pub fn line_pieces(before: &str, max: usize) -> Vec<LinePiece> {
+    let chars: Vec<char> = before.chars().collect();
+    let mut out = Vec::new();
+    let (mut end, mut left) = (chars.len(), max);
+    loop {
+        let start = chars[..end].iter().rposition(|c| is_break(*c)).map_or(0, |i| i + 1);
+        let len = end - start;
+        let take = len.min(left);
+        if take > 0 {
+            let from = end - take;
+            out.push(LinePiece {
+                text: chars[from..end].iter().collect(),
+                end_units: chars[end..].iter().map(|c| c.len_utf16()).sum(),
+                whole: take == len,
+            });
+            left -= take;
+            if take < len || left == 0 {
+                break;
+            }
+        }
+        if start == 0 {
+            break;
+        }
+        end = start - 1;
+    }
+    out.reverse();
+    out
 }
 
 /// The letters of the word being typed: the end of `before` back to the last character that is not part of a word (at most 40).
@@ -994,36 +1027,41 @@ mod tests {
     }
 
     #[test]
-    fn a_font_is_picked_by_the_width_of_the_text_before_the_caret() {
-        let others = |a: f64, b: f64| vec![("Lato".to_string(), a), ("Georgia".to_string(), b)];
-        // The program's text is 100 wide; Lato 100.5, the system font 106: Lato.
-        assert_eq!(pick_font(100.0, 12, 106.0, &others(100.5, 91.0)).as_deref(), Some("Lato"));
-        // The best is 2% off: no font is named.
-        assert_eq!(pick_font(100.0, 12, 106.0, &others(102.0, 91.0)), None);
-        // The system font is as good (less than a point of percent between them): it stays.
-        assert_eq!(pick_font(100.0, 12, 100.9, &others(101.2, 91.0)), None);
-        assert_eq!(pick_font(100.0, 12, 101.4, &others(100.4, 91.0)).as_deref(), Some("Lato"));
-        // The other side: Georgia is the one.
-        assert_eq!(pick_font(91.0, 12, 106.0, &others(100.0, 91.2)).as_deref(), Some("Georgia"));
-        // A short text says too little.
-        assert_eq!(pick_font(100.0, 7, 106.0, &others(100.5, 91.0)), None);
-        assert_eq!(pick_font(100.0, 8, 106.0, &others(100.5, 91.0)).as_deref(), Some("Lato"));
-        // Nothing measured.
-        assert_eq!(pick_font(0.0, 12, 106.0, &others(100.5, 91.0)), None);
-        assert_eq!(pick_font(100.0, 12, 106.0, &[]), None);
-        assert_eq!(pick_font(100.0, 12, 106.0, &others(0.0, 0.0)), None);
+    fn the_lines_before_the_caret_are_taken_for_the_width_up_to_forty_characters() {
+        let piece = |text: &str, end_units: usize, whole: bool| LinePiece { text: text.into(), end_units, whole };
+        // The caret's line alone.
+        assert_eq!(line_pieces("Hello there", 40), [piece("Hello there", 0, true)]);
+        // Two short lines: both, the caret's last; the break is counted in the distance.
+        assert_eq!(line_pieces("Hi,\nm", 40), [piece("Hi,", 2, true), piece("m", 0, true)]);
+        assert_eq!(line_pieces("Hi,\nSo", 40), [piece("Hi,", 3, true), piece("So", 0, true)]);
+        // Empty lines are skipped but their breaks are counted; \r\n is two breaks.
+        assert_eq!(line_pieces("Hi,\r\n\r\nSo", 40), [piece("Hi,", 6, true), piece("So", 0, true)]);
+        assert_eq!(line_pieces("Hi,\n", 40), [piece("Hi,", 1, true)]);
+        // The limit cuts the earliest line to its last characters; nothing comes before it.
+        assert_eq!(line_pieces("one two three\nfour", 10), [piece(" three", 5, false), piece("four", 0, true)]);
+        assert_eq!(line_pieces("aaaa\nbbbb\ncccc", 8), [piece("bbbb", 5, true), piece("cccc", 0, true)]);
+        assert_eq!(line_pieces("aaaa\nbbbb\ncccc", 6), [piece("bb", 5, false), piece("cccc", 0, true)]);
+        assert_eq!(line_pieces("a very long line indeed", 10), [piece("ine indeed", 0, false)]);
+        // Characters of more than one UTF-16 unit are counted in units.
+        assert_eq!(line_pieces("😀a\nb", 40), [piece("😀a", 2, true), piece("b", 0, true)]);
+        assert_eq!(line_pieces("a😀\n😀", 40), [piece("a😀", 3, true), piece("😀", 0, true)]);
+        assert!(line_pieces("", 40).is_empty());
+        assert!(line_pieces("\n\n", 40).is_empty());
     }
 
     #[test]
     fn a_line_is_measured_again_when_it_is_new_or_has_grown() {
-        assert!(measure_again(None, 5, 10));
-        assert!(measure_again(Some((4, 10)), 5, 10));
-        assert!(!measure_again(Some((5, 10)), 5, 17));
-        assert!(measure_again(Some((5, 10)), 5, 18));
+        assert!(measure_again(None, 5, 10, 8));
+        assert!(measure_again(Some((4, 10)), 5, 10, 8));
+        assert!(!measure_again(Some((5, 10)), 5, 17, 8));
+        assert!(measure_again(Some((5, 10)), 5, 18, 8));
+        // No font chosen yet: again at 3 more characters.
+        assert!(!measure_again(Some((5, 10)), 5, 12, FIT_RETRY));
+        assert!(measure_again(Some((5, 10)), 5, 13, FIT_RETRY));
         // The line got much shorter (a new text in its place): measured again; a Backspace or two is not.
-        assert!(measure_again(Some((5, 30)), 5, 12));
-        assert!(!measure_again(Some((5, 30)), 5, 28));
-        assert!(!measure_again(Some((5, 10)), 5, 10));
+        assert!(measure_again(Some((5, 30)), 5, 12, 8));
+        assert!(!measure_again(Some((5, 30)), 5, 28, 8));
+        assert!(!measure_again(Some((5, 10)), 5, 10, 8));
     }
 
     #[test]

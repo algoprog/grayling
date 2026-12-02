@@ -480,7 +480,7 @@ impl Renderer {
         if classic {
             return font.and_then(|f| f.family.as_deref()).map_or_else(Face::segoe, Face::named);
         }
-        let r = self.fonts.resolve(font, app);
+        let r = self.fonts.resolve(font, app, "");
         let said = font.and_then(|f| f.family.as_deref()).unwrap_or("");
         let fact = format!(
             "grey font: {} says '{said}'; drawn in {} ({}){}{}{}",
