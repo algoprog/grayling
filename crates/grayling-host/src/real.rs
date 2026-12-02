@@ -108,13 +108,24 @@ impl Brain for RealBrain {
     }
 }
 
-/// The memory the models were in goes back to the system (glibc keeps freed memory of a thread's arena otherwise, and an idle host
-/// would hold on to what the models had).
+/// The memory the models were in goes back to the system (glibc keeps freed memory of a thread's arena otherwise, and macOS's malloc keeps
+/// the pages of its zones: an idle host would hold on to what the models had).
 #[allow(unsafe_code)]
 fn give_back_memory() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: malloc_trim only asks the allocator to return free pages; it touches no memory of the program's.
     unsafe {
         libc::malloc_trim(0);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            // <malloc/malloc.h>: a null zone is every zone; a goal of 0 asks for all that can be given back. Returns the bytes released.
+            fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+        }
+        // SAFETY: the system's own call, with the null zone it documents (all zones) and no pointer of ours; it only returns free pages.
+        unsafe {
+            malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+        }
     }
 }

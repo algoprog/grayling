@@ -25,6 +25,9 @@ on:
       every_both:
         description: "The same for the both-models jobs (empty: the same as every)"
         default: ""
+      without_give_back:
+        description: "'yes' (with source=build): the host is built without its call that gives freed memory back to the system at unload (malloc_trim, malloc_zone_pressure_relief), to measure what the call does"
+        default: ""
       cold_times:
         description: "Times the cold start is measured (default 3)"
         default: "3"
@@ -94,6 +97,10 @@ jobs:
       - name: Build the program from this commit
         if: inputs.source == 'build'
         run: |
+          if [ "${{ inputs.without_give_back }}" = yes ]; then
+            sed -i.bak '/^        give_back_memory();$/d' crates/grayling-host/src/real.rs
+            git diff --stat -- crates/grayling-host/src/real.rs
+          fi
           cargo build --release --locked -p grayling-host
           exe=grayling; if [ "$RUNNER_OS" = Windows ]; then exe=grayling.exe; fi
           echo "GRAYLING_BIN=$GITHUB_WORKSPACE/target/release/$exe" >> "$GITHUB_ENV"

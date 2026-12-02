@@ -15,7 +15,8 @@ let go of its models by the same way it does after ten idle minutes, with the wa
 
 Linux, macOS and Windows (psutil is needed on the last two: `pip install psutil`). Memory: on Linux `/proc/<pid>/status` (RssAnon: the process's own;
 RssFile: mapped from the model files); on macOS and Windows there is one number, the process's resident memory (macOS: the resident size `ps` and
-Activity Monitor give; Windows: the working set, as the host's own `info` reports it), with psutil's `uss` (memory unique to the process) beside it.
+Activity Monitor give; Windows: the working set, as the host's own `info` reports it), with psutil's `uss` (memory unique to the process) beside it. On macOS
+the records also have the physical footprint (`ri_phys_footprint`, what Activity Monitor's Memory column shows; `vmmap -summary`'s "Physical footprint" beside it).
 The processes are found through `grayling info` (the host's pid and llama-server's pid), not by looking through the system.
 """
 import argparse, json, os, platform, statistics, subprocess, sys, time
@@ -72,6 +73,31 @@ def rss(pid):
         return None
 
 
+def footprint_mb(pid):
+    """macOS: the process's physical footprint in MB, what Activity Monitor's Memory column shows (`ri_phys_footprint` of proc_pid_rusage), and as a
+    cross-check the "Physical footprint" line of `vmmap -summary`. None elsewhere."""
+    if sys.platform != "darwin" or pid is None:
+        return None
+    out = {}
+    try:
+        import ctypes
+        buf = ctypes.create_string_buffer(512)
+        # struct rusage_info_v0: ri_uuid[16], then u64: user_time, system_time, pkg_idle_wkups, interrupt_wkups, pageins, wired_size, resident_size, phys_footprint
+        if ctypes.CDLL("/usr/lib/libproc.dylib").proc_pid_rusage(int(pid), 2, buf) == 0:
+            out["ri_phys_footprint"] = round(int.from_bytes(buf.raw[72:80], "little") / 1048576, 1)
+            out["ri_resident_size"] = round(int.from_bytes(buf.raw[64:72], "little") / 1048576, 1)
+    except Exception as e:  # noqa: BLE001
+        out["rusage_error"] = str(e)
+    try:
+        t = subprocess.run(["vmmap", "-summary", str(pid)], capture_output=True, text=True, timeout=60).stdout
+        line = next(l for l in t.splitlines() if l.startswith("Physical footprint:"))
+        v = line.split(":", 1)[1].strip().split()[0]
+        out["vmmap_physical_footprint"] = round(float(v[:-1]) * {"K": 1 / 1024, "M": 1, "G": 1024}[v[-1]], 1) if v[-1] in "KMG" else round(float(v) / 1048576, 1)
+    except Exception:  # noqa: BLE001
+        pass
+    return out or None
+
+
 def rss_extra(pid):
     """What psutil can add (megabytes): resident size, unique size (uss), and on Windows the private bytes committed. For the records only."""
     if pid is None or psutil is None:
@@ -85,6 +111,10 @@ def rss_extra(pid):
             pass
         if hasattr(p.memory_info(), "private"):
             out["private"] = round(p.memory_info().private / 1048576, 1)
+        fp = footprint_mb(pid)
+        if fp:
+            out["footprint"] = fp.get("ri_phys_footprint", fp.get("vmmap_physical_footprint"))
+            out["footprint_detail"] = fp
         return out
     except Exception:  # noqa: BLE001
         return None
