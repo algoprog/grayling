@@ -60,6 +60,27 @@ model alone and both models, two ways of measuring confidence): no answer differ
 
 ## Speed and memory
 
+### On GitHub's computers
+
+The small model alone at the app's default settings, the 152 texts of the comparison typed key by key, two runs on each of GitHub's
+own virtual machines (`.github/workflows/bench.yml`, records in [evals/runners-0.1.8](../evals/runners-0.1.8/results.md)). Milliseconds
+of the engine's own time per key, median / 90th percentile; the x64 machines got a different processor in each run, so their numbers
+are a range:
+
+| Computer | Small model alone | With Qwen3.5-0.8B | Memory, small model alone |
+|---|---|---|---|
+| macOS, Apple M1, 3 cores, 7 GB | 24 / 70 ms | not used below 8 GB | 70 MB physical footprint (Activity Monitor), 0.5 GB resident with the model's file |
+| Windows, 4 cores, x64 | 20 to 24 / 66 to 74 ms | 72 to 95 / 299 to 383 ms | 0.3 GB working set |
+| Windows, 4 cores, Arm (Cobalt 100) | 19 to 20 / 62 to 66 ms | 51 / 212 to 214 ms | 0.3 GB working set |
+| Linux, 4 cores, x64 | 15 to 19 / 45 to 55 ms | 47 to 52 / 200 to 215 ms | 0.16 to 0.20 GB own, 0.2 GB mapped |
+| Linux, 4 cores, Arm (Neoverse-N2) | 18 to 19 / 60 ms | 51 to 52 / 215 to 221 ms | 0.2 GB own, 0.2 GB mapped |
+
+With both models `llama-server` adds 0.34 to 1.2 GB of its own, depending on the processor (llama.cpp keeps a second copy of the
+weights on some), and maps 0.8 GB of the model's file. The first suggestion after the models were let go takes 0.6 to 1.3 s. When the
+host lets go of its models it gives their memory back (6 to 46 MB on Linux and Windows, a 4 MB footprint on a Mac from 0.1.9).
+
+### On a workstation
+
 `grayling 0.1.6` at the app's settings (2 threads for the small model, 4 for llama-server, the language model at 8 bits, More, the word
 list on), on an AMD Threadripper PRO 9955WX that was busy with other work (load 13 to 31 on 32 threads): the 152 texts of the comparison
 typed key by key through the HTTP API, 15,521 requests. Milliseconds of the engine's own time per key, median / 90th / 99th percentile

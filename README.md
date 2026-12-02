@@ -5,7 +5,9 @@
 <p align="center"><b>Small grey words that swim ahead of your cursor.</b><br>
 Free, open source, about 200 languages, and nothing you type leaves your computer.</p>
 
-<p align="center"><a href="#get-it">Get it</a> · <a href="#what-it-does">What it does</a> · <a href="#how-good-is-it">How good is it?</a> · <a href="#use-it-in-your-own-app">For developers</a> · <a href="PRIVACY.md">Privacy</a> · <a href="docs/accessibility.md">Accessibility</a> · <a href="docs/suggestions.md">How it works</a></p>
+<p align="center">About <b>20 ms</b> a key on an ordinary 4-core processor · under <b>0.5 GB</b> of memory · <b>no graphics card</b> · learns from you while you are away</p>
+
+<p align="center"><a href="#get-it">Get it</a> · <a href="#what-it-does">What it does</a> · <a href="#light-enough-to-leave-on">Speed and memory</a> · <a href="#how-good-is-it">How good is it?</a> · <a href="#use-it-in-your-own-app">For developers</a> · <a href="PRIVACY.md">Privacy</a> · <a href="docs/accessibility.md">Accessibility</a> · <a href="docs/suggestions.md">How it works</a></p>
 
 Type `any ques` in any text box and `tions` appears in grey after the cursor. Press **Tab** and it is yours. Grayling finishes the
 word you are typing and shows the next one, in the programs you already use, on macOS, Windows and Linux. On a computer with 8 GB of
@@ -30,6 +32,28 @@ own computer, and it can be built into your own app.
 The first start says what Grayling reads and keeps, and downloads the models once: about 0.3 GB, or 1.1 GB with the larger one, which
 suggests better and needs 8 GB of memory. After that it keeps itself up to date: a new version installs while you are not typing (the
 deb and rpm packages are updated by your system instead).
+
+## Light enough to leave on
+
+It runs on the processor, needs no graphics card, and answers before your next key. With the small model alone, at its default
+settings, typing 152 texts key by key, on GitHub's own computers, two runs each ([all the numbers](docs/results.md#speed-and-memory)):
+
+| Computer | Time for a suggestion: half of the keys within | 9 keys in 10 within | Memory while you type |
+|---|---|---|---|
+| Apple M1, 3 cores, 7 GB (the chip of a 2020 MacBook Air) | 24 ms | 70 ms | 70 MB in Activity Monitor, 0.5 GB with the model's file |
+| Windows, 4 cores (x64 or Arm) | 19 to 24 ms | 62 to 74 ms | 0.3 GB |
+| Linux, 4 cores (x64 or Arm) | 15 to 19 ms | 45 to 60 ms | 0.4 GB, half of it the model's file |
+
+**With Qwen3.5-0.8B beside it** (on computers with 8 GB of memory or more): about 50 ms per key on 4 cores, 9 keys in 10 within
+about 220 ms (on Windows x64, 70 to 95 ms), and 1.1 to 2.0 GB more memory depending on the processor, 0.8 GB of it the model's file,
+which the system can take back when it needs the room.
+
+**When you stop typing** it lets go of the models after 10 minutes (the language model after 30) and holds a few tens of MB; the
+first suggestion after that takes about a second.
+
+**Learning from you** runs about once a day, after 10 minutes without typing, at the lowest priority on half of the processor's
+cores. The first time, it downloads PyTorch for it: 150 to 300 MB, depending on the system (Intel Macs do not learn). One switch
+turns it off.
 
 ## What it does
 
@@ -107,7 +131,7 @@ Turkish). Keys saved by the first suggestion, with Grayling at its default (**Mo
 Every program's numbers with their intervals (also macOS, Windows and Edge, other Android keyboards and Linux input methods), and how
 each was driven: [evals/report.md](evals/report.md).
 
-### Typing saved, mistakes caught, speed
+### Typing saved and mistakes caught
 
 Grayling as it works, at its default (**More**). The FLORES-200 and email texts are their first 16 and 12 words, and most of the 193
 languages have far less text on the web than English:
@@ -118,10 +142,6 @@ languages have far less text on the web than English:
 | Typing saved, email (Enron) | 34.9% with both models, 32.5% with the small model alone |
 | Typing mistakes people corrected on GitHub (1,558) | 60% get the right word; 92% of the fixes shown are right |
 | Right words wrongly marked | 11 of 5,453 (9 of them were mistakes after all) |
-| Time for a suggestion, small model alone | about 22 ms (9 keys in 10 within 69 ms), on 2 cores of a workstation processor busy with other work |
-| …with Qwen3.5-0.8B beside it | about 54 ms (9 keys in 10 within 233 ms) |
-| Memory, small model alone | about 0.2 GB, plus 0.2 GB of the model's file that the system can take back when it needs the room |
-| Memory, with Qwen3.5-0.8B | about 0.6 GB, plus 1 GB of model files that the system can take back |
 
 How these were measured, and where it is weak, is in [docs/results.md](docs/results.md).
 
