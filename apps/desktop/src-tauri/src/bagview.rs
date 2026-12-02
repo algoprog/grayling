@@ -115,7 +115,10 @@ mod tests {
         let with = Entry { at, month, text: "Yes, on Friday.".into(), around: Some("Are you free on Friday?".into()) };
         let without = Entry { at, month, text: "Yes, on Friday.".into(), around: None };
         let v = item_of(&with);
-        assert_eq!((v["text"].as_str(), v["around"].as_str(), v["month"].as_str()), (Some("Yes, on Friday."), Some("Are you free on Friday?"), Some("2026-12")));
+        assert_eq!(
+            (v["text"].as_str(), v["around"].as_str(), v["month"].as_str()),
+            (Some("Yes, on Friday."), Some("Are you free on Friday?"), Some("2026-12"))
+        );
         assert_eq!(v["id"], item_of(&without)["id"], "the id is of the sentence only");
         assert!(item_of(&without).get("around").is_none());
         assert!(matches(&with, "friday?") && matches(&with, "free on") && matches(&without, "yes"));
