@@ -10,11 +10,16 @@ Turkish). Keys saved by the first suggestion, with Grayling at its default (**Mo
 |---|---|---|---|
 | **Grayling** (small model and Qwen3.5-0.8B) | **43.4%** | **45.3%** | **35.0%** |
 | Grayling, small model alone | 34.2% | 31.0% | 20.2% |
-| Gboard (Android) | 35.0% | 28.3% | 26.9% |
 | iPhone keyboard (QuickType) | 34.1% | 34.8% | 30.6% |
+| macOS text candidates | 35.0% | 34.2% | 3.6% |
+| Gboard (Android) | 35.0% | 28.3% | 26.9% |
+| macOS word completions | 25.0% | 25.0% | 3.4% |
+| Windows text suggestions | 26.1% | 19.5% | 15.0% |
+| iPhone inline predictions (grey text) | 14.1% | 16.4% | |
+| Microsoft Edge text prediction (grey text) | 10.5% | 9.7% | 0.1% |
 
-- With both models, Grayling's one grey word saves more keys than either keyboard's first suggestion in every group, and every 95%
-  paired interval is above zero.
+- With both models, Grayling's one grey word saves more keys than any other program's first suggestion in every group, and against
+  both phone keyboards every 95% paired interval is above zero.
 - The messages flatter it: its small model read most of the OpenAssistant conversations while it was trained (the FLORES-200
   sentences were kept out).
 - Phone keyboards also show a strip of three words. Counting a tap on any of the three, Gboard saves 43.6%, 37.9% and 36.6%: level

@@ -17,14 +17,34 @@ As you type, the rest of the word and the next one appear in grey. Press <b>Tab<
 ## Why Grayling
 
 - **One app, every text box.** Gmail, Slack, Chrome, Safari, Notes, Notepad: the suggestions follow you, in each program's own font.
-- **Less typing.** On a computer with 8 GB of memory it saves about 4 in 10 keystrokes in English, more than a phone keyboard's first
-  suggestion ([how it was measured](docs/results.md#beside-phone-keyboards)).
+- **Less typing.** Its one grey word saves 45% of the keys in English, more than the first suggestion of any keyboard or system we
+  tested ([see below](#saves-more-typing)).
 - **Typos caught as you go.** A word typed wrong gets a dotted line, and Tab puts the right one in.
 - **Private.** It runs on your computer and nothing you type is sent anywhere. No keyboard hook, no key log ([privacy](PRIVACY.md)).
 - **Light.** About 20 ms a key and under 0.5 GB of memory on an ordinary laptop processor, with no graphics card
   ([speed and memory](docs/results.md#speed-and-memory)).
 - **It learns how you write**: your names, terms and phrases, on your computer only. You can read and delete what it keeps, or turn
   learning off.
+
+## Saves more typing
+
+The same sentences typed key by key into each program, as it comes. The share of the keys that its first suggestion saves:
+
+| | English | 8 other languages |
+|---|---:|---:|
+| **Grayling** | **45%** | **35%** |
+| iPhone keyboard (QuickType bar) | 35% | 31% |
+| macOS text candidates | 34% | 4% |
+| Gboard (Android) | 28% | 27% |
+| macOS word completions | 25% | 3% |
+| Windows text suggestions | 20% | 15% |
+| iPhone inline predictions (grey text) | 16% | |
+| Microsoft Edge text prediction (grey text) | 10% | 0% |
+
+Sentences of FLORES-200 that Grayling never saw in training, in English and in Spanish, German, French, Portuguese, Italian, Greek,
+Polish and Turkish; Grayling with both its models (computers with 8 GB of memory or more; the small model alone saves 31% and 20%).
+Phone keyboards also show a strip of three words: counting a tap on any of them, the iPhone keyboard saves 47% and 39%, Gboard 38% and
+37%. [Every program, with intervals and how each was driven](docs/results.md#beside-phone-keyboards).
 
 ## Get it
 
