@@ -63,7 +63,9 @@ def personal_format(base_cfg: dict) -> str:
     `hydor-suggest-personal/1`), so whatever reads the release reads the personal model."""
     fam = str(base_cfg.get('format') or 'grayling/1').rsplit('/', 1)[0]
     return f'{fam}-personal/1'
-CPU_MICRO_TOKENS = 4096       # padded tokens of one forward and backward on the CPU (the whole of a usual batch: the cache-friendly head makes it cheap)
+CPU_MICRO_TOKENS = 1024       # padded tokens of one forward and backward on the CPU: the activations kept for the backward pass are most of a run's
+                              # peak memory (about 0.3 MB a token). At 100,000 words on 4 threads the peak was 2.2 GB, against 2.5 GB at 2048
+                              # (about 10% faster) and 3.0 GB at 4096; 512 saved 0.2 GB more and was at least a quarter slower than 2048
 DEVICE_MICRO_TOKENS = 1024    # on a graphics card or an Apple GPU, whose memory is smaller
 
 
@@ -451,6 +453,20 @@ def optimizer_to(opt, device) -> None:
                     opt.state[p][k] = v.to(device=p.device, dtype=p.dtype if v.is_floating_point() else v.dtype)
 
 
+def memory_returner():
+    """A function that hands the memory freed so far back to the system (glibc's `malloc_trim(0)`), or None where the C library has none
+    (anything but Linux with glibc). Without it glibc keeps much of what a step freed: about 0.4 GB more stays resident between steps."""
+    if not sys.platform.startswith('linux'):
+        return None
+    try:
+        import ctypes
+        trim = ctypes.CDLL(None).malloc_trim
+    except (ImportError, OSError, AttributeError):
+        return None
+    trim.argtypes, trim.restype = [ctypes.c_size_t], ctypes.c_int
+    return lambda: trim(0)
+
+
 def pick_device(name: str) -> str:
     if name != 'auto':
         return name
@@ -587,6 +603,10 @@ def main(argv=None) -> None:
         say({'error': 'no text to learn from'})
         sys.exit(3)   # nothing to learn from (the server reads 3 as that, and 2 stays argparse's usage error)
     own_tokens, languages_new = own_tokens_by_language(records, tokens, lid)
+    del tok, tokens, lid, records, built                 # every text is tokenized: the tokenizer and what was read for it go before the steps
+    give_back = memory_returner() if device == 'cpu' else None
+    if give_back:
+        give_back()
     replay = None
     if a.replay and st.replay_ratio > 0 and os.path.isfile(os.path.join(a.replay, 'index.json')):
         replay = Replay(a.replay)
@@ -678,6 +698,8 @@ def main(argv=None) -> None:
             opt.step()
         else:                                                 # a step whose loss or gradient is not finite is skipped, never applied
             opt.zero_grad(set_to_none=True)
+        if give_back:
+            give_back()
         step += 1
         trained_tokens += ntok
         say({'progress': {'done': step, 'total': total}, **({'loss': round(loss, 5)} if finite else {'skipped': True})})

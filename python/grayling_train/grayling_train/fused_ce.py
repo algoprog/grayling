@@ -12,19 +12,21 @@ from __future__ import annotations
 
 import torch
 
-ROWS = 1024         # positions per block of logits (a block is ROWS x vocabulary x 2 bytes in bf16)
+ROWS = 256          # positions per block of logits: a block is ROWS x vocabulary x 2 bytes in bf16, 127 MB at the small model's 248,326 ids
+                    # (in float32 half as many rows are taken, the same bytes)
 PIECE_ROWS = 128    # the softmax is done on pieces of PIECE_ROWS positions ...
 PIECE_COLS = 8192   # ... by PIECE_COLS ids: 4 MB of floats, which stays in the cache
 
-_blocks: dict = {}          # the block of logits and the product's output are kept between calls: a fresh gigabyte each time is page faults
+_blocks: dict = {}          # one block of logits ('L') and one product's output ('dW'), made once and written over: fresh ones each time are page faults
 _wcache: dict = {}          # the output table cast to the compute type, kept while it is not changed
 
 
-def _buffer(key: tuple, shape: tuple, dtype):
-    b = _blocks.get(key)
+def _buffer(name: str, shape: tuple, dtype):
+    b = _blocks.get(name)
     if b is None or b.shape != shape or b.dtype != dtype:
-        _blocks.clear()
-        b = _blocks[key] = torch.empty(shape, dtype=dtype)
+        _blocks.pop(name, None)
+        b = None                                    # the old one is let go before the new one is made
+        b = _blocks[name] = torch.empty(shape, dtype=dtype)
     return b
 
 
@@ -35,7 +37,12 @@ def _cast_table(W: torch.Tensor, dtype):
     hit = _wcache.get('w')
     if hit is not None and hit[0] == key:
         return hit[1]
-    c = W.detach().to(dtype)
+    c = hit[1] if hit is not None and hit[1].shape == W.shape and hit[1].dtype == dtype else None
+    hit = None
+    if c is None:
+        _wcache.clear()
+        c = torch.empty(W.shape, dtype=dtype)
+    c.copy_(W.detach())                             # a changed table is cast into the same memory (nothing saved for backward holds it)
     _wcache['w'] = (key, c)
     return c
 
@@ -65,7 +72,7 @@ class FusedCrossEntropy(torch.autograd.Function):
             for r0 in range(0, M, rows):
                 r1 = min(M, r0 + rows)
                 n = r1 - r0
-                L = _buffer('L', (rows, V), cd)[:n]
+                L = _buffer('L', (rows, V), cd)[:n]        # each block of positions writes over the one before
                 torch.mm(zc[r0:r1], Wc.t(), out=L)
                 t, w = targets[r0:r1], weights[r0:r1]
                 ar = torch.arange(n)
@@ -98,7 +105,7 @@ class FusedCrossEntropy(torch.autograd.Function):
                 out = _buffer('dW', (V, R), cd)
                 torch.mm(L.t(), zc[r0:r1], out=out)
                 if dW is None:
-                    dW = out.float()
+                    dW = out.to(torch.float32, copy=True)          # a copy in float32 too: the next block writes over `out`
                 else:
                     dW.add_(out)
         ctx.save_for_backward(dz, dW)
