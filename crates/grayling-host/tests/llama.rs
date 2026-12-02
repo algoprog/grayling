@@ -427,6 +427,29 @@ fn the_host_runs_it_and_tells_the_engine() {
     assert!(!h.path().join("pids.json").exists() || std::fs::read_to_string(h.path().join("pids.json")).unwrap().trim() == "[]");
 }
 
+/// A server that is up while the engine still loads is given to the engine after the load: the load was asked without it.
+#[test]
+fn one_that_comes_up_while_the_engine_loads_is_given_after_the_load() {
+    if !have_python() {
+        return;
+    }
+    let h = home();
+    let fake = Fake::new("healthy");
+    let fakes = Fakes::new();
+    *fakes.setup.llm.lock().unwrap() = Some(fake.files());
+    // The engine takes longer to load than the server takes to answer.
+    fakes.script.load_ms.store(3000, std::sync::atomic::Ordering::SeqCst);
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    c.set(json!({"llm": "on"})).unwrap();
+    c.warm().unwrap();
+    until(Duration::from_secs(10), || (c.state().unwrap().status.llm.state == LlmState::Ready).then_some(())).expect("the server is up");
+    assert!(!host.service.is_loaded(), "the server came up before the engine loaded, as this test needs");
+    assert_eq!(fakes.script.count("set_llm:"), 0);
+    assert!(until(Duration::from_secs(10), || host.service.is_loaded().then_some(())).is_some(), "the engine did not load");
+    assert!(fakes.script.wait_for("set_llm:http://127.0.0.1:", SECS).is_some(), "the engine was never given the address");
+}
+
 /// A server that cannot be fetched is a failure of the language model alone: the small model answers.
 #[test]
 fn a_language_model_that_cannot_be_fetched_does_not_stop_the_small_one() {

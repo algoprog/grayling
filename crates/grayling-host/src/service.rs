@@ -871,6 +871,8 @@ impl Service {
         let settings = self.lock().settings.clone();
         let spec = self.load_spec(&paths, &settings);
         let key = self.load_key(&paths, &settings);
+        // What the engine is given now: the language model may come up while it loads, and is then given after (`sync_llm`).
+        let given = spec.llm_url.clone();
         let rx = self.worker.load(spec);
         let result = tokio::time::timeout(self.cfg.timings.load, rx).await;
         self.lock().loading = false;
@@ -883,7 +885,9 @@ impl Service {
                     let mut g = self.lock();
                     g.loaded = Some(LoadedKey { key, info });
                     g.failed_times = 0;
-                    g.llm_given = if self.llama.running() { self.llama.url() } else { None };
+                    // The address the load carried, not the one there is now: one that came up during the load was never given, and
+                    // `sync_llm` below gives it (it was missed, and the engine went on without the language model until it was let go).
+                    g.llm_given = given;
                 }
                 log::line("the engine is loaded");
                 self.kick_words();

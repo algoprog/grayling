@@ -8,6 +8,8 @@
   Learning and deleted with it, never sent anywhere. On one person's messages, learning this way saved 5 to 6 more keys in 100. On macOS
   and Windows; Firefox, and text drawn as pictures, are not read. Turn it off and nothing is read.
 - **Leaving a program out takes effect at once**, also while you are typing in it.
+- **The language model is used as soon as it is ready**: when it was ready before the small model had loaded, it sat unused for a
+  while.
 - For developers: a request's `reply` is read on every kind of box, and learning cuts it to the same number of words as the engine.
 
 ## 0.1.7 · 2 December 2026
