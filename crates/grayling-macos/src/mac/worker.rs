@@ -8,6 +8,7 @@
 //!
 //! **Trust.** What is read is the box with the focus; nothing of it is logged (reports hold counts and codes); keys are not listened to.
 
+use super::around;
 use super::ax::{self, AxError, Element, Observer, Value, names};
 use super::hotkeys;
 use super::input_source;
@@ -311,6 +312,16 @@ struct Focus {
     sig: Option<(isize, isize, i64)>,
     /// The font of the caret's line, read from web content at most once a second.
     font_memo: reader::FontMemo,
+    /// How many times this focus has been read (the text around is read only after the first: the loop has said by then whether it wants the program).
+    reads: u32,
+    /// The text around the box as it was last read (kept for the box between reads: it is read again after 3 s at the soonest).
+    around: Option<AroundKept>,
+}
+
+/// The text around a box, and when it was read.
+struct AroundKept {
+    at: Instant,
+    text: Option<String>,
 }
 
 /// What a read left for a replacement to use.
@@ -355,6 +366,8 @@ struct Core {
     menu_seen: Option<(Instant, i32, bool)>,
     /// The active program is a Chromium browser or an Electron program (it has a switch).
     has_switch: bool,
+    /// Programs whose reads of the text around the box keep going over the budget (left alone for a while).
+    around_strikes: HashMap<i32, logic::Strikes>,
 }
 
 fn refcon(ctx: &Arc<CbCtx>) -> *mut c_void {
@@ -387,6 +400,7 @@ impl Core {
             marked_seen: HashSet::new(),
             menu_seen: None,
             has_switch: false,
+            around_strikes: HashMap::new(),
         }
     }
 
@@ -745,6 +759,8 @@ impl Core {
                 window_done: false,
                 sig: None,
                 font_memo: reader::FontMemo::default(),
+                reads: 0,
+                around: None,
             };
             report::emit_with(|| {
                 let k = match kind {
@@ -974,6 +990,49 @@ impl Core {
         }
         b.title = f.title.clone();
         b.font = reader::font_at(&el, &text, &b.app, &f.title, id, b.caret.as_ref(), &mut f.font_memo);
+        // The text around the box: read when the box is new or its last reading is 3 s old (never on each key), within a budget.
+        // Only for a program the loop wants (`System::wanted`: not left out by the person, not claimed, not paused); it says so after the first read of a
+        // focus, so that read has none.
+        let asked = logic::around_gate(self.loop_wants, f.reads);
+        f.reads = f.reads.saturating_add(1);
+        b.around = if asked && around_allowed(&b.app, &f.title) {
+            let due = f.around.as_ref().is_none_or(|k| k.at.elapsed() >= Duration::from_millis(logic::AROUND_EVERY_MS));
+            if due {
+                let strikes = self.around_strikes.entry(info.pid).or_default();
+                if strikes.blocked(now_ms()) {
+                    // Not asked of this program for a while: what it gave before stays, and the box is looked at again after 3 s.
+                    let text = f.around.take().and_then(|k| k.text);
+                    f.around = Some(AroundKept { at: Instant::now(), text });
+                } else {
+                    let t0 = Instant::now();
+                    let got = around::read(&el);
+                    let ms = t0.elapsed().as_millis() as u64;
+                    let over = ms > logic::AROUND_BUDGET_MS;
+                    let given_up = strikes.note(ms, now_ms());
+                    // A read over the budget is given up: nothing of it is used.
+                    let text = if over { f.around.take().and_then(|k| k.text) } else { got.text.clone() };
+                    report::emit_with(|| {
+                        let t = if over { None } else { got.text.as_deref() };
+                        Report::new("around")
+                            .int("box", id as i64)
+                            .name("path", got.path)
+                            .name("markers", got.markers)
+                            .int("chars", t.map_or(0, |t| t.chars().count()) as i64)
+                            .int("words", t.map_or(0, logic::word_count) as i64)
+                            .name("tail", &t.map_or(String::new(), |t| logic::tail_hash(t, 40)))
+                            .int("nodes", got.nodes as i64)
+                            .flag("over", over)
+                            .flag("given_up", given_up)
+                            .num("ms", t0.elapsed().as_secs_f64() * 1000.0)
+                    });
+                    f.around = Some(AroundKept { at: Instant::now(), text });
+                }
+            }
+            f.around.as_ref().and_then(|k| k.text.clone())
+        } else {
+            f.around = None;
+            None
+        };
         if f.classes_at.elapsed() > Duration::from_secs(1) {
             f.classes = reader::classes(&el);
             f.classes_at = Instant::now();
@@ -1173,6 +1232,16 @@ impl Core {
 }
 
 /// The selection and the length of the text of an element, as a comparable value.
+/// Whether the text around a box in this program and window may be read: it is on, and the program is not one of the list that comes with the
+/// app (password managers, the lock screen, terminals, remote desktops, editors…), the window is not a private browser window, and not a web
+/// app that is one of those kinds. (The person's own left-out list is the loop's: it drops the text of a box it leaves alone.)
+fn around_allowed(app: &grayling_app::system::App, title: &str) -> bool {
+    around::enabled()
+        && grayling_app::policy::kind_of(app).is_none()
+        && grayling_app::policy::title_kind(title).is_none()
+        && !grayling_app::policy::is_private_title(title)
+}
+
 fn signature(el: &Element) -> Option<(isize, isize, i64)> {
     let v: Vec<Option<Value>> = el.multi(&[names::SELECTED_TEXT_RANGE, names::NUMBER_OF_CHARACTERS]).ok()?;
     let r = v.first()?.as_deref().and_then(ax::as_range)?;

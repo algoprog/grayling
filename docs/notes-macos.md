@@ -135,6 +135,44 @@ when the loop gets to them. Text Input Sources are called on the main thread onl
   The baseline of the grey text is checked in the e2e pictures (`tools/e2e/fontmetrics.py`): the x-height and the baseline of the typed "m"
   and the grey "a" within one device pixel.
 
+### The text around the box
+
+`BoxState::around`: the text shown before the box in its window, which the person is answering (the messages above a composer, the mail
+and its subject, the question above a field), the last 100 whole words (at most 1 500 characters; a line break between blocks stays one
+`\n`), newest last, `None` when there is nothing. Code: `src/mac/around.rs`, the cuts and rules in `logic.rs` (`last_words`, `around_text`,
+`source_of`, `on_screen`, `Strikes`), all unit-tested.
+
+- **How it is read.** First the *tree*: from the box, its previous siblings (each from its last child backwards), then its parent's previous
+  siblings, up to the window or the web area; `AXStaticText` gives its value, another text box (a subject line) its value, a button, menu,
+  picture or password box nothing and nothing below it; an element with no size or outside the window's frame is not on the screen and is
+  skipped. It works the same in AppKit (an `osascript` dialog's question above its field), Chrome and Safari, keeps blocks apart, and has the
+  values of the boxes above. Web content that gives fewer than 100 words that way (more elements than the 150 a read looks at, or a chat
+  scrolled so that its older messages are above the window) is read by *text markers* too: the web area's `AXTextMarkerRangeForUIElement` of
+  the box, its first marker (the attribute does not answer for a range in Chromium: the C function `AXTextMarkerRangeCopyStartMarker`
+  does), a marker 1 800 characters before it by `AXTextMarkerForIndex` (else the document's start, else up to 40 lines back), and
+  `AXStringForTextMarkerRange`; it is kept when it has more words than the tree's. What markers give: Chrome has no break between some
+  blocks (`club` + `Password` of a `<p>` and a `<label>` read `clubPassword`), and Safari gives a form control (the subject line, the
+  password box, the box itself) as U+FFFC without its value; so the tree is the first choice, and U+FFFC is a space.
+- **When.** At the first read of a box (a focus change) and again when the box's last result is 3 s old and a read comes (typing, a
+  selection); never on each key, and not from the poll: a box nobody types in is not read. It runs on the Accessibility thread inside the
+  read (which the overlay's main thread never waits for), and the result is kept in the box's `Focus` for reads in between.
+- **Budget (what was chosen).** A read of more than 30 ms is given up: nothing of it is used, the box keeps the previous text, and the
+  program gets a strike; 3 in a row and the program is not read for 60 s, then 120 s, 240 s… up to 10 minutes (`Strikes`); one read within
+  the budget forgives. The walk of the tree stops at 150 elements, 100 words or 30 ms (12 ms in web content, the rest being for the markers).
+- **Never.** A secure box (`secure`, or secure input on): no text of it and none around it. A password box above the box is skipped by the
+  tree; masked runs (two or more `•`, `●`…) are dropped from marker text. Programs in the list that comes with the app (`policy::kind_of`:
+  password managers, the lock screen, terminals, remote desktops, code editors, programs with their own suggestions, spreadsheets), web
+  apps that are one of them by the window's title (`title_kind`) and private windows (`is_private_title`) get none, whether or not the
+  person lets the kind in. **Not known here:** the person's own *left out* list and the programs the host claims are the loop's:
+  the system reads the text around in them and the loop must drop `around` for a box it leaves alone (nothing is logged or kept by the
+  system). `grayling_macos::set_text_around(false)` (or `GRAYLING_NO_AROUND=1`) turns the reading off, for the `text_around` setting.
+- **Reports.** `around`: path, stage of the markers, counts of characters and words, a hash of the last 40 characters, elements looked at, ms,
+  `over`, `given_up`; never the text. The harness's `tap_read` has `around` (characters) and `around_tail` (the hash), and with
+  `GRAYLING_E2E=1` the text itself; `--no-around-file FILE` turns the reading off while the file exists.
+- **Not covered.** Programs that give no tree text (a canvas, a game, Electron programs before their switch is on), text drawn as pictures,
+  a chat's messages that are not on the screen in a native program (the tree skips them; only web content has markers), and Firefox (no page
+  was run). The e2e pages are Chrome's and Safari's, and `osascript`'s dialog for AppKit.
+
 ### Events, keys and the overlay
 
 - **`RegisterEventHotKey`** with no modifiers accepted Tab, Right, Escape and Control+Space on both versions and never refused. Keys are not

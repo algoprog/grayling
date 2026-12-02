@@ -124,6 +124,8 @@ mod real {
         t0: Instant,
         /// While this file exists the caret of every box read is dropped (a box whose caret cannot be found: the chip is anchored at the box).
         no_caret: Option<std::path::PathBuf>,
+        /// While this file exists the text around the box is not read (to measure what it costs).
+        no_around: Option<std::path::PathBuf>,
         /// What `screen_reader` said last.
         sign: std::sync::atomic::AtomicBool,
     }
@@ -146,6 +148,9 @@ mod real {
         }
 
         fn read(&mut self) -> Option<BoxState> {
+            if let Some(f) = &self.no_around {
+                grayling_macos::set_text_around(!f.exists());
+            }
             let t = Instant::now();
             let mut r = self.inner.read();
             if let (Some(b), Some(f)) = (r.as_mut(), &self.no_caret)
@@ -166,7 +171,13 @@ mod real {
                 m.insert("classes".into(), json!(b.classes.len()));
                 m.insert("grayling_box".into(), json!(b.classes.iter().any(|c| c == "grayling-box")));
                 m.insert("caret".into(), rect(b.caret));
+                // The text around the box: its length in characters and a hash of its last 40 (null: none).
+                m.insert("around".into(), json!(b.around.as_ref().map(|a| a.chars().count())));
+                // How many reads of it the system has made so far (a program the loop does not want has none).
+                m.insert("around_reads".into(), json!(grayling_macos::around::reads()));
+                m.insert("around_tail".into(), json!(b.around.as_ref().map(|a| grayling_macos::logic::tail_hash(a, 40))));
                 if self.e2e {
+                    m.insert("text_around".into(), json!(b.around));
                     m.insert("text_before".into(), json!(b.before));
                     m.insert("text_after".into(), json!(b.after));
                 }
@@ -611,6 +622,7 @@ mod real {
             e2e,
             t0,
             no_caret: arg("--no-caret-file").map(std::path::PathBuf::from),
+            no_around: arg("--no-around-file").map(std::path::PathBuf::from),
             sign: Default::default(),
         };
         let handle =

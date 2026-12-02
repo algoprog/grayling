@@ -767,6 +767,241 @@ impl Dedup {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The text around the box (`BoxState::around`)
+
+/// The most words of the text shown before the box that are kept (whole words, the newest last).
+pub const AROUND_WORDS: usize = 100;
+/// And the most characters (whole words are dropped from the start until it fits: a "word" of a page can be a whole URL or a data string).
+pub const AROUND_CHARS: usize = 1_500;
+/// A read of it that takes longer than this is given up (milliseconds).
+pub const AROUND_BUDGET_MS: u64 = 30;
+/// The box keeps its last result at least this long before the text is read again (milliseconds).
+pub const AROUND_EVERY_MS: u64 = 3_000;
+/// Whether the text around a box may be read now: only for a program the loop has said it wants (`System::wanted` true: not left out by the
+/// person, not claimed by a client of the host, not paused), and the loop says so about a program only after it has read a box of it, so the first
+/// read of a new focus never has it (`reads_before`: the reads of this focus until now).
+pub fn around_gate(loop_wants: bool, reads_before: u32) -> bool {
+    loop_wants && reads_before >= 1
+}
+
+/// The most elements of a program's tree one read looks at.
+pub const AROUND_NODES: usize = 150;
+
+/// The characters a password box shows for its letters.
+pub fn is_mask(c: char) -> bool {
+    matches!(c, '\u{2022}' | '\u{25CF}' | '\u{26AB}' | '\u{2219}' | '\u{25CB}' | '\u{25E6}')
+}
+
+/// The text without runs of two or more mask characters: where a page's password field, which shows bullets for what it holds, has been read as
+/// text, no trace of it is left (a bullet alone, as a list's, stays).
+pub fn drop_masked(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut run = String::new();
+    let mut n = 0usize;
+    for c in s.chars() {
+        if is_mask(c) {
+            run.push(c);
+            n += 1;
+        } else {
+            if n == 1 {
+                out.push_str(&run);
+            }
+            run.clear();
+            n = 0;
+            out.push(c);
+        }
+    }
+    if n == 1 {
+        out.push_str(&run);
+    }
+    out
+}
+
+/// The last `max_words` whole words of a text (a word is what is between white space), at most `max_chars` characters long: words are dropped from
+/// the start until it fits. A line break between words stays one `\n` (messages stay apart), other white space is one space. `None` when there is
+/// no word.
+pub fn last_words(text: &str, max_words: usize, max_chars: usize) -> Option<String> {
+    let mut words: Vec<(&str, bool)> = Vec::new();
+    let mut newline = false;
+    let mut start: Option<usize> = None;
+    for (i, c) in text.char_indices() {
+        if c.is_whitespace() {
+            if let Some(s) = start.take() {
+                words.push((&text[s..i], newline));
+                newline = false;
+            }
+            if c == '\n' || c == '\r' || c == '\u{2028}' || c == '\u{2029}' {
+                newline = true;
+            }
+        } else if start.is_none() {
+            start = Some(i);
+        }
+    }
+    if let Some(s) = start {
+        words.push((&text[s..], newline));
+    }
+    if words.is_empty() || max_words == 0 {
+        return None;
+    }
+    let mut from = words.len().saturating_sub(max_words);
+    // Characters in all: the words and a separator before each but the first.
+    let size = |from: usize| words[from..].iter().map(|(w, _)| w.chars().count() + 1).sum::<usize>() - 1;
+    while from < words.len() && size(from) > max_chars {
+        from += 1;
+    }
+    if from >= words.len() {
+        return None;
+    }
+    let mut out = String::new();
+    for (k, (w, nl)) in words[from..].iter().enumerate() {
+        if k > 0 {
+            out.push(if *nl { '\n' } else { ' ' });
+        }
+        out.push_str(w);
+    }
+    Some(out)
+}
+
+/// The text around a box from the pieces read (in reading order, the newest last): each trimmed, the empty ones and a piece that says what the one
+/// before it did dropped, masked runs gone, the last 100 words. `None` when nothing is left.
+pub fn around_text(pieces: &[String]) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for p in pieces {
+        // (An embedded control, which web content gives as U+FFFC, is a gap between words.)
+        let p = drop_masked(p).replace('\u{FFFC}', " ");
+        let p = p.trim();
+        if p.is_empty() || parts.last().is_some_and(|l| l == p) {
+            continue;
+        }
+        parts.push(p.to_string());
+    }
+    last_words(&parts.join("\n"), AROUND_WORDS, AROUND_CHARS)
+}
+
+/// How many words a piece has (the walk stops when it has enough).
+pub fn word_count(s: &str) -> usize {
+    s.split_whitespace().count()
+}
+
+/// A hash of the last `n` characters of a text, its white space taken as single spaces and its ends trimmed (FNV-1a over their UTF-8 bytes, as
+/// 16 hex digits): what the test harness says of the text around, to be compared with the page's, without the text.
+pub fn tail_hash(s: &str, n: usize) -> String {
+    let flat: Vec<char> = s.split_whitespace().collect::<Vec<_>>().join(" ").chars().collect();
+    let tail: String = flat[flat.len().saturating_sub(n)..].iter().collect();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in tail.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+/// What an element of a program's tree gives to the text around a box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Nothing, and nothing below it is looked at (buttons, menus, scroll bars, pictures, a password box).
+    Skip,
+    /// A container: its children are looked at.
+    Descend,
+    /// A static text or label: its value (else its title or description).
+    Label,
+    /// Another text box (a subject line): its value.
+    Field,
+}
+
+/// What an element gives, by its role and subrole.
+pub fn source_of(role: &str, subrole: &str) -> Source {
+    if role == "AXSecureTextField" || subrole == "AXSecureTextField" {
+        return Source::Skip;
+    }
+    match role {
+        "AXStaticText" => Source::Label,
+        "AXTextField" | "AXTextArea" | "AXComboBox" => Source::Field,
+        "AXButton"
+        | "AXPopUpButton"
+        | "AXMenuButton"
+        | "AXMenuBar"
+        | "AXMenuBarItem"
+        | "AXMenu"
+        | "AXMenuItem"
+        | "AXToolbar"
+        | "AXScrollBar"
+        | "AXImage"
+        | "AXSlider"
+        | "AXIncrementor"
+        | "AXBusyIndicator"
+        | "AXProgressIndicator"
+        | "AXLevelIndicator"
+        | "AXValueIndicator"
+        | "AXSplitter"
+        | "AXCheckBox"
+        | "AXRadioButton"
+        | "AXColorWell"
+        | "AXDisclosureTriangle"
+        | "AXSystemWide" => Source::Skip,
+        _ => Source::Descend,
+    }
+}
+
+/// Whether an element can be seen in its window: it has a size (a frame it does not have is taken as seen) and the frame meets the window's.
+pub fn on_screen(frame: Option<Rect>, window: Option<Rect>) -> bool {
+    let Some(f) = frame else { return true };
+    if f.w <= 0.0 || f.h <= 0.0 {
+        return false;
+    }
+    match window {
+        Some(w) if w.w > 0.0 && w.h > 0.0 => f.x < w.x + w.w && f.x + f.w > w.x && f.y < w.y + w.h && f.y + f.h > w.y,
+        _ => true,
+    }
+}
+
+/// How long a program that keeps going over the budget is left alone: after `STRIKES` reads in a row over it, 60 s, then twice as long each
+/// time it happens again, 10 minutes at most; one read within the budget forgives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Strikes {
+    over: u32,
+    wait_ms: u64,
+    until_ms: u64,
+}
+
+pub const STRIKES: u32 = 3;
+pub const STRIKE_WAIT_MS: u64 = 60_000;
+pub const STRIKE_WAIT_MAX_MS: u64 = 600_000;
+
+impl Default for Strikes {
+    fn default() -> Strikes {
+        Strikes { over: 0, wait_ms: STRIKE_WAIT_MS, until_ms: 0 }
+    }
+}
+
+impl Strikes {
+    /// Whether the program is left alone now.
+    pub fn blocked(&self, now_ms: u64) -> bool {
+        now_ms < self.until_ms
+    }
+
+    /// A read took `took_ms`. Returns whether the program has just been given up for a while.
+    pub fn note(&mut self, took_ms: u64, now_ms: u64) -> bool {
+        if took_ms <= AROUND_BUDGET_MS {
+            self.over = 0;
+            // (The wait goes back to the first only after a read within the budget that came after the block.)
+            if now_ms >= self.until_ms {
+                self.wait_ms = STRIKE_WAIT_MS;
+            }
+            return false;
+        }
+        self.over += 1;
+        if self.over >= STRIKES {
+            self.over = 0;
+            self.until_ms = now_ms + self.wait_ms;
+            self.wait_ms = (self.wait_ms * 2).min(STRIKE_WAIT_MAX_MS);
+            return true;
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1153,5 +1388,138 @@ mod tests {
         assert!(d.accept(Note::Focus, 10, 401));
         assert!(d.accept(Note::Destroyed, 10, 402));
         assert!(d.accept(Note::Focus, 0, 403));
+    }
+
+    #[test]
+    fn the_text_around_is_cut_to_whole_words() {
+        assert_eq!(last_words("one two three", 2, 100).as_deref(), Some("two three"));
+        assert_eq!(last_words("one two three", 5, 100).as_deref(), Some("one two three"));
+        assert_eq!(last_words("  \n ", 5, 100), None);
+        assert_eq!(last_words("", 5, 100), None);
+        assert_eq!(last_words("a b", 0, 100), None);
+        // Line breaks between words stay one; other white space is one space.
+        assert_eq!(last_words("Hi Sam,\r\n\n  are you  coming\tnow?", 100, 100).as_deref(), Some("Hi Sam,\nare you coming now?"));
+        // The 100 words are the last 100, none cut.
+        let long: Vec<String> = (0..250).map(|i| format!("w{i}")).collect();
+        let got = last_words(&long.join(" "), AROUND_WORDS, 10_000).unwrap();
+        assert_eq!(got.split(' ').count(), 100);
+        assert!(got.starts_with("w150 ") && got.ends_with(" w249"));
+        // The character cap drops whole words from the start.
+        let got = last_words("alpha beta gamma delta", 100, 11).unwrap();
+        assert_eq!(got, "gamma delta");
+        assert!(last_words("supercalifragilistic", 100, 5).is_none());
+        // Never cuts inside a character.
+        assert_eq!(last_words("héllo wörld ünï", 2, 100).as_deref(), Some("wörld ünï"));
+    }
+
+    #[test]
+    fn the_text_around_is_read_only_after_the_loop_has_said_it_wants_the_program() {
+        // A new focus: the first read has none, whatever the loop said about the program before.
+        assert!(!around_gate(true, 0));
+        // Later reads, the loop wanting the program: read.
+        assert!(around_gate(true, 1));
+        assert!(around_gate(true, 40));
+        // A program the loop does not want (left out, claimed, paused): never, however many reads.
+        assert!(!around_gate(false, 0));
+        assert!(!around_gate(false, 1));
+        assert!(!around_gate(false, 1_000));
+    }
+
+    #[test]
+    fn masked_runs_are_dropped() {
+        assert_eq!(drop_masked("Password \u{2022}\u{2022}\u{2022}\u{2022}\u{2022} next"), "Password  next");
+        assert_eq!(drop_masked("\u{25CF}\u{25CF}\u{25CF}"), "");
+        // One bullet, as a list's, stays.
+        assert_eq!(drop_masked("\u{2022} milk \u{2022} eggs"), "\u{2022} milk \u{2022} eggs");
+        assert_eq!(drop_masked("plain"), "plain");
+    }
+
+    #[test]
+    fn pieces_are_joined_in_reading_order() {
+        let p = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            around_text(&p(&["Subject: Lunch?", "", "  Are you free ", "Are you free", "on Friday"])).as_deref(),
+            Some("Subject: Lunch?\nAre you free\non Friday")
+        );
+        assert_eq!(around_text(&p(&["", "  "])), None);
+        assert_eq!(around_text(&[]), None);
+        // An embedded control (the object replacement character) is a space.
+        assert_eq!(around_text(&p(&["Subject\u{FFFC}\u{FFFC}", "\u{FFFC}Hello there"])).as_deref(), Some("Subject\nHello there"));
+        // A password's bullets are not in it.
+        assert_eq!(around_text(&p(&["Name", "\u{2022}\u{2022}\u{2022}\u{2022}", "Why?"])).as_deref(), Some("Name\nWhy?"));
+        // More than 100 words: the last.
+        let many = p(&[&(0..120).map(|i| format!("a{i}")).collect::<Vec<_>>().join(" "), "z"]);
+        let got = around_text(&many).unwrap();
+        assert_eq!(word_count(&got), 100);
+        assert!(got.ends_with("\nz") && got.starts_with("a21 "));
+    }
+
+    #[test]
+    fn the_hash_of_the_tail_says_a_text_without_the_text() {
+        let a = tail_hash("xxxx the quick brown fox", 9);
+        assert_eq!(a, tail_hash("yy the quick brown fox", 9));
+        assert_ne!(a, tail_hash("the quick brown fax", 9));
+        assert_eq!(a.len(), 16);
+        // White space is one space, and the ends are trimmed: a line break and a space are the same.
+        assert_eq!(tail_hash("one\ntwo  three \n", 9), tail_hash("one two three", 9));
+        // Characters, not bytes: 3 of them.
+        assert_eq!(tail_hash("abc\u{1F600}\u{e9}z", 3), tail_hash("\u{1F600}\u{e9}z", 3));
+        // FNV-1a of "a".
+        assert_eq!(tail_hash("a", 40), "af63dc4c8601ec8c");
+    }
+
+    #[test]
+    fn what_a_tree_gives_to_the_text_around() {
+        assert_eq!(source_of("AXStaticText", ""), Source::Label);
+        assert_eq!(source_of("AXTextField", ""), Source::Field);
+        assert_eq!(source_of("AXTextArea", ""), Source::Field);
+        assert_eq!(source_of("AXTextField", "AXSecureTextField"), Source::Skip);
+        assert_eq!(source_of("AXSecureTextField", ""), Source::Skip);
+        assert_eq!(source_of("AXButton", ""), Source::Skip);
+        assert_eq!(source_of("AXMenuBar", ""), Source::Skip);
+        assert_eq!(source_of("AXGroup", ""), Source::Descend);
+        assert_eq!(source_of("AXScrollArea", ""), Source::Descend);
+        assert_eq!(source_of("AXWebArea", ""), Source::Descend);
+    }
+
+    #[test]
+    fn what_is_on_the_screen() {
+        let w = Rect::new(100.0, 100.0, 400.0, 300.0);
+        assert!(on_screen(Some(Rect::new(110.0, 120.0, 80.0, 16.0)), Some(w)));
+        assert!(!on_screen(Some(Rect::new(110.0, -500.0, 80.0, 16.0)), Some(w)));
+        assert!(!on_screen(Some(Rect::new(110.0, 600.0, 80.0, 16.0)), Some(w)));
+        assert!(!on_screen(Some(Rect::new(110.0, 120.0, 0.0, 16.0)), Some(w)));
+        assert!(on_screen(None, Some(w)));
+        assert!(on_screen(Some(Rect::new(110.0, 120.0, 80.0, 16.0)), None));
+        // Half out of the window is still seen.
+        assert!(on_screen(Some(Rect::new(480.0, 120.0, 80.0, 16.0)), Some(w)));
+    }
+
+    #[test]
+    fn a_program_that_keeps_going_over_the_budget_is_left_alone_for_a_while() {
+        let mut s = Strikes::default();
+        assert!(!s.blocked(0));
+        assert!(!s.note(31, 1_000));
+        assert!(!s.note(80, 2_000));
+        // A read within the budget forgives.
+        assert!(!s.note(10, 3_000));
+        assert!(!s.note(40, 4_000));
+        assert!(!s.note(40, 5_000));
+        assert!(s.note(40, 6_000));
+        assert!(s.blocked(6_001));
+        assert!(s.blocked(65_999));
+        assert!(!s.blocked(66_000));
+        // The next block is twice as long.
+        assert!(!s.note(40, 70_000));
+        assert!(!s.note(40, 71_000));
+        assert!(s.note(40, 72_000));
+        assert!(s.blocked(191_999));
+        assert!(!s.blocked(192_000));
+        // A read within the budget after it ends the escalation.
+        assert!(!s.note(5, 200_000));
+        assert!(!s.note(40, 201_000));
+        assert!(!s.note(40, 202_000));
+        assert!(s.note(40, 203_000));
+        assert!(!s.blocked(263_000));
     }
 }

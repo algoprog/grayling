@@ -1,5 +1,6 @@
 //! The macOS system.
 pub mod announce;
+pub mod around;
 pub mod ax;
 pub mod face;
 pub mod hotkeys;
@@ -14,6 +15,7 @@ pub mod report;
 pub mod system;
 pub mod worker;
 
+pub use around::set_enabled as set_text_around;
 pub use face::register_fonts;
 pub use main_thread::MainThread;
 pub use report::{Report, Reporter, set_reporter};

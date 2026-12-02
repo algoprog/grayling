@@ -110,6 +110,11 @@ pub mod names {
     pub const MAIN_WINDOW: &str = "AXMainWindow";
     pub const WINDOW: &str = "AXWindow";
     pub const PARENT: &str = "AXParent";
+    pub const CHILDREN: &str = "AXChildren";
+    pub const DESCRIPTION: &str = "AXDescription";
+    pub const START_TEXT_MARKER: &str = "AXStartTextMarker";
+    pub const MARKER_FOR_INDEX: &str = "AXTextMarkerForIndex";
+    pub const PREVIOUS_LINE_START_MARKER: &str = "AXPreviousLineStartTextMarkerForTextMarker";
     pub const ROLE: &str = "AXRole";
     pub const SUBROLE: &str = "AXSubrole";
     pub const TITLE: &str = "AXTitle";
@@ -375,6 +380,15 @@ impl Element {
     pub fn units(&self, name: &str) -> Result<Vec<u16>> {
         let v = self.attr(name)?;
         v.downcast_ref::<CFString>().map(units_of).ok_or(AxError::WRONG_TYPE)
+    }
+
+    /// The elements of an array attribute (the children), at most 3000.
+    pub fn elements(&self, name: &str) -> Result<Vec<Element>> {
+        let v = self.attr(name)?;
+        let a = v.downcast_ref::<CFArray>().ok_or(AxError::WRONG_TYPE)?;
+        // SAFETY: the array is read as the CFTypes it holds.
+        let a: &CFArray<CFType> = unsafe { a.cast_unchecked() };
+        Ok(a.iter().take(3000).filter_map(|x| x.downcast::<AXUIElement>().ok().map(Element::wrap)).collect())
     }
 
     /// The strings of an array attribute (a class list).

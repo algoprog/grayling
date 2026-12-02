@@ -32,6 +32,7 @@ CHECKS=0
 HPID=""
 
 source "$ROOT/tools/e2e/macos-lib.sh"
+source "$ROOT/tools/e2e/macos-around.sh"
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 say "== system"
@@ -69,7 +70,7 @@ fi
 say "== start the harness"
 prepare_defaults
 
-GRAYLING_E2E=1 "$HARNESS" --seconds "$RUN_SECONDS" --data "$OUT/data" --ready "$OUT/ready" --no-caret-file "$OUT/no-caret" --fonts "$ROOT/apps/desktop/src-tauri/fonts" >"$LOG" 2>"$ERR" &
+GRAYLING_E2E=1 "$HARNESS" --seconds "$RUN_SECONDS" --data "$OUT/data" --ready "$OUT/ready" --no-caret-file "$OUT/no-caret" --no-around-file "$OUT/no-around" --fonts "$ROOT/apps/desktop/src-tauri/fonts" >"$LOG" 2>"$ERR" &
 HPID=$!
 for _ in $(seq 1 80); do [ -e "$OUT/ready" ] && break; sleep 0.25; done
 if [ -e "$OUT/ready" ] && kill -0 "$HPID" 2>/dev/null; then
@@ -236,10 +237,10 @@ fonts_phase() {
   fi
 }
 
-if [ "${E2E_ONLY:-}" = "fonts" ]; then
+if [ "${E2E_ONLY:-}" = "fonts" ] || [ "${E2E_ONLY:-}" = "around" ]; then
   make_pages
   serve_pages
-  fonts_phase
+  if [ "${E2E_ONLY:-}" = "fonts" ]; then fonts_phase; else around_phase; fi
   say "== end"
   kill "$HPID" 2>/dev/null
   HPID=""
@@ -1124,6 +1125,8 @@ if [ "$(echo "$PJ" | jq -r .available)" = "true" ]; then
 else
   say "skipped: no inline predictions on this macOS ($PJ)"
 fi
+
+if ! skip around; then around_phase; fi
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 # Looking further, with nothing else asking: what turns the page's rectangles on in a Chrome that has not been told? The harness's loop is

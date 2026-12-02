@@ -22,7 +22,8 @@ explain() {
   for k in focus activate observe observer enable hotkey_refused armed permission worker_replaced replace_select; do
     jq -c "select(.kind==\"$k\")" "$LOG" 2>/dev/null | tail -n 2 | sed 's/^/        /'
   done
-  jq -c 'select(.kind=="read" or .kind=="tap_read")' "$LOG" 2>/dev/null | tail -n 2 | sed 's/^/        /'
+  jq -c 'select(.kind=="read" or .kind=="tap_read")' "$LOG" 2>/dev/null | tail -n 2 | cut -c1-600 | sed 's/^/        /'
+  jq -c 'select(.kind=="around")' "$LOG" 2>/dev/null | tail -n 2 | sed 's/^/        /'
   jq -c 'select(.kind=="tap_show")' "$LOG" 2>/dev/null | tail -n 3 | sed 's/^/        /'
   jq -c 'select(.kind=="insert" or .kind=="replace" or .kind=="pass" or .kind=="hotkey")' "$LOG" 2>/dev/null | tail -n 4 | sed 's/^/        /'
   [ -s "$ERR" ] && { say "        -- harness stderr --"; tail -n 8 "$ERR" | sed 's/^/        /'; }
@@ -375,6 +376,56 @@ fontpage lato-ce '<div id="ce" class="ce" contenteditable="true" autofocus></div
 fontpage georgia-ta '<textarea id="ta" rows="4" autofocus></textarea>' ta 'Georgia, serif'
 fontpage georgia-ce '<div id="ce" class="ce" contenteditable="true" autofocus></div>' ce 'Georgia, serif'
 
+}
+
+# The pages of the text around the box (macos.sh, "Around"): text above a box, each with the sentence that ends it known to the test. The
+# focus goes to the box by a script of the page (they do not use common.js, which puts the box's value in the title: the title is what the private
+# window rule looks at).
+AROUND_CHAT_1="Hi everyone, the plan for Saturday is to meet near the old harbour at nine in the morning so that we can walk along the coast before it gets too hot, and then have lunch together at the little fish place."
+AROUND_CHAT_2="Maria said she would bring the folding chairs and a large umbrella, because the forecast shows a little rain in the afternoon, and Tom promised to carry the speaker and the picnic blankets."
+AROUND_CHAT_3="Does anyone know whether the ferry still runs on Saturdays, or should we plan to take the bus that leaves from the main square at eight thirty and arrives about forty minutes later?"
+AROUND_CHAT_4="Meet at the station at half past six, and bring the tickets for everyone."
+AROUND_FORM_Q="What would you change first in your daily routine, and why?"
+AROUND_MAIL_SUBJECT="Re: Quarterly planning meeting"
+AROUND_MAIL_QUOTE="On Monday Alex wrote: I have moved the planning meeting to next week because the budget figures are not final yet. Could you send me the updated numbers before Thursday noon?"
+AROUND_SECRET_INTRO="Create your account for the garden club"
+AROUND_SECRET_VALUE="hunter2-correct-horse"
+AROUND_NATIVE_Q="What should we call the new project this year?"
+
+make_around_pages() {
+apage() { # name, title, body html, id of the box that has the focus
+  cat >"$OUT/pages/$1.html" <<APAGEEOF
+<!doctype html><meta charset="utf-8"><title>$2</title>
+<style>body{font:16px Helvetica;margin:30px;max-width:580px} .msg{margin:6px 0;padding:6px;background:#eee} textarea,input,div.ce{display:block;width:520px;margin:10px 0;font:16px Helvetica;padding:6px} div.ce{border:1px solid #888;min-height:60px}</style>
+$3
+<script>document.getElementById('$4').focus();</script>
+APAGEEOF
+}
+apage around-chat "Chat" "<h3>Hiking group</h3><div class=msg>$AROUND_CHAT_1</div><div class=msg>$AROUND_CHAT_2</div><div class=msg>$AROUND_CHAT_3</div><div class=msg>$AROUND_CHAT_4</div><div id=ce class=ce contenteditable=true role=textbox aria-multiline=true></div>" ce
+# A page with more elements than a read looks at: 40 messages, 250 empty blocks, the last message, the composer. Its words reach the box only by text markers.
+BIG=""
+for i in $(seq 1 40); do BIG="$BIG<div class=msg>Message $i of the long conversation: nobody remembers who suggested the first plan, but the whole group agreed on it after a short talk.</div>"; done
+for i in $(seq 1 250); do BIG="$BIG<div><span></span></div>"; done
+apage around-big "Chat" "$BIG<div class=msg>$AROUND_CHAT_4</div><div id=ce class=ce contenteditable=true role=textbox aria-multiline=true></div>" ce
+apage around-form "Application" "<h2>Application</h2><label for=q>$AROUND_FORM_Q</label><textarea id=q rows=4></textarea>" q
+apage around-mail "Mail" "<input id=subject type=text value=\"$AROUND_MAIL_SUBJECT\"><blockquote>$AROUND_MAIL_QUOTE</blockquote><div id=ce class=ce contenteditable=true role=textbox aria-multiline=true></div>" ce
+apage around-secret "Sign up" "<p>$AROUND_SECRET_INTRO</p><label for=pw>Password</label><input id=pw type=password value=\"$AROUND_SECRET_VALUE\"><textarea id=ta rows=4></textarea>" ta
+apage around-private "Notes - Private Browsing" "<h2>Application</h2><label for=q>$AROUND_FORM_Q</label><textarea id=q rows=4></textarea>" q
+}
+
+# tail_hash TEXT: what the harness says of the text around (`around_tail`): FNV-1a of the last 40 characters, white space as single spaces.
+tail_hash() {
+  python3 -c 'import re, sys
+t = re.sub(r"\s+", " ", sys.argv[1]).strip()[-40:]
+h = 0xcbf29ce484222325
+for b in t.encode():
+    h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+print("%016x" % h)' "$1"
+}
+
+# cpu_seconds PID: the CPU time a process has used so far.
+cpu_seconds() {
+  ps -o time= -p "$1" 2>/dev/null | awk -F: '{ if (NF == 3) print $1 * 3600 + $2 * 60 + $3; else print $1 * 60 + $2 }'
 }
 
 # Safari asks "Confirm the file to load" for a file:// page outside its sandbox: the pages are served on localhost instead.

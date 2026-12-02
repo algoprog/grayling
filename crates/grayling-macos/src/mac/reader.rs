@@ -243,7 +243,7 @@ fn marker_pair(a: &Value, b: &Value) -> CFRetained<CFArray<CFType>> {
     CFArray::from_objects(&[&**a, &**b])
 }
 
-fn marker_string(el: &Element, a: &Value, b: &Value) -> Result<Vec<u16>, AxError> {
+pub fn marker_string(el: &Element, a: &Value, b: &Value) -> Result<Vec<u16>, AxError> {
     let pair = marker_pair(a, b);
     let range = el.param(names::MARKER_RANGE_FOR_UNORDERED, pair.as_ref())?;
     let s = el.param(names::STRING_FOR_MARKER_RANGE, &range)?;
@@ -413,7 +413,7 @@ fn markers_probe(el: &Element) -> String {
 }
 
 /// The web area (`AXWebArea`) above an element: text markers belong to it in WebKit and Chromium.
-fn web_area(el: &Element) -> Option<Element> {
+pub fn web_area(el: &Element) -> Option<Element> {
     let mut cur = el.clone();
     for _ in 0..12 {
         cur = cur.element(names::PARENT).ok()?;
