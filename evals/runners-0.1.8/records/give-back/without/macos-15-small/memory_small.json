@@ -1,0 +1,41 @@
+{
+ "what": "memory",
+ "load": "14.70",
+ "quant": "q8 (default)",
+ "note": "(resident memory, null) in MB: one number, the process's resident size (macOS) or working set (Windows)",
+ "small": {
+  "host_loaded": [
+   472.6,
+   null
+  ],
+  "llama": null,
+  "llama_server": null,
+  "extra_mb": {
+   "host": {
+    "rss": 472.6,
+    "footprint": 69.1,
+    "footprint_detail": {
+     "ri_phys_footprint": 69.1,
+     "ri_resident_size": 472.6,
+     "vmmap_physical_footprint": 69.1
+    }
+   },
+   "llama": null
+  },
+  "host_own_report_mb": 472,
+  "host_unloaded": [
+   286.6,
+   null
+  ],
+  "host_unloaded_extra_mb": {
+   "rss": 286.6,
+   "footprint": 12.2,
+   "footprint_detail": {
+    "ri_phys_footprint": 12.2,
+    "ri_resident_size": 286.6,
+    "vmmap_physical_footprint": 12.2
+   }
+  },
+  "llama_after_unload": null
+ }
+}

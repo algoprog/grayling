@@ -1,0 +1,50 @@
+{
+ "what": "cold",
+ "plan": "small",
+ "threads_setting": "default (0)",
+ "load": "14.70",
+ "runs": [
+  {
+   "llama_server": null,
+   "unloaded_before": {
+    "host": [
+     270.4,
+     null
+    ],
+    "llama": null,
+    "waited_s": 12.5
+   },
+   "first_answer_ms": 1225.4,
+   "first_answer_plan": "slm",
+   "first_answer_with_language_model_ms": null
+  },
+  {
+   "llama_server": null,
+   "unloaded_before": {
+    "host": [
+     278.4,
+     null
+    ],
+    "llama": null,
+    "waited_s": 12.4
+   },
+   "first_answer_ms": 973.9,
+   "first_answer_plan": "slm",
+   "first_answer_with_language_model_ms": null
+  },
+  {
+   "llama_server": null,
+   "unloaded_before": {
+    "host": [
+     288.6,
+     null
+    ],
+    "llama": null,
+    "waited_s": 12.4
+   },
+   "first_answer_ms": 1141.4,
+   "first_answer_plan": "slm",
+   "first_answer_with_language_model_ms": null
+  }
+ ]
+}

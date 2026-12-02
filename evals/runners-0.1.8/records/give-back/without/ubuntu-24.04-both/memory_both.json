@@ -1,0 +1,40 @@
+{
+ "what": "memory",
+ "load": "1.73",
+ "quant": "q8 (default)",
+ "note": "Linux: (RssAnon, RssFile) in MB",
+ "both": {
+  "host_loaded": [
+   194.6,
+   196.2
+  ],
+  "llama": [
+   1211.1,
+   783.5
+  ],
+  "llama_server": {
+   "model": "Qwen3.5-0.8B-Base-Q8_0.gguf",
+   "threads": 2
+  },
+  "extra_mb": {
+   "host": {
+    "rss": 390.8,
+    "uss": 384.5
+   },
+   "llama": {
+    "rss": 1994.6,
+    "uss": 1988.6
+   }
+  },
+  "host_own_report_mb": 390,
+  "host_unloaded": [
+   128.5,
+   10.2
+  ],
+  "host_unloaded_extra_mb": {
+   "rss": 138.6,
+   "uss": 132.3
+  },
+  "llama_after_unload": null
+ }
+}

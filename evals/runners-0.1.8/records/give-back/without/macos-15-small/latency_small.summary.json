@@ -1,0 +1,84 @@
+{
+ "what": "latency",
+ "plan": "small",
+ "threads_setting": "default (0)",
+ "binary": "grayling 0.1.8 (protocol 1)",
+ "texts": 8,
+ "requests": 870,
+ "load_average_seen": [
+  29.03,
+  27.51,
+  21.31
+ ],
+ "load_min_max": [
+  21.31,
+  29.03
+ ],
+ "client_ms": {
+  "all keys": {
+   "n": 870,
+   "median": 24.8,
+   "mean": 34.8,
+   "p90": 76.5,
+   "p99": 169.7
+  },
+  "2+ letters typed": {
+   "n": 557,
+   "median": 22.1,
+   "mean": 38.6,
+   "p90": 91.2,
+   "p99": 201.6
+  }
+ },
+ "engine_ms": {
+  "all keys": {
+   "n": 870,
+   "median": 23.6,
+   "mean": 33.3,
+   "p90": 74.7,
+   "p99": 168.2
+  },
+  "2+ letters typed": {
+   "n": 557,
+   "median": 20.9,
+   "mean": 37.0,
+   "p90": 89.8,
+   "p99": 200.1
+  }
+ },
+ "plans": {
+  "slm": 870
+ },
+ "memory_mb": {
+  "host": [
+   522.5,
+   null
+  ],
+  "llama": null
+ },
+ "settings": {
+  "llm": "off",
+  "personalise": false,
+  "quant": "q8",
+  "schedule": "nightly",
+  "threads": 0,
+  "train_gpu": true,
+  "train_threads": 0,
+  "user_weight": 4
+ },
+ "llama_server": null,
+ "cpu": "Apple M1 (Virtual)",
+ "memory_extra_mb": {
+  "host": {
+   "rss": 522.5,
+   "footprint": 58.4,
+   "footprint_detail": {
+    "ri_phys_footprint": 58.4,
+    "ri_resident_size": 522.5,
+    "vmmap_physical_footprint": 58.4
+   }
+  },
+  "llama": null
+ },
+ "memory_note": "(resident memory, null) in MB: one number, the process's resident size (macOS) or working set (Windows)"
+}

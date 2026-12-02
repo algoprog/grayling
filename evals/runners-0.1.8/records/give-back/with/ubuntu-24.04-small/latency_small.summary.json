@@ -1,0 +1,79 @@
+{
+ "what": "latency",
+ "plan": "small",
+ "threads_setting": "default (0)",
+ "binary": "grayling 0.1.8 (protocol 1)",
+ "texts": 8,
+ "requests": 870,
+ "load_average_seen": [
+  3.41,
+  3.41,
+  3.09
+ ],
+ "load_min_max": [
+  3.09,
+  3.41
+ ],
+ "client_ms": {
+  "all keys": {
+   "n": 870,
+   "median": 18.7,
+   "mean": 25.9,
+   "p90": 56.5,
+   "p99": 120.8
+  },
+  "2+ letters typed": {
+   "n": 557,
+   "median": 17.6,
+   "mean": 28.5,
+   "p90": 67.9,
+   "p99": 134.7
+  }
+ },
+ "engine_ms": {
+  "all keys": {
+   "n": 870,
+   "median": 17.8,
+   "mean": 25.0,
+   "p90": 55.4,
+   "p99": 119.6
+  },
+  "2+ letters typed": {
+   "n": 557,
+   "median": 16.6,
+   "mean": 27.6,
+   "p90": 66.7,
+   "p99": 133.6
+  }
+ },
+ "plans": {
+  "slm": 870
+ },
+ "memory_mb": {
+  "host": [
+   192.2,
+   196.3
+  ],
+  "llama": null
+ },
+ "settings": {
+  "llm": "off",
+  "personalise": false,
+  "quant": "q8",
+  "schedule": "nightly",
+  "threads": 0,
+  "train_gpu": true,
+  "train_threads": 0,
+  "user_weight": 4
+ },
+ "llama_server": null,
+ "cpu": "Intel(R) Xeon(R) 6975P-C",
+ "memory_extra_mb": {
+  "host": {
+   "rss": 388.5,
+   "uss": 382.2
+  },
+  "llama": null
+ },
+ "memory_note": "Linux: (RssAnon, RssFile) in MB"
+}
