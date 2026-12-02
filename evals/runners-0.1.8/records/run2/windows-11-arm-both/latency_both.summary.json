@@ -1,0 +1,107 @@
+{
+ "what": "latency",
+ "plan": "both",
+ "threads_setting": "default (0)",
+ "binary": "grayling 0.1.7 (protocol 1)",
+ "texts": 152,
+ "requests": 15521,
+ "load_average_seen": [
+  0.92,
+  0.92,
+  1.0,
+  0.92,
+  1.1,
+  0.83,
+  0.69,
+  0.92,
+  0.92,
+  0.9,
+  0.8,
+  0.92,
+  1.08,
+  0.98,
+  1.08,
+  0.96,
+  0.96,
+  0.96
+ ],
+ "load_min_max": [
+  0.69,
+  1.1
+ ],
+ "client_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 52.9,
+   "mean": 86.0,
+   "p90": 214.6,
+   "p99": 560.0
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 23.6,
+   "mean": 87.1,
+   "p90": 267.7,
+   "p99": 622.6
+  }
+ },
+ "engine_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 50.9,
+   "mean": 84.0,
+   "p90": 212.4,
+   "p99": 558.0
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 21.6,
+   "mean": 85.2,
+   "p90": 265.8,
+   "p99": 620.6
+  }
+ },
+ "plans": {
+  "llm": 9485,
+  "mix": 6035,
+  "slm": 1
+ },
+ "memory_mb": {
+  "host": [
+   250.7,
+   null
+  ],
+  "llama": [
+   1194.1,
+   null
+  ]
+ },
+ "settings": {
+  "llm": "auto",
+  "personalise": false,
+  "quant": "q8",
+  "schedule": "nightly",
+  "threads": 0,
+  "train_gpu": true,
+  "train_threads": 0,
+  "user_weight": 4
+ },
+ "llama_server": {
+  "model": "Qwen3.5-0.8B-Base-Q8_0.gguf",
+  "threads": 2
+ },
+ "cpu": "Cobalt 100",
+ "memory_extra_mb": {
+  "host": {
+   "rss": 239.9,
+   "uss": 237.4,
+   "private": 168.9
+  },
+  "llama": {
+   "rss": 1193.7,
+   "uss": 1192.1,
+   "private": 1515.5
+  }
+ },
+ "memory_note": "(resident memory, null) in MB: one number, the process's resident size (macOS) or working set (Windows)"
+}

@@ -1,0 +1,21 @@
+{
+ "what": "machine",
+ "cpu": "Neoverse-N2",
+ "os": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+ "machine": "aarch64",
+ "python": "3.12.16",
+ "logical_cores": 4,
+ "physical_cores": 4,
+ "memory_total_mb": 15941,
+ "memory_available_mb": 14739,
+ "auto": {
+  "llm_status": {
+   "state": "ready"
+  },
+  "settings_llm": "auto",
+  "plan_of_an_answer": "mix",
+  "waited_s": 9.6,
+  "llm_total_mb_limit": 7680
+ },
+ "host_threads_setting": 0
+}

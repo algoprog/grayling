@@ -1,0 +1,24 @@
+{
+ "what": "machine",
+ "cpu": "Apple M1 (Virtual)",
+ "os": "macOS-15.8.2-arm64-arm-64bit",
+ "machine": "arm64",
+ "python": "3.12.10",
+ "logical_cores": 3,
+ "physical_cores": 3,
+ "memory_total_mb": 7168,
+ "memory_available_mb": 3245,
+ "auto": {
+  "llm_status": {
+   "detail": "This computer has 7.0 GB of memory; the language model needs at least 8 GB",
+   "need_mb": 8192,
+   "state": "memory",
+   "total_mb": 7168
+  },
+  "settings_llm": "auto",
+  "plan_of_an_answer": "slm",
+  "waited_s": 0.1,
+  "llm_total_mb_limit": 7680
+ },
+ "host_threads_setting": 0
+}

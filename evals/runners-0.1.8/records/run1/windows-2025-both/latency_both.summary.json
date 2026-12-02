@@ -1,0 +1,107 @@
+{
+ "what": "latency",
+ "plan": "both",
+ "threads_setting": "default (0)",
+ "binary": "grayling 0.1.7 (protocol 1)",
+ "texts": 152,
+ "requests": 15521,
+ "load_average_seen": [
+  1.08,
+  1.77,
+  0.64,
+  0.62,
+  0.98,
+  0.69,
+  0.72,
+  0.98,
+  0.83,
+  1.13,
+  0.46,
+  1.22,
+  1.44,
+  1.36,
+  0.77,
+  1.04,
+  1.12,
+  1.0
+ ],
+ "load_min_max": [
+  0.46,
+  1.77
+ ],
+ "client_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 104.9,
+   "mean": 161.9,
+   "p90": 394.5,
+   "p99": 1036.1
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 35.0,
+   "mean": 161.0,
+   "p90": 485.2,
+   "p99": 1143.6
+  }
+ },
+ "engine_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 94.5,
+   "mean": 151.5,
+   "p90": 382.8,
+   "p99": 1025.5
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 19.0,
+   "mean": 150.6,
+   "p90": 473.4,
+   "p99": 1129.7
+  }
+ },
+ "plans": {
+  "llm": 9485,
+  "mix": 6035,
+  "slm": 1
+ },
+ "memory_mb": {
+  "host": [
+   249.6,
+   null
+  ],
+  "llama": [
+   1186.8,
+   null
+  ]
+ },
+ "settings": {
+  "llm": "auto",
+  "personalise": false,
+  "quant": "q8",
+  "schedule": "nightly",
+  "threads": 0,
+  "train_gpu": true,
+  "train_threads": 0,
+  "user_weight": 4
+ },
+ "llama_server": {
+  "model": "Qwen3.5-0.8B-Base-Q8_0.gguf",
+  "threads": 2
+ },
+ "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+ "memory_extra_mb": {
+  "host": {
+   "rss": 249.1,
+   "uss": 247.8,
+   "private": 188.1
+  },
+  "llama": {
+   "rss": 1186.8,
+   "uss": 1185.9,
+   "private": 757.7
+  }
+ },
+ "memory_note": "(resident memory, null) in MB: one number, the process's resident size (macOS) or working set (Windows)"
+}

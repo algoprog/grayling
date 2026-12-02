@@ -106,7 +106,7 @@ jobs:
 
       - name: Latency per key
         if: ${{ !cancelled() }}
-        timeout-minutes: 45
+        timeout-minutes: 55
         run: |
           every="${{ matrix.plan == 'both' && (inputs.every_both || inputs.every) || inputs.every }}"
           python evals/bench_host.py latency --plan ${{ matrix.plan }} --every "${every:-1}" --out "$OUT/latency_${{ matrix.plan }}.json" > "$OUT/latency_${{ matrix.plan }}.summary.json"

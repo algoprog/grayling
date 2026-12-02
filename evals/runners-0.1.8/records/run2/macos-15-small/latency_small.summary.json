@@ -1,0 +1,93 @@
+{
+ "what": "latency",
+ "plan": "small",
+ "threads_setting": "default (0)",
+ "binary": "grayling 0.1.7 (protocol 1)",
+ "texts": 152,
+ "requests": 15521,
+ "load_average_seen": [
+  86.17,
+  79.35,
+  57.65,
+  45.9,
+  33.42,
+  24.19,
+  20.32,
+  17.93,
+  18.38,
+  14.15,
+  9.03,
+  7.22,
+  5.76,
+  4.56,
+  3.44,
+  3.15,
+  4.73,
+  4.51
+ ],
+ "load_min_max": [
+  3.15,
+  86.17
+ ],
+ "client_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 25.2,
+   "mean": 33.7,
+   "p90": 69.9,
+   "p99": 152.2
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 26.1,
+   "mean": 37.6,
+   "p90": 84.3,
+   "p99": 165.8
+  }
+ },
+ "engine_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 23.7,
+   "mean": 32.2,
+   "p90": 68.3,
+   "p99": 150.0
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 24.6,
+   "mean": 36.0,
+   "p90": 82.8,
+   "p99": 163.2
+  }
+ },
+ "plans": {
+  "slm": 15521
+ },
+ "memory_mb": {
+  "host": [
+   447.6,
+   null
+  ],
+  "llama": null
+ },
+ "settings": {
+  "llm": "off",
+  "personalise": false,
+  "quant": "q8",
+  "schedule": "nightly",
+  "threads": 0,
+  "train_gpu": true,
+  "train_threads": 0,
+  "user_weight": 4
+ },
+ "llama_server": null,
+ "cpu": "Apple M1 (Virtual)",
+ "memory_extra_mb": {
+  "host": {
+   "rss": 447.7
+  },
+  "llama": null
+ },
+ "memory_note": "(resident memory, null) in MB: one number, the process's resident size (macOS) or working set (Windows)"
+}

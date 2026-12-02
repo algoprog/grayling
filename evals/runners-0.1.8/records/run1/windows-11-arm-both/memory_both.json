@@ -1,0 +1,43 @@
+{
+ "what": "memory",
+ "load": "0.00",
+ "quant": "q8 (default)",
+ "note": "(resident memory, null) in MB: one number, the process's resident size (macOS) or working set (Windows)",
+ "both": {
+  "host_loaded": [
+   251.9,
+   null
+  ],
+  "llama": [
+   1240.8,
+   null
+  ],
+  "llama_server": {
+   "model": "Qwen3.5-0.8B-Base-Q8_0.gguf",
+   "threads": 2
+  },
+  "extra_mb": {
+   "host": {
+    "rss": 251.9,
+    "uss": 244.8,
+    "private": 144.1
+   },
+   "llama": {
+    "rss": 1240.8,
+    "uss": 1236.0,
+    "private": 1347.5
+   }
+  },
+  "host_own_report_mb": 251,
+  "host_unloaded": [
+   13.4,
+   null
+  ],
+  "host_unloaded_extra_mb": {
+   "rss": 13.4,
+   "uss": 6.3,
+   "private": 4.3
+  },
+  "llama_after_unload": null
+ }
+}

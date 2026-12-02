@@ -74,8 +74,111 @@ def job_md(folder, title=None):
     return "\n".join(L)
 
 
+RUNNERS = [("ubuntu-24.04", "ubuntu-24.04 (x86-64)"), ("ubuntu-24.04-arm", "ubuntu-24.04-arm (aarch64)"), ("windows-2025", "windows-2025 (x86-64)"),
+           ("windows-11-arm", "windows-11-arm (aarch64)"), ("macos-15", "macos-15 (Apple M1)")]
+RUNS = [("run1", "1"), ("run2", "2")]
+PLAN = {"small": "small model alone", "both": "both models"}
+
+
+def rec(run, runner, plan):
+    d = os.path.join(HERE, "records", run, "%s-%s" % (runner, plan))
+    return d if os.path.isdir(d) else None
+
+
+def cpu_of(d, plan):
+    s = load(d, "latency_%s.summary.json" % plan)
+    return s["cpu"] if s else "?"
+
+
+def all_md():
+    L = []
+    w = L.append
+    intro = open(os.path.join(HERE, "intro.md"), encoding="utf-8").read().rstrip("\n")
+    w(intro + "\n")
+    w("## The computers\n")
+    w("What each job reported (`bench_host.py machine`; the processor of the both-models jobs, which are other virtual machines, from their own records). GitHub gives each job a virtual machine of whatever the pool has: the same runner name got different processors in the two runs.\n")
+    w("| runner | run | job | processor | logical cores (physical) | memory (MB) | `auto` for the language model |")
+    w("|---|---|---|---|---:|---:|---|")
+    for rn, rl in RUNNERS:
+        for run, rno in RUNS:
+            d = rec(run, rn, "small")
+            m = load(d, "machine.json") if d else None
+            if not m:
+                continue
+            a = m["auto"]["llm_status"]
+            auto = "on (%s; answers `%s`)" % (a.get("state"), m["auto"]["plan_of_an_answer"]) if a.get("state") == "ready" else "off: %s" % a.get("detail", a.get("state"))
+            w("| %s | %s | small | %s | %d (%s) | %d | %s |" % (rl, rno, m["cpu"], m["logical_cores"], m["physical_cores"], m["memory_total_mb"], auto))
+            if rec(run, rn, "both"):
+                w("| | %s | both | %s | | | |" % (rno, cpu_of(rec(run, rn, "both"), "both")))
+    w("")
+    w("## Latency per key, in short\n")
+    w("Milliseconds of the engine's own time per request (`ms.total`), all keys; the other kinds of key are under each computer. Both models: the answers the language model gave (`mix` or `llm`); the host answered **1 of 15,521** with the small model alone after a language-model timeout in every run of every computer (the first request of the language model, which the host starts on demand).\n")
+    w("| runner | setup | run | n | median | p90 | p99 | median, 2+ letters | median, word start |")
+    w("|---|---|---|---:|---:|---:|---:|---:|---:|")
+    for rn, rl in RUNNERS:
+        for plan in ("small", "both"):
+            for run, rno in RUNS:
+                d = rec(run, rn, plan)
+                lat = load(d, "latency_%s.json" % plan) if d else None
+                if not lat:
+                    continue
+                e = lat_stats(lat["raw"], plan)
+                a, b, c = e["all keys"], e["2+ letters"], e["word start (0 letters)"]
+                w("| %s | %s | %s | %d | %.1f | %.1f | %.1f | %.1f | %.1f |" % (rl, PLAN[plan], rno, a[0], a[1], a[3], a[4], b[1], c[1]))
+    w("")
+    for rn, rl in RUNNERS:
+        w("## %s\n" % rl)
+        w("| setup | run | processor | load seen | keys | n | median | mean | p90 | p99 | client median | client p90 |")
+        w("|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|")
+        for plan in ("small", "both"):
+            for run, rno in RUNS:
+                d = rec(run, rn, plan)
+                lat = load(d, "latency_%s.json" % plan) if d else None
+                if not lat:
+                    continue
+                s = load(d, "latency_%s.summary.json" % plan)
+                e, c = lat_stats(lat["raw"], plan), lat_stats(lat["raw"], plan, 1)
+                load_s = ("%.1f to %.1f" % tuple(s["load_min_max"])) if max(s["load_min_max"]) > 0 and not rn.startswith("windows") else "n/a"
+                for i, (k, (n, med, mean, p90, p99)) in enumerate(e.items()):
+                    w("| %s | %s | %s | %s | %s | %d | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f |" % (PLAN[plan] if i == 0 and run == "run1" else "", rno if i == 0 else "", s["cpu"] if i == 0 else "", load_s if i == 0 else "", k, n, med, mean, p90, p99, c[k][1], c[k][3]))
+        w("")
+    w("## The first suggestion after the models were let go (cold)\n")
+    w("As in 0.1.6: the host's idle times made short (`GRAYLING_TEST_TIMINGS`: worker_idle 4 s, llama_idle 4 s), three times in a row, default threads. Milliseconds from the request to the first answer (the small model answers while llama-server starts), and to the first answer with the language model in it.\n")
+    w("| runner | setup | run | first answer, three times (ms) | first answer with the language model (ms) |")
+    w("|---|---|---|---|---|")
+    for rn, rl in RUNNERS:
+        for plan in ("small", "both"):
+            for run, rno in RUNS:
+                d = rec(run, rn, plan)
+                c = load(d, "cold_%s.json" % plan) if d else None
+                if not c:
+                    continue
+                w("| %s | %s | %s | %s | %s |" % (rl, PLAN[plan], rno, ", ".join("%.0f" % r["first_answer_ms"] for r in c["runs"]),
+                                                  ", ".join(("%.0f" % r["first_answer_with_language_model_ms"]) if r.get("first_answer_with_language_model_ms") else "none in 120 s" for r in c["runs"]) if plan == "both" else ""))
+    w("")
+    w("## Memory\n")
+    w("After 30 texts typed (every second key), default threads, 8-bit language model. **Linux**: `/proc/<pid>/status`, `RssAnon` (own) and `RssFile` (mapped from the model files; the system can take it back), as in 0.1.6. **macOS and Windows have one number**: the process's resident memory (macOS: the resident size `ps` and Activity Monitor show, which counts the mapped model files; Windows: the working set, which is what the host's own `grayling info` reports as `worker_mb`). The Linux sum of own and mapped is the number to put beside them. Unloaded: after the host let go of its models (idle time made 6 s); on macOS the process keeps its pages and the number stays high.\n")
+    w("| runner | setup | run | host, loaded | llama-server | host, models let go |")
+    w("|---|---|---|---|---|---|")
+    for rn, rl in RUNNERS:
+        for plan in ("small", "both"):
+            for run, rno in RUNS:
+                d = rec(run, rn, plan)
+                m = load(d, "memory_%s.json" % plan) if d else None
+                if not m:
+                    continue
+                m = m[plan]
+                w("| %s | %s | %s | %s | %s | %s |" % (rl, PLAN[plan], rno, mem_text(m["host_loaded"]), mem_text(m["llama"]), mem_text(m["host_unloaded"])))
+    w("")
+    outro = os.path.join(HERE, "outro.md")
+    if os.path.exists(outro):
+        w(open(outro, encoding="utf-8").read().rstrip("\n") + "\n")
+    return "\n".join(L)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "job":
         print(job_md(sys.argv[2]))
     else:
-        raise SystemExit("`all` is written once there are records")
+        open(os.path.join(HERE, "results.md"), "w", encoding="utf-8").write(all_md())
+        print("results.md written")

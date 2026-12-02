@@ -1,0 +1,94 @@
+{
+ "what": "latency",
+ "plan": "small",
+ "threads_setting": "default (0)",
+ "binary": "grayling 0.1.7 (protocol 1)",
+ "texts": 152,
+ "requests": 15521,
+ "load_average_seen": [
+  0.68,
+  0.71,
+  0.99,
+  1.14,
+  1.39,
+  1.52,
+  1.56,
+  1.65,
+  1.99,
+  1.95,
+  1.82,
+  1.65,
+  1.77,
+  1.64,
+  1.78,
+  1.74,
+  1.69,
+  1.63
+ ],
+ "load_min_max": [
+  0.68,
+  1.99
+ ],
+ "client_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 15.8,
+   "mean": 21.7,
+   "p90": 46.4,
+   "p99": 91.1
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 17.4,
+   "mean": 24.6,
+   "p90": 55.2,
+   "p99": 96.8
+  }
+ },
+ "engine_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 14.7,
+   "mean": 20.7,
+   "p90": 45.3,
+   "p99": 90.0
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 16.3,
+   "mean": 23.6,
+   "p90": 54.1,
+   "p99": 95.5
+  }
+ },
+ "plans": {
+  "slm": 15521
+ },
+ "memory_mb": {
+  "host": [
+   222.1,
+   195.9
+  ],
+  "llama": null
+ },
+ "settings": {
+  "llm": "off",
+  "personalise": false,
+  "quant": "q8",
+  "schedule": "nightly",
+  "threads": 0,
+  "train_gpu": true,
+  "train_threads": 0,
+  "user_weight": 4
+ },
+ "llama_server": null,
+ "cpu": "AMD EPYC 9V45 96-Core Processor",
+ "memory_extra_mb": {
+  "host": {
+   "rss": 418.0,
+   "uss": 412.0
+  },
+  "llama": null
+ },
+ "memory_note": "Linux: (RssAnon, RssFile) in MB"
+}

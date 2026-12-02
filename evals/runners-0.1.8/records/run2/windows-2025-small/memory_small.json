@@ -1,0 +1,33 @@
+{
+ "what": "memory",
+ "load": "1.66",
+ "quant": "q8 (default)",
+ "note": "(resident memory, null) in MB: one number, the process's resident size (macOS) or working set (Windows)",
+ "small": {
+  "host_loaded": [
+   344.9,
+   null
+  ],
+  "llama": null,
+  "llama_server": null,
+  "extra_mb": {
+   "host": {
+    "rss": 344.9,
+    "uss": 338.1,
+    "private": 154.1
+   },
+   "llama": null
+  },
+  "host_own_report_mb": 344,
+  "host_unloaded": [
+   17.0,
+   null
+  ],
+  "host_unloaded_extra_mb": {
+   "rss": 17.0,
+   "uss": 10.2,
+   "private": 10.7
+  },
+  "llama_after_unload": null
+ }
+}

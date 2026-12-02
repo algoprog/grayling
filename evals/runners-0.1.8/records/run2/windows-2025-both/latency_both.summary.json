@@ -1,0 +1,107 @@
+{
+ "what": "latency",
+ "plan": "both",
+ "threads_setting": "default (0)",
+ "binary": "grayling 0.1.7 (protocol 1)",
+ "texts": 152,
+ "requests": 15521,
+ "load_average_seen": [
+  1.2,
+  0.85,
+  0.77,
+  0.56,
+  1.15,
+  0.98,
+  0.6,
+  0.77,
+  0.85,
+  0.77,
+  0.69,
+  0.76,
+  0.85,
+  1.26,
+  0.62,
+  0.92,
+  0.9,
+  0.92
+ ],
+ "load_min_max": [
+  0.56,
+  1.26
+ ],
+ "client_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 77.2,
+   "mean": 125.2,
+   "p90": 306.9,
+   "p99": 817.9
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 32.1,
+   "mean": 126.2,
+   "p90": 386.7,
+   "p99": 912.5
+  }
+ },
+ "engine_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 71.5,
+   "mean": 118.8,
+   "p90": 298.9,
+   "p99": 811.2
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 16.9,
+   "mean": 119.7,
+   "p90": 380.8,
+   "p99": 897.9
+  }
+ },
+ "plans": {
+  "llm": 9485,
+  "mix": 6035,
+  "slm": 1
+ },
+ "memory_mb": {
+  "host": [
+   258.4,
+   null
+  ],
+  "llama": [
+   1186.7,
+   null
+  ]
+ },
+ "settings": {
+  "llm": "auto",
+  "personalise": false,
+  "quant": "q8",
+  "schedule": "nightly",
+  "threads": 0,
+  "train_gpu": true,
+  "train_threads": 0,
+  "user_weight": 4
+ },
+ "llama_server": {
+  "model": "Qwen3.5-0.8B-Base-Q8_0.gguf",
+  "threads": 2
+ },
+ "cpu": "AMD EPYC 7763 64-Core Processor",
+ "memory_extra_mb": {
+  "host": {
+   "rss": 258.6,
+   "uss": 257.3,
+   "private": 189.7
+  },
+  "llama": {
+   "rss": 1186.7,
+   "uss": 1185.9,
+   "private": 757.4
+  }
+ },
+ "memory_note": "(resident memory, null) in MB: one number, the process's resident size (macOS) or working set (Windows)"
+}

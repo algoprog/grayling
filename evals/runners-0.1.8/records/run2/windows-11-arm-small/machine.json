@@ -1,0 +1,21 @@
+{
+ "what": "machine",
+ "cpu": "Cobalt 100",
+ "os": "Windows-11-10.0.26200-SP0",
+ "machine": "ARM64",
+ "python": "3.12.10",
+ "logical_cores": 4,
+ "physical_cores": 4,
+ "memory_total_mb": 16374,
+ "memory_available_mb": 13187,
+ "auto": {
+  "llm_status": {
+   "state": "ready"
+  },
+  "settings_llm": "auto",
+  "plan_of_an_answer": "mix",
+  "waited_s": 7.7,
+  "llm_total_mb_limit": 7680
+ },
+ "host_threads_setting": 0
+}

@@ -36,3 +36,9 @@ the Tab key, the others by their lists of suggestions (`s`).
 `make_public_texts.py` and `score_public.py` (typing saved on FLORES-200's 193 spaced languages and on Enron email, with `run_grayling.py`'s runs and
 `score.py`'s own functions, as it works: the space after Tab, at More 0.2 and Balanced 0.4). What was measured, how, and the records: `readme-0.1.6/`.
 `python3 evals/run_grayling.py --system grayling --texts FILE --out DIR --threads 4` runs any file of texts (`id`, `text`, `lang`).
+
+## Numbers on GitHub's runners (0.1.8 branch, release 0.1.7 program)
+
+`.github/workflows/bench.yml` (started by hand) runs `bench_host.py` on macos-15 (Apple M1, 7 GB), ubuntu-24.04, windows-2025, ubuntu-24.04-arm and
+windows-11-arm: the small model alone everywhere, both models where there are 8 GB or more; `bench_host.py` and `run_grayling.py` work on Linux, macOS
+and Windows (psutil on the last two). Two runs, the records and the tables: `runners-0.1.8/` (`results.md`, `summarize.py`, `records/`).

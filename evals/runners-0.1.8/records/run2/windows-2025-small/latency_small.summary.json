@@ -1,0 +1,95 @@
+{
+ "what": "latency",
+ "plan": "small",
+ "threads_setting": "default (0)",
+ "binary": "grayling 0.1.7 (protocol 1)",
+ "texts": 152,
+ "requests": 15521,
+ "load_average_seen": [
+  0.23,
+  0.0,
+  0.08,
+  0.31,
+  0.08,
+  0.0,
+  0.3,
+  0.08,
+  0.17,
+  0.08,
+  0.16,
+  0.0,
+  0.0,
+  0.0,
+  0.15,
+  0.0,
+  0.08,
+  0.69
+ ],
+ "load_min_max": [
+  0.0,
+  0.69
+ ],
+ "client_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 24.5,
+   "mean": 33.2,
+   "p90": 69.6,
+   "p99": 152.7
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 25.3,
+   "mean": 36.8,
+   "p90": 84.5,
+   "p99": 163.5
+  }
+ },
+ "engine_ms": {
+  "all keys": {
+   "n": 15521,
+   "median": 20.4,
+   "mean": 29.7,
+   "p90": 66.2,
+   "p99": 150.0
+  },
+  "2+ letters typed": {
+   "n": 10007,
+   "median": 20.8,
+   "mean": 33.3,
+   "p90": 81.1,
+   "p99": 160.2
+  }
+ },
+ "plans": {
+  "slm": 15521
+ },
+ "memory_mb": {
+  "host": [
+   282.2,
+   null
+  ],
+  "llama": null
+ },
+ "settings": {
+  "llm": "off",
+  "personalise": false,
+  "quant": "q8",
+  "schedule": "nightly",
+  "threads": 0,
+  "train_gpu": true,
+  "train_threads": 0,
+  "user_weight": 4
+ },
+ "llama_server": null,
+ "cpu": "AMD EPYC 9V74 80-Core Processor",
+ "memory_extra_mb": {
+  "host": {
+   "rss": 282.5,
+   "uss": 281.0,
+   "private": 200.7
+  },
+  "llama": null
+ },
+ "memory_note": "(resident memory, null) in MB: one number, the process's resident size (macOS) or working set (Windows)"
+}

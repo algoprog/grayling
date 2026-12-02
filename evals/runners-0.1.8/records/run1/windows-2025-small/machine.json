@@ -1,0 +1,21 @@
+{
+ "what": "machine",
+ "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+ "os": "Windows-2025Server-10.0.26100-SP0",
+ "machine": "AMD64",
+ "python": "3.12.10",
+ "logical_cores": 4,
+ "physical_cores": 2,
+ "memory_total_mb": 16379,
+ "memory_available_mb": 13735,
+ "auto": {
+  "llm_status": {
+   "state": "ready"
+  },
+  "settings_llm": "auto",
+  "plan_of_an_answer": "mix",
+  "waited_s": 12.2,
+  "llm_total_mb_limit": 7680
+ },
+ "host_threads_setting": 0
+}

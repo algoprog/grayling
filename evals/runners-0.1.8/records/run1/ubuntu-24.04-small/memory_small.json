@@ -1,0 +1,31 @@
+{
+ "what": "memory",
+ "load": "1.27",
+ "quant": "q8 (default)",
+ "note": "Linux: (RssAnon, RssFile) in MB",
+ "small": {
+  "host_loaded": [
+   193.4,
+   196.0
+  ],
+  "llama": null,
+  "llama_server": null,
+  "extra_mb": {
+   "host": {
+    "rss": 389.4,
+    "uss": 383.2
+   },
+   "llama": null
+  },
+  "host_own_report_mb": 389,
+  "host_unloaded": [
+   5.5,
+   10.0
+  ],
+  "host_unloaded_extra_mb": {
+   "rss": 15.5,
+   "uss": 9.3
+  },
+  "llama_after_unload": null
+ }
+}
