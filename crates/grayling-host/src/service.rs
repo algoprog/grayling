@@ -449,7 +449,17 @@ impl Service {
     /// says so (they ask for suggestions only when the engine is starting or ready), so nothing would ever start it. Nothing is
     /// downloaded for someone who never used it: that waits for the first box they type in.
     fn resume_setup(&self) {
-        if !self.cfg.off && self.used() && self.setup.ready().is_err() {
+        if self.cfg.off {
+            return;
+        }
+        // Nothing to look at while the engine is loaded or set-up is under way: the state is asked for often, and the folder is not.
+        {
+            let g = self.lock();
+            if g.loaded.is_some() || g.ensuring {
+                return;
+            }
+        }
+        if self.used() && self.setup.ready().is_err() {
             self.kick_ensure();
         }
     }
