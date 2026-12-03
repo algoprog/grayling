@@ -173,6 +173,26 @@ function Wait-Showing([string]$name, [int]$From, [string]$word, [double]$Sec = 1
     return ((Wait-Ev { param($e) Ev-GreyIs $e $word } $m $Sec) -ne $null)
 }
 
+# A browser started for the first time keeps what reads it waiting for seconds at a time (Firefox, over its first ten seconds or so: UI Automation
+# gives up on it, or a read takes more than the loop's 800 ms, and the grey text is rightly hidden and asked for again). The checks that follow are of
+# the grey text in a program that answers, and the fake brain knows only a few words, so the sentence is tried until a whole round of it was
+# answered at every read. What happens while a program does not answer is checked by itself (Test-Busy).
+function Wait-Settled($c) {
+    $name = $c.Name
+    for ($round = 1; $round -le 10; $round++) {
+        Ensure-Front $c
+        Clear-Box $c
+        $m = Mark
+        Send-Text 'Please let me know if you have any ques'
+        $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 10
+        Start-Sleep -Milliseconds 4000
+        $stalls = @(Events-Since $m { param($e) ($e.ev -eq 'read' -and $e.PSObject.Properties['box'] -ne $null -and $e.box -eq $null) -or ($e.ev -eq 'fact' -and ($e.msg -like 'no focused element*' -or $e.msg -like 'read timed out*' -or $e.msg -like '*no-text-source')) }).Count
+        Say "${name}: settling, round ${round}: grey text $(if ($e) { 'shown' } else { 'not shown' }), reads not answered $stalls"
+        if ($e -ne $null -and $stalls -eq 0) { break }
+    }
+    Clear-Box $c
+}
+
 # The program stops answering for a moment while grey text shows (its process is held still, as a busy one is: Firefox does this by itself as it
 # starts, for longer than UI Automation waits for it). The grey text stays through a short moment, and after a long one comes back with nothing typed.
 function Test-Busy($c) {
@@ -950,6 +970,7 @@ go(0);
             $id = $t[0]
             $c = @{ Name = "$label $($t[1])"; Win = $bw; Exe = $exeRx; Kind = 'title'; Id = $id }
             if ($id -ne 'ta') { Send-Keys '{F9}'; Start-Sleep -Milliseconds 700 }
+            elseif ($label -eq 'firefox') { Wait-Settled $c }
             [void](Test-Completion $c $t[2])
             if ($id -eq 'ta') { Test-Typo $c $true; Test-SpaceAfter $c; if ($label -eq 'chrome') { Test-InputMethod $c }; if ($label -eq 'firefox') { Test-Busy $c } }
         }
