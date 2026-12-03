@@ -317,11 +317,6 @@ pub struct GuessCache {
     said: bool,
 }
 
-/// `UIA_E_TIMEOUT`: UI Automation gave up on a program that did not answer in its time (250 ms, set in `uia.rs`).
-const UIA_TIMEOUT: u32 = 0x8013_1505;
-/// For this long a box that was read before and gives no text now is taken to be there still, and read again; then it is let go.
-const NO_TEXT_FOR: std::time::Duration = std::time::Duration::from_secs(10);
-
 /// How long a font is kept for the same box and line, and how long a box's bounds.
 const FONT_TTL: std::time::Duration = std::time::Duration::from_millis(1000);
 const BOUNDS_TTL: std::time::Duration = std::time::Duration::from_millis(300);
@@ -352,9 +347,9 @@ impl Worker {
             None => {
                 // SAFETY: COM call on the automation object this thread owns.
                 let mut focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
-                // UI Automation's timeout (the program was too busy for 250 ms, as Edge was when Tab was pressed) is asked again once: believed at the first
-                // time it hides what shows and lets Tab go to the program. When the second is not answered either, the loop is told so ([`Worker::unanswered`]).
-                if focused.as_ref().is_err_and(|e| e.code().0 as u32 == UIA_TIMEOUT) {
+                // A .NET-style timeout (0x80131505: the program was too busy for 250 ms, as Edge was when Tab was pressed) is asked again once: believed at the first
+                // time it hides what shows and lets Tab go to the program.
+                if focused.as_ref().is_err_and(|e| e.code().0 as u32 == 0x8013_1505) {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                     focused = crate::win::perf::R_GFE.time(|| unsafe { self.auto.GetFocusedElement() });
                 }
@@ -362,11 +357,7 @@ impl Worker {
                 let el = match focused {
                     Ok(e) => e,
                     Err(e) => {
-                        // The box read before is most likely there still: what is held of it is kept.
-                        self.unanswered = e.code().0 as u32 == UIA_TIMEOUT;
-                        if !self.unanswered {
-                            self.ctx = None;
-                        }
+                        self.ctx = None;
                         if secure_desktop() {
                             self.diag.problem(Problem::SecureDesktop);
                         } else if e.code() == E_ACCESSDENIED {
@@ -464,17 +455,10 @@ impl Worker {
             }
         }
         let Some(got) = got else {
-            // Still so after the tries above: the program is busy (Firefox as it starts, also just after the last letter typed, when nothing else
-            // would have the box read again). It has not answered with the box yet, and the loop reads it again later.
-            self.unanswered = self.ctx.as_ref().is_some_and(|c| c.id == id)
-                && self.no_text_since.get_or_insert_with(std::time::Instant::now).elapsed() < NO_TEXT_FOR;
-            if !self.unanswered {
-                self.ctx = None;
-            }
+            self.ctx = None;
             self.fact_once(&format!("focus {kind} no-text-source"));
             return None;
         };
-        self.no_text_since = None;
         let w = &got.window;
         let mut b = BoxState::new(app, id, &w.before.text, &w.after.text);
         b.picked = w.picked.text.clone();

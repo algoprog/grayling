@@ -172,7 +172,7 @@ mod harness {
                     }
                     v
                 }
-                None => json!({ "box": null, "unanswered": self.inner.unanswered() }),
+                None => json!({ "box": null }),
             };
             if self.last_read.as_ref() != Some(&v) {
                 line("read", v.clone());
@@ -183,10 +183,6 @@ mod harness {
 
         fn read_limit(&self) -> Duration {
             self.inner.read_limit()
-        }
-
-        fn unanswered(&self) -> bool {
-            self.inner.unanswered()
         }
 
         fn screens(&self) -> Vec<Rect> {

@@ -260,13 +260,6 @@ pub trait System: Send {
     fn read_limit(&self) -> Duration {
         Duration::from_millis(250)
     }
-    /// Whether the last [`System::read`] gave nothing only because the program did not answer in time, or not yet with the box it showed a moment
-    /// ago (added: on Windows UI Automation gives up on a program after a time of its own, shorter than [`System::read_limit`]; Firefox keeps it
-    /// waiting, or gives no text, for a moment as it starts). The box may well be there still: the loop does not take it for gone, and reads it
-    /// again. Default: false.
-    fn unanswered(&self) -> bool {
-        false
-    }
     /// Whether the system can draw a suggestion for a box whose caret it cannot place, from the box's `bounds` alone (a chip just under the
     /// box's bottom-left corner, or above its top-left when there is no room below). The loop then hands [`Shown`] with `caret: None` and
     /// `bounds: Some(..)` and arms the keys as for anything drawn; when it is `false` (the default: Windows, the fake) a box without a caret

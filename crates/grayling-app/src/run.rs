@@ -50,8 +50,6 @@ pub const SETTINGS_EVERY_MS: Millis = 1_000;
 /// After a hung read: how long before the next one, first and at most.
 pub const HUNG_FIRST_MS: Millis = 250;
 pub const HUNG_MAX_MS: Millis = 4_000;
-/// How long what shows stays while the program does not answer the looks at the caret's place ([`System::unanswered`]).
-pub const UNANSWERED_MS: Millis = 1_000;
 /// `provide` is told that the person has typed at most this often.
 pub const PROVIDE_EVERY_MS: u64 = 60_000;
 /// `warm` is sent at most this often.
@@ -245,8 +243,6 @@ enum Read {
     Nothing,
     /// The program did not answer in time.
     Hung,
-    /// The program did not answer in time, as the system says ([`System::unanswered`]): sooner than the loop's own limit.
-    Unanswered,
 }
 
 /// The loop.
@@ -294,8 +290,6 @@ pub struct Looper {
     hung_for: Millis,
     /// A read hung lately: what shows is hidden before the next read.
     suspect: bool,
-    /// When the program first did not answer, of the reads since the last one it did.
-    unanswered_since: Option<Millis>,
 
     // What is going on.
     shown: Shown,
@@ -375,7 +369,6 @@ impl Looper {
             hung_until: 0,
             hung_for: HUNG_FIRST_MS,
             suspect: false,
-            unanswered_since: None,
             shown: Shown::default(),
             wanted: None,
             program_left_out: false,
@@ -703,10 +696,6 @@ impl Looper {
             self.hung();
             return Read::Hung;
         }
-        if r.is_none() && self.sys.unanswered() {
-            return Read::Unanswered;
-        }
-        self.unanswered_since = None;
         if self.suspect {
             self.suspect = false;
             self.hung_for = HUNG_FIRST_MS;
@@ -727,23 +716,8 @@ impl Looper {
         self.end_stretch();
     }
 
-    /// The program did not answer a read in time (it is busy for a moment: Firefox as it starts). When the read only looked at the caret's
-    /// place again (`look`: no change was heard of since the read before), what shows is most likely right still: it stays, and the look is made
-    /// again soon, for [`UNANSWERED_MS`] at most. Else, or after that, the program is taken as hung: everything is hidden and the box is read
-    /// again after a while, so that the suggestion comes back by itself once the program answers.
-    fn no_answer(&mut self, look: bool) {
-        let now = self.clock.mono();
-        let since = *self.unanswered_since.get_or_insert(now);
-        if look && !self.suspect && self.box_now.is_some() && now.saturating_sub(since) < UNANSWERED_MS {
-            self.caret_due = Some(now + CARET_EVERY_MS);
-        } else {
-            self.hung();
-        }
-    }
-
     /// A read of the box and what follows from it.
     fn do_read(&mut self) {
-        let look = !self.dirty;
         self.dirty = false;
         if !self.possible() {
             self.stand_down();
@@ -751,7 +725,6 @@ impl Looper {
         }
         match self.read() {
             Read::Hung => {}
-            Read::Unanswered => self.no_answer(look),
             Read::Nothing => self.no_box(),
             Read::Box(b) => {
                 if let Some(field) = self.prepare(*b) {
@@ -1083,10 +1056,7 @@ impl Looper {
     fn read_after_change(&mut self) -> Option<Field> {
         match self.read() {
             Read::Box(b) => self.prepare(*b),
-            r @ (Read::Nothing | Read::Hung | Read::Unanswered) => {
-                if matches!(r, Read::Unanswered) {
-                    self.no_answer(false);
-                }
+            Read::Nothing | Read::Hung => {
                 self.own = Own::Nothing;
                 if self.box_now.is_some() {
                     self.box_now = None;
@@ -1125,11 +1095,6 @@ impl Looper {
                 None
             }
             Read::Hung => None,
-            // The key goes to the program (what it took could not be checked), and the box is read again after a while.
-            Read::Unanswered => {
-                self.no_answer(false);
-                None
-            }
         };
         let Some(field) = field else {
             self.sys.pass(k);

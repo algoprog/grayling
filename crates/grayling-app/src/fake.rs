@@ -84,8 +84,6 @@ pub struct FakeInner {
     /// What a read costs on the clock, in ms (the fake's clock moves inside it), and whether it still answers.
     pub read_cost_ms: u64,
     pub read_answers: bool,
-    /// A read that does not answer says that the program did not answer in time (`System::unanswered`).
-    pub read_unanswered: bool,
     pub tx: Option<Sender<Event>>,
     clock: Option<Arc<ManualClock>>,
     // What was done to it.
@@ -147,7 +145,6 @@ impl FakeSystem {
             permission: true,
             read_cost_ms: 0,
             read_answers: true,
-            read_unanswered: false,
             tx: None,
             clock: None,
             reads: 0,
@@ -370,16 +367,6 @@ impl FakeSystem {
         self.with(|s| {
             s.read_cost_ms = ms;
             s.read_answers = answers;
-            s.read_unanswered = false;
-        });
-    }
-
-    /// A program too busy to answer: every read costs `ms` on the clock and gives nothing, and the system says it was not answered.
-    pub fn busy(&self, ms: u64) {
-        self.with(|s| {
-            s.read_cost_ms = ms;
-            s.read_answers = false;
-            s.read_unanswered = true;
         });
     }
 
@@ -468,10 +455,6 @@ impl System for FakeSystem {
     fn start(&mut self, events: Sender<Event>) -> Result<(), String> {
         self.with(|s| s.tx = Some(events));
         Ok(())
-    }
-
-    fn unanswered(&self) -> bool {
-        self.with(|s| s.read_unanswered)
     }
 
     fn read(&mut self) -> Option<BoxState> {

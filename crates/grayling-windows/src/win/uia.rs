@@ -44,8 +44,6 @@ pub(crate) fn now_ms() -> u64 {
 /// What a read gave: the box, or why there is none.
 pub struct ReadOut {
     pub state: Option<BoxState>,
-    /// There is no state only because the program did not answer in time.
-    pub unanswered: bool,
 }
 
 pub enum Cmd {
@@ -159,10 +157,6 @@ pub struct Worker {
     pub around: crate::win::around::Side,
     /// Whether the read being done is the loop's own (see [`Cmd::Read`]).
     pub looked: bool,
-    /// Set by a read that gives no box because the program did not answer in time.
-    pub unanswered: bool,
-    /// Since when a box that was read before has given no text.
-    pub no_text_since: Option<Instant>,
 }
 
 impl Worker {
@@ -297,8 +291,6 @@ fn thread_main(args: ThreadArgs) {
         wanted,
         around: Default::default(),
         looked: true,
-        unanswered: false,
-        no_text_since: None,
     };
     drop(tx);
     loop {
@@ -339,9 +331,8 @@ impl Worker {
             Cmd::Read { reply, deadline, looked } => {
                 if Instant::now() < deadline {
                     self.looked = looked;
-                    self.unanswered = false;
                     let state = self.read_box();
-                    let _ = reply.send(ReadOut { unanswered: self.unanswered && state.is_none(), state });
+                    let _ = reply.send(ReadOut { state });
                 }
             }
             Cmd::Rects { id, digest, spans, reply, deadline } => {
@@ -385,17 +376,11 @@ pub struct Uia {
     handle: Option<Handle>,
     spawned_at: Option<Instant>,
     wanted: Arc<Wanted>,
-    unanswered: bool,
 }
 
 impl Uia {
     pub fn new(diag: Diag, emitter: Emitter, wanted: Arc<Wanted>) -> Uia {
-        Uia { diag, emitter, current: Arc::new(AtomicU64::new(0)), handle: None, spawned_at: None, wanted, unanswered: false }
-    }
-
-    /// Whether the last [`Uia::read`] gave nothing only because the program did not answer UI Automation in time.
-    pub fn unanswered(&self) -> bool {
-        self.unanswered
+        Uia { diag, emitter, current: Arc::new(AtomicU64::new(0)), handle: None, spawned_at: None, wanted }
     }
 
     fn spawn(&mut self) {
@@ -446,7 +431,6 @@ impl Uia {
     }
 
     pub fn read(&mut self, limit: Duration, looked: bool) -> Option<BoxState> {
-        self.unanswered = false;
         let h = self.ensure().map(|h| h.tx.clone());
         let Some(tx) = h else {
             std::thread::sleep(limit);
@@ -457,10 +441,7 @@ impl Uia {
             return None;
         }
         match rrx.recv_timeout(limit + SLACK) {
-            Ok(out) => {
-                self.unanswered = out.unanswered;
-                out.state
-            }
+            Ok(out) => out.state,
             Err(_) => {
                 self.diag.fact(&format!("read timed out after {} ms", limit.as_millis()));
                 None
