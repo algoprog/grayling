@@ -90,6 +90,10 @@ jobs:
           Get-Process -Id $PID | Format-List SessionId
           Get-Command write.exe -ErrorAction SilentlyContinue | Format-List Source
           Test-Path "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          "image: $env:ImageOS $env:ImageVersion"
+          foreach ($b in @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Google\Chrome\Application\chrome.exe")) {
+            if (Test-Path $b) { "$b $((Get-Item $b).VersionInfo.ProductVersion)" }
+          }
 
       - name: End to end
         shell: powershell
