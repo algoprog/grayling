@@ -273,10 +273,11 @@ function Shot-Window($w, [string]$name) {
 }
 
 # The tray's icon: found with UI Automation in the taskbar's notification area, or in its overflow, and right-clicked.
-# How many popup menus are on the screen (windows of the system's menu class).
-function Open-Menus {
+# How many popup menus of the app are on the screen (windows of the system's menu class that its process owns).
+function App-Menus {
     $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32768')
-    try { return @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $c)).Count } catch { return 0 }
+    $ids = @(App-Procs | ForEach-Object { $_.Id })
+    try { return @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $c) | Where-Object { $ids -contains $_.Current.ProcessId }).Count } catch { return 0 }
 }
 
 # With -KeepOpen the menu is left open after the picture.
@@ -313,9 +314,18 @@ function Tray-Menu-Shot([string]$name, [switch]$KeepOpen) {
             if ($tray2 -ne $null) { foreach ($e in $tray2.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name) { $names += $e.Current.Name } } }
             Skip "tray menu picture ($name)" ('the tray icon was not found with UI Automation; names in the taskbar: ' + (($names | Select-Object -First 25) -join ' | ')); return
         }
-        $b = $icon.Current.BoundingRectangle
-        [Win]::RightClick([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
-        Start-Sleep -Milliseconds 900
+        # A notification can lie over the icon just then (Server 2022 says that a program now starts at sign-in): the click is its, and it is tried again.
+        for ($try = 1; $try -le 4; $try++) {
+            $b = $icon.Current.BoundingRectangle
+            [Win]::RightClick([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
+            Start-Sleep -Milliseconds 900
+            if ((App-Menus) -ge 1 -or $try -eq 4) { break }
+            Say "tray menu ($name): no menu of the app opened; again"
+            Send-Keys '{ESC}'
+            Start-Sleep -Seconds 6
+            $again = & $find
+            if ($again -ne $null) { $icon = $again }
+        }
         Shot $name
         Ok "tray menu picture ($name)"
         if (-not $KeepOpen) {
@@ -377,7 +387,7 @@ try {
     Check 'the welcome window is in WebView2' (@(App-Procs | Where-Object { $_.ProcessName -eq 'msedgewebview2' }).Count -ge 1) 'no msedgewebview2 process of the app'
     # The tray's menu stays open: `--quit` (the installer's hooks run it) must end the app all the same.
     Tray-Menu-Shot 'tray-menu-welcome' -KeepOpen
-    Say "a menu is open before --quit: $((Open-Menus) -ge 1)"
+    Check 'the tray menu is open before --quit' ((App-Menus) -ge 1) 'no menu of the app on the screen: the next check says nothing about quitting with it open'
     $quit = Quit-App
     Check 'the app quits with its tray menu open (no process of the app or its web view is left)' $quit 'still running'
     Check 'grayling-desktop --quit: it came back when the copy had ended' $script:QuitCameBackGone 'the copy still ran when --quit came back'
