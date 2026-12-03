@@ -17,6 +17,15 @@ use serde_json::json;
 
 const SECS: Duration = Duration::from_secs(10);
 
+/// What a thread of a test sent when it ended, waited for for at most 60 s (a client gives up after 15 s by itself; this is for what
+/// it cannot: a thread that does not come back at all).
+fn ended_in_time<T>(rx: &std::sync::mpsc::Receiver<T>, round: usize, what: &str) -> T {
+    match rx.recv_timeout(Duration::from_secs(60)) {
+        Ok(v) => v,
+        Err(_) => panic!("round {round}: {what} did not end in 60 s"),
+    }
+}
+
 fn real_opts(paths: &Paths, name: &str, engine: &str) -> grayling_protocol::client::Options {
     let mut o = opts(paths, name);
     o.program = Some(binary());
@@ -40,29 +49,44 @@ fn two_serves_at_the_same_moment_one_ends_quietly_and_both_clients_use_the_other
         let paths = Paths::for_home(h.path()).unwrap();
         let _end = Cleanup(paths.clone());
         let go = Arc::new(Barrier::new(4));
-        // Two hosts and two clients (which start one if they find none), all at once.
+        // Two hosts and two clients (which start one if they find none), all at once. Each ends in a message to this thread, which
+        // waits for it for a limited time: a thread that does not end is a failed test that says which, not a test that hangs.
         let spawn = |go: Arc<Barrier>| {
             let home = h.path().to_path_buf();
+            let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 go.wait();
-                spawn_serve(&home, &[], &[])
-            })
+                drop(tx.send(spawn_serve(&home, &[], &[])));
+            });
+            rx
         };
         let (s1, s2) = (spawn(go.clone()), spawn(go.clone()));
         let pids = Arc::new(Mutex::new(Vec::new()));
         let clients: Vec<_> = (0..2)
             .map(|i| {
                 let (go, paths, pids) = (go.clone(), paths.clone(), pids.clone());
+                let (tx, rx) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
                     go.wait();
-                    let c = Client::connect_or_start(&real_opts(&paths, &format!("c{i}"), "0.1.0"), |_| {}).unwrap();
-                    pids.lock().unwrap().push(c.host().pid);
-                    c
-                })
+                    let c = Client::connect_or_start(&real_opts(&paths, &format!("c{i}"), "0.1.0"), |_| {});
+                    if let Ok(c) = &c {
+                        pids.lock().unwrap().push(c.host().pid);
+                    }
+                    drop(tx.send(c));
+                });
+                rx
             })
             .collect();
-        let (mut a, mut b) = (s1.join().unwrap(), s2.join().unwrap());
-        let cs: Vec<Client> = clients.into_iter().map(|t| t.join().unwrap()).collect();
+        let (mut a, mut b) =
+            (ended_in_time(&s1, round, "the first serve to start"), ended_in_time(&s2, round, "the second serve to start"));
+        let cs: Vec<Client> = clients
+            .iter()
+            .enumerate()
+            .map(|(i, rx)| {
+                ended_in_time(rx, round, &format!("client c{i}'s connect_or_start"))
+                    .unwrap_or_else(|e| panic!("round {round}: client c{i}: {e}"))
+            })
+            .collect();
         // Both clients are on one host.
         let p = pids.lock().unwrap().clone();
         assert_eq!(p[0], p[1], "round {round}: the clients are on different hosts");
