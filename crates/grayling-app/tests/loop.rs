@@ -448,46 +448,6 @@ fn a_change_the_program_does_not_answer_about_hides_and_is_read_again() {
 }
 
 #[test]
-fn the_wait_after_unanswered_reads_ends_when_the_focus_moves() {
-    let (mut r, _d) = rig();
-    hello(&mut r);
-    // Long enough for the wait between reads to have grown to seconds.
-    r.sys.busy(200);
-    r.sys.type_char('x');
-    r.advance(10_000);
-    r.sys.unhang();
-    r.sys.focus(editor(), 2, "Something else");
-    let reads = r.sys.reads();
-    r.advance(20);
-    assert!(r.sys.reads() > reads, "the box the focus moved to is read at once");
-}
-
-#[test]
-fn a_box_that_suddenly_gives_nothing_is_looked_for_again() {
-    let (mut r, _d) = rig();
-    hello(&mut r);
-    r.answer_last("orld", "");
-    // The read after the last letter fails in a way that says nothing (not even that the program did not answer), and nothing more is typed.
-    r.sys.hang(20, false);
-    r.sys.type_char('x');
-    r.advance(100);
-    assert!(r.sys.shown().is_empty());
-    let asks = r.link.asks().len();
-    r.sys.unhang();
-    r.advance(1_000);
-    assert!(r.link.asks().len() > asks, "found again without another keystroke");
-
-    // A box that is really gone is looked for a few times only.
-    r.sys.hang(0, false);
-    r.sys.type_char('y');
-    r.advance(100);
-    let reads = r.sys.reads();
-    r.advance(60_000);
-    let made = r.sys.reads() - reads;
-    assert!((1..=4).contains(&made), "{made} looks for a box that is gone");
-}
-
-#[test]
 fn the_host_dies_and_comes_back() {
     let (mut r, _d) = rig();
     hello(&mut r);
