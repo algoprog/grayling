@@ -190,15 +190,29 @@ fn nothing_is_promised_before_word_suggestions_are_used_or_the_small_model_is_se
 }
 
 #[test]
-fn the_check_needs_two_gigabytes_free_and_starts_a_run_when_all_is_well() {
+fn learn_now_needs_the_free_memory_a_scheduled_run_needs() {
+    let w = World::new();
+    w.provider(1, "hydor", some(3));
+    *w.hooks.memory_mb.lock().unwrap() = Some(1536);
+    let e = w.learner.learn(LearnAction::Now).unwrap_err();
+    assert_eq!(e, "Learning needs about 3 GB of free memory, and 1.5 GB are free now: close some programs and try again");
+    assert_eq!(w.runs().len(), 0);
+    *w.hooks.memory_mb.lock().unwrap() = Some(3072);
+    w.learner.learn(LearnAction::Now).unwrap();
+    w.end();
+    assert_eq!(w.runs().len(), 1);
+}
+
+#[test]
+fn the_check_needs_three_gigabytes_free_and_starts_a_run_when_all_is_well() {
     let w = World::new();
     w.provider(1, "hydor", some(3));
     let far = T0 + 40 * 24 * 3_600_000;
     w.clock.set(far);
-    *w.hooks.memory_mb.lock().unwrap() = Some(2047);
-    assert!(!w.learner.check(far), "2047 MB free is too little");
+    *w.hooks.memory_mb.lock().unwrap() = Some(3071);
+    assert!(!w.learner.check(far), "3071 MB free is too little");
     assert_eq!(w.runs().len(), 0);
-    *w.hooks.memory_mb.lock().unwrap() = Some(2048);
+    *w.hooks.memory_mb.lock().unwrap() = Some(3072);
     assert!(w.learner.check(far));
     w.end();
     assert_eq!(w.runs().len(), 1);

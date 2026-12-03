@@ -26,10 +26,11 @@ impl Default for Settings {
     }
 }
 
-/// How many threads a run uses: the setting, or half the cores (at least one, at most 16: a run with 16 threads learned about 1.2
-/// times as fast as with 8 and 1.1 times as fast as with 12).
+/// How many threads a run uses: the setting, or half the cores (at least one, at most 8: a run with 16 threads learned about 1.2
+/// times as fast as with 8, and on a busy computer 8 were barely faster than 4 for twice the processor time, evals/learn-0.1.8;
+/// a run in the background is not worth that).
 pub fn train_threads(s: &Settings, cpus: usize) -> usize {
-    if s.train_threads > 0 { s.train_threads as usize } else { (cpus / 2).clamp(1, 16) }
+    if s.train_threads > 0 { s.train_threads as usize } else { (cpus / 2).clamp(1, 8) }
 }
 
 /// The published small model: its folder (the run's `--base`, `--init` and replay), and an id that tells it from another

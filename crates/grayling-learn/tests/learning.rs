@@ -78,8 +78,9 @@ fn a_run_reads_the_texts_learns_at_the_lowest_priority_and_puts_the_new_model_in
     assert_eq!(run.arg("--lr"), "5e-4");
     assert_eq!(run.arg("--batch-tokens"), "4096");
     assert_eq!(run.arg("--epochs"), "1");
-    assert!(run.has("--resume") && run.argv()[0] == "-I");
-    assert!(run.argv()[1].ends_with("/train.py") && run.argv()[1].contains("/learn/py-"), "{:?}", run.argv());
+    // -I leaves out PYTHON* variables, so no bytecode (-B) and lines as they come (-u) are said outright.
+    assert!(run.has("--resume") && run.argv()[..3] == ["-I", "-B", "-u"], "{:?}", run.argv());
+    assert!(run.argv()[3].ends_with("/train.py") && run.argv()[3].contains("/learn/py-"), "{:?}", run.argv());
     assert_eq!(run.arg("--seed"), run_seed(T0).to_string());
     assert!(run.get("cwd").ends_with("personal/train"));
     // The trainer is tracked while it runs.

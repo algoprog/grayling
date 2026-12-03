@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import torch
 
-ROWS = 256          # positions per block of logits: a block is ROWS x vocabulary x 2 bytes in bf16, 127 MB at the small model's 248,326 ids
+ROWS = 512          # positions per block of logits: a block is ROWS x vocabulary x 2 bytes in bf16, 254 MB at the small model's 248,326 ids
+                    # (256 rows took 0.14 GB less at the peak but made a run about 11% slower: evals/learn-0.1.8)
                     # (in float32 half as many rows are taken, the same bytes)
 PIECE_ROWS = 128    # the softmax is done on pieces of PIECE_ROWS positions ...
 PIECE_COLS = 8192   # ... by PIECE_COLS ids: 4 MB of floats, which stays in the cache

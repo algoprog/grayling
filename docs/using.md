@@ -45,8 +45,11 @@ suggest words themselves (Edge, Word, Outlook, Google Docs).
 - **Speed and memory:** about 20 ms a key and under 0.5 GB with the small model on an ordinary 4-core processor; about 50 ms a key and
   1.1 to 2.0 GB more with the larger one. After 10 minutes without typing it lets go of the models and holds a few tens of MB. Every
   computer's numbers: [results](results.md#speed-and-memory).
-- **Learning** runs about once a day, after 10 minutes without typing, at the lowest priority on half of the processor's cores. The first
-  time, it downloads PyTorch for it: 150 to 300 MB, depending on the system. Intel Macs do not learn.
+- **Learning** runs about once a day, after 10 minutes without typing, at the lowest priority on half of the processor's cores (at most
+  8), and only when 3 GB of memory are free. For a month of heavy typing (100,000 words) a run takes about 4 to 12 minutes on 4 cores of
+  a recent processor, two to three times as long on one without bfloat16, and about 2.3 GB of memory; each run reads all you have
+  written, so it grows with that. A graphics card, or Apple silicon, is used when there is one. The first time, it downloads PyTorch:
+  150 to 300 MB, depending on the system, about 1 GB on disk. Intel Macs do not learn. Numbers: [evals/learn-0.1.8](../evals/learn-0.1.8/results.md).
 - **Updates** install themselves while you are not typing (Settings → General → **Update automatically**). The deb and rpm packages are
   updated by your system instead.
 

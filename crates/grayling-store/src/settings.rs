@@ -186,11 +186,11 @@ pub fn worker_threads(s: &Settings) -> usize {
     if s.threads > 0 { (s.threads as usize).min(4) } else { 2 }
 }
 
-/// Threads for personalising, given the computer's cores: the setting, else half the cores, at least 1 and at most 16. Personalising
+/// Threads for personalising, given the computer's cores: the setting, else half the cores, at least 1 and at most 8. Personalising
 /// runs at the lowest priority, so it counts the logical cores halved: on a computer with two threads a core, that is its physical
 /// cores.
 pub fn train_threads(s: &Settings, cores: usize) -> usize {
-    if s.train_threads > 0 { s.train_threads as usize } else { (cores / 2).clamp(1, 16) }
+    if s.train_threads > 0 { s.train_threads as usize } else { (cores / 2).clamp(1, 8) }
 }
 
 #[cfg(test)]

@@ -107,6 +107,6 @@ fn threads_are_chosen_from_the_cores_unless_the_setting_says_otherwise() {
     assert_eq!(worker_threads(&d), 2);
     assert_eq!(worker_threads(&Settings { threads: 10, ..d.clone() }), 4);
     assert_eq!(worker_threads(&Settings { threads: 3, ..d.clone() }), 3);
-    assert_eq!([1, 8, 32, 40].map(|c| train_threads(&d, c)), [1, 4, 16, 16], "half the cores, at most 16");
+    assert_eq!([1, 8, 32, 40].map(|c| train_threads(&d, c)), [1, 4, 8, 8], "half the cores, at most 8");
     assert_eq!(train_threads(&Settings { train_threads: 3, ..d.clone() }, 32), 3, "the setting wins");
 }

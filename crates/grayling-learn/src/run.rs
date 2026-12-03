@@ -488,7 +488,9 @@ impl Inner {
     fn args(&self, script: &Path, release: &Release, s: &crate::traits::Settings, threads: usize, pick: &Pick, seed: u64) -> Vec<String> {
         let l = &self.cfg.layout;
         let p = |x: &Path| x.to_string_lossy().into_owned();
-        let mut a: Vec<String> = vec!["-I".into(), p(script), "--texts".into(), p(&l.texts())];
+        // -I leaves out the environment's PYTHON* variables, so -B (no bytecode written beside the scripts) and -u (lines as they come,
+        // for the progress) are given here.
+        let mut a: Vec<String> = vec!["-I".into(), "-B".into(), "-u".into(), p(script), "--texts".into(), p(&l.texts())];
         // From the published model (never the personal one) on all of the person's writing, its newest part, and no hold-out.
         for (k, v) in [
             ("--base", p(&release.dir)),

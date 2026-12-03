@@ -53,7 +53,8 @@ impl Default for Timings {
             gap_nightly: Duration::from_secs(20 * 3600),
             gap_weekly: Duration::from_secs(164 * 3600),
             known_for: Duration::from_secs(14 * 24 * 3600),
-            min_free_mb: 2048,
+            // The trainer's own peak is about 2.0 GB (bf16) to 2.25 GB (float32); at 2 GB a float32 run was killed (evals/learn-0.1.8).
+            min_free_mb: 3072,
             texts_wait: Duration::from_secs(10 * 60),
             grace_stop: Duration::from_secs(5),
             grace_pause: Duration::from_secs(3 * 60),
@@ -511,6 +512,18 @@ impl Learner {
                 let s = i.hooks.settings();
                 if !s.personalise {
                     return Err("Learning from what you write is turned off".into());
+                }
+                // Asked for, it still needs the memory a scheduled run waits for: a run that cannot finish would only push the computer
+                // into swap.
+                let need = i.cfg.timings.min_free_mb;
+                if let Some(free) = i.hooks.memory_available().map(|b| b / (1024 * 1024))
+                    && free < need
+                {
+                    return Err(format!(
+                        "Learning needs about {:.0} GB of free memory, and {:.1} GB are free now: close some programs and try again",
+                        need as f64 / 1024.0,
+                        free as f64 / 1024.0
+                    ));
                 }
                 // Texts of a client that is away would be missing from the run: the run waits for the person to open it.
                 if let Some(name) = i.missing_provider(i.now()) {
