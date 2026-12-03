@@ -651,23 +651,44 @@ function Set-Theme([int]$light) {
 # ($grey: x, y, w, h in pixels). Says what it measured; passes when the baselines and the x-heights differ by at most one pixel. Returns the numbers.
 function Check-Baseline([string]$name, $grey) {
     if ($grey -eq $null -or @($grey).Count -ne 4) { Fail "${name}: the grey text is on the text's baseline" 'the overlay did not say where the grey text is'; return $null }
-    $gx = [int][Math]::Round([double]$grey[0]); $gy = [int][Math]::Round([double]$grey[1]); $gw = [int][Math]::Round([double]$grey[2]); $gh = [int][Math]::Round([double]$grey[3])
-    $em = $gh / 1.4
-    $x0 = [int]($gx - 3 * $em); $y0 = [int]($gy - $gh); $w = [int](3 * $em + $gw + 8); $h = [int](3 * $gh)
-    try {
-        $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
-        $x0 = [Math]::Max($x0, $v.Left); $y0 = [Math]::Max($y0, $v.Top)
-        $w = [Math]::Min($w, $v.Right - $x0); $h = [Math]::Min($h, $v.Bottom - $y0)
-        $bmp = New-Object System.Drawing.Bitmap($w, $h)
-        $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
-        $res = [Ink]::Measure($bmp, $x0, $y0, $gx, $gy, $gw, $gh, $em)
-        $script:Shots++
-        $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
-        $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
-        $big.Save((Join-Path $Out ("{0:00}-{1}-baseline.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
-        $big.Dispose(); $bmp.Dispose()
-    } catch { Fail "${name}: the grey text is on the text's baseline" ("could not measure: " + $_.Exception.Message); return $null }
-    $parts = $res.Split(';')
+    # Up to three looks: the program may stop answering just as the picture is taken (Firefox as it starts), which rightly hides the grey text; the next
+    # look waits for it to show again.
+    for ($try = 0; $try -lt 3; $try++) {
+        if ($try -gt 0) {
+            Say "${name}: no letters found (black: $($parts[0]), grey: $($parts[1])); looking again once the grey text shows"
+            Start-Sleep -Milliseconds 700
+            # With the harness's log (not in the app's own test): until the last thing shown is grey text again, at its place now.
+            if (Get-Command Pump-Log -ErrorAction SilentlyContinue) {
+                $until = (Get-Date).AddSeconds(15)
+                do {
+                    Pump-Log
+                    $s = $null
+                    for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { if ($script:Events[$i].ev -eq 'show') { $s = $script:Events[$i]; break } }
+                    Start-Sleep -Milliseconds 500
+                } while ((Get-Date) -lt $until -and -not ($s -ne $null -and $s.shown -eq $true -and $s.grey_text -ne $null))
+                Pump-Log
+                for ($i = $script:Events.Count - 1; $i -ge 0; $i--) { if ($script:Events[$i].ev -eq 'placed' -and $script:Events[$i].grey -ne $null) { $grey = $script:Events[$i].grey; break } }
+            }
+        }
+        $gx = [int][Math]::Round([double]$grey[0]); $gy = [int][Math]::Round([double]$grey[1]); $gw = [int][Math]::Round([double]$grey[2]); $gh = [int][Math]::Round([double]$grey[3])
+        $em = $gh / 1.4
+        $x0 = [int]($gx - 3 * $em); $y0 = [int]($gy - $gh); $w = [int](3 * $em + $gw + 8); $h = [int](3 * $gh)
+        try {
+            $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $x0 = [Math]::Max($x0, $v.Left); $y0 = [Math]::Max($y0, $v.Top)
+            $w = [Math]::Min($w, $v.Right - $x0); $h = [Math]::Min($h, $v.Bottom - $y0)
+            $bmp = New-Object System.Drawing.Bitmap($w, $h)
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x0, $y0, 0, 0, $bmp.Size); $g.Dispose()
+            $res = [Ink]::Measure($bmp, $x0, $y0, $gx, $gy, $gw, $gh, $em)
+            $script:Shots++
+            $big = New-Object System.Drawing.Bitmap(($w * 4), ($h * 4)); $g2 = [System.Drawing.Graphics]::FromImage($big)
+            $g2.InterpolationMode = 'NearestNeighbor'; $g2.DrawImage($bmp, 0, 0, ($w * 4), ($h * 4)); $g2.Dispose()
+            $big.Save((Join-Path $Out ("{0:00}-{1}-baseline.png" -f $script:Shots, ($name -replace '[^A-Za-z0-9]+', '-'))), [System.Drawing.Imaging.ImageFormat]::Png)
+            $big.Dispose(); $bmp.Dispose()
+        } catch { Fail "${name}: the grey text is on the text's baseline" ("could not measure: " + $_.Exception.Message); return $null }
+        $parts = $res.Split(';')
+        if ($parts[0] -ne 'none' -and $parts[1] -ne 'none') { break }
+    }
     if ($parts[0] -eq 'none' -or $parts[1] -eq 'none') { Fail "${name}: the grey text is on the text's baseline" "no letters found to measure (black: $($parts[0]), grey: $($parts[1]))"; return $null }
     $b = $parts[0].Split(',') | ForEach-Object { [int]$_ }; $gr = $parts[1].Split(',') | ForEach-Object { [int]$_ }
     $dy = $gr[0] - $b[0]; $bx = $b[0] - $b[1] + 1; $gxh = $gr[0] - $gr[1] + 1; $dx = $gxh - $bx

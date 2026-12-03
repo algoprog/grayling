@@ -227,18 +227,37 @@ struct Cls {
     aria_names: String,
 }
 
-fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
+/// The answer to a question about a box, or `None` when UI Automation gave up on the program instead of answering it.
+fn in_time<T>(r: windows::core::Result<T>) -> Option<windows::core::Result<T>> {
+    match r {
+        Err(e) if e.code().0 as u32 == UIA_TIMEOUT => None,
+        r => Some(r),
+    }
+}
+
+/// What the box is; `Err` with the error when the program did not say. A question that is not answered is never taken for "no": a program busy for a
+/// moment (Firefox as it starts) would otherwise leave a text box that cannot be typed in, until the next key, or a password box that is not secret.
+fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> windows::core::Result<Cls> {
+    let late = || windows::core::Error::from_hresult(windows::core::HRESULT(UIA_TIMEOUT as i32));
     // SAFETY: COM calls on an element we hold.
     unsafe {
-        let ct = el.CurrentControlType().map_or(0, |c| c.0);
-        let class = el.CurrentClassName().map(|b| b.to_string()).unwrap_or_default();
-        let framework = el.CurrentFrameworkId().map(|b| b.to_string()).unwrap_or_default();
-        let enabled = el.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(true);
-        let password = el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
-        let tp = el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok();
-        let vp = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok();
-        let te = el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId).ok();
-        let writable = vp.as_ref().and_then(|v| v.CurrentIsReadOnly().ok()).map(|b| !b.as_bool());
+        // Every element answers these: any error is no answer.
+        let ct = el.CurrentControlType()?.0;
+        if ct == 0 {
+            return Err(late());
+        }
+        let framework = el.CurrentFrameworkId()?.to_string();
+        let enabled = el.CurrentIsEnabled()?.as_bool();
+        let password = el.CurrentIsPassword()?.as_bool();
+        let class = in_time(el.CurrentClassName()).ok_or_else(late)?.map(|b| b.to_string()).unwrap_or_default();
+        // A pattern the box does not have is an error too: only UI Automation giving up counts.
+        let tp = in_time(el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)).ok_or_else(late)?.ok();
+        let vp = in_time(el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)).ok_or_else(late)?.ok();
+        let te = in_time(el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId)).ok_or_else(late)?.ok();
+        let writable = match &vp {
+            Some(v) => in_time(v.CurrentIsReadOnly()).ok_or_else(late)?.ok().map(|b| !b.as_bool()),
+            None => None,
+        };
         let edit_class = crate::win::classic::edit_kind(&class).is_some();
         let native_readonly = native.is_some_and(classic::is_read_only);
         let by_type = ct == UIA_EditControlTypeId.0 || ct == UIA_ComboBoxControlTypeId.0;
@@ -248,7 +267,7 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let gecko_editable = framework == "Gecko"
             && (ct == 50026 || ct == 50025)
             && tp.is_some()
-            && el.CurrentIsKeyboardFocusable().is_ok_and(|b| b.as_bool());
+            && in_time(el.CurrentIsKeyboardFocusable()).ok_or_else(late)?.is_ok_and(|b| b.as_bool());
         // Is it a text box that can be typed in?
         let editable = if by_type {
             writable.unwrap_or(tp.is_some() || edit_class) && !native_readonly
@@ -260,9 +279,10 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
         let has_source = tp.is_some() || vp.is_some() || edit_class;
         let text_box = enabled && (by_type || doc_like) && has_source && ct != UIA_WindowControlTypeId.0;
         // ARIA, in the programs that carry it (Chromium; Firefox: the checks say).
-        let aria = el.GetCurrentPropertyValue(UIA_AriaPropertiesPropertyId).ok().and_then(|v| variant_str(&v)).unwrap_or_default();
+        let aria = in_time(el.GetCurrentPropertyValue(UIA_AriaPropertiesPropertyId)).ok_or_else(late)?;
+        let aria = aria.ok().and_then(|v| variant_str(&v)).unwrap_or_default();
         let own_suggestions = text_box && text::aria_own_suggestions(&aria);
-        Cls {
+        Ok(Cls {
             ct,
             class,
             framework,
@@ -273,7 +293,7 @@ fn classify(el: &IUIAutomationElement, native: Option<HWND>) -> Cls {
             text_box,
             own_suggestions,
             aria_names: text::aria_names(&aria),
-        }
+        })
     }
 }
 
@@ -381,7 +401,14 @@ impl Worker {
                     }
                 };
                 // SAFETY: COM call on an element we hold.
-                let pid = unsafe { el.CurrentProcessId().unwrap_or(0) } as u32;
+                let pid = match unsafe { el.CurrentProcessId() } {
+                    Ok(p) => p as u32,
+                    // Which program it is decides what may be read of it: without that nothing is.
+                    Err(e) => {
+                        self.not_said(&e);
+                        return None;
+                    }
+                };
                 if proc::blocked_by_elevation(pid, self.ours_elevated) {
                     let exe = proc::exe_name(pid).unwrap_or_default();
                     self.fact_once(&format!("elevated program exe={exe}"));
@@ -409,7 +436,13 @@ impl Worker {
         let (cls, classes) = match self.cls_cache.as_ref().filter(|c| c.id == id && c.at.elapsed() < CLS_TTL) {
             Some(c) => (c.cls.clone(), c.classes.clone()),
             None => {
-                let cls = classify(&el, native);
+                let cls = match classify(&el, native) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        self.not_said(&e);
+                        return None;
+                    }
+                };
                 let classes = if cls.text_box { self.class_list(&el, &cls.class) } else { Vec::new() };
                 let classic = native.is_some()
                     && cls.text_box
@@ -626,6 +659,12 @@ impl Worker {
             });
         }
         None
+    }
+
+    /// The program did not say what the box with the focus is: the loop reads it again later.
+    fn not_said(&mut self, e: &windows::core::Error) {
+        self.unanswered = true;
+        self.fact_once(&format!("the box's properties not answered hresult={}", hr(e)));
     }
 
     /// The text around the caret by ranges. A provider in another process applies a keystroke to its text and to its selection at
@@ -915,9 +954,10 @@ impl Worker {
                     let id = element_id(&el);
                     self.bind(&el, id);
                     let native = el.CurrentNativeWindowHandle().ok().filter(|h| !h.is_invalid());
-                    let cls = classify(&el, native);
-                    if cls.text_box || cls.password { Event::Focus } else { Event::Blur }
+                    // A box the program does not say anything about may be a text box: the loop reads it, and again.
+                    if classify(&el, native).map_or(true, |c| c.text_box || c.password) { Event::Focus } else { Event::Blur }
                 }
+                Err(e) if e.code().0 as u32 == UIA_TIMEOUT => Event::Focus,
                 Err(_) => Event::Blur,
             }
         };
