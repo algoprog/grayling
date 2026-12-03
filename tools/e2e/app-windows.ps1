@@ -273,7 +273,14 @@ function Shot-Window($w, [string]$name) {
 }
 
 # The tray's icon: found with UI Automation in the taskbar's notification area, or in its overflow, and right-clicked.
-function Tray-Menu-Shot([string]$name) {
+# How many popup menus are on the screen (windows of the system's menu class).
+function Open-Menus {
+    $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32768')
+    try { return @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $c)).Count } catch { return 0 }
+}
+
+# With -KeepOpen the menu is left open after the picture.
+function Tray-Menu-Shot([string]$name, [switch]$KeepOpen) {
     try {
         $root = [System.Windows.Automation.AutomationElement]::RootElement
         $nameCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Grayling')
@@ -311,8 +318,10 @@ function Tray-Menu-Shot([string]$name) {
         Start-Sleep -Milliseconds 900
         Shot $name
         Ok "tray menu picture ($name)"
-        Send-Keys '{ESC}'
-        Start-Sleep -Milliseconds 300
+        if (-not $KeepOpen) {
+            Send-Keys '{ESC}'
+            Start-Sleep -Milliseconds 300
+        }
     } catch { Skip "tray menu picture ($name)" $_.Exception.Message }
 }
 
@@ -366,11 +375,18 @@ try {
     $ws = @(App-Windows)
     if ($ws.Count -gt 0) { Shot-Window $ws[0] 'welcome-window' } else { Shot 'welcome-window-none' }
     Check 'the welcome window is in WebView2' (@(App-Procs | Where-Object { $_.ProcessName -eq 'msedgewebview2' }).Count -ge 1) 'no msedgewebview2 process of the app'
-    Tray-Menu-Shot 'tray-menu-welcome'
+    # The tray's menu stays open: `--quit` (the installer's hooks run it) must end the app all the same.
+    Tray-Menu-Shot 'tray-menu-welcome' -KeepOpen
+    Say "a menu is open before --quit: $((Open-Menus) -ge 1)"
     $quit = Quit-App
-    Check 'the app quits (no process of the app or its web view is left)' $quit 'still running'
+    Check 'the app quits with its tray menu open (no process of the app or its web view is left)' $quit 'still running'
     Check 'grayling-desktop --quit: it came back when the copy had ended' $script:QuitCameBackGone 'the copy still ran when --quit came back'
-    if (-not $quit) { Dump-Diag 'the app did not quit' }
+    if (-not $quit) {
+        Dump-Diag 'the app did not quit'
+        # (so that what follows is tried with a copy of its own)
+        Get-Process -Name grayling-desktop -ErrorAction SilentlyContinue | Stop-Process -Force
+    }
+    Send-Keys '{ESC}'
     [void](Stop-Host)
 
     } catch { Fail 'section: the welcome window (not welcomed yet)' ($_.ToString() + ' at ' + $_.ScriptStackTrace) }

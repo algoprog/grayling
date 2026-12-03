@@ -37,7 +37,28 @@ pub fn quit(app: &AppHandle, core: &Arc<Core>) {
     let (app, core) = (app.clone(), core.clone());
     std::thread::spawn(move || {
         core.quit();
-        app.exit(0);
+        end(&app);
+    });
+}
+
+/// How long the event loop has to get to an exit that was asked for before the process is ended without it.
+const EXIT_LIMIT: Duration = Duration::from_secs(3);
+
+/// Ends the process, once all that had to be done is done (the loop stopped, the engine host left or told to end). While a menu of the app is
+/// open (the tray's) Windows runs a loop of its own, and an exit asked for meanwhile waits for the menu to close: so it is closed first. An
+/// event loop that does not get to the exit all the same is not waited for longer than [`EXIT_LIMIT`]: `--quit` (the installer's hooks run
+/// it before they replace the program) must end the app.
+pub(crate) fn end(app: &AppHandle) {
+    #[cfg(windows)]
+    let _ = app.run_on_main_thread(|| {
+        // SAFETY: ends the menu this thread has open, if it has one.
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::EndMenu() };
+    });
+    app.exit(0);
+    let _ = std::thread::Builder::new().name("grayling-end".into()).spawn(|| {
+        std::thread::sleep(EXIT_LIMIT);
+        crashlog::line("quit", "the event loop did not end: the process is ended");
+        std::process::exit(0);
     });
 }
 

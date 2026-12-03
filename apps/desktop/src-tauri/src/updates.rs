@@ -391,7 +391,7 @@ pub fn install(app: &AppHandle, core: &Arc<Core>, how: How) -> Result<(), String
         Some(Said::Installing) => {
             // The setup program waits for this copy to end, and starts the new one (hidden: its arguments say so).
             core.shutdown();
-            app.exit(0);
+            crate::end(app);
             Ok(())
         }
         _ => Err(failed()),
