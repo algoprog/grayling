@@ -390,6 +390,64 @@ fn a_hung_read_hides_everything_and_costs_nothing_after() {
 }
 
 #[test]
+fn a_look_the_program_does_not_answer_keeps_what_shows_for_a_moment() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    r.answer_last("orld", "");
+    assert!(r.sys.shown().grey.is_some());
+    let armed = r.sys.armed();
+    // Nothing changes, and the program is busy for a moment: the looks at the caret's place get no answer.
+    let reads = r.sys.reads();
+    r.sys.busy(200);
+    r.advance(150);
+    assert!(r.sys.reads() > reads, "the caret was looked at");
+    assert!(r.sys.shown().grey.is_some(), "what shows stays");
+    assert_eq!(r.sys.armed(), armed);
+    // It answers again: as before, and nothing new was asked.
+    let asks = r.link.asks().len();
+    r.sys.unhang();
+    r.advance(500);
+    assert!(r.sys.shown().grey.is_some());
+    assert_eq!(r.sys.armed(), armed);
+    assert_eq!(r.link.asks().len(), asks);
+}
+
+#[test]
+fn a_program_busy_for_long_is_hidden_and_what_showed_comes_back_by_itself() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    r.answer_last("orld", "");
+    r.sys.busy(200);
+    r.advance(3_000);
+    assert!(r.sys.shown().is_empty(), "not for long: the box may have changed");
+    assert!(r.sys.armed().is_empty());
+    // It answers again, and nobody types: the box is read and asked about once more.
+    let asks = r.link.asks().len();
+    r.sys.unhang();
+    r.advance(5_000);
+    assert!(r.link.asks().len() > asks, "asked again without a keystroke");
+    r.answer_last("orld", "");
+    assert!(r.sys.shown().grey.is_some());
+    assert!(!r.sys.armed().is_empty());
+}
+
+#[test]
+fn a_change_the_program_does_not_answer_about_hides_and_is_read_again() {
+    let (mut r, _d) = rig();
+    hello(&mut r);
+    r.answer_last("orld", "");
+    r.sys.busy(200);
+    r.sys.type_char('x');
+    r.advance(20);
+    assert!(r.sys.shown().is_empty(), "the text changed: what showed is not kept");
+    assert!(r.sys.armed().is_empty());
+    let asks = r.link.asks().len();
+    r.sys.unhang();
+    r.advance(2_000);
+    assert!(r.link.asks().len() > asks, "read again without another keystroke");
+}
+
+#[test]
 fn the_host_dies_and_comes_back() {
     let (mut r, _d) = rig();
     hello(&mut r);

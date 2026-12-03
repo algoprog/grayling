@@ -375,6 +375,10 @@ impl System for WinSystem {
         self.limit
     }
 
+    fn unanswered(&self) -> bool {
+        self.uia.as_ref().is_some_and(Uia::unanswered)
+    }
+
     fn insert(&mut self, text: &str) -> bool {
         let before = self.last.as_ref().map(|l| l.digest);
         let ok = input::type_text(text);
