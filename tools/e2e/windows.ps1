@@ -225,6 +225,8 @@ function Test-Busy($c) {
         $pl = @(Events-Since 0 { param($e) $e.ev -eq 'placed' -and $e.grey -ne $null })
         if ($pl.Count -gt 0) { [void](Check-Baseline "$name busy $ms" $pl[$pl.Count - 1].grey) }
     }
+    # Tab only while the grey text shows: with it hidden Tab is the program's.
+    [void](Wait-Showing $name $m 'tions')
     $m2 = Mark
     Send-Keys '{TAB}'
     $t = Read-Box $c { param($x) $x.TrimEnd().EndsWith('any questions') }
@@ -280,6 +282,8 @@ function Test-Completion($c, [bool]$Shorten = $false) {
         Start-Sleep -Milliseconds 300
         Shot-Placed "$name-shortened"
     }
+    # Tab only while the grey text shows: with it hidden Tab is the program's.
+    [void](Wait-Showing $name $m $(if ($Shorten) { 'ns' } else { 'tions' }))
     $m2 = Mark
     Send-Keys '{TAB}'
     $t = Read-Box $c { param($x) $x.TrimEnd().EndsWith('any questions') }
