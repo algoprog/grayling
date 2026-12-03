@@ -1,5 +1,16 @@
 # Changes
 
+## 0.1.9 · 3 December 2026
+
+- **A better small model**, grayling-49m version 3 (downloaded once, about 0.2 GB). On its own it makes about twice as much use of the
+  text before the box and saves more keys in most languages; beside Qwen3.5-0.8B, English and the other languages Qwen3.5 handles alone
+  are as before, and 105 others gain a little. What it learned from your writing is learned again from the new model, by itself.
+- **Learning takes a third of the memory**: a run peaked at up to 6.8 GB and now stays near 2.3 GB, for the same learning. It starts
+  only with 3 GB of memory free (Learn now asks for the same, and says why when there is not), and uses at most 8 threads.
+- **A Mac gives the memory back** when the models are let go after 10 minutes without typing.
+- For developers: the model's card on Hugging Face is short, and [docs/model.md](docs/model.md) has the details; the trainer runs with
+  `python -I -B -u`.
+
 ## 0.1.8 · 2 December 2026
 
 - **Suggestions that fit what you are answering.** With **Text around the box** (Settings → Suggestions, on when you install), Grayling
