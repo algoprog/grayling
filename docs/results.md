@@ -70,7 +70,7 @@ saves fewer keys. The two tables do not compare.
 The last row is one person's messages, mostly to coding agents. FLORES is translated news and wiki text. In the 57 languages where
 Qwen3.5 is weakest the mix guesses the next token right 8.6% of the time against 6.6%. The whole-word confidence that this engine uses
 by default adds about half a point of typing saved on the chat test at 40% right (finding of 27 November 2026). More, with the
-confidence intervals, is on [the model's card](https://huggingface.co/algoprog/grayling-49m).
+confidence intervals, is in [docs/model.md](model.md).
 
 ## Inside a text
 
