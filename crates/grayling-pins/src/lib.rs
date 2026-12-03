@@ -103,7 +103,7 @@ pub struct PinnedFile {
 /// The small model's release (<https://huggingface.co/algoprog/grayling-49m>, called `algoprog/hydor-suggest-49m` until 30 November 2026, an address Hugging Face still
 /// leads here; AGPL-3.0-only; its tokenizer Apache-2.0).
 pub const SMALL_MODEL_REPO: &str = "algoprog/grayling-49m";
-pub const SMALL_MODEL_REVISION: &str = "fe5265fc876e1b303c0eee2bf3f2a7a421019471";
+pub const SMALL_MODEL_REVISION: &str = "1ca57a87f69d64a32e80646b87d6857ff013392a";
 pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
     PinnedFile {
         from: "LICENSE",
@@ -121,8 +121,8 @@ pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
     PinnedFile {
         from: "README.md",
         name: "README.md",
-        bytes: 45_252,
-        sha256: "c6521b7094629c81eae5d4d2fe3dfe46486f6fe49d41d6778815d10b31e3592b",
+        bytes: 6_071,
+        sha256: "e6a422ad8bc05fc273629bc8c5ea636be6e61f0071221e718f2bf3fcb1531ec7",
     },
     PinnedFile {
         from: "calibration.json",
@@ -457,7 +457,7 @@ mod tests {
             34_523
                 + 11_358
                 + 690
-                + 45_252
+                + 6_071
                 + 580
                 + 638
                 + 920
