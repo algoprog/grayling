@@ -5,11 +5,6 @@
 - **No more waiting at Getting ready after an update**: after 0.1.9 brought a new model, Grayling could stay at Getting ready and never
   download it, waiting for a request the app does not send while it says so. It now sets the new model up by itself as soon as an app is
   there.
-- **Grey text stays when a program is busy for a moment** (Windows): when a program such as Firefox, as it starts, did not answer for an
-  instant, the suggestion vanished and came back only at the next key; Grayling now asks again. And a box it could not ask about is never
-  taken for one you cannot type in, or for a password box that is not one.
-- **Starting the engine never waits forever** (macOS): a program that started the engine while it started another program at the same
-  moment could wait without end; it now waits at most 15 seconds and says why.
 
 ## 0.1.9 · 3 December 2026
 
