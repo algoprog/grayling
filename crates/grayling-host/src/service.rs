@@ -438,7 +438,20 @@ impl Service {
             if hello.instance.is_empty() { "-" } else { "instance" },
             hello.version
         ));
+        // (The lock is let go first: setting up takes it.)
+        drop(g);
+        self.resume_setup();
         Ok((id, HelloAnswer { protocol: PROTOCOL, engine: self.cfg.version.clone(), pid: std::process::id() }))
+    }
+
+    /// Someone who has used word suggestions does not wait for a keystroke to get the model set up again. After an update that pins
+    /// another revision the old one's folder does not count, and the state says "Getting ready"; but the apps send nothing while it
+    /// says so (they ask for suggestions only when the engine is starting or ready), so nothing would ever start it. Nothing is
+    /// downloaded for someone who never used it: that waits for the first box they type in.
+    fn resume_setup(&self) {
+        if !self.cfg.off && self.used() && self.setup.ready().is_err() {
+            self.kick_ensure();
+        }
     }
 
     /// A connection ended: its claims go, what it asked for is dropped.
@@ -1167,7 +1180,10 @@ impl Service {
                 }
                 Reply::done()
             }
-            Request::State => Reply::ok(self.state_json(&who)),
+            Request::State => {
+                self.resume_setup();
+                Reply::ok(self.state_json(&who))
+            }
             Request::Set { settings } => match self.configure(&settings) {
                 Ok(()) => Reply::ok(self.state_json(&who)),
                 Err(e) => Reply::err(e),

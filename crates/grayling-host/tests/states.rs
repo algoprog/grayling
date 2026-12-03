@@ -55,6 +55,27 @@ fn never_used_it_waits_and_the_first_use_sets_it_up() {
     assert_eq!(fakes.setup.prepares.load(Ordering::SeqCst), 1);
 }
 
+/// After an update that pins another model, a person who has used it before is not left at "Getting ready": the apps send nothing
+/// while the state says so (they ask for suggestions only when the engine is starting or ready), so the host sets the model up by
+/// itself as soon as a client is there, without a warm or a request.
+#[test]
+fn used_before_and_the_model_gone_it_sets_itself_up_without_a_request() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.store.mark_used(1);
+    fakes.setup.ready.store(false, Ordering::SeqCst);
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    // Only connected, and looking at the state: no warm, no suggestion.
+    let _ = state(&c);
+    assert!(
+        until(SECS, || (fakes.setup.prepares.load(Ordering::SeqCst) == 1).then_some(())).is_some(),
+        "the model was not set up again: the state stays at Getting ready"
+    );
+    assert!(until(SECS, || host.service.is_loaded().then_some(())).is_some());
+    assert_eq!(state(&c).state, State::Ready);
+}
+
 #[test]
 fn the_status_says_what_the_host_holds_in_memory_and_looks_only_every_five_seconds() {
     let h = home();
@@ -73,14 +94,19 @@ fn the_status_says_what_the_host_holds_in_memory_and_looks_only_every_five_secon
 }
 
 #[test]
-fn used_but_not_set_up_it_says_setting_up() {
+fn used_but_not_set_up_it_says_setting_up_and_is() {
     let h = home();
     let fakes = Fakes::new();
     fakes.setup.ready.store(false, Ordering::SeqCst);
+    fakes.setup.prepare_ms.store(600, Ordering::SeqCst);
     fakes.store.mark_used(1);
     let host = start(h.path(), &fakes, quiet());
     let s = state(&client(&host.paths, "t"));
-    assert_eq!((s.state, s.detail.as_deref()), (State::SettingUp, Some("Getting ready")));
+    assert_eq!(s.state, State::SettingUp);
+    let d = s.detail.unwrap_or_default();
+    assert!(d == "Getting ready" || d.starts_with("Downloading"), "{d}");
+    // And it is under way: the set-up was started, with no request.
+    assert_eq!(fakes.setup.prepares.load(Ordering::SeqCst), 1);
 }
 
 #[test]

@@ -833,7 +833,8 @@ impl Looper {
     }
 
     fn warm(&mut self, now: Millis) {
-        let ok = self.host_up && matches!(self.engine, None | Some(State::Starting) | Some(State::Ready));
+        // Setting up too: a host that says so with nothing under way (a new model pinned since it was last used) starts at a warm.
+        let ok = self.host_up && matches!(self.engine, None | Some(State::Starting) | Some(State::Ready) | Some(State::SettingUp));
         if ok && self.last_warm.is_none_or(|t| now >= t + WARM_EVERY_MS) {
             self.last_warm = Some(now);
             self.link.warm();
