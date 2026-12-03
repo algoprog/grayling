@@ -237,37 +237,18 @@ const KEEP_ENV: &[&str] = &[
     "HF_ENDPOINT",
 ];
 
-/// How the program that was started is doing.
-#[derive(Clone)]
-enum Started {
-    /// `Command::spawn` has not come back yet (see `spawn_host`), or the program runs.
-    Running,
-    /// It could not be started.
-    Failed(String),
-    /// It ended.
-    Ended(std::process::ExitStatus),
-}
-
 struct Spawned {
-    state: Arc<Mutex<Started>>,
+    exit: Arc<Mutex<Option<std::process::ExitStatus>>>,
 }
 
 /// Starts `grayling serve` detached from this process: its own process group (Windows: no console), no stdio, a short
 /// environment.
-///
-/// The start is made on a thread of its own, and this returns at once: `Command::spawn` waits until the child has run `exec`, by
-/// reading a pipe that the child's copy closes then. On macOS that pipe is made and marked close-on-exec in two steps, and a
-/// process that is started by another thread between them (any thread's: ours, or the program's own) gets the pipe's other end
-/// and keeps it, however it ends up. When that is a host, which lives for hours, the `spawn` that made the pipe waits until the
-/// host ends. A client that waited for `spawn` would then wait as long, though the host it started is up and answering; so it does
-/// not wait: `connect_starting` goes on trying the socket, and ends at its deadline.
 fn spawn_host(opts: &Options) -> Result<Spawned, ClientError> {
     let program = opts
         .program
         .as_ref()
-        .ok_or_else(|| ClientError::Start("the engine host is not running, and no program to start it was given".into()))?
-        .clone();
-    let mut cmd = Command::new(&program);
+        .ok_or_else(|| ClientError::Start("the engine host is not running, and no program to start it was given".into()))?;
+    let mut cmd = Command::new(program);
     cmd.arg("serve").args(&opts.serve_args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).env_clear();
     for (k, v) in std::env::vars_os() {
         let name = k.to_string_lossy();
@@ -288,30 +269,15 @@ fn spawn_host(opts: &Options) -> Result<Spawned, ClientError> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // Where a descriptor made by another thread's `spawn` can be given to this child (macOS: see above), every descriptor but
-        // the three standard ones is marked close-on-exec between fork and exec, so that none of them is kept by the host. (Not
-        // closed: the pipe that `spawn` itself waits on must stay, to be closed by the exec.)
-        #[cfg(target_os = "macos")]
-        let last_fd: libc::c_int = {
-            // SAFETY: getdtablesize has no arguments and cannot fail.
-            #[allow(unsafe_code)]
-            let n = unsafe { libc::getdtablesize() };
-            n.clamp(256, 65536)
-        };
         // A session of its own, so that the host does not end with the terminal of whoever started it (SIGHUP goes to the session's
         // processes), and is no member of the client's process group (a Ctrl-C of the client's does not reach it).
-        // SAFETY: `setsid` and `fcntl` are async-signal-safe and touch no memory of the program, so they may run between fork and exec.
+        // SAFETY: `setsid` is async-signal-safe and touches no memory of the program, so it may run between fork and exec.
         #[allow(unsafe_code)]
         unsafe {
-            cmd.pre_exec(move || {
+            cmd.pre_exec(|| {
                 if libc::setsid() < 0 {
                     // Already the leader of a group (it cannot be, in a new child, but if it is): its own group is as good.
                     libc::setpgid(0, 0);
-                }
-                #[cfg(target_os = "macos")]
-                for fd in 3..last_fd {
-                    // A descriptor that is not open fails, which is no harm.
-                    libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
                 }
                 Ok(())
             });
@@ -323,26 +289,21 @@ fn spawn_host(opts: &Options) -> Result<Spawned, ClientError> {
         // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
         cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
     }
-    let state = Arc::new(Mutex::new(Started::Running));
-    let st = state.clone();
-    let made = std::thread::Builder::new().name("grayling-client-spawn".into()).spawn(move || {
-        #[cfg(windows)]
-        let held = windows_std_handles::uninherit();
-        let spawned = cmd.spawn();
-        #[cfg(windows)]
-        windows_std_handles::restore(held);
-        match spawned {
-            Err(e) => *st.lock().unwrap() = Started::Failed(format!("cannot start {}: {e}", program.display())),
-            // Waited for, so that it does not stay a zombie when it ends while this process goes on.
-            Ok(mut child) => {
-                if let Ok(s) = child.wait() {
-                    *st.lock().unwrap() = Started::Ended(s);
-                }
-            }
+    #[cfg(windows)]
+    let held = windows_std_handles::uninherit();
+    let spawned = cmd.spawn();
+    #[cfg(windows)]
+    windows_std_handles::restore(held);
+    let mut child = spawned.map_err(|e| ClientError::Start(format!("cannot start {}: {e}", program.display())))?;
+    let exit = Arc::new(Mutex::new(None));
+    let e2 = exit.clone();
+    // Waited for, so that it does not stay a zombie when it ends while this process goes on.
+    std::thread::spawn(move || {
+        if let Ok(s) = child.wait() {
+            *e2.lock().unwrap() = Some(s);
         }
     });
-    made.map_err(|e| ClientError::Start(format!("cannot start a thread to start the engine host: {e}")))?;
-    Ok(Spawned { state })
+    Ok(Spawned { exit })
 }
 
 /// Windows starts a child with every inheritable handle of this process, not only the three it is given. This process's own standard
@@ -426,15 +387,8 @@ fn connect_starting(opts: &Options, paths: &Paths) -> Result<Connection, ClientE
             Ok(c) => return Ok(c),
             Err(e) => last_err = e.to_string(),
         }
-        let started = spawned.state.lock().unwrap().clone();
-        if let Started::Failed(why) = started {
-            // One more try: it may be up already (another client's start, or an earlier one of ours).
-            if let Ok(c) = connect_any(paths) {
-                return Ok(c);
-            }
-            return Err(ClientError::Start(why));
-        }
-        if let Started::Ended(status) = started {
+        let ended = *spawned.exit.lock().unwrap();
+        if let Some(status) = ended {
             match status.code() {
                 Some(0) | Some(3) => {
                     if last_spawn.elapsed() >= Duration::from_millis(500) {
@@ -817,59 +771,4 @@ fn id_key(id: &Value) -> String {
 fn _assert_send_sync() {
     fn is<T: Send + Sync>() {}
     is::<Client>();
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    use super::*;
-
-    /// A descriptor that this process has open and did not mark close-on-exec (what another thread's `spawn` has for a moment on
-    /// macOS) is not in the host that is started.
-    #[test]
-    fn the_host_does_not_get_an_open_descriptor_of_the_client() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let script = dir.path().join("program.sh");
-        let listing = dir.path().join("fds");
-        std::fs::write(
-            &script,
-            "#!/bin/sh\nls /dev/fd > \"$GRAYLING_TEST_LISTING.part\" && mv \"$GRAYLING_TEST_LISTING.part\" \"$GRAYLING_TEST_LISTING\"\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // Two descriptors, with numbers high enough for the listing program's own never to be taken for them.
-        let mut ends = [0 as libc::c_int; 2];
-        // SAFETY: `pipe` fills the two places; F_DUPFD makes copies (without close-on-exec) at 100 or above; all four are closed below.
-        #[allow(unsafe_code)]
-        let fds = unsafe {
-            assert_eq!(libc::pipe(ends.as_mut_ptr()), 0);
-            let fds = [libc::fcntl(ends[0], libc::F_DUPFD, 100), libc::fcntl(ends[1], libc::F_DUPFD, 100)];
-            libc::close(ends[0]);
-            libc::close(ends[1]);
-            fds
-        };
-        assert!(fds.iter().all(|f| *f >= 100));
-        let mut o = Options::new("test", "1.0.0");
-        o.program = Some(script);
-        o.env = vec![("GRAYLING_TEST_LISTING".into(), listing.display().to_string())];
-        let _spawned = spawn_host(&o).unwrap();
-        let end = Instant::now() + Duration::from_secs(20);
-        let text = loop {
-            if let Ok(t) = std::fs::read_to_string(&listing) {
-                break t;
-            }
-            assert!(Instant::now() < end, "the program did not run");
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        let open: Vec<&str> = text.split_whitespace().collect();
-        for fd in fds {
-            assert!(!open.contains(&fd.to_string().as_str()), "descriptor {fd} is open in the host: {open:?}");
-        }
-        // SAFETY: the descriptors were made above and are not used again.
-        #[allow(unsafe_code)]
-        unsafe {
-            libc::close(fds[0]);
-            libc::close(fds[1]);
-        }
-    }
 }
