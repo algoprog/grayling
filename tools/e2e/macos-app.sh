@@ -393,10 +393,21 @@ CHROME="/Applications/Google Chrome.app"
 if [ -d "$CHROME" ]; then
   mkdir -p "$OUT/chrome-profile"
   M=$(mark)
-  # Started in the background (`open -g`): it must not be the active program until the test says so.
-  with_timeout 30 open -g -n -a "Google Chrome" --args --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "$URL/textarea.html"
+  # Started in the background (`open -g`): it must not be the active program until the test says so. Chrome's first start takes 20 to 45 s on these
+  # computers, and the checks wait for its window: a visit made while Chrome is still coming up is not one of 0.7 s (on macOS 26 Chrome takes the front
+  # by itself when its window comes up, and stays there until something else is activated).
+  T0=$(date +%s)
+  with_timeout 120 open -g -n -a "Google Chrome" --args --user-data-dir="$OUT/chrome-profile" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "$URL/textarea.html"
+  CPID=""
+  CWINDOWS=0
+  for _ in $(seq 1 60); do
+    CPID="$(pgrep -f "user-data-dir=$OUT/chrome-profile" | head -n 1)"
+    if [ -n "$CPID" ]; then CWINDOWS="$(osa -e "tell application \"System Events\" to count windows of (first process whose unix id is $CPID)")"; fi
+    [ "$CWINDOWS" -ge 1 ] 2>/dev/null && break
+    sleep 2
+  done
+  if [ "$CWINDOWS" -ge 1 ] 2>/dev/null; then say "Chrome's window came up $(($(date +%s) - T0)) s after it was started"; else fail "Chrome's window did not come up" "pid '$CPID', windows: $CWINDOWS"; fi
   sleep 6
-  CPID="$(pgrep -f "user-data-dir=$OUT/chrome-profile" | head -n 1)"
   eui() { osa -e "tell application \"System Events\" to get value of attribute \"AXEnhancedUserInterface\" of (first process whose unix id is $CPID)"; }
   # Chrome may have taken the front by itself when its window came up (it does on macOS 26), and been switched on: then the test waits until it has been
   # left long enough for the switch to go off again (GRAYLING_SWITCH_IDLE_SECS), and only then tries a visit that is too short for it.
@@ -404,9 +415,8 @@ if [ -d "$CHROME" ]; then
   for _ in $(seq 1 30); do [ "$(eui)" != "true" ] && break; sleep 3; done
   if [ "$(eui)" != "true" ]; then
     M=$(mark)
-    osa -e 'tell application "Google Chrome" to activate' >/dev/null
-    sleep 0.7
-    osa -e 'tell application "TextEdit" to activate' >/dev/null
+    # In one script: starting a second `osascript` takes long enough on a slow computer to make the visit one of more than 2 s.
+    osa -e 'tell application "Google Chrome" to activate' -e 'delay 0.7' -e 'tell application "TextEdit" to activate' >/dev/null
     sleep 5
     if [ "$(count_since "$M" '.kind=="switch" and .on==true')" = "0" ] && [ "$(eui)" != "true" ]; then ok "a visit to Chrome of less than 2 s puts no switch on (it reads $(eui))"; else fail "the switch was put on by a visit of 0.7 s: $(eui)"; fi
   else
