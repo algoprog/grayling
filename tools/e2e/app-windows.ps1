@@ -298,8 +298,10 @@ function Tray-Menu-Shot([string]$name, [switch]$KeepOpen) {
             }
             return $null
         }
+        # The icon, with the overflow opened for it when it is not in sight (a closed flyout may still be found, off the screen).
+        $look = {
         $icon = & $find
-        if ($icon -eq $null) {
+        if ($icon -eq $null -or $icon.Current.IsOffscreen) {
             # the overflow: the chevron
             $tray = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')))
             if ($tray -ne $null) {
@@ -309,12 +311,15 @@ function Tray-Menu-Shot([string]$name, [switch]$KeepOpen) {
                 $icon = & $find
             }
         }
+        return $icon
+        }
+        $icon = & $look
         if ($icon -eq $null) {
             $names = @(); $tray2 = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')))
             if ($tray2 -ne $null) { foreach ($e in $tray2.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name) { $names += $e.Current.Name } } }
             Skip "tray menu picture ($name)" ('the tray icon was not found with UI Automation; names in the taskbar: ' + (($names | Select-Object -First 25) -join ' | ')); return
         }
-        # A notification can lie over the icon just then (Server 2022 says that a program now starts at sign-in): the click is its, and it is tried again.
+        # A notification can lie over the icon just then: the click is its, and it is tried again. The pointer is taken off it first, or it stays as long as the pointer rests on it.
         for ($try = 1; $try -le 4; $try++) {
             $b = $icon.Current.BoundingRectangle
             [Win]::RightClick([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
@@ -322,8 +327,11 @@ function Tray-Menu-Shot([string]$name, [switch]$KeepOpen) {
             if ((App-Menus) -ge 1 -or $try -eq 4) { break }
             Say "tray menu ($name): no menu of the app opened; again"
             Send-Keys '{ESC}'
-            Start-Sleep -Seconds 6
-            $again = & $find
+            Start-Sleep -Milliseconds 300
+            Send-Keys '{ESC}'
+            [void][Win]::SetCursorPos(100, 600)
+            Start-Sleep -Seconds 8
+            $again = & $look
             if ($again -ne $null) { $icon = $again }
         }
         Shot $name
@@ -348,6 +356,11 @@ try {
     Remove-Item -Recurse -Force $dataDir -ErrorAction SilentlyContinue
     Say "OS: $([Environment]::OSVersion.VersionString); PowerShell $($PSVersionTable.PSVersion); screen $([System.Windows.Forms.SystemInformation]::VirtualScreen)"
     Clear-Desktop $true
+    # Server 2022 says in a notification that a program now starts at sign-in, as the app does on its first start. It lies over the tray and takes
+    # the focus from the programs typed in; it is Windows' own and is switched off for the test (what "Turn off all notifications" in it does).
+    $toastKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.StartupApp'
+    New-Item -Path $toastKey -Force | Out-Null
+    Set-ItemProperty -Path $toastKey -Name Enabled -Type DWord -Value 0
     try {
         New-Item -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Out-Null
         Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name 'TextPredictionEnabled' -Value 0 -Type DWord
