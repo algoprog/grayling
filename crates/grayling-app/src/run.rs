@@ -52,6 +52,10 @@ pub const HUNG_FIRST_MS: Millis = 250;
 pub const HUNG_MAX_MS: Millis = 4_000;
 /// How long what shows stays while the program does not answer the looks at the caret's place ([`System::unanswered`]).
 pub const UNANSWERED_MS: Millis = 1_000;
+/// When a box that was being read gives nothing: the looks for it made after that though nothing says that anything changed, each this long
+/// after the one before. A busy program can fail a read in ways that cannot be told from a box that is gone (Firefox as it starts, asked what
+/// has the focus, may not say what it is), and after the last letter typed nothing else would have it read again.
+pub const LOOK_AGAIN_MS: [Millis; 4] = [300, 700, 2_000, 4_000];
 /// `provide` is told that the person has typed at most this often.
 pub const PROVIDE_EVERY_MS: u64 = 60_000;
 /// `warm` is sent at most this often.
@@ -296,6 +300,8 @@ pub struct Looper {
     suspect: bool,
     /// When the program first did not answer, of the reads since the last one it did.
     unanswered_since: Option<Millis>,
+    /// The next look for a box that gave nothing, and which of [`LOOK_AGAIN_MS`] it is.
+    look_again: Option<(Millis, usize)>,
 
     // What is going on.
     shown: Shown,
@@ -376,6 +382,7 @@ impl Looper {
             hung_for: HUNG_FIRST_MS,
             suspect: false,
             unanswered_since: None,
+            look_again: None,
             shown: Shown::default(),
             wanted: None,
             program_left_out: false,
@@ -581,6 +588,11 @@ impl Looper {
                 if e == Event::Focus && self.could_show() {
                     self.ask_screen_reader();
                 }
+                // The wait after reads that a program did not answer is not for the box the focus moves to now.
+                if e == Event::Focus && self.unanswered_since.take().is_some() {
+                    self.hung_until = 0;
+                    self.hung_for = HUNG_FIRST_MS;
+                }
                 self.dirty = true;
             }
             Event::Blur => {
@@ -752,8 +764,9 @@ impl Looper {
         match self.read() {
             Read::Hung => {}
             Read::Unanswered => self.no_answer(look),
-            Read::Nothing => self.no_box(),
+            Read::Nothing => self.lost_box(),
             Read::Box(b) => {
+                self.look_again = None;
                 if let Some(field) = self.prepare(*b) {
                     let now = self.clock.mono();
                     let effects = self.sug.sync(now, Some(field));
@@ -777,6 +790,18 @@ impl Looper {
         self.elsewhere = None;
         self.end_stretch();
         self.hide_all();
+    }
+
+    /// A read found no box: [`Looper::no_box`], and, when there was one until now, it is looked for again ([`LOOK_AGAIN_MS`]).
+    fn lost_box(&mut self) {
+        let now = self.clock.mono();
+        let had = self.focus_box.is_some();
+        self.no_box();
+        self.look_again = match self.look_again {
+            _ if had => Some((now + LOOK_AGAIN_MS[0], 0)),
+            Some((due, i)) if now >= due => LOOK_AGAIN_MS.get(i + 1).map(|ms| (now + ms, i + 1)),
+            other => other,
+        };
     }
 
     /// What follows from a box that was read: what is learned, whether it is left alone. The box's field when suggestions show in it.
@@ -876,10 +901,12 @@ impl Looper {
         self.hide_all();
         self.focus_box = None;
         self.dirty = false;
+        self.look_again = None;
     }
 
     fn blur(&mut self) {
         self.dirty = false;
+        self.look_again = None;
         self.no_box();
     }
 
@@ -1254,6 +1281,9 @@ impl Looper {
             self.ask_screen_reader();
         }
         let now = self.clock.mono();
+        if self.look_again.is_some_and(|(due, _)| now >= due) && self.can_read(now) {
+            self.dirty = true;
+        }
         if self.dirty && self.can_read(now) && self.last_read.is_none_or(|t| now >= t + READ_EVERY_MS) {
             self.do_read();
         } else if !self.dirty && self.box_now.is_some() && self.caret_due.is_some_and(|t| now >= t) && self.can_read(now) {
@@ -1305,6 +1335,9 @@ impl Looper {
             t.push(self.last_read.map_or(now, |l| l + READ_EVERY_MS).max(self.hung_until));
         }
         t.extend(self.wake);
+        if self.possible() {
+            t.extend(self.look_again.map(|(due, _)| due.max(self.hung_until)));
+        }
         if self.could_show() {
             t.push(self.screen_reader_due);
         }
