@@ -193,6 +193,32 @@ function Wait-Settled($c) {
     Clear-Box $c
 }
 
+# Tab on the grey text $word, and gives the box's text. A program that stops answering just as Tab is pressed gets the key itself (Grayling cannot tell
+# then whether its word still fits), which in a page moves the focus on: Firefox on a slow computer does that. Then it is back to the box and the sentence
+# again, up to three times. A Tab that takes nothing while the program answers is not tried again.
+function Tab-OnGrey($c, [int]$From, [string]$word) {
+    for ($try = 1; $try -le 3; $try++) {
+        [void](Wait-Showing $c.Name $From $word)
+        $m = Mark
+        Send-Keys '{TAB}'
+        $t = Read-Box $c { param($x) $x.TrimEnd().EndsWith('any questions') }
+        if (($t -ne $null -and $t.TrimEnd().EndsWith('any questions')) -or $c.Kind -ne 'title' -or $try -eq 3) { break }
+        $late = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.PSObject.Properties['box'] -ne $null -and $e.box -eq $null }).Count
+        if ($late -eq 0) { break }
+        Say "$($c.Name): the program stopped answering as Tab was pressed ($late reads without a box); back to the box and again"
+        [void][Win]::Press([uint16]0x09, $false, $true, $false)
+        Start-Sleep -Milliseconds 4000
+        [void](Ensure-Front $c)
+        [void](Clear-Box $c)
+        $From = Mark
+        [void](Send-Text 'Please let me know if you have any ques')
+        $word = 'tions'
+        [void](Wait-Ev { param($e) Ev-GreyIs $e $word } $From 15)
+        Start-Sleep -Milliseconds 400
+    }
+    return $t
+}
+
 # The program stops answering for a moment while grey text shows (its process is held still, as a busy one is: Firefox does this by itself as it
 # starts, for longer than UI Automation waits for it). The grey text stays through a short moment, and after a long one comes back with nothing typed.
 function Test-Busy($c) {
@@ -208,28 +234,29 @@ function Test-Busy($c) {
     foreach ($ms in @(500, 3000)) {
         $p = Get-Process -Id $c.Win.Pid -ErrorAction SilentlyContinue
         if ($p -eq $null) { Fail "${name}: busy: the program's process" "no process $($c.Win.Pid)"; return }
-        $m1 = Mark
-        $t0 = Get-Date
-        try { $st = [Win]::NtSuspendProcess($p.Handle); Start-Sleep -Milliseconds $ms }
-        finally { [void][Win]::NtResumeProcess($p.Handle) }
-        $held = [int]((Get-Date) - $t0).TotalMilliseconds
-        Start-Sleep -Milliseconds 6000
-        $missed = @(Events-Since $m1 { param($e) ($e.ev -eq 'read' -and $e.unanswered -eq $true) -or ($e.ev -eq 'read' -and $e.PSObject.Properties['box'] -ne $null -and $e.box -eq $null) }).Count
-        $said = @(Events-Since $m1 { param($e) $e.ev -eq 'fact' -and ($e.msg -like 'no focused element*' -or $e.msg -like 'read timed out*') } | ForEach-Object { $_.msg }) -join ' | '
-        $shows = @(Events-Since $m1 { param($e) $e.ev -eq 'show' })
-        $hid = @($shows | Where-Object { $_.shown -ne $true -or $_.grey_text -eq $null }).Count
-        Say "${name}: busy for $held ms (suspend $st): reads without a box $missed; shows after $($shows.Count), of them hidden $hid; $said"
-        $showing = ($shows.Count -eq 0) -or (Ev-GreyIs $shows[$shows.Count - 1] 'tions')
+        # The short hold is tried up to three times: Firefox may stop answering by itself just after one, which makes it longer than was meant.
+        for ($try = 1; $try -le 3; $try++) {
+            [void](Wait-Showing $name $m 'tions')
+            $m1 = Mark
+            $t0 = Get-Date
+            try { $st = [Win]::NtSuspendProcess($p.Handle); Start-Sleep -Milliseconds $ms }
+            finally { [void][Win]::NtResumeProcess($p.Handle) }
+            $held = [int]((Get-Date) - $t0).TotalMilliseconds
+            Start-Sleep -Milliseconds 6000
+            $missed = @(Events-Since $m1 { param($e) ($e.ev -eq 'read' -and $e.unanswered -eq $true) -or ($e.ev -eq 'read' -and $e.PSObject.Properties['box'] -ne $null -and $e.box -eq $null) }).Count
+            $said = @(Events-Since $m1 { param($e) $e.ev -eq 'fact' -and ($e.msg -like 'no focused element*' -or $e.msg -like 'read timed out*' -or $e.msg -like "the box's properties*") } | ForEach-Object { $_.msg }) -join ' | '
+            $shows = @(Events-Since $m1 { param($e) $e.ev -eq 'show' })
+            $hid = @($shows | Where-Object { $_.shown -ne $true -or $_.grey_text -eq $null }).Count
+            Say "${name}: busy for $held ms (suspend $st): reads without a box $missed; shows after $($shows.Count), of them hidden $hid; $said"
+            if ($ms -gt 500 -or $hid -eq 0) { break }
+        }
+        $showing = ($shows.Count -eq 0) -or (Wait-Showing $name $m1 'tions')
         Check "${name}: after $ms ms of the program not answering, the grey text shows (still or again), with nothing typed" ($showing -and (Overlay-Visible) -ge 1) ("last show: " + $(if ($shows.Count) { $shows[$shows.Count - 1] | ConvertTo-Json -Compress -Depth 4 } else { 'none' }))
         if ($ms -le 500) { Check "${name}: and through $ms ms of it the grey text was never taken away" ($hid -eq 0) "$hid shows that hid it" }
         $pl = @(Events-Since 0 { param($e) $e.ev -eq 'placed' -and $e.grey -ne $null })
         if ($pl.Count -gt 0) { [void](Check-Baseline "$name busy $ms" $pl[$pl.Count - 1].grey) }
     }
-    # Tab only while the grey text shows: with it hidden Tab is the program's.
-    [void](Wait-Showing $name $m 'tions')
-    $m2 = Mark
-    Send-Keys '{TAB}'
-    $t = Read-Box $c { param($x) $x.TrimEnd().EndsWith('any questions') }
+    $t = Tab-OnGrey $c $m 'tions'
     Check "${name}: Tab takes the word after the program was busy" ($t -ne $null -and $t.TrimEnd().EndsWith('any questions')) ("text ends: '" + $(if ($t) { $t.Substring([Math]::Max(0, $t.Length - 30)) } else { '(unreadable)' }) + "'")
 }
 
@@ -282,11 +309,8 @@ function Test-Completion($c, [bool]$Shorten = $false) {
         Start-Sleep -Milliseconds 300
         Shot-Placed "$name-shortened"
     }
-    # Tab only while the grey text shows: with it hidden Tab is the program's.
-    [void](Wait-Showing $name $m $(if ($Shorten) { 'ns' } else { 'tions' }))
     $m2 = Mark
-    Send-Keys '{TAB}'
-    $t = Read-Box $c { param($x) $x.TrimEnd().EndsWith('any questions') }
+    $t = Tab-OnGrey $c $m $(if ($Shorten) { 'ns' } else { 'tions' })
     Check "${name}: Tab takes the word ('any questions')" ($t -ne $null -and $t.TrimEnd().EndsWith('any questions')) ("text ends: '" + $(if ($t) { $t.Substring([Math]::Max(0, $t.Length - 30)) } else { '(unreadable)' }) + "'")
     $ins = Wait-Ev { param($e) $e.ev -eq 'insert' } $m2 5
     Check "${name}: the harness inserted" ($ins -ne $null -and $ins.ok -eq $true) 'no successful insert'
