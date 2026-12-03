@@ -447,7 +447,8 @@ try {
         Send-Text 'I definately '
         $ok = (Wait-Overlay 'grayling-chip' 8)
         Check 'notepad: the chip for a typo shows' $ok 'no grayling-chip window'
-        Check 'notepad: and the dotted line under the word' ((Overlay-Titles) -contains 'grayling-marks') 'no grayling-marks window'
+        # (the line's window may come up just after the chip's)
+        Check 'notepad: and the dotted line under the word' (Wait-Overlay 'grayling-marks' 4) 'no grayling-marks window'
         if ($ok) {
             Start-Sleep -Milliseconds 400
             Shot 'notepad-chip'
