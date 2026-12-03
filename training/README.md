@@ -404,7 +404,7 @@ text is the next step.
 
 The pilot became version 2 of the model (`grayling-49m`, then called `hydor-suggest-49m`) (24 November 2026), with version 1's gate and switch and `calibration.json`
 fitted again by real decoding on FLORES-200 devtest (193 languages x 20 sentences; `mix` 0.2053, 0.3441, 0.5137 and `slm`
-0.2391, 0.3802, 0.5581 at precision 0.3, 0.4, 0.5; `llm` unchanged). Its card has the numbers.
+0.2391, 0.3802, 0.5581 at precision 0.3, 0.4, 0.5; `llm` unchanged). [docs/model.md](../docs/model.md) has the numbers.
 
 ### Fitting the gate and the switch on typed text
 
