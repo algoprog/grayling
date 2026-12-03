@@ -74,10 +74,7 @@ chip of a word typed wrong (as byte spans of `before + picked + after`), the car
 chip just under the box's bottom-left corner (above its top-left when there is no room below); the keys are held while that shows. For any other
 system such a box shows nothing and holds no key. A system
 whose program does not answer a read within `read_limit` returns `None`; the loop also times each read, hides everything after a slow one
-and waits (0.25 s, doubling to 4 s) before it reads again; a focus change ends that wait. A `None` for which the system says `unanswered`
-(Windows: UI Automation gave up on the program, or it did not say what the box is, or gave no text for a box just read) counts the same,
-except that a look at the caret's place keeps what shows for up to 1 s. A box that was being read and gives nothing at all is looked for
-again after 0.3, 1, 3 and 7 s. A hotkey press is swallowed by the system; when the loop finds that the
+and waits (0.25 s, doubling to 4 s) before it reads again. A hotkey press is swallowed by the system; when the loop finds that the
 suggestion is gone it calls `pass`, and the system types the key into the program (releasing its own hotkey meanwhile, so it does not
 come back as an event). `grayling-app`'s `fake` module (feature `fake`) has a system and a link for tests, and a `Rig` that drives the
 loop on a manual clock.
