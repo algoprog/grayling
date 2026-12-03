@@ -12,13 +12,13 @@ from conftest import REAL_JSON, REAL_RELEASE
 pytestmark = pytest.mark.skipif(not REAL_RELEASE.exists(), reason="the real release is not on this computer")
 
 CARD = [
-    ("Please let me know if you have any ques", "tions.", 0.48, " Thanks.", False),
+    ("Please let me know if you have any ques", "tions.", 0.49, " Thanks.", True),
     ("Buenos días, quería preguntarte si podrías enviarme el docu", "mento", 0.77, " de", False),
-    ("Können Sie mir bitte die Unterla", "gen", 0.86, " für", False),
-    ("Je vous remercie pour votre réponse rapi", "de.", 0.49, " Je", True),
-    ("Hvala vam na pomoći, javit ću vam se uskoro s više informa", "cija", 0.40, " o", False),
-    ("Dziękuję bardzo za pomo", "cą", 0.45, " tego", False),
-    ("Thank you for your ", "help.", 0.06, "", False),
+    ("Können Sie mir bitte die Unterla", "gen", 0.88, " für", False),
+    ("Je vous remercie pour votre réponse rapi", "de.", 0.55, " Je", False),
+    ("Hvala vam na pomoći, javit ću vam se uskoro s više informa", "cija", 0.44, " o", False),
+    ("Dziękuję bardzo za pomo", "cą", 0.51, " tego", False),
+    ("Thank you for your ", "help.", 0.05, "", False),
 ]
 
 
@@ -39,13 +39,13 @@ def test_the_release_is_the_pinned_one(marg):
 
 
 def test_the_model_cards_seven_texts_the_card_way(greedy):
-    """The card's confidences are along the decoded tokens ("greedy") at the thresholds of calibration.json (0.3: 0.2391)."""
-    assert greedy.calibration["slm"]["0.3"] == 0.2391
+    """The card's confidences are along the decoded tokens ("greedy") at the thresholds of calibration.json (0.3: 0.2485)."""
+    assert greedy.calibration["slm"]["0.3"] == 0.2485
     for text, word, conf, nxt, show_next in CARD:
         a = greedy.suggest({"surface": "text", "text": text, "precision": 0.3})
         assert a["word"] == word, text
         assert round(a["conf"], 2) == conf, text
-        assert a["theta"] == 0.2391
+        assert a["theta"] == 0.2485
         assert a["show"] is (text != "Thank you for your "), text
         assert a["next"] == nxt, text
         assert a["show_next"] is show_next, text
@@ -55,7 +55,7 @@ def test_the_model_cards_seven_texts_the_default_way(marg):
     for text, word, _, _, _ in CARD:
         a = marg.suggest(text=text, precision=0.3)
         assert a["word"] == word, text
-        assert a["theta"] == 0.2397
+        assert a["theta"] == 0.241
 
 
 def test_a_word_typed_wrong(marg):

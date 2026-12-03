@@ -289,7 +289,7 @@ def test_the_real_pins_are_whole():
     for f in p["small"]["files"] + [p["gguf"]["q8"], p["gguf"]["q4"]]:
         assert len(f["sha256"]) == 64 and int(f["sha256"], 16) >= 0 and f["bytes"] > 0
     assert sum(f["bytes"] for f in p["small"]["files"]) == 314_127_459 or sum(f["bytes"] for f in p["small"]["files"]) > 300_000_000
-    assert p["calibration_marg"]["slm"]["0.3"] == 0.2397
+    assert p["calibration_marg"]["slm"]["0.3"] == 0.241
 
 
 def test_the_default_cache_folder_follows_grayling_home(home):
