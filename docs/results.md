@@ -81,7 +81,7 @@ text before the cursor alone.
 
 7,703 words the fit never saw. Of 1,558 corrections people committed on GitHub, 60% get the right word and 5.5% a wrong one (92% of the
 fixes shown are right). Of 692 made-up slips in 20 languages, 64% and 9% (English 85% right, French 80%, German 75%, Greek 57%, Finnish
-46%, Swahili 17%). Of 5,453 right words, 11 were marked, and 9 of those were mistakes people had left in. Real words used wrongly (*form*
+46%, Swahili 17%). Of 5,453 right words, 15 were marked with both models (11 with the small model's version 2), and 10 of those were mistakes people had left in. Real words used wrongly (*form*
 for *from*) are often missed.
 
 ## The same answers as the Python engine

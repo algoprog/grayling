@@ -1,4 +1,4 @@
-//! Really downloads (run with `cargo test -p grayling-fetch --test network -- --ignored --nocapture`): the 318-byte calibration.json of the
+//! Really downloads (run with `cargo test -p grayling-fetch --test network -- --ignored --nocapture`): the 580-byte calibration.json of the
 //! small model from Hugging Face, through the `grayling fetch` child, and uv for this system from GitHub, unpacked, and run.
 
 use grayling_fetch::pins::{Pins, SMALL_MODEL_FILES, SMALL_MODEL_REPO, SMALL_MODEL_REVISION, UV_VERSION};
@@ -13,7 +13,7 @@ fn calibration_json_and_uv_for_this_system() {
 
     // 1. calibration.json, through the child, with its pinned size and SHA-256.
     let pin = SMALL_MODEL_FILES.iter().find(|f| f.name == "calibration.json").unwrap();
-    assert_eq!(pin.bytes, 318);
+    assert_eq!(pin.bytes, 580);
     let dest = dir.path().join("rel").join("calibration.json");
     let plan = Plan {
         files: vec![PlanFile {
@@ -34,7 +34,7 @@ fn calibration_json_and_uv_for_this_system() {
     assert!(child.wait().unwrap().success(), "{lines:?}");
     assert_eq!(lines.last(), Some(&Progress::Done { done: true }));
     let text = std::fs::read_to_string(&dest).unwrap();
-    assert_eq!(text.len(), 318);
+    assert_eq!(text.len(), 580);
     let cal: serde_json::Value = serde_json::from_str(&text).unwrap();
     println!("calibration.json: {} bytes, {} plans", text.len(), cal.as_object().map(|o| o.len()).unwrap_or(0));
 

@@ -103,7 +103,7 @@ pub struct PinnedFile {
 /// The small model's release (<https://huggingface.co/algoprog/grayling-49m>, called `algoprog/hydor-suggest-49m` until 30 November 2026, an address Hugging Face still
 /// leads here; AGPL-3.0-only; its tokenizer Apache-2.0).
 pub const SMALL_MODEL_REPO: &str = "algoprog/grayling-49m";
-pub const SMALL_MODEL_REVISION: &str = "db7f41395e51501c99b8896bf63c98e7e445a18b";
+pub const SMALL_MODEL_REVISION: &str = "fe5265fc876e1b303c0eee2bf3f2a7a421019471";
 pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
     PinnedFile {
         from: "LICENSE",
@@ -121,14 +121,14 @@ pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
     PinnedFile {
         from: "README.md",
         name: "README.md",
-        bytes: 33_519,
-        sha256: "f702ee4cc23a8618b8558c5d5eb4a70374d1c88c5c11b0640bfeaaff6b721991",
+        bytes: 45_252,
+        sha256: "c6521b7094629c81eae5d4d2fe3dfe46486f6fe49d41d6778815d10b31e3592b",
     },
     PinnedFile {
         from: "calibration.json",
         name: "calibration.json",
-        bytes: 318,
-        sha256: "94c7a20c49b1d41c95fc0a3cc6f454175afaf4a3c81440343f20950a204e6068",
+        bytes: 580,
+        sha256: "0b1ad45f156f9c4fbf1dd00db620803263174e146d54248046b1cbe6a5174345",
     },
     PinnedFile {
         from: "config.json",
@@ -139,8 +139,8 @@ pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
     PinnedFile {
         from: "gate.json",
         name: "gate.json",
-        bytes: 887,
-        sha256: "675f95ec6a477ff047c29d090a7dee26b4e8d28b6bb1a8b0662e73c75e48878c",
+        bytes: 920,
+        sha256: "e403edd9bc008e7a0ff5f7ffb953abc2d0f68c2438f763f2bec7e38754be6b2f",
     },
     PinnedFile {
         from: "lid.bin",
@@ -158,7 +158,7 @@ pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
         from: "model.safetensors",
         name: "model.safetensors",
         bytes: 195_076_072,
-        sha256: "69a4ba215692171c2e18a31150e08c630f7b445f7381123c9517fae2e8f59424",
+        sha256: "5dc54fe574335b4b2fa36f6f49bb35e85033ceca87053b4b45f16f7533d98d93",
     },
     PinnedFile {
         from: "replay/index.json",
@@ -175,8 +175,8 @@ pub const SMALL_MODEL_FILES: &[PinnedFile] = &[
     PinnedFile {
         from: "switch.json",
         name: "switch.json",
-        bytes: 4_555,
-        sha256: "19afa0f370ffadc8c2805649abfa8fe69d120ff87b970368755c5279b2a918e9",
+        bytes: 4_606,
+        sha256: "5a4ac98f94da32b18bfb83c65321c7b596cc6550d6a4e157d7d90a16b62e37d3",
     },
     PinnedFile {
         from: "tokenizer.json",
@@ -310,9 +310,9 @@ fn table(rows: &[(&str, &[(&str, f64)])]) -> BTreeMap<String, BTreeMap<String, f
 /// `SMALL_MODEL.calibration` (measured as the release's own were, on FLORES-200 devtest, 193 spaced languages x 20 sentences).
 pub fn calibration() -> Calibration {
     table(&[
-        ("mix", &[("0.2", 0.0825), ("0.25", 0.1416), ("0.55", 0.6309), ("0.6", 0.7633)]),
-        ("llm", &[("0.2", 0.101), ("0.25", 0.1641), ("0.55", 0.6983), ("0.6", 0.8071)]),
-        ("slm", &[("0.2", 0.1154), ("0.25", 0.1757), ("0.55", 0.6755), ("0.6", 0.72)]),
+        ("mix", &[("0.2", 0.0798), ("0.25", 0.1374), ("0.55", 0.5963), ("0.6", 0.6958)]),
+        ("llm", &[("0.2", 0.0937), ("0.25", 0.155), ("0.55", 0.6674), ("0.6", 0.8004)]),
+        ("slm", &[("0.2", 0.1135), ("0.25", 0.1742), ("0.55", 0.6533), ("0.6", 0.7938)]),
     ])
 }
 
@@ -320,9 +320,9 @@ pub fn calibration() -> Calibration {
 /// place of the release's table, which is of the confidence along the decoded tokens only. As Hydor's `SMALL_MODEL.calibrationMarg`.
 pub fn calibration_marg() -> Calibration {
     table(&[
-        ("mix", &[("0.2", 0.0816), ("0.25", 0.1423), ("0.3", 0.2073), ("0.4", 0.3388), ("0.5", 0.4953), ("0.55", 0.5868), ("0.6", 0.7024)]),
+        ("mix", &[("0.2", 0.0826), ("0.25", 0.1364), ("0.3", 0.1998), ("0.4", 0.3405), ("0.5", 0.4875), ("0.55", 0.5797), ("0.6", 0.6877)]),
         ("llm", &[("0.2", 0.0915), ("0.25", 0.1554), ("0.3", 0.2314), ("0.4", 0.3749), ("0.5", 0.5478), ("0.55", 0.6451), ("0.6", 0.7618)]),
-        ("slm", &[("0.2", 0.1112), ("0.25", 0.1731), ("0.3", 0.2397), ("0.4", 0.3863), ("0.5", 0.5478), ("0.55", 0.637), ("0.6", 0.792)]),
+        ("slm", &[("0.2", 0.1117), ("0.25", 0.1739), ("0.3", 0.241), ("0.4", 0.3906), ("0.5", 0.5441), ("0.55", 0.635), ("0.6", 0.7504)]),
     ])
 }
 
@@ -457,16 +457,16 @@ mod tests {
             34_523
                 + 11_358
                 + 690
-                + 33_519
-                + 318
+                + 45_252
+                + 580
                 + 638
-                + 887
+                + 920
                 + 23_160_000
                 + 4_482
                 + 195_076_072
                 + 2_864_722
                 + 80_000_628
-                + 4_555
+                + 4_606
                 + 12_807_196
         );
     }
@@ -485,12 +485,12 @@ mod tests {
     fn the_thresholds_are_hydors() {
         let c = calibration();
         assert_eq!(c.keys().collect::<Vec<_>>(), ["llm", "mix", "slm"]);
-        assert_eq!(c["mix"]["0.6"], 0.7633);
-        assert_eq!(c["slm"]["0.25"], 0.1757);
+        assert_eq!(c["mix"]["0.6"], 0.6958);
+        assert_eq!(c["slm"]["0.25"], 0.1742);
         let m = calibration_marg();
         assert_eq!(m["llm"].len(), 7);
-        assert_eq!(m["slm"]["0.6"], 0.792);
-        assert_eq!(m["mix"]["0.2"], 0.0816);
+        assert_eq!(m["slm"]["0.6"], 0.7504);
+        assert_eq!(m["mix"]["0.2"], 0.0826);
         for table in c.values().chain(m.values()) {
             let mut pts: Vec<(f64, f64)> = table.iter().map(|(p, t)| (p.parse().unwrap(), *t)).collect();
             pts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
