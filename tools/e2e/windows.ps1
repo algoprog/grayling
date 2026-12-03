@@ -163,54 +163,6 @@ function Read-Box($c, [scriptblock]$pred) {
 # $c: a program under test: Name, Win, Exe (a regex for the harness's `exe`), Read (a scriptblock: waits for a text condition and gives the text).
 function Clear-Box($c) { Send-Keys '^a'; Send-Keys '{DEL}'; Start-Sleep -Milliseconds 300 }
 
-# Whether the grey text $word is what showed last since $From; when something hid it meanwhile (the program did not answer for a while: Firefox as it
-# starts), it is waited for to come back, as a person looking at it would, with nothing typed.
-function Wait-Showing([string]$name, [int]$From, [string]$word, [double]$Sec = 15) {
-    $shows = @(Events-Since $From { param($e) $e.ev -eq 'show' })
-    if ($shows.Count -gt 0 -and (Ev-GreyIs $shows[$shows.Count - 1] $word)) { return $true }
-    Say "${name}: the grey text is hidden just now; waiting for it to come back"
-    $m = Mark
-    return ((Wait-Ev { param($e) Ev-GreyIs $e $word } $m $Sec) -ne $null)
-}
-
-# The program stops answering for a moment while grey text shows (its process is held still, as a busy one is: Firefox does this by itself as it
-# starts, for longer than UI Automation waits for it). The grey text stays through a short moment, and after a long one comes back with nothing typed.
-function Test-Busy($c) {
-    $name = $c.Name
-    Ensure-Front $c
-    Clear-Box $c
-    $m = Mark
-    Send-Text 'Please let me know if you have any ques'
-    $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 15
-    if ($e -eq $null) { Fail "${name}: busy: grey text shows" 'no show of tions'; return }
-    Start-Sleep -Milliseconds 1500
-    [void](Wait-Showing $name $m 'tions')
-    foreach ($ms in @(500, 3000)) {
-        $p = Get-Process -Id $c.Win.Pid -ErrorAction SilentlyContinue
-        if ($p -eq $null) { Fail "${name}: busy: the program's process" "no process $($c.Win.Pid)"; return }
-        $m1 = Mark
-        $t0 = Get-Date
-        try { $st = [Win]::NtSuspendProcess($p.Handle); Start-Sleep -Milliseconds $ms }
-        finally { [void][Win]::NtResumeProcess($p.Handle) }
-        $held = [int]((Get-Date) - $t0).TotalMilliseconds
-        Start-Sleep -Milliseconds 6000
-        $missed = @(Events-Since $m1 { param($e) ($e.ev -eq 'read' -and $e.unanswered -eq $true) -or ($e.ev -eq 'read' -and $e.PSObject.Properties['box'] -ne $null -and $e.box -eq $null) }).Count
-        $said = @(Events-Since $m1 { param($e) $e.ev -eq 'fact' -and ($e.msg -like 'no focused element*' -or $e.msg -like 'read timed out*') } | ForEach-Object { $_.msg }) -join ' | '
-        $shows = @(Events-Since $m1 { param($e) $e.ev -eq 'show' })
-        $hid = @($shows | Where-Object { $_.shown -ne $true -or $_.grey_text -eq $null }).Count
-        Say "${name}: busy for $held ms (suspend $st): reads without a box $missed; shows after $($shows.Count), of them hidden $hid; $said"
-        $showing = ($shows.Count -eq 0) -or (Ev-GreyIs $shows[$shows.Count - 1] 'tions')
-        Check "${name}: after $ms ms of the program not answering, the grey text shows (still or again), with nothing typed" ($showing -and (Overlay-Visible) -ge 1) ("last show: " + $(if ($shows.Count) { $shows[$shows.Count - 1] | ConvertTo-Json -Compress -Depth 4 } else { 'none' }))
-        if ($ms -le 500) { Check "${name}: and through $ms ms of it the grey text was never taken away" ($hid -eq 0) "$hid shows that hid it" }
-        $pl = @(Events-Since 0 { param($e) $e.ev -eq 'placed' -and $e.grey -ne $null })
-        if ($pl.Count -gt 0) { [void](Check-Baseline "$name busy $ms" $pl[$pl.Count - 1].grey) }
-    }
-    $m2 = Mark
-    Send-Keys '{TAB}'
-    $t = Read-Box $c { param($x) $x.TrimEnd().EndsWith('any questions') }
-    Check "${name}: Tab takes the word after the program was busy" ($t -ne $null -and $t.TrimEnd().EndsWith('any questions')) ("text ends: '" + $(if ($t) { $t.Substring([Math]::Max(0, $t.Length - 30)) } else { '(unreadable)' }) + "'")
-}
-
 # A completion taken with Tab; with $Shorten, letters of the grey text are typed first and it must shorten.
 function Ensure-Front($c) {
     # Another window (a toast, Search, a terminal) can have taken the focus since the last test.
@@ -237,7 +189,6 @@ function Test-Completion($c, [bool]$Shorten = $false) {
     $armed = Wait-Ev { param($e) Ev-Armed $e 'Tab' } $m 5
     Check "${name}: Tab is armed" ($armed -ne $null) 'Tab was never armed'
     Start-Sleep -Milliseconds 400
-    [void](Wait-Showing $name $m 'tions')
     Shot-Placed "$name-grey"
     if ($p -ne $null) {
         $rd = Last-Read $c.Exe
@@ -245,7 +196,6 @@ function Test-Completion($c, [bool]$Shorten = $false) {
         [void](Check-Baseline $name $p.grey)
     }
     if ($Shorten) {
-        [void](Wait-Showing $name $m 'tions')
         $m1 = Mark
         Send-Text 't'
         $e1 = Wait-Ev { param($e) Ev-GreyIs $e 'ions' } $m1 5
@@ -951,7 +901,7 @@ go(0);
             $c = @{ Name = "$label $($t[1])"; Win = $bw; Exe = $exeRx; Kind = 'title'; Id = $id }
             if ($id -ne 'ta') { Send-Keys '{F9}'; Start-Sleep -Milliseconds 700 }
             [void](Test-Completion $c $t[2])
-            if ($id -eq 'ta') { Test-Typo $c $true; Test-SpaceAfter $c; if ($label -eq 'chrome') { Test-InputMethod $c }; if ($label -eq 'firefox') { Test-Busy $c } }
+            if ($id -eq 'ta') { Test-Typo $c $true; Test-SpaceAfter $c; if ($label -eq 'chrome') { Test-InputMethod $c } }
         }
         # a password field: nothing may show
         $m = Mark

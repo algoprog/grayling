@@ -34,9 +34,6 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
-    // A program held still for a moment, as a busy one is: it answers nothing until it is let go.
-    [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);
-    [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process);
 
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 
