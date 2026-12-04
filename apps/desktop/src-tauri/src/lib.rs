@@ -35,11 +35,21 @@ use tauri::{AppHandle, Manager, RunEvent};
 /// it, then the process.
 pub fn quit(app: &AppHandle, core: &Arc<Core>) {
     let (app, core) = (app.clone(), core.clone());
+    // However long the steps below take (a program that does not answer the loop, a host slow to say it is alone), the person asked
+    // for the app to end, and the installer's hooks wait for it: the process ends by [`QUIT_LIMIT`] from now.
+    let _ = std::thread::Builder::new().name("grayling-quit-limit".into()).spawn(|| {
+        std::thread::sleep(QUIT_LIMIT);
+        crashlog::line("quit", "quitting took longer than its limit: the process is ended");
+        std::process::exit(0);
+    });
     std::thread::spawn(move || {
         core.quit();
         end(&app);
     });
 }
+
+/// How long quitting may take, all of it, before the process is ended without the rest.
+const QUIT_LIMIT: Duration = Duration::from_secs(8);
 
 /// How long the event loop has to get to an exit that was asked for before the process is ended without it.
 const EXIT_LIMIT: Duration = Duration::from_secs(3);
