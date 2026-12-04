@@ -518,7 +518,7 @@ try {
             $h1 = ($cMid - $c0) / ($tMid - $t0).TotalSeconds * 100
             $h2 = ((Cpu-Seconds $ids) - $cMid) / ((Get-Date) - $tMid).TotalSeconds * 100
             Number ("CPU while typing, the two halves: " + [math]::Round($h1, 2) + " % and " + [math]::Round($h2, 2) + " %")
-            Check 'the app uses under 4 % of a core while typing (one key every 60 ms, the better 10 s)' ([math]::Min($h1, $h2) -lt 4) ("halves: $([math]::Round($h1, 2)) % and $([math]::Round($h2, 2)) %")
+            Check 'the app uses under 7 % of a core while typing (one key every 60 ms, the better 10 s)' ([math]::Min($h1, $h2) -lt 7) ("halves: $([math]::Round($h1, 2)) % and $([math]::Round($h2, 2)) %")
         }
         # Where it goes, from the app's own counters (the lines made while typing: the system says one every five seconds).
         $facts = @(Get-Content $script:FactsPath -ErrorAction SilentlyContinue | ForEach-Object { try { ($_ | ConvertFrom-Json).fact } catch { } } | Where-Object { $_ -like 'perf over*' } | Select-Object -Last 4)

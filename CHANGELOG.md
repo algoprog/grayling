@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.11 · 4 December 2026
+
+- **Grey text stays when a program is busy for a moment** (Windows): when a program such as Firefox, as it starts, did not answer for an
+  instant, the suggestion vanished until the next key; Grayling now asks again. And a box it could not ask about is never taken for one
+  you cannot type in, or for a password box that is not one.
+- **Quit quits** (Windows), also while the tray menu is open.
+- **Starting the engine never waits for ever** (macOS): a program that started the engine while it started another program at the same
+  moment could wait without end; it now waits at most 15 seconds and says why.
+
 ## 0.1.10 · 3 December 2026
 
 - **No more waiting at Getting ready after an update**: after 0.1.9 brought a new model, Grayling could stay at Getting ready and never
