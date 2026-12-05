@@ -626,6 +626,29 @@ impl Service {
         )
     }
 
+    /// Whether a sentence can be corrected now: the language model runs with its adapter in it; else why not.
+    fn correct_status(&self, llm: &LlmStatus) -> Option<LlmStatus> {
+        if self.cfg.off {
+            return None;
+        }
+        if let Some(s) = self.setup.correct_note() {
+            return Some(s);
+        }
+        if llm.state == LlmState::Ready && self.llama.running() {
+            return Some(if self.llama.adapter() {
+                LlmStatus::of(LlmState::Ready)
+            } else if !self.setup.correct_published() {
+                LlmStatus::with(LlmState::Off, "The sentence-correction model is not published yet")
+            } else if self.setup.correct_files().is_none() {
+                LlmStatus::with(LlmState::Off, "The sentence-correction model has not been downloaded")
+            } else {
+                LlmStatus::with(LlmState::Failed, "The language model could not load the sentence-correction model")
+            });
+        }
+        let detail = llm.detail.clone().unwrap_or_else(|| "It needs the language model".into());
+        Some(LlmStatus { detail: Some(detail), ..llm.clone() })
+    }
+
     /// What setting up downloads, as the waiting text says it: "about 1.2 GB", or "about 0.3 GB" without the language model (turned
     /// off, no build of llama.cpp for this system, or a computer too small for it).
     fn download_text(&self, s: &Settings) -> String {
@@ -692,12 +715,14 @@ impl Service {
             None
         };
         let memory = self.held_memory();
+        let llm = self.llm_status(s);
         Status {
             state,
             detail,
             setup,
             memory,
-            llm: self.llm_status(s),
+            llm: llm.clone(),
+            correct: self.correct_status(&llm),
             model,
             training,
             stats,
@@ -1034,7 +1059,8 @@ impl Service {
             }
             g.llm_given = url.clone();
         }
-        self.worker.set_llm(url);
+        let adapter = url.is_some() && self.llama.adapter();
+        self.worker.set_llm_adapter(url, adapter);
     }
 
     /// Starts the language model's server in the background when the settings and the memory allow.
@@ -1111,7 +1137,15 @@ impl Service {
             return;
         }
         let Some(files) = self.setup.llm_files(s.quant) else { return };
-        let url = self.llama.start(StartOptions { binary: files.binary, gguf: files.gguf, threads: llm_threads(&s) }).await;
+        let url = self
+            .llama
+            .start(StartOptions {
+                binary: files.binary,
+                gguf: files.gguf,
+                threads: llm_threads(&s),
+                adapter: self.setup.correct_files().map(|f| f.adapter),
+            })
+            .await;
         if url.is_some() && !gone() {
             self.sync_llm();
         }
@@ -1176,6 +1210,7 @@ impl Service {
                 Reply::ok(self.state_json(&who))
             }
             Request::Suggest(r) => self.suggest(conn, id, &who, *r).await,
+            Request::Correct(r) => self.correct(conn, id, &who, *r).await,
             Request::Cancel { target } => {
                 let job = self.lock().conns.get(&conn).and_then(|c| c.inflight.get(&id_key(&target)).copied());
                 if let Some(j) = job {
@@ -1554,7 +1589,54 @@ impl Service {
                 let a = self.checked(*a);
                 Reply::ok(serde_json::to_value(a).unwrap_or_default())
             }
-            JobResult::Dropped => none("dropped"),
+            JobResult::Dropped | JobResult::Busy | JobResult::Correction(_) => none("dropped"),
+            JobResult::NoLanguageModel | JobResult::Failed(_) => none("failed"),
+        }
+    }
+
+    /// `correct`: a sentence the person has just finished, fixed or improved (docs/protocol.md, "Whole sentences"). Corrections go after
+    /// every suggestion in the engine's queue, and give way to them.
+    async fn correct(self: &Arc<Self>, conn: ConnId, id: &Id, who: &Who, req: CorrectRequest) -> Reply {
+        let none = |why: &str| Reply::ok(json!({ "none": why }));
+        if self.cfg.off {
+            return none("off");
+        }
+        if req.text.trim().is_empty() {
+            return none("nothing to fix");
+        }
+        self.mark_used();
+        self.learn.requested();
+        if self.lock().loaded.is_none() {
+            return none(self.why_not_now());
+        }
+        self.worker.touch();
+        self.llama.touch();
+        self.maybe_start_llm(true);
+        self.check_reload();
+        let tab = req.tab.as_ref().map(|t| format!("{}\0{}\0{t}", who.client, who.instance));
+        let (job, rx) = self.worker.submit_correct(req, tab);
+        let key = id_key(id);
+        let closed = match self.lock().conns.get_mut(&conn) {
+            Some(c) => {
+                c.inflight.insert(key.clone(), job);
+                false
+            }
+            None => true,
+        };
+        if closed {
+            self.worker.cancel(job);
+            return none("dropped");
+        }
+        let result = rx.await.unwrap_or(JobResult::Dropped);
+        if let Some(c) = self.lock().conns.get_mut(&conn) {
+            c.inflight.remove(&key);
+        }
+        match result {
+            JobResult::Correction(c) if c.edits.is_empty() => none("nothing to fix"),
+            JobResult::Correction(c) => Reply::ok(serde_json::to_value(*c).unwrap_or_default()),
+            JobResult::Busy => none("busy"),
+            JobResult::NoLanguageModel => none(if self.llama.is_starting() { "starting" } else { "no language model" }),
+            JobResult::Dropped | JobResult::Answer(_) => none("dropped"),
             JobResult::Failed(_) => none("failed"),
         }
     }

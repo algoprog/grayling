@@ -154,4 +154,23 @@ describe('the fake brain', { skip }, () => {
     assert.deepEqual(await g.adopt(what), []);
     await assert.rejects(g.adopt({ personal: 'relative' }), (e: GraylingError) => e.code === 'cannot');
   });
+
+  it('corrects whole sentences with the edits for the text asked about', async () => {
+    const g = await fake(newHome());
+    await suggest(g, 'tha'); // (the brain has loaded)
+    const text = 'i will definately recieve teh message.';
+    const c = await g.correct({ text });
+    assert.equal(c?.text, 'I will definitely receive the message.');
+    assert.deepEqual(c?.edits[0], { start: 0, end: 1, replacement: 'I', kind: 'case' });
+    // applying the edits from the last to the first gives the text
+    const chars = [...text];
+    for (const e of [...(c?.edits ?? [])].reverse()) chars.splice(e.start, e.end - e.start, ...e.replacement);
+    assert.equal(chars.join(''), c?.text);
+    const imp = await g.correct({ text: 'That is a very good plan.', mode: 'improve' });
+    assert.equal(imp?.text, 'That is a great plan.');
+    const none = await g.correctRaw({ text: 'All is well.' });
+    assert.deepEqual([none.response, none.why], [null, 'nothing to fix']);
+    // too long: the host refuses it (an error of the host, not a none)
+    await assert.rejects(g.correct({ text: 'x'.repeat(401) }), (e: GraylingError) => e.code === 'bad');
+  });
 });

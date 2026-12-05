@@ -13,7 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use grayling_protocol::messages::{Answer, SuggestRequest};
+use grayling_protocol::messages::{Answer, CorrectRequest, Correction, SuggestRequest};
 use tokio::sync::oneshot;
 
 use crate::seams::Calibration;
@@ -47,6 +47,8 @@ pub struct BrainLoaded {
 pub enum BrainError {
     /// The cancel flag was seen.
     Cancelled,
+    /// A correction needs the language model with the sentence-correction adapter, and it does not run.
+    NoLanguageModel,
     Failed(String),
 }
 
@@ -58,6 +60,16 @@ pub trait Brain: Send + 'static {
     fn set_llm(&mut self, url: Option<&str>);
     /// One suggestion. `cancel` is set when it is no longer wanted: stop between two steps with `BrainError::Cancelled`.
     fn suggest(&mut self, req: &SuggestRequest, cancel: &AtomicBool) -> Result<Answer, BrainError>;
+    /// One correction (`correct`): the sentence fixed (gated) or improved; no edits when there is nothing to change. `cancel` as for `suggest`.
+    /// A brain without the language model's adapter says `BrainError::NoLanguageModel`.
+    fn correct(&mut self, _req: &CorrectRequest, _cancel: &AtomicBool) -> Result<Correction, BrainError> {
+        Err(BrainError::NoLanguageModel)
+    }
+    /// The language model came up with the sentence-correction adapter loaded in it (but not applied: the engine asks for it per request),
+    /// or without. The default ignores the adapter.
+    fn set_llm_adapter(&mut self, url: Option<&str>, _adapter: bool) {
+        self.set_llm(url)
+    }
     /// A chat session's earlier texts, for its cache; `own` says which of them the person wrote.
     fn session(&mut self, session: &str, texts: &[String], own: Option<&[bool]>);
     /// Lets go of the models (memory is given back).
@@ -84,9 +96,27 @@ impl Default for WorkerConfig {
 #[derive(Debug)]
 pub enum JobResult {
     Answer(Box<Answer>),
+    /// A correction (`correct`).
+    Correction(Box<Correction>),
     /// A newer request of the tab, a cancel, it waited too long, or it decoded too long.
     Dropped,
+    /// A correction that gave way to suggestions: one of another box began while it decoded, or it waited too long behind them.
+    Busy,
+    /// A correction without the language model's adapter.
+    NoLanguageModel,
     Failed(String),
+}
+
+impl From<Answer> for JobResult {
+    fn from(a: Answer) -> JobResult {
+        JobResult::Answer(Box::new(a))
+    }
+}
+
+/// What a job asks for.
+enum Work {
+    Suggest(SuggestRequest),
+    Correct(CorrectRequest),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,7 +131,7 @@ pub type JobId = u64;
 
 struct Job {
     id: JobId,
-    req: SuggestRequest,
+    work: Work,
     tab: Option<String>,
     queued_at: Instant,
     cancel: Arc<AtomicBool>,
@@ -115,11 +145,14 @@ struct Running {
     cancel: Arc<AtomicBool>,
     /// The result is a drop, whatever the brain made of it.
     dropped: Arc<AtomicBool>,
+    /// It is a correction, and the result is `Busy` rather than a drop (a suggestion of another box came).
+    busy: Arc<AtomicBool>,
+    correcting: bool,
 }
 
 enum Control {
     Load(LoadSpec, oneshot::Sender<Result<BrainLoaded, String>>),
-    SetLlm(Option<String>),
+    SetLlm(Option<String>, bool),
     Session(String, Vec<String>, Option<Vec<bool>>),
     Unload,
 }
@@ -127,6 +160,8 @@ enum Control {
 struct State {
     control: VecDeque<Control>,
     queue: VecDeque<Job>,
+    /// Corrections: they go after every suggestion, whatever came later.
+    later: VecDeque<Job>,
     running: Option<Running>,
     shutdown: bool,
     loaded: bool,
@@ -160,6 +195,7 @@ impl Worker {
             state: Mutex::new(State {
                 control: VecDeque::new(),
                 queue: VecDeque::new(),
+                later: VecDeque::new(),
                 running: None,
                 shutdown: false,
                 loaded: false,
@@ -195,7 +231,12 @@ impl Worker {
     }
 
     pub fn set_llm(&self, url: Option<String>) {
-        lock(&self.shared).control.push_back(Control::SetLlm(url));
+        self.set_llm_adapter(url, false);
+    }
+
+    /// The language model's address, and whether the correction adapter is loaded in it.
+    pub fn set_llm_adapter(&self, url: Option<String>, adapter: bool) {
+        lock(&self.shared).control.push_back(Control::SetLlm(url, adapter));
         self.wake();
     }
 
@@ -204,7 +245,9 @@ impl Worker {
         self.wake();
     }
 
-    /// Queues a request. `tab` is the key of its text box: an earlier request with the same key is dropped, waiting or running.
+    /// Queues a suggestion. `tab` is the key of its text box: an earlier request with the same key is dropped, waiting or running (a
+    /// correction of the box too: the person has typed on). A correction that is decoding gives way at once, whatever box it is for:
+    /// a suggestion is never held up by one.
     pub fn submit(&self, req: SuggestRequest, tab: Option<String>) -> (JobId, oneshot::Receiver<JobResult>) {
         let (tx, rx) = oneshot::channel();
         let mut st = lock(&self.shared);
@@ -220,6 +263,15 @@ impl Worker {
                 }
             }
             st.queue = kept;
+            let mut kept = VecDeque::with_capacity(st.later.len());
+            for j in st.later.drain(..) {
+                if j.tab.as_deref() == Some(t) {
+                    let _ = j.reply.send(JobResult::Dropped);
+                } else {
+                    kept.push_back(j);
+                }
+            }
+            st.later = kept;
             if let Some(r) = &st.running
                 && r.tab.as_deref() == Some(t)
             {
@@ -227,8 +279,60 @@ impl Worker {
                 r.cancel.store(true, Ordering::SeqCst);
             }
         }
+        if let Some(r) = &st.running
+            && r.correcting
+            && !r.cancel.load(Ordering::SeqCst)
+        {
+            r.busy.store(true, Ordering::SeqCst);
+            r.cancel.store(true, Ordering::SeqCst);
+        }
         st.last_activity = Instant::now();
-        st.queue.push_back(Job { id, req, tab, queued_at: Instant::now(), cancel: Arc::new(AtomicBool::new(false)), reply: tx });
+        st.queue.push_back(Job {
+            id,
+            work: Work::Suggest(req),
+            tab,
+            queued_at: Instant::now(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            reply: tx,
+        });
+        drop(st);
+        self.wake();
+        (id, rx)
+    }
+
+    /// Queues a correction, after every suggestion. An earlier correction of the same box is dropped, waiting or running.
+    pub fn submit_correct(&self, req: CorrectRequest, tab: Option<String>) -> (JobId, oneshot::Receiver<JobResult>) {
+        let (tx, rx) = oneshot::channel();
+        let mut st = lock(&self.shared);
+        let id = st.next_id;
+        st.next_id += 1;
+        if let Some(t) = &tab {
+            let mut kept = VecDeque::with_capacity(st.later.len());
+            for j in st.later.drain(..) {
+                if j.tab.as_deref() == Some(t) {
+                    let _ = j.reply.send(JobResult::Dropped);
+                } else {
+                    kept.push_back(j);
+                }
+            }
+            st.later = kept;
+            if let Some(r) = &st.running
+                && r.correcting
+                && r.tab.as_deref() == Some(t)
+            {
+                r.dropped.store(true, Ordering::SeqCst);
+                r.cancel.store(true, Ordering::SeqCst);
+            }
+        }
+        st.last_activity = Instant::now();
+        st.later.push_back(Job {
+            id,
+            work: Work::Correct(req),
+            tab,
+            queued_at: Instant::now(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            reply: tx,
+        });
         drop(st);
         self.wake();
         (id, rx)
@@ -239,6 +343,10 @@ impl Worker {
         let mut st = lock(&self.shared);
         if let Some(i) = st.queue.iter().position(|j| j.id == id) {
             if let Some(j) = st.queue.remove(i) {
+                let _ = j.reply.send(JobResult::Dropped);
+            }
+        } else if let Some(i) = st.later.iter().position(|j| j.id == id) {
+            if let Some(j) = st.later.remove(i) {
                 let _ = j.reply.send(JobResult::Dropped);
             }
         } else if let Some(r) = &st.running
@@ -253,6 +361,9 @@ impl Worker {
     pub fn drop_all(&self) {
         let mut st = lock(&self.shared);
         for j in st.queue.drain(..) {
+            let _ = j.reply.send(JobResult::Dropped);
+        }
+        for j in st.later.drain(..) {
             let _ = j.reply.send(JobResult::Dropped);
         }
         if let Some(r) = &st.running {
@@ -279,12 +390,13 @@ impl Worker {
     }
 
     pub fn queued(&self) -> usize {
-        lock(&self.shared).queue.len()
+        let st = lock(&self.shared);
+        st.queue.len() + st.later.len()
     }
 
     pub fn is_busy(&self) -> bool {
         let st = lock(&self.shared);
-        st.running.is_some() || !st.queue.is_empty() || !st.control.is_empty()
+        st.running.is_some() || !st.queue.is_empty() || !st.later.is_empty() || !st.control.is_empty()
     }
 
     /// Ends the threads: what decodes is cancelled, and `grace` is waited for it to stop. False when the engine's thread did not
@@ -294,6 +406,9 @@ impl Worker {
             let mut st = lock(&self.shared);
             st.shutdown = true;
             for j in st.queue.drain(..) {
+                let _ = j.reply.send(JobResult::Dropped);
+            }
+            for j in st.later.drain(..) {
                 let _ = j.reply.send(JobResult::Dropped);
             }
             if let Some(r) = &st.running {
@@ -329,7 +444,7 @@ impl Worker {
 
 enum Next {
     Control(Control),
-    Job(Box<Job>, Arc<AtomicBool>),
+    Job(Box<Job>, Arc<AtomicBool>, Arc<AtomicBool>),
     UnloadIdle,
     Stop,
 }
@@ -345,21 +460,26 @@ fn engine_loop(sh: &Arc<Shared>, mut brain: Box<dyn Brain>) {
                 if let Some(c) = st.control.pop_front() {
                     break Next::Control(c);
                 }
-                if let Some(j) = st.queue.pop_front() {
+                // Suggestions first; a correction when none waits.
+                let from_later = st.queue.is_empty();
+                if let Some(j) = if from_later { st.later.pop_front() } else { st.queue.pop_front() } {
                     if j.queued_at.elapsed() > sh.cfg.queue {
-                        let _ = j.reply.send(JobResult::Dropped);
+                        let _ = j.reply.send(if from_later { JobResult::Busy } else { JobResult::Dropped });
                         continue;
                     }
                     let dropped = Arc::new(AtomicBool::new(false));
+                    let busy = Arc::new(AtomicBool::new(false));
                     st.running = Some(Running {
                         id: j.id,
                         tab: j.tab.clone(),
                         started: Instant::now(),
                         cancel: j.cancel.clone(),
                         dropped: dropped.clone(),
+                        busy: busy.clone(),
+                        correcting: from_later,
                     });
                     sh.tick.notify_all();
-                    break Next::Job(Box::new(j), dropped);
+                    break Next::Job(Box::new(j), dropped, busy);
                 }
                 if st.loaded {
                     let left = sh.cfg.idle.saturating_sub(st.last_activity.elapsed());
@@ -392,8 +512,8 @@ fn engine_loop(sh: &Arc<Shared>, mut brain: Box<dyn Brain>) {
                 }
                 let _ = tx.send(r);
             }
-            Next::Control(Control::SetLlm(url)) => {
-                let _ = catch_unwind(AssertUnwindSafe(|| brain.set_llm(url.as_deref())));
+            Next::Control(Control::SetLlm(url, adapter)) => {
+                let _ = catch_unwind(AssertUnwindSafe(|| brain.set_llm_adapter(url.as_deref(), adapter)));
             }
             Next::Control(Control::Session(s, texts, own)) => {
                 let _ = catch_unwind(AssertUnwindSafe(|| brain.session(&s, &texts, own.as_deref())));
@@ -402,8 +522,11 @@ fn engine_loop(sh: &Arc<Shared>, mut brain: Box<dyn Brain>) {
                 let _ = catch_unwind(AssertUnwindSafe(|| brain.unload()));
                 lock(sh).loaded = false;
             }
-            Next::Job(job, dropped) => {
-                let r = catch_unwind(AssertUnwindSafe(|| brain.suggest(&job.req, &job.cancel)));
+            Next::Job(job, dropped, busy) => {
+                let r = catch_unwind(AssertUnwindSafe(|| match &job.work {
+                    Work::Suggest(req) => brain.suggest(req, &job.cancel).map(JobResult::from),
+                    Work::Correct(req) => brain.correct(req, &job.cancel).map(|c| JobResult::Correction(Box::new(c))),
+                }));
                 let result = match r {
                     Err(_) => {
                         let _ = catch_unwind(AssertUnwindSafe(|| brain.unload()));
@@ -417,8 +540,10 @@ fn engine_loop(sh: &Arc<Shared>, mut brain: Box<dyn Brain>) {
                         continue;
                     }
                     Ok(_) if dropped.load(Ordering::SeqCst) => JobResult::Dropped,
-                    Ok(Ok(a)) => JobResult::Answer(Box::new(a)),
+                    Ok(_) if busy.load(Ordering::SeqCst) => JobResult::Busy,
+                    Ok(Ok(r)) => r,
                     Ok(Err(BrainError::Cancelled)) => JobResult::Dropped,
+                    Ok(Err(BrainError::NoLanguageModel)) => JobResult::NoLanguageModel,
                     Ok(Err(BrainError::Failed(why))) => JobResult::Failed(why),
                 };
                 {
@@ -450,6 +575,15 @@ fn clock_loop(sh: &Arc<Shared>) {
             }
         }
         st.queue = kept;
+        let mut kept = VecDeque::with_capacity(st.later.len());
+        for j in st.later.drain(..) {
+            if now.duration_since(j.queued_at) >= sh.cfg.queue {
+                let _ = j.reply.send(JobResult::Busy);
+            } else {
+                kept.push_back(j);
+            }
+        }
+        st.later = kept;
         // Decoding too long.
         if let Some(r) = &st.running
             && now.duration_since(r.started) >= sh.cfg.decode
@@ -459,7 +593,7 @@ fn clock_loop(sh: &Arc<Shared>) {
         }
         let mut next: Option<Duration> = None;
         let mut soonest = |d: Duration| next = Some(next.map_or(d, |n| n.min(d)));
-        for j in &st.queue {
+        for j in st.queue.iter().chain(st.later.iter()) {
             soonest(sh.cfg.queue.saturating_sub(now.duration_since(j.queued_at)));
         }
         if let Some(r) = &st.running

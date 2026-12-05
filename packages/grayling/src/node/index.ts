@@ -29,6 +29,10 @@ export { GRAYLING_SETTING_DEFAULTS, GRAYLING_SETTING_KEYS } from './types.js';
 export type {
   AdoptWhat,
   ClaimedApp,
+  CorrectEdit,
+  CorrectMode,
+  CorrectRequest,
+  Correction,
   GraylingEvents,
   GraylingRequestOptions,
   GraylingSettings,

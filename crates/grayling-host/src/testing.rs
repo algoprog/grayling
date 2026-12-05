@@ -37,6 +37,8 @@ pub struct FakeScript {
     pub last_session: Mutex<Option<String>>,
     /// A fix to answer with.
     pub fix: Mutex<Option<FixAnswer>>,
+    /// `correct` answers `no language model` when false.
+    pub correct_llm: AtomicBool,
 }
 
 impl FakeScript {
@@ -51,6 +53,7 @@ impl FakeScript {
             last_theta: Mutex::new(None),
             last_session: Mutex::new(None),
             fix: Mutex::new(None),
+            correct_llm: AtomicBool::new(true),
         })
     }
 
@@ -144,6 +147,29 @@ impl Brain for FakeBrain {
         let mut a = answer_for(&req.text);
         a.fix = s.fix.lock().unwrap().clone();
         Ok(a)
+    }
+
+    fn correct(&mut self, req: &CorrectRequest, cancel: &AtomicBool) -> Result<Correction, BrainError> {
+        let s = &self.0;
+        s.push(format!("correct:{}", req.text));
+        if !s.correct_llm.load(Ordering::SeqCst) {
+            return Err(BrainError::NoLanguageModel);
+        }
+        let total = (s.delay.lock().unwrap())(&req.text);
+        let end = Instant::now() + total;
+        while Instant::now() < end {
+            if cancel.load(Ordering::SeqCst) {
+                s.push(format!("correct-cancelled:{}", req.text));
+                return Err(BrainError::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        s.push(format!("correct-done:{}", req.text));
+        Ok(crate::fake::correct_for(req))
+    }
+
+    fn set_llm_adapter(&mut self, url: Option<&str>, adapter: bool) {
+        self.0.push(format!("set_llm:{}{}", url.unwrap_or("-"), if adapter { " +adapter" } else { "" }));
     }
 
     fn session(&mut self, session: &str, texts: &[String], _own: Option<&[bool]>) {

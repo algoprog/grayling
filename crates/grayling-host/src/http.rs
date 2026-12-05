@@ -229,6 +229,27 @@ impl Http {
         }
     }
 
+    /// The correction a request asks for, checked (`POST /v1/correct`: the fields of `CorrectRequest`, docs/protocol.md).
+    pub fn correct_request(r: &Req) -> Result<CorrectRequest, Resp> {
+        if r.method != "POST" {
+            return Err(Resp::error(405, "method", "POST the request to /v1/correct").with("Allow", "POST"));
+        }
+        let bad = |e: serde_json::Error| Resp::error(400, "bad", format!("the request is not one: {e}"));
+        let c: CorrectRequest = serde_json::from_slice(&r.body).map_err(bad)?;
+        if c.text.chars().count() > CORRECT_MAX_CHARS {
+            return Err(Resp::error(400, "bad", format!("text is at most {CORRECT_MAX_CHARS} characters")));
+        }
+        Ok(c)
+    }
+
+    pub fn correction(result: Result<Corrected, ClientError>) -> Resp {
+        match result {
+            Ok(Corrected::Correction(c)) => Resp::json(200, &serde_json::to_value(&*c).unwrap_or_default()),
+            Ok(Corrected::None(why)) => Resp::empty(204).with("Grayling-None", why),
+            Err(e) => error_of(e),
+        }
+    }
+
     /// Every route but the suggestion (which waits, and is cancelled when the connection closes): blocks while the host answers.
     pub fn handle(&self, r: &Req) -> Resp {
         let path = r.path.split('?').next().unwrap_or("");
@@ -395,8 +416,8 @@ async fn write_response<W: AsyncWriteExt + Unpin>(w: &mut W, resp: &Resp, keep: 
     w.flush().await
 }
 
-/// A suggestion on its way: the host's connection, the id of the request (to cancel it), and where its answer will come.
-type Started = (Arc<Client>, u64, std::sync::mpsc::Receiver<Result<Suggestion, ClientError>>);
+/// A request on its way: the host's connection, the id of the request (to cancel it), and where its answer will come.
+type Started<T> = (Arc<Client>, u64, std::sync::mpsc::Receiver<Result<T, ClientError>>);
 
 type Reader = BufReader<tokio::net::tcp::OwnedReadHalf>;
 
@@ -428,6 +449,19 @@ async fn serve_connection(http: Arc<Http>, stream: tokio::net::TcpStream) {
                     Some(r) => r,
                 },
             }
+        } else if path == "/v1/correct" {
+            match Http::correct_request(&req) {
+                Err(r) => r,
+                Ok(cr) => {
+                    http.busy.fetch_add(1, Ordering::SeqCst);
+                    let out = cancellable(&http, &mut rd, move |c| c.correct_async(&cr), Http::correction).await;
+                    http.busy.fetch_sub(1, Ordering::SeqCst);
+                    match out {
+                        None => return,
+                        Some(r) => r,
+                    }
+                }
+            }
         } else {
             let h = http.clone();
             http.busy.fetch_add(1, Ordering::SeqCst);
@@ -457,10 +491,20 @@ async fn suggest_cancellable(http: &Arc<Http>, req: SuggestRequest, rd: &mut Rea
 }
 
 async fn suggest_inner(http: &Arc<Http>, req: SuggestRequest, rd: &mut Reader) -> Option<Resp> {
+    cancellable(http, rd, move |c| c.suggest_async(&req), Http::suggestion).await
+}
+
+/// Sends a request to the host with `start` and waits for its answer; when the connection closes first, the request is cancelled.
+async fn cancellable<T: Send + 'static>(
+    http: &Arc<Http>,
+    rd: &mut Reader,
+    start: impl FnOnce(&Client) -> Result<(u64, std::sync::mpsc::Receiver<Result<T, ClientError>>), ClientError> + Send + 'static,
+    to_resp: fn(Result<T, ClientError>) -> Resp,
+) -> Option<Resp> {
     let h = http.clone();
-    let started = tokio::task::spawn_blocking(move || -> Result<Started, ClientError> {
+    let started = tokio::task::spawn_blocking(move || -> Result<Started<T>, ClientError> {
         let c = h.client()?;
-        let (id, rx) = c.suggest_async(&req)?;
+        let (id, rx) = start(&c)?;
         Ok((c, id, rx))
     })
     .await;
@@ -476,7 +520,7 @@ async fn suggest_inner(http: &Arc<Http>, req: SuggestRequest, rd: &mut Reader) -
         tokio::select! {
             r = &mut wait => {
                 return Some(match r {
-                    Ok(Ok(s)) => Http::suggestion(s),
+                    Ok(Ok(s)) => to_resp(s),
                     _ => Resp::error(503, "host", "the engine host ended the connection"),
                 });
             }
@@ -651,6 +695,15 @@ pub fn openapi(port: u16) -> Value {
                     "400": err, "401": err, "403": err
                 }
             } },
+            "/v1/correct": { "post": {
+                "summary": "Whole-sentence correction (a preview): the sentence the person has just finished, fixed (each change gated) or improved",
+                "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CorrectRequest" } } } },
+                "responses": {
+                    "200": { "description": "The correction", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Correction" } } } },
+                    "204": { "description": "No correction; the header Grayling-None says why: off, no language model, nothing to fix, busy, starting, dropped, memory or failed" },
+                    "400": err, "401": err, "403": err
+                }
+            } },
             "/v1/warm": { "post": { "summary": "A text box got the focus: load what is set up (the first call starts the set-up)", "responses": { "200": state } } },
             "/v1/state": { "get": { "summary": "The settings and the status", "responses": { "200": state } } },
             "/v1/settings": { "put": {
@@ -688,6 +741,20 @@ pub fn openapi(port: u16) -> Value {
                     "precision": { "type": "number", "description": "How sure it must be to show: 0.2 (the default) to 0.6" },
                     "next": { "type": "boolean" }, "cache": { "type": "boolean" }, "switch": { "type": "boolean" },
                     "tab": { "type": "string", "description": "A text box: a newer request of the same tab drops the one before" }
+                } },
+                "CorrectRequest": { "type": "object", "required": ["text"], "properties": {
+                    "text": { "type": "string", "description": "The sentence, at most 400 characters" },
+                    "before": { "type": "string", "description": "The text before the sentence (context; not used yet)" },
+                    "mode": { "type": "string", "enum": ["fix", "improve"], "default": "fix" },
+                    "lang": { "type": "string", "description": "The language of the sentence, when known (en, el, de-AT)" },
+                    "tab": { "type": "string", "description": "A text box: a newer request of the same tab drops the one before" }
+                } },
+                "Correction": { "type": "object", "properties": {
+                    "text": { "type": "string", "description": "The sentence with every edit applied (fix), or the rewrite (improve)" },
+                    "edits": { "type": "array", "description": "In order, for the request's text, offsets in characters", "items": { "type": "object", "properties": {
+                        "start": { "type": "integer" }, "end": { "type": "integer" }, "replacement": { "type": "string" },
+                        "kind": { "type": "string", "enum": ["case", "punct", "slip_nonword", "slip_word", "word_ins", "word_del", "other"] } } } },
+                    "ms": { "type": "object" }
                 } },
                 "Answer": { "type": "object", "properties": {
                     "word": { "type": "string", "description": "The rest of the word being typed" },
@@ -794,6 +861,21 @@ mod tests {
     }
 
     #[test]
+    fn a_correct_request_is_checked() {
+        let mut r = req("POST", "/v1/correct", &[]);
+        r.body = br#"{"text": "i went teh store.", "mode": "improve", "tab": "a", "nonsense": 1}"#.to_vec();
+        let c = Http::correct_request(&r).unwrap();
+        assert_eq!((c.text.as_str(), c.mode, c.tab.as_deref()), ("i went teh store.", CorrectMode::Improve, Some("a")));
+        r.body = br#"{"text": "x"}"#.to_vec();
+        assert_eq!(Http::correct_request(&r).unwrap().mode, CorrectMode::Fix);
+        r.body = format!(r#"{{"text": "{}"}}"#, "x".repeat(401)).into_bytes();
+        assert_eq!(Http::correct_request(&r).unwrap_err().status, 400);
+        r.body = br#"{"text": "x", "mode": "shout"}"#.to_vec();
+        assert_eq!(Http::correct_request(&r).unwrap_err().status, 400);
+        assert_eq!(Http::correct_request(&req("GET", "/v1/correct", &[])).unwrap_err().status, 405);
+    }
+
+    #[test]
     fn tokens_are_long_and_never_the_same() {
         let (a, b) = (new_token(), new_token());
         assert_eq!(a.len(), 64);
@@ -804,7 +886,7 @@ mod tests {
     #[test]
     fn the_description_names_every_route() {
         let d = openapi(4774);
-        for p in ["/v1/suggest", "/v1/warm", "/v1/state", "/v1/settings", "/v1/usage", "/v1/keep", "/v1/openapi.json"] {
+        for p in ["/v1/suggest", "/v1/correct", "/v1/warm", "/v1/state", "/v1/settings", "/v1/usage", "/v1/keep", "/v1/openapi.json"] {
             assert!(d["paths"].get(p).is_some(), "{p}");
         }
     }

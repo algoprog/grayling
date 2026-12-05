@@ -56,7 +56,7 @@ impl Fake {
         self.dir.path().join("model.gguf")
     }
     fn opts(&self) -> StartOptions {
-        StartOptions { binary: self.binary(), gguf: self.gguf(), threads: 3 }
+        StartOptions { binary: self.binary(), gguf: self.gguf(), threads: 3, adapter: None }
     }
     fn records(&self) -> Vec<Value> {
         let mut v: Vec<(std::time::SystemTime, Value)> = std::fs::read_dir(self.dir.path())

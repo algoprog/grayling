@@ -47,11 +47,17 @@ pub struct StartOptions {
     pub binary: PathBuf,
     pub gguf: PathBuf,
     pub threads: usize,
+    /// The sentence-correction adapter (a LoRA GGUF): loaded and not applied (`--lora-init-without-apply`), and a second slot for it, so that a
+    /// correction never holds a suggestion up. Every request then says the adapter's scale (0 for suggestions: their answers are the base
+    /// model's, exactly). None: the server as it was before the adapter.
+    pub adapter: Option<PathBuf>,
 }
 
 struct Inner {
     state: LlmStatus,
     url: Option<String>,
+    /// The server that runs has the adapter loaded.
+    adapter: bool,
     pid: Option<u32>,
     /// Counts the stops: a start that began before one gives up at its next step.
     epoch: u64,
@@ -96,24 +102,17 @@ pub fn llama_env(binary: &Path) -> Vec<(String, String)> {
 
 /// llama-server's arguments.
 pub fn llama_args(o: &StartOptions, port: u16) -> Vec<String> {
-    [
-        "-m",
-        &o.gguf.display().to_string(),
-        "-t",
-        &o.threads.to_string(),
-        "-np",
-        "1",
-        "-c",
-        "2048",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        &port.to_string(),
-        "--no-webui",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
+    // One slot of 2048 tokens for the suggestions; with the adapter two, the second for corrections (the context is shared out by slots).
+    let (slots, ctx) = if o.adapter.is_some() { ("2", "4096") } else { ("1", "2048") };
+    let mut a: Vec<String> = ["-m", &o.gguf.display().to_string(), "-t", &o.threads.to_string(), "-np", slots, "-c", ctx]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    if let Some(l) = &o.adapter {
+        a.extend(["--lora".to_string(), l.display().to_string(), "--lora-init-without-apply".to_string()]);
+    }
+    a.extend(["--host", "127.0.0.1", "--port", &port.to_string(), "--no-webui"].iter().map(|s| s.to_string()));
+    a
 }
 
 /// `GET /health` on the loopback address: whether the server says `{"status": "ok"}`. (A hand-made HTTP/1.1 request: nothing here
@@ -140,6 +139,7 @@ impl Llama {
             inner: Mutex::new(Inner {
                 state: LlmStatus::of(LlmState::Off),
                 url: None,
+                adapter: false,
                 pid: None,
                 epoch: 0,
                 last_start: None,
@@ -164,6 +164,12 @@ impl Llama {
 
     pub fn pid(&self) -> Option<u32> {
         self.inner.lock().unwrap().pid
+    }
+
+    /// The server that runs has the correction adapter loaded.
+    pub fn adapter(&self) -> bool {
+        let g = self.inner.lock().unwrap();
+        g.adapter && g.pid.is_some()
     }
 
     /// Up and answering.
@@ -233,7 +239,12 @@ impl Llama {
                 let epoch = g.epoch;
                 let me = self.clone();
                 tokio::spawn(async move {
-                    let url = me.launch(o, epoch).await;
+                    let mut url = me.launch(o.clone(), epoch).await;
+                    // An adapter the server cannot load must not take the language model with it: once more without it.
+                    if url.is_none() && o.adapter.is_some() && me.current(epoch) && me.status().state == LlmState::Failed {
+                        crate::log::line("llama-server did not start with the sentence-correction adapter; starting it without");
+                        url = me.launch(StartOptions { adapter: None, ..o }, epoch).await;
+                    }
                     {
                         let mut g = me.inner.lock().unwrap();
                         // (A start that a stop has passed over leaves the slot to a newer one.)
@@ -283,6 +294,7 @@ impl Llama {
         if !self.current(epoch) {
             return None;
         }
+        let o_adapter = o.adapter.is_some();
         let mut cmd = Command::new(&o.binary);
         cmd.args(llama_args(&o, port))
             .current_dir(o.binary.parent().unwrap_or_else(|| Path::new(".")))
@@ -409,6 +421,7 @@ impl Llama {
                         return None;
                     }
                     g.url = Some(base.clone());
+                    g.adapter = o_adapter;
                     g.last_used = Instant::now();
                 }
                 self.watch_idle(epoch, pid);

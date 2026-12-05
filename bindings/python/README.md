@@ -73,6 +73,11 @@ with Client.connect() as c:                # starts the host when it is not runn
     c.usage({"shown": 3, "taken": 1})      # counts of what was shown and taken; never any text
 ```
 
+`correct` is whole-sentence correction (a preview, needs the language model): `c.correct(text="i went to teh store.")` gives
+`{"text": "I went to the store.", "edits": [{"start": 0, "end": 1, "replacement": "I", "kind": "case"}, …], "ms": {…}}` with the edits for the
+text asked about (offsets in characters); `mode="improve"` asks for a rewrite instead. It gives `None` when there is nothing to
+change (`correct_raw` says why).
+
 `suggest` gives `None` when there is nothing to give (the host is starting, or off, or a newer request of the same `tab` replaced
 this one); `suggest_raw` says why. Also `warm()`, `state()`, `set()`, `session()`, `usage()`, `keep(word)`, `info()`, `stop()`, and
 `request(op, **fields)` for anything else in the protocol. An error answer is a `HostError` with a `code`; no host, a closed

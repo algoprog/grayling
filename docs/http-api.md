@@ -36,6 +36,11 @@ curl -si -H "$A" -d '{"text": "Dear"}' http://127.0.0.1:4774/v1/suggest | head -
 # HTTP/1.1 204 No Content
 # Grayling-None: starting          (loading the models: ask again in a moment)
 
+# A whole sentence fixed (a preview: needs the language model). The edits are for the text sent (offsets in characters).
+curl -s -H "$A" -d '{"text": "i went to teh store yesterday.", "mode": "fix"}' http://127.0.0.1:4774/v1/correct
+# {"text":"I went to the store yesterday.","edits":[{"start":0,"end":1,"replacement":"I","kind":"case"},…],"ms":{…}}
+# 204 when there is none: Grayling-None: off, no language model, nothing to fix, busy, starting, dropped, memory, failed
+
 curl -s -H "$A" -X POST http://127.0.0.1:4774/v1/warm                        # a text box got the focus: load what is set up
 curl -s -H "$A" http://127.0.0.1:4774/v1/state                               # {"settings": {…}, "status": {…}}
 curl -s -H "$A" -X PUT -d '{"llm": "off", "threads": 3}' http://127.0.0.1:4774/v1/settings
@@ -62,6 +67,7 @@ print(suggest("Thanks for your help, I will definately re"))
 | | | |
 |---|---|---|
 | `POST /v1/suggest` | the request (`SuggestRequest` of docs/protocol.md: `text`, `after`, `surface`, `reply`, `prev`, `doc`, `session`, `fix`, `precision`, `words`, `partial`, `tab`…). A word typed wrong is looked for unless `fix` is `false` | `200` the answer, or `204` |
+| `POST /v1/correct` | the request (`CorrectRequest` of docs/protocol.md, "Whole sentences": `text` (at most 400 characters), `mode` `fix` or `improve`, `before`, `lang`, `tab`) | `200` the correction, or `204` |
 | `POST /v1/warm` | | the state |
 | `GET /v1/state` | | `{"settings", "status"}` |
 | `PUT /v1/settings` | the settings to change (`{"llm": "off"}`); every field is checked, one bad one changes nothing | the state |
@@ -73,7 +79,7 @@ print(suggest("Thanks for your help, I will definately re"))
 Errors are `{"error": {"code", "message"}}`: `400` `bad` (a field the host refused: its message names it), `401` `token`, `403` `host` or
 `origin`, `404`, `405`, `409` `cannot`, `413`, `501` (a chunked body: send a `Content-Length`), `503` the host is not there or is ending.
 
-**A request is cancelled when its connection closes**: close it (a client's timeout, the person typed on) and the engine stops the
+**A request (a suggestion or a correction) is cancelled when its connection closes**: close it (a client's timeout, the person typed on) and the engine stops the
 decoding; the next request is not held up. Requests with the same `tab` drop the one before, as in the protocol.
 
 ## What it keeps out

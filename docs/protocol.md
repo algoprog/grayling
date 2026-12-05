@@ -82,6 +82,41 @@ stopped by the installer's hooks (`grayling.exe stop`) before the files are repl
 - `cancel` `{"target": <id>}` → `{"id", "ok": true}`.
 - `session` `{"session", "texts": [..], "own"?: [..]}` → `{"id", "ok": true}`.
 
+## Whole sentences (a preview)
+
+`correct`: the sentence the person has just finished, fixed or improved by the language model with its sentence-correction adapter
+(docs/suggestions.md, "Whole sentences"). It needs the language model (a computer with 8 GB or more, `llm` not `off`).
+
+```
+{"id", "op": "correct", "text": "i went to teh store yesterday.", "mode": "fix", "before"?: "…", "lang"?: "en", "tab"?: "box-1"}
+→ {"id", "text": "I went to the store yesterday.",
+   "edits": [{"start": 0, "end": 1, "replacement": "I", "kind": "case"}, {"start": 10, "end": 13, "replacement": "the", "kind": "slip_nonword"}],
+   "ms": {"total": 612.0, "llm": 598.0, "slm": 0.0}}
+or {"id", "none": "<why>"}
+```
+
+- `text` (at most 400 characters; more is the error `bad`): the sentence, from the previous sentence's end or the start of the box.
+  `before`: the text before it, as context (accepted, not used yet). `lang`: the sentence's language when the client knows it (`en`, `el`,
+  `de-AT`; the part before the first `-` or `_`); a language the adapter was not trained on is answered `nothing to fix`, and without
+  it any language is tried. `tab`: as for `suggest`, a newer `correct` or `suggest` of the box drops the one before (`dropped`).
+- `mode`: `fix` (the default) corrects every mistake with the fewest changes, and **each change is kept only when the model is sure of it**
+  (the per-edit gate, at the 5 % setting); `improve` is a clearer, more natural rewrite, on request only, with no per-change gate (it is
+  checked as a whole: same language, a length within reason, else `nothing to fix`).
+- The answer's `text` is the sentence with the shown edits applied (`fix`) or the rewrite (`improve`).
+- **`edits` are for the request's `text`** (not the answer's): `start`/`end` count **characters** (Unicode scalar values, not bytes, not
+  UTF-16 units) of the request's `text`, `end` excluded; `replacement` is what takes their place (empty: deleted; `start == end`: inserted).
+  They are in order and never overlap, and applying them to the request's `text` gives the answer's `text` exactly. To place an edit in
+  the answer's text, add what the edits before it changed in length: `start + Σ(len(replacement) − (end − start))` over them. `kind`:
+  `case`, `punct`, `slip_nonword`, `slip_word`, `word_ins`, `word_del` or `other` (in `improve` every one is a word-level change of the
+  rewrite). A client that marks the changed words in the box marks `start..end` of the text it sent.
+- `none`: `off` (`GRAYLING=off`), `no language model` (it does not run: off, too little memory, still not downloaded, or the adapter
+  is not there), `nothing to fix` (the sentence stays as it is, or empty, or a language the model does not know), `busy` (corrections
+  give way to suggestions: a suggestion of another box came while it decoded, or it waited 2 s behind them; ask again after the next
+  sentence), and as for `suggest` `starting`, `dropped`, `memory`, `failed`.
+- A correction (about 0.6 s) never delays a suggestion: in the engine's queue suggestions go first, a decoding correction is stopped when
+  a suggestion comes, and one that waits more than 2 s is `busy`. `cancel` `{"target": <id>}` works as for `suggest`.
+- `status.correct` (`{state, detail?}` as `llm`): `ready` when a correction can be answered now.
+
 ## The state
 
 - `state` → `{"id", "settings", "status"}`.

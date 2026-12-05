@@ -3,7 +3,7 @@
 Nothing here is needed at run time; type checkers read it.
 """
 
-from typing import Dict, Literal, Optional, TypedDict
+from typing import Dict, List, Literal, Optional, TypedDict
 
 Surface = Literal["chat", "doc", "text"]
 Plan = Literal["mix", "llm", "slm"]
@@ -72,6 +72,37 @@ class Millis(TypedDict):
     total: float
     llm: float
     slm: float
+
+
+class CorrectEdit(TypedDict):
+    """One change to the request's text: the characters `start..end` (counted in characters; `end` excluded) become `replacement`."""
+
+    start: int
+    end: int
+    replacement: str
+    #: "case", "punct", "slip_nonword", "slip_word", "word_ins", "word_del" or "other".
+    kind: str
+
+
+class Correction(TypedDict, total=False):
+    """`Client.correct`: `text` is the sentence with every edit applied (fix), or the rewrite (improve); `edits` are for the text asked about."""
+
+    text: str
+    edits: List[CorrectEdit]
+    ms: Millis
+
+
+class CorrectRequest(TypedDict, total=False):
+    #: The sentence the person has just finished (at most 400 characters).
+    text: str
+    #: The text before it in the box, as context (not used yet).
+    before: str
+    #: "fix" (the default) or "improve".
+    mode: Literal["fix", "improve"]
+    #: The sentence's language when known ("en", "el", "de-AT"): a language the model was not trained on gets none.
+    lang: str
+    #: A text box: a newer request of the same tab drops the one before.
+    tab: str
 
 
 class Answer(TypedDict, total=False):

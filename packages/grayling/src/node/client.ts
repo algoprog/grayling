@@ -5,12 +5,14 @@ import { Conn, openSocket, spawnHost } from './connection.js';
 import { GraylingError, messageOf } from './errors.js';
 import { paths, type GraylingPaths } from './paths.js';
 import { findProgram, installProgram, programVersion, startableProgram, type InstallOptions } from './program.js';
-import { outcomeFromWire, suggestToWire } from './suggest.js';
+import { correctionFromWire, correctToWire, outcomeFromWire, suggestToWire } from './suggest.js';
 import {
   GRAYLING_SETTING_DEFAULTS,
   GRAYLING_SETTING_KEYS,
   type AdoptWhat,
   type ClaimedApp,
+  type CorrectRequest,
+  type Correction,
   type GraylingEvents,
   type GraylingSettings,
   type GraylingState,
@@ -486,6 +488,41 @@ export class Grayling {
     o.signal?.addEventListener('abort', onAbort, { once: true });
     try {
       return outcomeFromWire(await promise, req);
+    } catch (e) {
+      const code = e instanceof GraylingError ? e.code : '';
+      if (code === 'aborted') return { response: null, why: 'aborted' };
+      if (code === 'timeout') {
+        if (!conn.isClosed) void conn.request('cancel', { target: id }, 5_000).promise.catch(() => {});
+        return { response: null, why: 'timeout' };
+      }
+      if (code === 'closed' || code === 'replaced') return { response: null, why: 'unavailable' };
+      throw e;
+    } finally {
+      o.signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /**
+   * Whole-sentence correction (a preview): the sentence the person has just finished, fixed (each change shown only when the model is sure
+   * of it) or improved. Null when there is none (`correctRaw` says why).
+   */
+  async correct(req: CorrectRequest, o: SuggestCallOptions = {}): Promise<Correction | null> {
+    return (await this.correctRaw(req, o)).response;
+  }
+
+  /**
+   * `correct`, with the reason there was none: `off`, `no language model`, `nothing to fix`, `busy`, `starting`, `dropped`, `memory`,
+   * `failed`, `unavailable`, `aborted`, `timeout`.
+   */
+  async correctRaw(req: CorrectRequest, o: SuggestCallOptions = {}): Promise<SuggestOutcome<Correction>> {
+    if (o.signal?.aborted) return { response: null, why: 'aborted' };
+    const conn = await this.waitUp(this.t.wait, o.signal);
+    if (!conn) return { response: null, why: o.signal?.aborted ? 'aborted' : 'unavailable' };
+    const { id, promise } = conn.request('correct', correctToWire(req, o.tab), this.t.request);
+    const onAbort = () => conn.cancel(id);
+    o.signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      return correctionFromWire(await promise, req);
     } catch (e) {
       const code = e instanceof GraylingError ? e.code : '';
       if (code === 'aborted') return { response: null, why: 'aborted' };
