@@ -11,8 +11,14 @@ computer (nothing you type), and where in the code to check it.
   Electron) it puts the text together from the letters that pass, in memory only, for that box only, up to 2,000 characters, forgotten
   when you leave the box, click, press an arrow key, paste, press Return or pause, and nothing is suggested from it before a word is
   typed from its first letter.
+- **Whole sentences** (a preview, off when you install; Settings → Suggestions → Fix whole sentences): the sentence you have just finished (at most 400
+  characters) and what stood before it (at most 300) go to the engine on this computer to be corrected, once per sentence, and are not kept by it or by the
+  app; the same exclusions as above hold (no password box, no program you left out). A correction you take with Tab is learned as the fix of a word is (the
+  words you typed in its place are dropped from what is followed and the corrected ones come in, as typed by you); a rewrite from "Improve the last sentence" is
+  not learned, and dismissing one teaches nothing.
 - **No keyboard hook.** It does not watch the keyboard. It takes Tab, Esc and → (Ctrl+Space if you choose it), only while a suggestion
-  shows, as hotkeys. On Linux every key passes through the input method on to the program; it looks only at those keys, at dead keys and
+  shows, as hotkeys; with whole sentences on it also holds the shortcut of Improve (Ctrl+Shift+Command+G, Windows+Shift+G or Super+Shift+G, which you can change)
+  as a hotkey while a text box has the focus. On Linux every key passes through the input method on to the program; it looks only at those keys, at the shortcut of Improve (when whole sentences are on), at dead keys and
   Compose, and at the letters of a box whose program tells it no text (above), and keeps none.
 - **The text before the box**, when the program tells it (the message you are answering, the question above a field): at most its last 100
   words, only while the setting **Text around the box** is on (Settings → Suggestions; on when you install). It is read as the box itself is,

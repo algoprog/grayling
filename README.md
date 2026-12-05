@@ -19,7 +19,7 @@ As you type, the rest of the word and the next one appear in grey. Press <b>Tab<
 - **One app, every text box.** Gmail, Slack, Chrome, Safari, Notes, Notepad: the suggestions follow you, in each program's own font.
 - **Less typing.** Its one grey word saves 45% of the keys in English, more than the first suggestion of any keyboard or system we
   tested ([see below](#saves-more-typing)).
-- **Typos caught as you go.** A word typed wrong gets a dotted line, and Tab puts the right one in.
+- **Typos caught as you go.** A word typed wrong gets a dotted line, and Tab puts the right one in; a preview can correct a whole sentence at once, once you switch it on.
 - **Private.** It runs on your computer and nothing you type is sent anywhere. No keyboard hook, no key log ([privacy](PRIVACY.md)).
 - **Light.** About 20 ms a key and under 0.5 GB of memory on an ordinary laptop processor, with no graphics card
   ([speed and memory](docs/results.md#speed-and-memory)).

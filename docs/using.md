@@ -8,6 +8,11 @@
 - **Inside a text as well.** In the middle of a sentence the word shows on a small label over the cursor. Your text does not move.
 - **Words typed wrong.** `definately` gets a dotted line and the right word on a label: Tab puts it in, Esc keeps yours for good. There
   is no spelling dictionary: the same models judge from the context, in any language they know.
+- **Whole sentences (a preview, off until you switch it on).** Settings → Suggestions → **Fix whole sentences (preview)**, where the language model runs. When you finish a
+  sentence, each word it would change gets the dotted line, and a label shows the corrected sentence: **Tab puts every change in at once**, Esc leaves your sentence as it was
+  (and it is not offered again), and typing on hides it. While it shows, Tab and Esc are its; the next-word suggestion comes back when it is gone.
+- **Improve the last sentence**, only when you ask: press the shortcut (**⌃⇧⌘G** on a Mac, **Windows+Shift+G** on Windows, **Super+Shift+G** on Linux; Settings changes it) or choose it in the
+  menu of the Grayling icon, and the label shows the sentence you just wrote, reworded. Tab puts it in, Esc leaves yours.
 
 ## What else it does
 

@@ -137,9 +137,75 @@ memory; the texts already in bag files stay until deleted, and are not used to l
 The app is a provider (protocol.md): asked for texts it decrypts the bags and writes `{"kind": "user", "text", "reply"}` lines for the
 sentences kept with a text (the text as `reply`), and `{"kind": "doc", "text"}` lines for the others (with the setting off, all of them).
 
+## Whole sentences (a preview)
+
+Off when installed (`fix_sentences`, Settings → Suggestions → **Fix whole sentences (preview)**, offered only while the language model runs: the page
+reads `status.correct` of the host). When the person finishes a sentence the engine corrects it (the protocol's `correct`, docs/protocol.md), and the
+changed words are marked as a typo's are, with one chip that shows the corrected sentence. **Tab puts every change in at once, Esc dismisses it**, and typing
+on hides it. The code is `crates/grayling-app/src/sentence.rs` (the `Corrector`, a pure state machine like the `Suggester`: no thread, no clock, no I/O) and
+the loop's few lines in `run.rs` (`fix_observe`, `run_acts`, `refresh_shown`, `take_sentence`); `tests/sentences.rs` has its behaviour with a scripted answer.
+
+- **A sentence is finished** when the text before the caret ends with a mark of a sentence (`. ! ? …` and those of other scripts: `。！？｡ । ۔ ؟ ። ៕ ။`, the Greek
+  question mark U+037E, `‼ ⁇ ⁈ ⁉`), its closing quotes and brackets, and then a space or a line break, just typed (a few characters, never a paste) with the caret right after
+  them and nothing after it changed. A sentence runs from the end of the one before (or a line break, or the start of the box) to its mark, at most 400 characters;
+  what stood before it goes along (`before`, at most 300). A full stop after a short list of abbreviations (`Dr.`, `e.g.`, `vs.`, `z.B.` …, `sentence::ABBREVIATIONS`) ends nothing, nor does a mark with no space after it (`3.14`, `a.b`), and a sentence is asked about only when it has at least three letters and two words (or six letters). The full-width marks
+  of Chinese and Japanese end a sentence without a space after them, as those languages are written. A sentence is asked about once per box
+  (a hash is remembered, and one dismissed with Esc is not offered again anywhere), and a request for a sentence the person types into again is cancelled
+  (`Link::cancel`; the engine drops it too).
+- **What shows.** The marks are the answer's changed spans in the sentence as typed (`Shown.marks`, drawn as a typo's dotted line); the chip is
+  `Shown.sentence: Option<SentenceChip>`: the corrected sentence, the stretches of it that changed, and the span of the box that Tab replaces (from the first change to the
+  last, so that a long sentence with one change in it still replaces only that part). A correction is checked before it shows: edits in order, in bounds, no overlap, at most 24,
+  no control character, a replacement of at most 200 characters, and the replaced text equals the answer's `text`; anything else shows nothing. The answer is shown only while the box is still as it was when asked (a space
+  or a line break more is allowed, up to 8 characters).
+- **Precedence.** While a sentence shows it has Tab and Esc (`sentence_keys`: the key `accept` names, whichever it is, and Escape; → stays the program's); the next-word suggestion and the chip of a single
+  word wait, and come back when it is gone. A chip of a single word that was waiting under it comes back after Esc, with its own Esc.
+- **Taking it.** Tab replaces the span with the system's own `replace` (the same call as the fix of a word: macOS selects the range through accessibility and types; Windows selects and types
+  with `SendInput`; Linux's IBus engine deletes with `DeleteSurroundingText` and commits), as one change that Undo takes back; if it cannot, Tab goes to the program. What follows the sentence (the space, more text) stays.
+- **Learning.** A correction taken is what the person accepted, so learning treats it as the fix of a word is (`Own::Replaced`): the words they typed in its place go out of what is followed and the corrected
+  ones come in, as typed by them; nothing they did not type (the changes of the model) is learned as theirs apart from that. An Improve is the model's rewrite, not their words: the stretch ends and
+  nothing of it is learned (`word: ""`). Dismissing teaches nothing (a typo's Esc keeps the word; a sentence's Esc does not).
+- **The same exclusions as suggestions:** a password box, a program left out, a screen reader without `with_screen_reader`, composition in an input method, and a box whose text is only put together from keys or where
+  deleting around the caret fails (`System::fixes`, `System::partial`). The setting off hides what shows, cancels what is out and releases the shortcut.
+- **A screen reader** (with `with_screen_reader`) hears the corrected sentence once, after 0.7 s, and the key (`Spoken::Sentence`: "Corrected: …, Tab" and "Reworded: …, Tab").
+
+### Improve
+
+On request only: the shortcut `improve_shortcut` (and the tray item **Improve the last sentence**, `Control::Improve`) asks for the sentence that ends at the caret, or the one being written, to be rewritten
+(`mode: "improve"`); the chip shows the rewrite as it is (nothing marked: it is not a fix of words), Tab puts it in, Esc dismisses it. With nothing to improve (no sentence, too long, the engine has none) nothing
+happens and nothing is said. The shortcut is held (`System::improve_chord`) only while a box is read, the setting is on and the program is not left out; the tray item is enabled while the setting is on.
+
+The setting is a chord written `ctrl+shift+meta+g` (modifiers in the order ctrl, alt, shift, meta; `meta` is the Command key, the Windows key, the Super key; one key: a letter, a digit, `f1`–`f12` or `space`), `""` for the
+system's own (`crates/grayling-app/src/chord.rs`). One is refused when it would take a key that people type with or that a program is certain to want: no Ctrl and no meta key (Alt or Shift with a letter types a character
+on many layouts), and Ctrl with Alt but without the meta key (that is AltGr on Windows and Linux layouts, and types letters there). The defaults:
+
+| | default | why |
+|---|---|---|
+| macOS | Control+Shift+Command+G | Command+Shift+G is "Go to the folder" and "Find previous"; a third modifier is free |
+| Windows | Windows+Shift+G | Windows+G is the Game Bar; with Shift it is nothing |
+| Linux | Super+Shift+G | nothing on GNOME or KDE |
+
+Settings shows the keys as the system writes them (⌃⇧⌘G, Shift+Win+G, Shift+Super+G) and changes them by pressing the new ones (the page names a key by its position, so Shift and Option do not change the letter).
+macOS holds it with `RegisterEventHotKey` (id 5), Windows with `RegisterHotKey` (id 0x4710, no repeat), both released with the other hotkeys when the box goes; where another program has it the system's problem is `hotkey_refused`
+and Settings says so, as for Tab. On Linux the input method has no hotkeys: `process_key` compares each key to the held chord (and only to it, keeping nothing of any key; docs/design.md "Trust"), swallows exactly that chord,
+and sends `Event::Improve`.
+
+### How each system shows it
+
+- **macOS:** the overlay's chip (`place_chip`) with the sentence cut around its changes on whole words ("…", about 90 characters, `SentenceChip::excerpt`), the changed words bold, the amber bar of a typo (none for Improve) and the Tab key cap; the dotted lines are the typo's.
+- **Windows:** the Direct2D chip (`ChipDraw`) over the caret with the changed words in semibold, and the dotted lines of the marks window. The system says `show sentence marks=N improve=…` when one shows (counts only; the e2e test reads it).
+- **Linux (IBus):** the panel's auxiliary text `corrected sentence  ⇥ Tab` with styled stretches (the changed words in the colour of a typo's, underlined: `UpdateAuxiliaryText` with attributes); IBus cannot underline text that is already
+  in the box, so there are no dotted lines there. Programs that send no surrounding text get none of this (as for a word typed wrong).
+
+### How it is tested
+
+The loop with a scripted answer (`tests/sentences.rs`, 17 tests: off by default, ask once, marks and one chip, Tab at the end and in the middle, Esc, typing on, a late answer, precedence, the exclusions, the setting off, Improve by the shortcut and the tray, learning,
+the screen reader), the real `HostLink` against an in-process host with the fake brain (`tests/host.rs`), the IBus hub (`apps/ibus`, the chip, the chord) and the shortcuts' codes on each system. On GitHub's computers, with the packed app and the host's fake brain
+(`GRAYLING_FAKE=1`: it fixes a dozen misspellings, makes a lone `i` an `I` and the first letter a capital; Improve also rewrites `very good` as `great`): `tools/e2e/macos-app.sh`, `tools/e2e/app-windows.ps1` and, with the harness brain of `apps/ibus`, `tools/e2e/ibus.sh` type a sentence with errors and check that
+the marks and the chip show, that Tab leaves the corrected sentence in the box, that Esc dismisses it and gives Tab back to the program, that Improve works on its shortcut, that nothing shows with the setting off (it is off when installed), and that a password box never shows or asks anything.
+
 ## Settings (`<data>/desktop.json`, only what differs)
 
-`enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `space_after` true (a space after a word that Tab or → takes, taken back when punctuation is typed next; not where nothing can be deleted safely) · `learn` true · `text_around` true (read the text shown before the box: the models read it to suggest and the bag keeps it with the sentences learned from; off: neither) · `with_screen_reader` false (suggest while a screen reader runs, and say each suggestion aloud; off: the app is quiet then) ·
+`enabled` true · `paused_until` 0 · `precision` 0.2 (0.2–0.6) · `next_word` true · `mid_text` true · `fix_typos` true · `fix_sentences` false (a finished sentence is corrected, every change at once: a preview, off when installed; see Whole sentences) · `improve_shortcut` "" (the shortcut of "Improve the last sentence" as `ctrl+shift+meta+g`; "": the system's own) · `space_after` true (a space after a word that Tab or → takes, taken back when punctuation is typed next; not where nothing can be deleted safely) · `learn` true · `text_around` true (read the text shown before the box: the models read it to suggest and the bag keeps it with the sentences learned from; off: neither) · `with_screen_reader` false (suggest while a screen reader runs, and say each suggestion aloud; off: the app is quiet then) ·
 `accept` "tab" ("tab", "right", "ctrl+space": which key takes the word) · `left_out` [] and `let_in` [] (programs by bundle or exe, over
 the list that comes with the app) · `size` 1.0 and `opacity` 0.55 (the grey text) · `autostart` true · `check_updates` true (update automatically: look a few times a day, download at once, install while nobody is typing; only where the app updates itself; see Updates) · `language` "" (the settings
 window's) · `welcomed` false. The host's own settings (model, learning schedule…) go through the host.
@@ -170,7 +236,7 @@ loop of its own holds an `AXObserver` on the active program (`NSWorkspace` says 
 element destroyed. Reading: `AXSelectedTextRange`, `AXStringForRange` around it (else `AXValue`), `AXBoundsForRange` (else the text-marker
 versions for web content), `AXAttributedStringForRange` for the font; `AXSubrole` secure, `IsSecureEventInputEnabled`; `AXDOMClassList`. A
 messaging timeout of 0.25 s, so a hung program costs nothing. Electron programs get `AXManualAccessibility`, Chromium browsers
-`AXEnhancedUserInterface`, once. Keys: `RegisterEventHotKey` without modifiers. Typing: `CGEventKeyboardSetUnicodeString` posted to the
+`AXEnhancedUserInterface`, once. Keys: `RegisterEventHotKey` without modifiers (and, with whole sentences on, one with modifiers for Improve: id 5, `logic::chord_hotkey`). Typing: `CGEventKeyboardSetUnicodeString` posted to the
 program; replacing: `AXSelectedTextRange`, then typing, else Backspace. Overlay: a borderless non-activating `NSPanel` per thing shown,
 over all spaces and full-screen programs, mouse ignored. Chromium browsers and Electron programs only give their page content a tree (and rectangles) after
 `AXEnhancedUserInterface` is set on the application: it answers `NotImplemented` and works, so the app asks until the attribute reads back true; meanwhile a
@@ -186,7 +252,7 @@ Screen reader: `NSWorkspace.isVoiceOverEnabled`, looked at on the main thread on
 UI Automation (`IUIAutomation`): focus-changed handler; text-changed and selection-changed handlers on the box; TextPattern2 caret range,
 else TextPattern selection; bounding rectangles (a range of one character when the caret's is empty; else the accessible caret `OBJID_CARET`,
 else `GetGUIThreadInfo`); `IsPassword`; `ClassName` (a web box's class list), `AutomationId`. All on a thread of its own (MTA), reads with a
-timeout so that a hung program costs nothing. Keys: `RegisterHotKey` without modifiers on a message-only window. Typing: `SendInput` with
+timeout so that a hung program costs nothing. Keys: `RegisterHotKey` without modifiers on a message-only window (and, with whole sentences on, one with modifiers for Improve: id 0x4710, `MOD_NOREPEAT`). Typing: `SendInput` with
 `KEYEVENTF_UNICODE`. Replacing: select the range, then type, else Backspace. Overlay: layered windows (`WS_EX_LAYERED | TRANSPARENT |
 TOPMOST | NOACTIVATE | TOOLWINDOW`) drawn with DirectWrite, per-monitor DPI aware. No hook of any kind. Screen reader: `SPI_GETSCREENREADER` (what NVDA and JAWS set with `SPI_SETSCREENREADER`) or Narrator's `RunningState` (`HKCU\Software\Microsoft\Narrator\NoRoam`),
 both cheap reads on the loop's thread; an announcement is `UiaRaiseNotificationEvent` (`ActionCompleted`, `ImportantMostRecent`) on the host provider of the overlay's grey window, raised on the
@@ -196,13 +262,13 @@ marks in `COLOR_HOTLIGHT`. Animations off (`SPI_GETCLIENTAREAANIMATION`): the ov
 ## Linux: an IBus input method
 
 `grayling-ibus` (zbus): factory and engine on IBus's own bus. Keys pass through (`ProcessKeyEvent` answers false) but Tab, Esc and → while
-something shows, and the dead keys and the Compose key, which GTK and Qt leave to an engine (`apps/ibus/src/compose.rs`). The text comes
+something shows, the chord of Improve while whole sentences are on (compared only to it; nothing of any other key is kept), and the dead keys and the Compose key, which GTK and Qt leave to an engine (`apps/ibus/src/compose.rs`). The text comes
 from `SetSurroundingText`; a program that sends none (Chrome, Electron) gets a text put together from the keys that pass (in memory, for
 that box only; docs/design.md "Trust"), with grey text only and no fix of a word typed wrong. The content type says password, PIN, terminal
 or private (left alone). Where the suggestion shows depends on the program (`hub::Suggest::popup`): in GTK programs and Firefox it is the
 pre-edit text with the caret before it (grey foreground, and the prediction hint where IBus knows it); in Qt, in Chromium and Electron, on
 GNOME's Wayland session and wherever the pre-edit is not known to stay out of the text, it is the panel's popup (the auxiliary text:
-`questions about ⇥ Tab`), because a pre-edit can turn into text without Tab there. The typo chip is the auxiliary text (`Tab: definitely`)
+`questions about ⇥ Tab`), because a pre-edit can turn into text without Tab there. The typo chip is the auxiliary text (`Tab: definitely`), a corrected sentence the same with styled stretches,
 and the fix replaces with `DeleteSurroundingText` and `CommitText`. The engine is listed as an input source; `grayling-ibus setup` puts the
 component file where IBus looks (the system folder; the person's own folder and `IBUS_COMPONENT_PATH` without root), adds the source on
 GNOME (gsettings), explains KDE, and keeps the person's layout. X11 and Wayland alike. Screen reader: `org.a11y.Status`

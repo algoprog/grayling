@@ -11,7 +11,7 @@ words. So:
   It reads no box, shows nothing, holds no key and keeps nothing. The tray and Settings say "Quiet while a screen reader is on".
   Settings → Suggestions → **Suggest while a screen reader is on** (`with_screen_reader` in `desktop.json`, off) changes that.
 - **With that on, a suggestion is spoken**: when it has stood unchanged for 0.7 s, the whole word and the key, after whatever the screen
-  reader is saying: "questions, Tab". A word typed wrong, in the same way: "definitely, for definately, Tab". Nothing is spoken while the
+  reader is saying: "questions, Tab". A word typed wrong, in the same way: "definitely, for definately, Tab". A corrected sentence (Fix whole sentences, a preview) is spoken whole, the same way: "Corrected: I will definitely receive the message., Tab", and a rewrite from Improve "Reworded: …, Tab". Nothing is spoken while the
   typing goes on, and nothing twice.
 - **Text boxes of web apps** (`grayling/web`, `grayling/react`) cannot tell whether a screen reader runs. A suggestion that has stood for
   1.2 s is put in a polite live region that cannot be seen ("Suggestion: questions. Tab takes it."); `announce: false` turns that off, and
