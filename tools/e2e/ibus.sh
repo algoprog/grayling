@@ -16,6 +16,8 @@
 #
 # The engine host is replaced by the small brain of the harness (GRAYLING_FAKE_LINK=1): `ques` becomes `questions about`, `tomor` becomes
 # `tomorrow at`, `definately ` is a typo for `definitely`, and after `questions` comes `about` (with Tab's space after the word or without).
+# It corrects whole sentences as well (`i will definately recieve teh message. ` becomes `I will definitely receive the message. `; `improve` rewrites
+# `very good` as `great`). The engine's trace (GRAYLING_IBUS_TRACE: counts and places, never a text) says what it sent to the panel and asked of the host.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -122,6 +124,9 @@ if [ "$inner" = yes ]; then
   }
   type_slowly() { xdotool type --delay 130 "$1"; }
 
+  trace="$work/trace.txt"
+  trace_has() { tail -c +$((tmark + 1)) "$trace" 2>/dev/null | grep -q "$1"; }   # since `tmark`
+  trace_count() { tail -c +$((tmark + 1)) "$trace" 2>/dev/null | grep -c "$1" || true; }
   boxn=0; boxpid=""
   mkdir -p "$out"
 
@@ -281,6 +286,78 @@ if [ "$inner" = yes ]; then
   wait_for 5 text_is "I definitely " || true
   check "Tab fixes the typo (the right characters are replaced)" "I definitely " "$(box_text)"
 
+  # 5b. Whole sentences (a preview, off when installed): with the setting on, a finished sentence is corrected, one chip shows the corrected sentence
+  # with its changes marked (the panel's auxiliary text with styled stretches: the trace says how many), Tab replaces the sentence and keeps what
+  # followed it, Esc dismisses it for good, and "Improve" on its shortcut (Super+Shift+G) rewrites the sentence just written.
+  sentence="i will definately recieve teh message."
+  fixed="I will definitely receive the message."
+  # Off by default: the same sentence shows no chip and asks the host for nothing.
+  tmark=$(wc -c <"$trace")
+  start_box
+  type_slowly "$sentence "
+  sleep 1.2
+  check "whole sentences are off when installed: nothing is asked of the host" 0 "$(trace_count 'host correct')"
+  check "and no chip shows for it" 0 "$(trace_count 'marked=')"
+  printf '{"fix_sentences": true}' >"$work/grayling/desktop.json"
+  sleep 1.8
+  # On: the chip, with the 4 changed stretches marked; the text is untouched until Tab.
+  tmark=$(wc -c <"$trace")
+  start_box
+  type_slowly "$sentence "
+  if wait_for 8 trace_has 'aux chars=[0-9]* marked=4'; then say "PASS  the corrected sentence is on the chip, with its 4 changes marked"; else say "FAIL  no chip for the sentence: $(tail -c 600 "$trace" | tr '\n' ' ')"; fails=$((fails + 1)); fi
+  check "the sentence was asked about once" 1 "$(trace_count 'host correct')"
+  check "what was typed is in the box until Tab" "$sentence " "$(box_text)"
+  shot 05-sentence-chip
+  xdotool key Tab
+  wait_for 5 text_is "$fixed " || true
+  check "Tab replaces the whole sentence and keeps the space after it" "$fixed " "$(box_text)"
+  # Esc: the sentence is left as it was, the chip goes, and Tab is the program's again (a text view types a tab). (A sentence without a word that the
+  # harness brain also knows as a typo, so that no chip of a single word is there to take the place of the sentence's.)
+  esc="i will recieve the message."
+  start_box --textview
+  tmark=$(wc -c <"$trace")
+  type_slowly "$esc "
+  if wait_for 8 trace_has 'aux chars=[0-9]* marked=2'; then say "PASS  the chip shows for a sentence in a text view as well"; else say "FAIL  no chip for the sentence in a text view"; fails=$((fails + 1)); fi
+  tmark=$(wc -c <"$trace")
+  xdotool key Escape
+  if wait_for 4 trace_has 'aux hidden'; then say "PASS  Esc hides the chip"; else say "FAIL  Esc did not hide the chip"; fails=$((fails + 1)); fi
+  check "and leaves the sentence" "$esc " "$(box_text)"
+  xdotool key Tab
+  wait_for 4 text_is "$(printf '%s \t' "$esc")" || true
+  check "and Tab is the program's again" "$(printf '%s \t' "$esc")" "$(box_text)"
+  # Improve: asked for, on its shortcut, for the sentence just written.
+  start_box
+  type_slowly "That was a very good day. "
+  sleep 0.8
+  tmark=$(wc -c <"$trace")
+  xdotool key super+shift+g
+  # (a rewrite is shown whole, with none of it marked: the chip's text only)
+  if wait_for 8 trace_has 'aux chars=[0-9]*$'; then say "PASS  Improve shows the rewrite on the chip"; else say "FAIL  no chip after the shortcut: $(tail -c 600 "$trace" | tr '\n' ' ')"; fails=$((fails + 1)); fi
+  check "the shortcut is not typed" "That was a very good day. " "$(box_text)"
+  xdotool key Tab
+  wait_for 5 text_is "That was a great day. " || true
+  check "Tab puts the rewrite in" "That was a great day. " "$(box_text)"
+  # A password box: nothing is asked, nothing shows.
+  tmark=$(wc -c <"$trace")
+  start_box --password
+  type_slowly "$sentence "
+  sleep 1.2
+  check "a password box: the sentence is not sent to the host" 0 "$(trace_count 'host correct')"
+  check "a password box: no chip" 0 "$(trace_count 'marked=')"
+  check "a password box: Tab is not taken" "$sentence " "$(box_text)"
+  xdotool key Tab
+  sleep 0.3
+  check "a password box: Tab leaves the sentence as typed" "$sentence " "$(box_text)"
+  # Off again: nothing, and the shortcut is the program's.
+  rm -f "$work/grayling/desktop.json"
+  sleep 1.8
+  tmark=$(wc -c <"$trace")
+  start_box
+  type_slowly "$sentence "
+  sleep 1.2
+  check "with the setting off again: no chip" 0 "$(trace_count 'marked=')"
+  check "and nothing asked" 0 "$(trace_count 'host correct')"
+
   # 6. Dead keys and Compose keep working.
   start_box
   xdotool key dead_acute
@@ -380,6 +457,7 @@ if [ "$inner" = yes ]; then
   [ -z "$boxpid" ] || kill -9 "$boxpid" 2>/dev/null || true
   kill -9 "$daemon" 2>/dev/null || true
   cp "$work/ibus-daemon.log" "$out/ibus-daemon.log" 2>/dev/null || true
+  [ -z "${GRAYLING_E2E_TRACE:-}" ] || cp "$trace" "$out/engine-trace.txt" 2>/dev/null || true
   if [ "$fails" -eq 0 ]; then say "ALL PASSED"; exit 0; else say "$fails FAILED"; exit 1; fi
 fi
 
@@ -416,7 +494,7 @@ export IBUS_COMPONENT_PATH="$work/components"
 # A home of its own: nothing of the real ~/.config, ~/.local/share/grayling or the engine host is touched.
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" XDG_CACHE_HOME="$work/home/.cache"
 export XDG_RUNTIME_DIR="$work/run" GRAYLING_HOME="$work/grayling" GRAYLING_FAKE_LINK=1 GRAYLING=on
-[ -z "${GRAYLING_E2E_TRACE:-}" ] || export GRAYLING_IBUS_TRACE="$out/engine-trace.txt"
+export GRAYLING_IBUS_TRACE="$work/trace.txt"
 unset IBUS_ADDRESS IBUS_ADDRESS_FILE WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus
 # Dark, as the pictures of apps are (the Adwaita theme is built into GTK).

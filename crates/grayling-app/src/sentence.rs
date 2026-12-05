@@ -252,7 +252,9 @@ pub struct Corrector {
     seen: Option<Seen>,
     out: Option<Out>,
     showing: Option<Showing>,
-    /// Sentences (hashes) asked about, and those dismissed with Esc: never asked or shown again.
+    /// The box `done` is about: another box starts it again.
+    home: Option<u64>,
+    /// Sentences (hashes) of that box asked about (never asked twice there), and those dismissed with Esc anywhere (never asked or shown again).
     done: VecDeque<u64>,
     dismissed: VecDeque<u64>,
 }
@@ -308,6 +310,10 @@ impl Corrector {
             return self.reset();
         }
         self.seen = Some(Seen { box_id: b.id, before: b.before.clone(), after: b.after.clone() });
+        if self.home != Some(b.id) {
+            self.home = Some(b.id);
+            self.done.clear();
+        }
         // What shows, or is asked for, is for the box as it was: any change ends it (but a space or a line break more).
         if let Some(s) = &mut self.showing
             && !still(&mut s.before, &s.after, s.box_id, b)

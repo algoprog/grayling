@@ -113,7 +113,7 @@ fn esc_dismisses_and_that_sentence_is_not_offered_again() {
     r.press(Key::Escape);
     assert!(r.sys.shown().sentence.is_none() && r.sys.armed().is_empty());
     assert_eq!(r.sys.text(), format!("{TYPED} "), "nothing changed");
-    // Typing it again in another place is not offered either.
+    // Typing it again in another place is not offered either (what was dismissed stays dismissed).
     r.sys.focus(editor(), 2, "");
     r.advance(50);
     r.type_str(&format!("{TYPED} "), 120);
@@ -336,4 +336,20 @@ fn a_screen_reader_hears_the_corrected_sentence_once_and_hiding_forgets_it() {
     r.press(Key::Escape);
     r.advance(1_000);
     assert_eq!(r.sys.announced().len(), 1);
+}
+
+#[test]
+fn a_sentence_the_engine_had_nothing_for_is_asked_about_again_in_another_box() {
+    let (mut r, _d) = rig(true);
+    let id = sentence(&mut r);
+    r.link.corrected(id, CorrectReply::None(NoCorrection::Busy));
+    r.pump();
+    assert!(r.sys.shown().sentence.is_none());
+    r.sys.focus(editor(), 2, "");
+    r.advance(20);
+    let before = r.link.corrections().len();
+    r.type_str(TYPED, 120);
+    r.type_str(" ", 120);
+    r.advance(50);
+    assert_eq!(r.link.corrections().len(), before + 1);
 }

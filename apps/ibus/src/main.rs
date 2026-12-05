@@ -66,6 +66,11 @@ mod linux {
             self.inner.cancel(id);
         }
 
+        fn correct(&mut self, id: u64, tab: u64, ask: &grayling_app::link::CorrectAsk) {
+            self.hub.trace(|| format!("host correct {id} for box {tab}: {} chars", ask.text.chars().count()));
+            self.inner.correct(id, tab, ask);
+        }
+
         fn warm(&mut self) {
             self.hub.trace(|| "host warm".to_string());
             self.inner.warm();
