@@ -540,13 +540,22 @@ try {
             $t = Wait-Text { param($x) $x.Contains("`t") } 4
             Check 'notepad: Tab goes to the program again after Esc' ($t -ne $null -and $t.Contains("`t")) ("text: '" + $t + "'")
         }
+        # (The words typed wrong get their marks when the host has answered for each, so the sentence is typed with a pause after each of them, as a
+        # person who stops to look at a word does; typed at once the earlier words' answers are stale and no mark comes, as for any word.)
+        function Send-Typos-Sentence {
+            Send-Text 'I definately ' 40
+            [void](Wait-Overlay 'grayling-chip' 8)
+            Send-Text 'recieve ' 40
+            Start-Sleep -Milliseconds 1500
+            Send-Text 'the message. ' 40
+        }
         # Several typos alone take one Tab as well: with whole sentences off, a finished sentence with two words typed wrong is one chip with both
         # fixes; one Tab puts both right, Esc dismisses both (no chip of a single word comes back).
         Write-Settings '{"welcomed":true,"fix_sentences":false}'
         Start-Sleep -Milliseconds 2500
         Clear-Box
         $f0 = Fact-Count
-        Send-Text 'I definately recieve the message. ' 40
+        Send-Typos-Sentence
         if (-not (Wait-Fact 'show sentence marks=2 improve=false' $f0 12)) { Fail 'notepad: two typos alone: one chip' ('no sentence chip; facts: ' + ((Fact-Lines | Select-Object -Last 6) -join ' | ')) } else {
             Send-Keys '{TAB}'
             $t = Wait-Text { param($x) $x -match 'definitely receive the message\.\s*$' } 8
@@ -554,7 +563,7 @@ try {
         }
         Clear-Box
         $f0 = Fact-Count
-        Send-Text 'I definately recieve the message. ' 40
+        Send-Typos-Sentence
         if (-not (Wait-Fact 'show sentence marks=2 improve=false' $f0 12)) { Fail 'notepad: two typos alone: Esc: the chip shows' 'no sentence chip' } else {
             $f1 = Fact-Count
             Send-Keys '{ESC}'
