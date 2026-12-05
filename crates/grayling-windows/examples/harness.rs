@@ -442,6 +442,7 @@ mod harness {
             rest: rest.into(),
             cap: Some("Tab".into()),
             cap_dim: dim,
+            changed: Vec::new(),
             at,
         };
         let word = Rect::new(b.x + 60.0, b.y + 40.0, 80.0, 20.0);

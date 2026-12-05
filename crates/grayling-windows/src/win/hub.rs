@@ -60,6 +60,8 @@ enum Cmd {
     Resume,
     /// Release this key for a moment (it is typed into the program now).
     Pass(Key),
+    /// The shortcut of Improve to hold (modifiers, virtual key), or none.
+    Improve(Option<(u32, u32)>),
     Stop,
 }
 
@@ -116,6 +118,11 @@ impl Hub {
         self.call(Cmd::Arm(keys.to_vec()))
     }
 
+    /// Holds the shortcut of Improve (`Some((modifiers, virtual key))`), or lets it go.
+    pub fn improve(&self, chord: Option<(u32, u32)>) -> bool {
+        self.call(Cmd::Improve(chord))
+    }
+
     /// Lets go of the hotkeys held, for the time a replacement is typed (they would catch the keys we type).
     pub fn suspend(&self) -> bool {
         self.call(Cmd::Suspend)
@@ -162,6 +169,9 @@ struct State {
     queue: Arc<Mutex<Queue>>,
     desired: Vec<Key>,
     registered: Vec<Key>,
+    /// The shortcut of Improve that is wanted, and the one that is held.
+    improve: Option<(u32, u32)>,
+    improve_held: Option<(u32, u32)>,
     suspended: bool,
     passing: Option<Key>,
     flush_timer: bool,
@@ -213,8 +223,34 @@ impl State {
         }
     }
 
+    /// Holds the shortcut of Improve that is wanted (a taken one is said as a problem, as a key is).
+    fn reconcile_improve(&mut self) {
+        if self.improve_held != self.improve {
+            if self.improve_held.take().is_some() {
+                // SAFETY: unregisters a hotkey this window registered, on the thread that registered it.
+                unsafe {
+                    let _ = UnregisterHotKey(Some(self.msg_hwnd), crate::keys::IMPROVE_ID);
+                }
+            }
+            if let Some((mods, vk)) = self.improve {
+                // SAFETY: registers a hotkey for our message-only window, on the thread that owns it.
+                match unsafe { RegisterHotKey(Some(self.msg_hwnd), crate::keys::IMPROVE_ID, HOT_KEY_MODIFIERS(mods), vk) } {
+                    Ok(()) => {
+                        self.improve_held = self.improve;
+                        self.diag.fact("hotkey registered key=improve");
+                    }
+                    Err(e) => self.diag.fact(&format!("hotkey failed key=improve hresult={}", hr(&e))),
+                }
+            }
+        }
+    }
+
     fn run_cmd(&mut self, c: Cmd) -> bool {
         match c {
+            Cmd::Improve(chord) => {
+                self.improve = chord;
+                self.reconcile_improve();
+            }
             Cmd::Arm(keys) => {
                 self.desired = keys;
                 self.reconcile();
@@ -234,6 +270,8 @@ impl State {
                 unsafe { SetTimer(Some(self.msg_hwnd), TIMER_PASS, PASS_MS, None) };
             }
             Cmd::Stop => {
+                self.improve = None;
+                self.reconcile_improve();
                 self.desired.clear();
                 self.suspended = false;
                 self.passing = None;
@@ -259,7 +297,9 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 fn on_message(_hwnd: HWND, msg: u32, wparam: WPARAM, _lparam: LPARAM) -> Option<LRESULT> {
     match msg {
         WM_HOTKEY => {
-            if let Some(k) = key_of_id(wparam.0 as i32) {
+            if wparam.0 as i32 == crate::keys::IMPROVE_ID {
+                with_state(|s| s.emitter.send_now(Event::Improve));
+            } else if let Some(k) = key_of_id(wparam.0 as i32) {
                 with_state(|s| s.emitter.send_now(Event::Key(k)));
             }
             Some(LRESULT(0))
@@ -492,6 +532,8 @@ fn run(
                 queue,
                 desired: Vec::new(),
                 registered: Vec::new(),
+                improve: None,
+                improve_held: None,
                 suspended: false,
                 passing: None,
                 flush_timer: false,

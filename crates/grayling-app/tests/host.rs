@@ -2,7 +2,7 @@
 //! after the host died, without losing what waited for it.
 #![cfg(unix)]
 
-use grayling_app::link::{AskOptions, HostLink, Link, LinkEvent, LinkSink, NoAnswer, Reply};
+use grayling_app::link::{AskOptions, CorrectAsk, CorrectMode, CorrectReply, HostLink, Link, LinkEvent, LinkSink, NoAnswer, NoCorrection, Reply};
 use grayling_host::service::Timings;
 use grayling_host::testing::{Fakes, TestHost};
 use grayling_protocol::client::{Client, Options};
@@ -140,5 +140,52 @@ fn no_host_and_no_program_to_start_one_is_a_link_that_keeps_trying() {
         _ => None,
     });
     assert_eq!(reply, Reply::None(NoAnswer::Failed));
+    link.stop();
+}
+
+#[test]
+fn a_sentence_is_corrected_through_the_real_link_and_a_host_without_the_model_says_so() {
+    let home = tempfile::tempdir().unwrap();
+    let fakes = Fakes::new();
+    let mut host = TestHost::start(home.path(), "0.1.0", timings(), fakes.parts()).unwrap();
+    let (mut link, rx) = start_link(&host.paths.clone());
+    wait_for(&rx, |e| matches!(e, LinkEvent::Host(true)).then_some(()));
+    link.warm();
+    wait_for(&rx, |e| matches!(e, LinkEvent::State(State::Ready)).then_some(()));
+    let ask = CorrectAsk { text: "i will definately recieve teh message.".into(), mode: CorrectMode::Fix, ..CorrectAsk::default() };
+    let mut got = None;
+    for id in 1..150u64 {
+        link.correct(id, 1, &ask);
+        let reply = wait_for(&rx, |e| match e {
+            LinkEvent::Corrected { id: i, reply } if *i == id => Some(reply.clone()),
+            _ => None,
+        });
+        if let CorrectReply::Correction(c) = reply {
+            got = Some(c);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let c = got.expect("a correction");
+    assert_eq!(c.text, "I will definitely receive the message.");
+    assert!(!c.edits.is_empty());
+    // Edits are for the text that was sent, in characters.
+    assert_eq!(grayling_protocol::messages::apply_edits(&ask.text, &c.edits), c.text);
+    // Nothing to fix is a reason, not a correction.
+    link.correct(500, 1, &CorrectAsk { text: "The cat sat on the mat.".into(), ..CorrectAsk::default() });
+    let reply = wait_for(&rx, |e| match e {
+        LinkEvent::Corrected { id: 500, reply } => Some(reply.clone()),
+        _ => None,
+    });
+    assert_eq!(reply, CorrectReply::None(NoCorrection::NothingToFix));
+    // Without a host: a failure at once, never a wait.
+    host.stop();
+    wait_for(&rx, |e| matches!(e, LinkEvent::Host(false)).then_some(()));
+    link.correct(600, 1, &ask);
+    let reply = wait_for(&rx, |e| match e {
+        LinkEvent::Corrected { id: 600, reply } => Some(reply.clone()),
+        _ => None,
+    });
+    assert_eq!(reply, CorrectReply::None(NoCorrection::Failed));
     link.stop();
 }

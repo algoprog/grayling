@@ -32,7 +32,7 @@ fn correction() -> CorrectReply {
     CorrectReply::Correction(Box::new(Correction {
         text: FIXED.into(),
         edits: vec![e(2, 12, "definitely"), e(13, 21, "received"), e(22, 25, "the")],
-        ms: 600.0,
+        ms: Default::default(),
     }))
 }
 
@@ -261,7 +261,7 @@ fn improve_by_the_shortcut_shows_the_rewrite_and_tab_puts_it_in() {
         ("I will send the docs tomorow", CorrectMode::Improve, Some("Thanks for the mail."))
     );
     let rewrite = "I will send you the documents tomorrow.";
-    r.link.corrected(id, CorrectReply::Correction(Box::new(Correction { text: rewrite.into(), edits: vec![], ms: 700.0 })));
+    r.link.corrected(id, CorrectReply::Correction(Box::new(Correction { text: rewrite.into(), edits: vec![], ms: Default::default() })));
     r.pump();
     let s = r.sys.shown();
     let chip = s.sentence.expect("the chip");
@@ -313,7 +313,7 @@ fn learning_takes_the_corrected_sentence_as_typed_and_a_rewrite_is_not_learned()
     r.advance(50);
     let (id, ..) = r.link.last_correction().expect("asked");
     let rewrite = "I will send you the documents tomorrow.";
-    r.link.corrected(id, CorrectReply::Correction(Box::new(Correction { text: rewrite.into(), edits: vec![], ms: 1.0 })));
+    r.link.corrected(id, CorrectReply::Correction(Box::new(Correction { text: rewrite.into(), edits: vec![], ms: Default::default() })));
     r.pump();
     r.press(Key::Tab);
     r.sys.focus(editor(), 99, "");

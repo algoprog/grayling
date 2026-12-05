@@ -167,12 +167,22 @@ fn tail_chars(s: &str, n: usize) -> &str {
 }
 
 /// What the loop is to do.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Act {
     /// Send this to the host; its answer comes to [`Corrector::answered`] with the `id`.
     Ask { id: u64, ask: CorrectAsk },
     /// The request is no longer wanted.
     Cancel { id: u64 },
+}
+
+/// Never shows the sentence.
+impl std::fmt::Debug for Act {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Act::Ask { id, ask } => write!(f, "Ask({id}, {} characters, {:?})", ask.text.chars().count(), ask.mode),
+            Act::Cancel { id } => write!(f, "Cancel({id})"),
+        }
+    }
 }
 
 /// A request under way.
@@ -354,7 +364,7 @@ impl Corrector {
         Corrector::remember(&mut self.done, h);
         let before = b.before[..s.start].trim_end();
         let before = tail_chars(before, BEFORE_MAX);
-        let ask = CorrectAsk { text: text.to_string(), before: (!before.is_empty()).then(|| before.to_string()), mode, lang: None };
+        let ask = CorrectAsk { text: text.to_string(), before: (!before.is_empty()).then(|| before.to_string()), mode, lang: None, tab: None };
         let id = self.next_id();
         self.out = Some(Out { id, box_id: b.id, before: b.before.clone(), after: b.after.clone(), sentence: s, mode });
         acts.push(Act::Ask { id, ask });
@@ -531,7 +541,7 @@ mod tests {
                 .iter()
                 .map(|(s, e, r)| CorrectEdit { start: *s, end: *e, replacement: (*r).into(), kind: "spelling".into() })
                 .collect(),
-            ms: 600.0,
+            ms: Default::default(),
         }
     }
 
@@ -811,7 +821,7 @@ mod tests {
             ("I will send the docs tomorow", CorrectMode::Improve, Some("Thanks for the mail."))
         );
         let r =
-            CorrectReply::Correction(Box::new(Correction { text: "I will send the documents tomorrow.".into(), edits: vec![], ms: 700.0 }));
+            CorrectReply::Correction(Box::new(Correction { text: "I will send the documents tomorrow.".into(), edits: vec![], ms: Default::default() }));
         assert!(c.answered(*id, r, Some(&bx(before, ""))));
         let v = c.view().unwrap();
         assert!(v.chip.improve && v.marks.is_empty() && v.chip.changed.is_empty());
@@ -827,7 +837,7 @@ mod tests {
             let mut c = Corrector::new();
             let acts = c.improve(&bx(before, ""), true, true);
             let [Act::Ask { id, .. }] = acts.as_slice() else { panic!() };
-            let reply = CorrectReply::Correction(Box::new(Correction { text: r.into(), edits: vec![], ms: 1.0 }));
+            let reply = CorrectReply::Correction(Box::new(Correction { text: r.into(), edits: vec![], ms: Default::default() }));
             assert!(!c.answered(*id, reply, Some(&bx(before, ""))), "{r:?}");
         }
     }

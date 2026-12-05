@@ -10,7 +10,6 @@ use grayling_protocol::client::{Client, Options};
 use grayling_protocol::messages as wire;
 use grayling_typing::logic;
 use grayling_typing::types as typing;
-use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -50,86 +49,18 @@ impl std::fmt::Debug for Reply {
     }
 }
 
-/// What a correction is asked to be (`mode` of the protocol's `correct`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CorrectMode {
-    /// Correct the sentence: only what the gate keeps, as edits.
-    Fix,
-    /// Rewrite it as a whole (Improve, on request only).
-    Improve,
-}
-
-/// The protocol's `CorrectRequest` (docs/protocol.md, "Whole sentences"), as the app sends it.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CorrectAsk {
-    /// The sentence: from the sentence before's end, or the box's start, to the mark that ends it. At most 400 characters.
-    pub text: String,
-    /// What the box holds before it (at most 300 characters), when something does.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before: Option<String>,
-    pub mode: CorrectMode,
-    /// The language of the text, when the app knows it (it does not: the engine finds it).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lang: Option<String>,
-}
-
-/// Never shows the text.
-impl std::fmt::Debug for CorrectAsk {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "CorrectAsk({:?}, {} characters)", self.mode, self.text.chars().count())
-    }
-}
-
-/// One change of a correction: the characters `start..end` of the sentence (counted in characters, not bytes) become `replacement`.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CorrectEdit {
-    pub start: usize,
-    pub end: usize,
-    pub replacement: String,
-    /// What kind of change it is (spelling, case, grammar…), as the engine says.
-    #[serde(default)]
-    pub kind: String,
-}
-
-impl std::fmt::Debug for CorrectEdit {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "CorrectEdit({}..{}, {} characters, {})", self.start, self.end, self.replacement.chars().count(), self.kind)
-    }
-}
-
-/// The protocol's `Correction`: the sentence with the shown edits applied (Fix) or the rewrite (Improve).
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-pub struct Correction {
-    pub text: String,
-    #[serde(default)]
-    pub edits: Vec<CorrectEdit>,
-    /// What it took, in milliseconds (the protocol's `Millis`: `total` is read when it is an object).
-    #[serde(default, deserialize_with = "millis")]
-    pub ms: f64,
-}
-
-fn millis<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
-    let v = serde_json::Value::deserialize(d)?;
-    Ok(v.as_f64().or_else(|| v.get("total").and_then(serde_json::Value::as_f64)).unwrap_or(0.0))
-}
-
-impl std::fmt::Debug for Correction {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Correction({} characters, {} edits)", self.text.chars().count(), self.edits.len())
-    }
-}
+pub use grayling_protocol::messages::{CorrectEdit, CorrectMode, CorrectRequest as CorrectAsk, Correction};
 
 /// Why the host has no correction (`none` of a `correct`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoCorrection {
     /// Corrections are off in the engine.
     Off,
-    /// The larger language model does not run.
+    /// The larger language model (with its adapter) does not run.
     NoModel,
     /// The gate kept no change.
     NothingToFix,
-    /// Another correction is under way, or a suggestion goes first.
+    /// A suggestion went first, or a newer request of the box, or it waited.
     Busy,
     /// An error, or a host that does not know the method.
     Failed,
@@ -142,10 +73,11 @@ pub enum CorrectReply {
     None(NoCorrection),
 }
 
+/// Never shows the text.
 impl std::fmt::Debug for CorrectReply {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CorrectReply::Correction(c) => write!(f, "{c:?}"),
+            CorrectReply::Correction(c) => write!(f, "Correction({} characters, {} edits)", c.text.chars().count(), c.edits.len()),
             CorrectReply::None(w) => write!(f, "None({w:?})"),
         }
     }
@@ -155,21 +87,18 @@ impl std::fmt::Debug for CorrectReply {
 pub fn no_correction_of(why: &str) -> NoCorrection {
     match why {
         "off" => NoCorrection::Off,
-        "no language model" => NoCorrection::NoModel,
+        "no language model" | "memory" => NoCorrection::NoModel,
         "nothing to fix" => NoCorrection::NothingToFix,
-        "busy" => NoCorrection::Busy,
+        "busy" | "dropped" | "starting" => NoCorrection::Busy,
         _ => NoCorrection::Failed,
     }
 }
 
-/// The host's answer to a `correct`: `{"none": "<why>"}`, or the correction. An answer that is neither is a failure.
-pub fn correct_reply_of(v: &serde_json::Value) -> CorrectReply {
-    if let Some(why) = v.get("none").and_then(serde_json::Value::as_str) {
-        return CorrectReply::None(no_correction_of(why));
-    }
-    match serde_json::from_value::<Correction>(v.clone()) {
-        Ok(c) => CorrectReply::Correction(Box::new(c)),
-        Err(_) => CorrectReply::None(NoCorrection::Failed),
+/// The host's answer to a `correct`, as the loop reads it.
+pub fn correct_reply_of(c: wire::Corrected) -> CorrectReply {
+    match c {
+        wire::Corrected::Correction(c) => CorrectReply::Correction(c),
+        wire::Corrected::None(why) => CorrectReply::None(no_correction_of(&why)),
     }
 }
 
@@ -388,8 +317,6 @@ enum Job {
 
 /// What waits for a host that is not there.
 const KEPT_MAX: usize = 100;
-/// How long a correction may take: the language model may have to start first.
-const CORRECT_TIMEOUT: Duration = Duration::from_secs(20);
 const BACKOFF_FIRST: Duration = Duration::from_millis(250);
 const BACKOFF_MAX: Duration = Duration::from_secs(10);
 
@@ -441,8 +368,11 @@ impl Link for HostLink {
         self.send(Job::Cancel(id));
     }
 
-    fn correct(&mut self, id: u64, _tab: u64, ask: &CorrectAsk) {
-        self.send(Job::Correct { id, ask: Box::new(ask.clone()) });
+    fn correct(&mut self, id: u64, tab: u64, ask: &CorrectAsk) {
+        // The box is the tab: a newer correction or suggestion of it drops the one before (the host answers `dropped`).
+        let mut ask = ask.clone();
+        ask.tab = Some(tab.to_string());
+        self.send(Job::Correct { id, ask: Box::new(ask) });
     }
 
     fn warm(&mut self) {
@@ -681,18 +611,21 @@ impl Worker {
                     self.tell(LinkEvent::Corrected { id, reply: CorrectReply::None(NoCorrection::Failed) });
                     return false;
                 };
-                // The protocol has no cancel for it that this client could name from here: a correction that is no longer wanted is answered and
-                // dropped by the loop (the engine ends one it is not working on at once).
-                self.out.lock().expect("lock").remove(&id);
-                let sink = self.sink.clone();
-                std::thread::spawn(move || {
-                    let fields = serde_json::to_value(&*ask).unwrap_or_default();
-                    let reply = match c.request_with("correct", fields, CORRECT_TIMEOUT) {
-                        Ok(v) => correct_reply_of(&v),
-                        Err(_) => CorrectReply::None(NoCorrection::Failed),
-                    };
-                    sink(LinkEvent::Corrected { id, reply });
-                });
+                match c.correct_async(&ask) {
+                    Ok((cid, rx)) => {
+                        self.out.lock().expect("lock").insert(id, cid);
+                        let (sink, out) = (self.sink.clone(), self.out.clone());
+                        std::thread::spawn(move || {
+                            let reply = match rx.recv() {
+                                Ok(Ok(c)) => correct_reply_of(c),
+                                _ => CorrectReply::None(NoCorrection::Failed),
+                            };
+                            out.lock().expect("lock").remove(&id);
+                            sink(LinkEvent::Corrected { id, reply });
+                        });
+                    }
+                    Err(_) => self.tell(LinkEvent::Corrected { id, reply: CorrectReply::None(NoCorrection::Failed) }),
+                }
             }
             Job::Cancel(id) => {
                 let cid = self.out.lock().expect("lock").get(&id).copied();
@@ -812,26 +745,22 @@ mod tests {
     }
 
     #[test]
-    fn a_correction_is_read_as_the_protocol_writes_it() {
-        let v = json!({ "text": "I will definitely go.", "edits": [{ "start": 7, "end": 16, "replacement": "definitely", "kind": "spelling" }], "ms": 612.0 });
-        let CorrectReply::Correction(c) = correct_reply_of(&v) else { panic!("a correction") };
-        assert_eq!((c.text.as_str(), c.edits.len(), c.edits[0].kind.as_str(), c.ms), ("I will definitely go.", 1, "spelling", 612.0));
-        // `ms` as the protocol's Millis object, and no edits (an Improve).
-        let v = json!({ "text": "Better.", "ms": { "total": 40.0, "llm": 40.0, "slm": 0.0 } });
-        let CorrectReply::Correction(c) = correct_reply_of(&v) else { panic!("a correction") };
-        assert_eq!((c.edits.len(), c.ms), (0, 40.0));
+    fn the_hosts_answers_to_a_correction_are_read() {
+        let c = wire::Correction { text: "Better.".into(), edits: vec![], ms: wire::Millis::default() };
+        assert!(matches!(correct_reply_of(wire::Corrected::Correction(Box::new(c))), CorrectReply::Correction(_)));
         for (why, w) in [
             ("off", NoCorrection::Off),
             ("no language model", NoCorrection::NoModel),
             ("nothing to fix", NoCorrection::NothingToFix),
             ("busy", NoCorrection::Busy),
+            ("dropped", NoCorrection::Busy),
+            ("failed", NoCorrection::Failed),
             ("x", NoCorrection::Failed),
         ] {
-            assert_eq!(correct_reply_of(&json!({ "none": why })), CorrectReply::None(w));
+            assert_eq!(correct_reply_of(wire::Corrected::None(why.into())), CorrectReply::None(w));
         }
-        assert_eq!(correct_reply_of(&json!({ "edits": 3 })), CorrectReply::None(NoCorrection::Failed));
-        // What is sent: only what the protocol has, `mode` in lower case, nothing that is not there.
-        let ask = CorrectAsk { text: "Hi there.".into(), before: None, mode: CorrectMode::Improve, lang: None };
+        // What is sent: the protocol's own request, `mode` in lower case, nothing that is not there.
+        let ask = CorrectAsk { text: "Hi there.".into(), mode: CorrectMode::Improve, ..CorrectAsk::default() };
         assert_eq!(serde_json::to_value(&ask).unwrap(), json!({ "text": "Hi there.", "mode": "improve" }));
     }
 

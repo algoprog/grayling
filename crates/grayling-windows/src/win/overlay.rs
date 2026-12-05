@@ -101,6 +101,9 @@ pub struct ChipDraw {
     pub post: String,
     /// What is left of a suggested word, drawn dim after the rest.
     pub rest: String,
+    /// The changed words of a corrected sentence, as stretches of the whole text in UTF-16 units (the whole text is `pre`, `strong` empty): each
+    /// semibold in the full colour, the rest muted.
+    pub changed: Vec<(usize, usize)>,
     /// "Tab" (or the key set in the settings), as a key cap.
     pub cap: Option<String>,
     pub cap_dim: bool,
@@ -503,7 +506,7 @@ impl Renderer {
         r.face
     }
 
-    fn text(&self, s: &str, face: &Face, px: f64, weight_strong: Option<(usize, usize)>, rtl: bool) -> Option<Text> {
+    fn text(&self, s: &str, face: &Face, px: f64, weight_strong: &[(usize, usize)], rtl: bool) -> Option<Text> {
         let fam = wide(&face.family);
         // The app's own fonts are asked for in the collection that holds them; the system's by None.
         let own = if face.bundled { self.fonts.bundled_collection() } else { None };
@@ -527,7 +530,7 @@ impl Renderer {
                 let _ = fmt.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
             }
             let layout = self.dw.CreateTextLayout(&u, &fmt, 8192.0, (px * 4.0) as f32).ok()?;
-            if let Some((a, b)) = weight_strong {
+            for &(a, b) in weight_strong {
                 let _ = layout
                     .SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_RANGE { startPosition: a as u32, length: (b - a) as u32 });
             }
@@ -592,7 +595,7 @@ impl Renderer {
         if all.is_empty() {
             return None;
         }
-        let t = perf::LAYOUT.time(|| self.text(&all, &face, px, None, g.rtl))?;
+        let t = perf::LAYOUT.time(|| self.text(&all, &face, px, &[], g.rtl))?;
         let (left, vis_w) = grey_span(g.caret.x, t.w, g.rtl, g.bounds.as_ref())?;
         // The baseline on a whole pixel row (GDI's text stands on one; so do the browsers'), and the layout drawn so that its own baseline is there.
         let base = baseline_y(&g.caret, t.baseline, t.h, g.line.as_ref(), g.spread).round();
@@ -638,11 +641,13 @@ impl Renderer {
         let px = 13.0 * s;
         let all = format!("{}{}{}{}", c.pre, c.strong, c.post, c.rest);
         let (a, b) = (c.pre.encode_utf16().count(), c.pre.encode_utf16().count() + c.strong.encode_utf16().count());
-        let word = self.text(&all, &Face::segoe(), px, (b > a).then_some((a, b)), false)?;
+        // The stretches that changed: the one word of a fix, or the words of a corrected sentence.
+        let ranges: Vec<(usize, usize)> = if c.changed.is_empty() { (b > a).then_some((a, b)).into_iter().collect() } else { c.changed.clone() };
+        let word = self.text(&all, &Face::segoe(), px, &ranges, false)?;
         let rest_from = all.encode_utf16().count() - c.rest.encode_utf16().count();
         let rest_len = c.rest.encode_utf16().count();
         let cap = match &c.cap {
-            Some(k) => Some(self.text(k, &Face::segoe(), 11.0 * s, None, false)?),
+            Some(k) => Some(self.text(k, &Face::segoe(), 11.0 * s, &[], false)?),
             None => None,
         };
         // Sizes (DIP times the scale): a 28 high body, 8 corners, 3 for the bar, the cap 18 high.
@@ -761,22 +766,30 @@ impl Renderer {
                         word.layout.SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: rest_from as u32, length: rest_len as u32 });
                 }
                 // A fix: what did not change muted (before and after the changed letters), what did in the full colour and semibold.
-                let (a_u, b_u) = (a as u32, b as u32);
+                let changed = !ranges.is_empty();
                 let strong_brush = muted_strong.and_then(|(_, st)| rt.CreateSolidColorBrush(&st, None).ok());
-                if b_u > a_u
+                if changed
                     && let Some((mu, _)) = muted_strong
                     && let Ok(mb) = rt.CreateSolidColorBrush(&mu, None)
                     && let Ok(u) = mb.cast::<IUnknown>()
                 {
-                    let _ = word.layout.SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: 0, length: a_u });
+                    // Muted between the changed stretches (and before the first and after the last, up to what is dim).
+                    let mut at = 0u32;
+                    for &(s, e) in &ranges {
+                        let (s, e) = (s as u32, e as u32);
+                        if s > at {
+                            let _ = word.layout.SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: at, length: s - at });
+                        }
+                        at = e;
+                    }
                     let _ = word
                         .layout
-                        .SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: b_u, length: (rest_from as u32).saturating_sub(b_u) });
+                        .SetDrawingEffect(&u, DWRITE_TEXT_RANGE { startPosition: at, length: (rest_from as u32).saturating_sub(at) });
                 }
                 rt.DrawTextLayout(
                     windows_numerics::Vector2 { X: (cx + left) as f32, Y: (cy + (height - word.h) / 2.0) as f32 },
                     &word.layout,
-                    strong_brush.as_ref().filter(|_| b_u > a_u).unwrap_or(&fgb),
+                    strong_brush.as_ref().filter(|_| changed).unwrap_or(&fgb),
                     D2D1_DRAW_TEXT_OPTIONS_NONE,
                 );
                 if let (Some(k), Some(kw)) = (&cap, cap_w) {
@@ -821,7 +834,7 @@ impl Renderer {
                 Some(l) => baseline_y(r, l.ascent, l.height, Some(l), mf.spread),
                 None => {
                     let px = layout::font_px(mf.font.as_ref(), r.h, 1.0);
-                    let (b, h) = self.text("x", &face, px, None, false).map_or((r.h * 0.8, r.h), |t| (t.baseline, t.h));
+                    let (b, h) = self.text("x", &face, px, &[], false).map_or((r.h * 0.8, r.h), |t| (t.baseline, t.h));
                     baseline_y(r, b, h, None, mf.spread)
                 }
             };

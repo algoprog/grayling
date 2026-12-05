@@ -294,6 +294,24 @@ impl WinSystem {
                 f.chip = Some(chip(false, &tail, "", "", &format!("{}{}", g.word, g.next), Some(cap.clone()), false, Where::Box(b)));
             }
         }
+        // A corrected sentence: its chip over the caret (the changed words are the marks, underlined below).
+        if let Some(sc) = &v.sentence
+            && let Some(at) = chip_at(caret)
+        {
+            let parts = sc.excerpt(SENTENCE_CHIP_CHARS);
+            let (mut text, mut changed, mut at_u) = (String::new(), Vec::new(), 0usize);
+            for (t, is_changed) in &parts {
+                let n = t.encode_utf16().count();
+                if *is_changed {
+                    changed.push((at_u, at_u + n));
+                }
+                text.push_str(t);
+                at_u += n;
+            }
+            let mut c = chip(!sc.improve, &text, "", "", "", Some(cap.clone()), false, at);
+            c.changed = changed;
+            f.chip = Some(c);
+        }
         // The words typed wrong: underlined, and the chip stands over the first of them (the one to fix).
         let mut spans: Vec<(usize, usize)> = v.marks.iter().map(|s| (s.start, s.end)).collect();
         if let Some(c) = &v.chip {
@@ -317,8 +335,11 @@ impl WinSystem {
 
 #[allow(clippy::too_many_arguments)]
 fn chip(bar: bool, pre: &str, strong: &str, post: &str, rest: &str, cap: Option<String>, cap_dim: bool, at: Where) -> ChipDraw {
-    ChipDraw { bar, pre: pre.into(), strong: strong.into(), post: post.into(), rest: rest.into(), cap, cap_dim, at }
+    ChipDraw { bar, pre: pre.into(), strong: strong.into(), post: post.into(), rest: rest.into(), changed: Vec::new(), cap, cap_dim, at }
 }
+
+/// The longest a sentence chip is, in characters (a line of the chip: a long sentence is shown around its changes).
+const SENTENCE_CHIP_CHARS: usize = 90;
 
 /// The letters at the end of `before`: the word being typed, up to the caret.
 fn word_tail(before: &str) -> String {
@@ -411,6 +432,14 @@ impl System for WinSystem {
         let frame = if v.is_empty() { Frame::default() } else { self.frame_of(v) };
         if let Some(o) = &self.overlay {
             o.show(frame);
+        }
+    }
+
+    fn improve_chord(&mut self, chord: Option<&grayling_app::chord::Chord>) {
+        if let Some(h) = &self.hub
+            && !h.improve(chord.and_then(crate::keys::chord_hotkey))
+        {
+            self.diag.fact("improve: the hotkey thread did not answer in time");
         }
     }
 
