@@ -33,6 +33,7 @@ pub const ATTR_HINT: u32 = 4;
 pub const PREEDIT_PREDICTION: u32 = 3;
 /// `IBusAttrUnderline`.
 pub const UNDERLINE_NONE: u32 = 0;
+pub const UNDERLINE_SINGLE: u32 = 1;
 
 /// `IBusPreeditFocusMode`: what a client does with the pre-edit text when the focus leaves.
 pub const PREEDIT_CLEAR: u32 = 0;
@@ -60,6 +61,11 @@ pub struct Attr {
 impl Attr {
     pub fn foreground(rgb: u32, start: u32, end: u32) -> Attr {
         Attr { kind: ATTR_FOREGROUND, value: rgb & 0xff_ffff, start, end }
+    }
+
+    /// A single underline.
+    pub fn underline(start: u32, end: u32) -> Attr {
+        Attr { kind: ATTR_UNDERLINE, value: UNDERLINE_SINGLE, start, end }
     }
 
     pub fn hint(value: u32, start: u32, end: u32) -> Attr {

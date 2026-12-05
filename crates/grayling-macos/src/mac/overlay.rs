@@ -49,11 +49,24 @@ pub struct ChipDraw {
     pub tab: bool,
 }
 
+/// The chip of a whole sentence: the sentence as it will be, in pieces (with whether each is a changed word), cut to a line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SentenceDraw {
+    pub parts: Vec<(String, bool)>,
+    /// A rewrite of Improve: no amber bar (nothing in it is a mistake).
+    pub improve: bool,
+}
+
+/// The longest a sentence chip is, in characters (a line of the chip: a long sentence is shown around its changes).
+pub const SENTENCE_CHIP_CHARS: usize = 90;
+
 /// Everything the overlay draws, with every place resolved (Accessibility coordinates).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DrawSpec {
     pub grey: Option<GreyDraw>,
     pub chip: Option<ChipDraw>,
+    /// A corrected sentence: its chip (nothing else shows with it).
+    pub sentence: Option<SentenceDraw>,
     pub caret: Option<Rect>,
     pub bounds: Option<Rect>,
     pub font: Option<Font>,
@@ -468,6 +481,9 @@ impl Overlay {
         if let Some(c) = &spec.chip {
             chip_done = self.draw_typo(spec, c, ph);
         }
+        if let Some(sc) = &spec.sentence {
+            chip_done = self.draw_sentence(spec, sc, ph);
+        }
         if !grey_done {
             self.grey.hide();
         }
@@ -661,6 +677,20 @@ impl Overlay {
         }
         parts.push(ChipPart::Cap { dim: !c.tab });
         self.place_chip(anchor, parts, true, ph)
+    }
+
+    /// The chip of a corrected sentence: the amber bar, the sentence with its changed words semibold, the Tab key cap. By the caret (over it; at the box
+    /// when the caret cannot be found). An Improve has no bar.
+    fn draw_sentence(&mut self, spec: &DrawSpec, s: &SentenceDraw, ph: f64) -> bool {
+        let anchor = match (spec.caret, spec.bounds) {
+            (Some(c), _) => Anchor::Over(Rect { w: 1.0, ..c }),
+            (None, Some(b)) => Anchor::AtBox(b),
+            (None, None) => return false,
+        };
+        let mut parts: Vec<ChipPart> =
+            s.parts.iter().map(|(t, changed)| if *changed { ChipPart::Strong(t.clone()) } else { ChipPart::Plain(t.clone()) }).collect();
+        parts.push(ChipPart::Cap { dim: false });
+        self.place_chip(anchor, parts, !s.improve, ph)
     }
 
     fn draw_marks(&mut self, spec: &DrawSpec, ph: f64) -> bool {

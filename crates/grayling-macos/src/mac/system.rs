@@ -10,7 +10,7 @@ use super::ax;
 use super::hotkeys;
 use super::input_source;
 use super::main_thread::MainThread;
-use super::overlay::{self, ChipDraw, DrawSpec, GreyDraw};
+use super::overlay::{self, ChipDraw, DrawSpec, GreyDraw, SENTENCE_CHIP_CHARS, SentenceDraw};
 use super::post::Typist;
 use super::report::{self, Report};
 use super::worker::{AppInfo, Cmd, LAND_LIMIT, Queue, STUCK_REPLACE, Worker};
@@ -396,6 +396,7 @@ impl System for MacSystem {
         let spec = DrawSpec {
             grey: v.grey.as_ref().map(|g| GreyDraw { word: g.word.clone(), next: g.next.clone(), mid: g.mid }),
             chip: v.chip.as_ref().map(|c| ChipDraw { typed: c.typed.clone(), word: c.word.clone(), tab: c.tab }),
+            sentence: v.sentence.as_ref().map(|c| SentenceDraw { parts: c.excerpt(SENTENCE_CHIP_CHARS), improve: c.improve }),
             caret: v.caret,
             bounds: v.bounds,
             font: v.font.clone(),
@@ -416,6 +417,7 @@ impl System for MacSystem {
                 .flag("grey", spec.grey.is_some())
                 .flag("mid", spec.grey.as_ref().is_some_and(|g| g.mid))
                 .flag("chip", spec.chip.is_some())
+                .flag("sentence", spec.sentence.is_some())
                 .int("marks", spec.marks.len() as i64)
                 .int("grey_chars", spec.grey.as_ref().map_or(0, |g| g.word.chars().count() + g.next.chars().count()) as i64)
                 .rect("caret", spec.caret)
@@ -423,6 +425,11 @@ impl System for MacSystem {
                 .rect("chip_target", spec.chip_target)
         });
         MainThread::post(move |mtm| overlay::draw(mtm, &spec));
+    }
+
+    fn improve_chord(&mut self, chord: Option<&grayling_app::chord::Chord>) {
+        let code = chord.and_then(crate::logic::chord_hotkey);
+        MainThread::post(move |_| hotkeys::arm_improve(code));
     }
 
     fn arm(&mut self, keys: &[Key]) {

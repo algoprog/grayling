@@ -340,7 +340,42 @@ pub mod keycode {
 
 /// Carbon's modifier masks for `RegisterEventHotKey`.
 pub mod carbon {
+    pub const CMD_KEY: u32 = 1 << 8;
+    pub const SHIFT_KEY: u32 = 1 << 9;
+    pub const OPTION_KEY: u32 = 1 << 11;
     pub const CONTROL_KEY: u32 = 1 << 12;
+}
+
+/// The hotkey id of the shortcut of Improve (the ids 1 to 4 are the keys).
+pub const IMPROVE_HOTKEY_ID: u32 = 5;
+
+/// The virtual key code of a chord's key (ANSI positions, as the codes of `keycode`): a letter, a digit, F1 to F12, Space.
+pub fn chord_keycode(key: &str) -> Option<u16> {
+    const LETTERS: [(char, u16); 26] = [
+        ('a', 0), ('b', 11), ('c', 8), ('d', 2), ('e', 14), ('f', 3), ('g', 5), ('h', 4), ('i', 34), ('j', 38), ('k', 40), ('l', 37), ('m', 46),
+        ('n', 45), ('o', 31), ('p', 35), ('q', 12), ('r', 15), ('s', 1), ('t', 17), ('u', 32), ('v', 9), ('w', 13), ('x', 7), ('y', 16), ('z', 6),
+    ];
+    const DIGITS: [u16; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25];
+    const FUNCTION: [u16; 12] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111];
+    if key == "space" {
+        return Some(keycode::SPACE);
+    }
+    let mut cs = key.chars();
+    match (cs.next(), cs.next()) {
+        (Some(c), None) if c.is_ascii_digit() => DIGITS.get(c as usize - '0' as usize).copied(),
+        (Some(c), None) => LETTERS.iter().find(|(l, _)| *l == c).map(|(_, k)| *k),
+        _ => key.strip_prefix('f').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=12).contains(n)).map(|n| FUNCTION[n - 1]),
+    }
+}
+
+/// The key code and the Carbon modifiers of the shortcut of Improve (Command is the meta key).
+pub fn chord_hotkey(c: &grayling_app::chord::Chord) -> Option<(u16, u32)> {
+    let code = chord_keycode(&c.key)?;
+    let mods = [(c.meta, carbon::CMD_KEY), (c.shift, carbon::SHIFT_KEY), (c.alt, carbon::OPTION_KEY), (c.ctrl, carbon::CONTROL_KEY)]
+        .iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |a, (_, m)| a | m);
+    Some((code, mods))
 }
 
 /// The key code and the Carbon modifiers of a hotkey.
@@ -1004,6 +1039,29 @@ impl Strikes {
 
 #[cfg(test)]
 mod tests {
+    use grayling_app::chord::{Chord, Os};
+
+    #[test]
+    fn the_shortcut_of_improve_is_a_key_code_and_carbon_modifiers() {
+        let d = chord_hotkey(&Chord::default_for(Os::Mac)).unwrap();
+        // Control, Shift and Command with G (code 5).
+        assert_eq!(d, (5, carbon::CONTROL_KEY | carbon::SHIFT_KEY | carbon::CMD_KEY));
+        assert_eq!(chord_hotkey(&Chord::parse("ctrl+alt+meta+space").unwrap()), Some((keycode::SPACE, carbon::CONTROL_KEY | carbon::OPTION_KEY | carbon::CMD_KEY)));
+        // Digits and function keys are the codes of their positions.
+        assert_eq!(chord_keycode("0"), Some(29));
+        assert_eq!(chord_keycode("1"), Some(18));
+        assert_eq!(chord_keycode("5"), Some(23));
+        assert_eq!(chord_keycode("9"), Some(25));
+        assert_eq!(chord_keycode("f1"), Some(122));
+        assert_eq!(chord_keycode("f12"), Some(111));
+        assert_eq!(chord_keycode("f13"), None);
+        assert_eq!(chord_keycode("ä"), None);
+        // Every letter has a code, and no two keys share one.
+        let mut seen = std::collections::HashSet::new();
+        for k in ('a'..='z').map(|c| c.to_string()).chain(('0'..='9').map(|c| c.to_string())).chain((1..=12).map(|n| format!("f{n}"))).chain(["space".to_string()]) {
+            assert!(seen.insert(chord_keycode(&k).unwrap_or_else(|| panic!("{k}"))), "{k}");
+        }
+    }
     use super::*;
 
     #[test]

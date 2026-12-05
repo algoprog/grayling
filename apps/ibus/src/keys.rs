@@ -36,6 +36,32 @@ pub fn classify(keyval: u32, state: u32) -> Option<(Key, bool)> {
     Some((key, release))
 }
 
+/// The key value of the key of a [`Chord`](grayling_app::chord::Chord): a letter is its lower-case value, a digit its own, `space` 0x20, `f1`–`f12` from 0xffbe.
+pub fn chord_keyval(key: &str) -> Option<u32> {
+    match key {
+        "space" => Some(KEY_SPACE),
+        k if k.len() == 1 => k.chars().next().map(|c| c as u32),
+        k => k.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=12).contains(n)).map(|n| 0xffbe + n - 1),
+    }
+}
+
+/// Whether `keyval` is the chord's key (a letter with Shift held arrives upper-case).
+pub fn chord_key_matches(chord: &grayling_app::chord::Chord, keyval: u32) -> bool {
+    let lower = if (0x41..=0x5a).contains(&keyval) { keyval + 0x20 } else { keyval };
+    chord_keyval(&chord.key) == Some(lower)
+}
+
+/// The modifiers of a key event as the four of a chord: Control (bit 2), Alt (Mod1, bit 3), Shift (bit 0) and Super (Mod4, bit 6, or the virtual
+/// Super and Meta of GTK, bits 26 and 28). Caps Lock, Num Lock and the marks of a client say nothing.
+fn modifiers(state: u32) -> (bool, bool, bool, bool) {
+    (state & CONTROL != 0, state & (1 << 3) != 0, state & SHIFT != 0, state & ((1 << 6) | (1 << 26) | (1 << 28)) != 0)
+}
+
+/// Whether a key press is exactly the chord: its key, and its modifiers and no others.
+pub fn chord_matches(chord: &grayling_app::chord::Chord, keyval: u32, state: u32) -> bool {
+    modifiers(state) == (chord.ctrl, chord.alt, chord.shift, chord.meta) && chord_key_matches(chord, keyval)
+}
+
 /// A held key that was swallowed, with what the program sent, so that [`crate::hub`] can type it into the program after all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Swallowed {

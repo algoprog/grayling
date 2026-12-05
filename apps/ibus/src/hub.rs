@@ -13,6 +13,7 @@ use crate::ahead::{Ahead, Op};
 use crate::compose::{self, Composer, Feed, Table};
 use crate::content::{self, Content};
 use crate::keys::{self, Swallowed, Verdict};
+use grayling_app::chord::Chord;
 use crate::panel;
 use crate::surround::{self, Edit, Surround};
 use crate::typed::Typed;
@@ -56,6 +57,11 @@ pub enum Out {
     HidePreedit,
     /// `UpdateAuxiliaryText(text, true)`.
     Aux(String),
+    /// The same with styled stretches: the changed words of a corrected sentence.
+    AuxMarked {
+        text: String,
+        attrs: Vec<Attr>,
+    },
     HideAux,
     Delete {
         offset: i32,
@@ -178,6 +184,8 @@ struct Engine {
     /// text, right after the caret, and that is not its text.
     trail: Vec<(Instant, String)>,
     aux: Option<String>,
+    /// The styled stretches of `aux` (the changed words of a corrected sentence).
+    aux_marks: Vec<Attr>,
     /// A suggestion shown in the popup instead of the pre-edit: what is left of it to type (what a letter typed through cuts off). `aux` holds its text.
     aux_grey: Option<String>,
     /// When the last request for surrounding text was made and has not been answered.
@@ -247,6 +255,9 @@ struct Inner {
     armed: Vec<Key>,
     /// A held key that was swallowed, and whether its release was swallowed too.
     held: Option<(Swallowed, bool)>,
+    /// The shortcut of Improve while the loop holds it, and the key whose press it swallowed (its release is swallowed too).
+    chord: Option<Chord>,
+    chord_held: Option<u32>,
     engines: HashMap<EngineId, Engine>,
     focused: Option<EngineId>,
     next_engine: EngineId,
@@ -311,6 +322,23 @@ pub fn chip_text(accept: Accept, typed: &str, word: &str) -> String {
     format!("{typed} → {word}  ⇥ {}", key_name(accept))
 }
 
+/// The text of the chip of a corrected sentence (or of an Improve): the sentence as it will be, then the key that puts it in; and the stretches
+/// of it that changed, in characters, as styled stretches (the colour of a word typed wrong, underlined).
+pub fn sentence_chip(accept: Accept, text: &str, changed: &[grayling_app::system::Span]) -> (String, Vec<Attr>) {
+    let chars = |upto: usize| text[..upto].chars().count() as u32;
+    let mut attrs = Vec::new();
+    for c in changed {
+        if c.start < c.end && c.end <= text.len() && text.is_char_boundary(c.start) && text.is_char_boundary(c.end) {
+            attrs.push(Attr::foreground(CHANGED, chars(c.start), chars(c.end)));
+            attrs.push(Attr::underline(chars(c.start), chars(c.end)));
+        }
+    }
+    (format!("{text}  ⇥ {}", key_name(accept)), attrs)
+}
+
+/// The amber of a word typed wrong, as the other systems draw it.
+pub const CHANGED: u32 = 0xd98c00;
+
 /// The text of a suggestion shown in the popup: the whole word (and the next one), then the key that takes it.
 pub fn suggestion_text(accept: Accept, whole: &str, next: &str) -> String {
     format!("{whole}{next}  ⇥ {}", key_name(accept))
@@ -362,6 +390,8 @@ impl Hub {
                 events: None,
                 armed: Vec::new(),
                 held: None,
+                chord: None,
+                chord_held: None,
                 engines: HashMap::new(),
                 focused: None,
                 next_engine: 1,
@@ -511,6 +541,7 @@ impl Hub {
                 Out::Preedit { text, .. } => format!("preedit chars={}", text.chars().count()),
                 Out::HidePreedit => "preedit hidden".to_string(),
                 Out::Aux(t) => format!("aux chars={}", t.chars().count()),
+                Out::AuxMarked { text, attrs } => format!("aux chars={} marked={}", text.chars().count(), attrs.len() / 2),
                 Out::HideAux => "aux hidden".to_string(),
                 Out::Delete { offset, n } => format!("delete offset={offset} n={n}"),
                 Out::Forward { .. } => "forward key".to_string(),
@@ -838,6 +869,20 @@ impl Hub {
                         Feed::Pass => {}
                     }
                 }
+            }
+        }
+        // The shortcut of Improve, while the loop holds it (a box that suggestions show in has the focus): it is the only key but the held ones
+        // that is ever compared, and nothing of it is kept but that it was pressed.
+        if focused && let Some(chord) = g.chord.clone() {
+            if state & keys::RELEASE != 0 {
+                if g.chord_held == Some(chord_keyval(&chord.key).unwrap_or(0)) && keys::chord_key_matches(&chord, keyval) {
+                    g.chord_held = None;
+                    return true;
+                }
+            } else if keys::chord_matches(&chord, keyval, state) {
+                g.chord_held = chord_keyval(&chord.key);
+                Hub::tell(&g, Event::Improve);
+                return true;
             }
         }
         match keys::decide(&armed, held_now.as_ref(), keyval, keycode, state) {
@@ -1195,6 +1240,11 @@ impl IbusSystem {
     }
 }
 
+/// The key value of the chord's key (`g` is 0x67, `space` 0x20, `f9` 0xffc6).
+fn chord_keyval(key: &str) -> Option<u32> {
+    keys::chord_keyval(key)
+}
+
 fn key_event_of(key: Key) -> (u32, u32) {
     match key {
         Key::Tab => (keys::KEY_TAB, 0),
@@ -1211,7 +1261,7 @@ impl IbusSystem {
         // The keys are passed on with this lock held: a suggestion worked out before one of them is not drawn after it (the grey word would be for text that is not the box's now).
         if let Some(s) = serial
             && s != h.keys_passed()
-            && (v.grey.is_some() || v.chip.is_some())
+            && (v.grey.is_some() || v.chip.is_some() || v.sentence.is_some())
         {
             h.trace(|| "show dropped: a key passed after the read".to_string());
             return false;
@@ -1263,7 +1313,16 @@ impl IbusSystem {
         // A suggestion in the popup is the same text: the whole word and the key.
         let fixes = !e.blind && content::fixes_allowed(&client);
         let mut grey_rest = None;
+        let mut want_marks = Vec::new();
         let want_aux = match (&v.chip, current && !quiet && fixes) {
+            _ if v.sentence.is_some() => match (&v.sentence, current && !quiet && fixes) {
+                (Some(sc), true) => {
+                    let (t, a) = sentence_chip(accept, &sc.text, &sc.changed);
+                    want_marks = a;
+                    Some(t)
+                }
+                _ => None,
+            },
             (Some(c), true) if c.tab => Some(chip_text(accept, &c.typed, &c.word)),
             _ => match (&v.grey, popup && current && !quiet) {
                 (Some(g), true) if !(g.word.is_empty() && g.next.is_empty()) => {
@@ -1283,12 +1342,14 @@ impl IbusSystem {
                 _ => None,
             },
         };
-        if want_aux != e.aux {
+        if want_aux != e.aux || (want_aux.is_some() && want_marks != e.aux_marks) {
             match &want_aux {
+                Some(t) if !want_marks.is_empty() => outs.push((eid, Out::AuxMarked { text: t.clone(), attrs: want_marks.clone() })),
                 Some(t) => outs.push((eid, Out::Aux(t.clone()))),
                 None => outs.push((eid, Out::HideAux)),
             }
             e.aux = want_aux;
+            e.aux_marks = want_marks;
         }
         e.aux_grey = grey_rest;
         // What is drawn is for the text the loop read, which is the text now (a key that passed since was refused above).
@@ -1381,6 +1442,14 @@ impl System for IbusSystem {
         h.flush(&mut g, outs);
         Hub::tell(&g, Event::Changed);
         true
+    }
+
+    fn improve_chord(&mut self, chord: Option<&Chord>) {
+        let mut g = self.hub.lock();
+        g.chord = chord.cloned();
+        if chord.is_none() {
+            g.chord_held = None;
+        }
     }
 
     fn show(&mut self, v: &Shown) {
@@ -2174,6 +2243,63 @@ mod tests {
         assert_eq!(t.outs(), [Out::HideAux]);
         assert_eq!(chip_text(Accept::Right, "teh", "the"), "teh → the  ⇥ →");
         assert_eq!(chip_text(Accept::CtrlSpace, "teh", "the"), "teh → the  ⇥ Ctrl+Space");
+    }
+
+    #[test]
+    fn a_corrected_sentence_is_the_auxiliary_text_with_its_changed_words_styled_and_wins_over_a_word() {
+        use grayling_app::system::SentenceChip;
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("I definately recieved teh letter. ", 34);
+        t.outs();
+        let id = t.sys.read().unwrap().id;
+        let text = "I definitely received the letter.";
+        let changed = vec![Span { start: 2, end: 12 }, Span { start: 13, end: 21 }, Span { start: 22, end: 25 }];
+        let sentence = SentenceChip { text: text.into(), changed, span: Span { start: 2, end: 25 }, with: "definitely received the".into(), improve: false };
+        let chip = Chip { span: Span { start: 2, end: 12 }, typed: "definately".into(), word: "definitely".into(), tab: true };
+        let v = Shown { box_id: id, sentence: Some(sentence.clone()), chip: Some(chip), ..Shown::default() };
+        t.sys.show(&v);
+        let o = t.outs();
+        let [Out::AuxMarked { text: shown, attrs }] = o.as_slice() else { panic!("{o:?}") };
+        assert_eq!(shown, "I definitely received the letter.  ⇥ Tab");
+        // Each changed word is amber and underlined, in characters.
+        let spans: Vec<(u32, u32)> = attrs.iter().filter(|a| a.kind == wire::ATTR_UNDERLINE).map(|a| (a.start, a.end)).collect();
+        assert_eq!(spans, [(2, 12), (13, 21), (22, 25)]);
+        assert!(attrs.iter().any(|a| a.kind == wire::ATTR_FOREGROUND && a.value == CHANGED));
+        // Sent once; an Improve (nothing marked) is plain text; hiding takes it away.
+        t.sys.show(&v);
+        assert!(t.outs().is_empty());
+        let improve = SentenceChip { changed: vec![], improve: true, text: "A rewrite.".into(), ..sentence };
+        t.sys.show(&Shown { box_id: id, sentence: Some(improve), ..Shown::default() });
+        assert_eq!(t.outs(), [Out::Aux("A rewrite.  ⇥ Tab".into())]);
+        t.sys.show(&Shown::default());
+        assert_eq!(t.outs(), [Out::HideAux]);
+    }
+
+    #[test]
+    fn the_shortcut_of_improve_is_taken_only_while_it_is_held_and_nothing_else_is() {
+        use grayling_app::chord::Chord;
+        let mut t = rig();
+        t.focus("/ctx/1", "x");
+        t.sur("Hello there. ", 13);
+        t.outs();
+        let chord = Chord::parse("shift+meta+g").unwrap();
+        let (g, shift, super_mask) = (0x47, keys::SHIFT, 1 << 26);
+        // Not held: every key passes, whatever it is.
+        assert!(!t.hub.process_key(t.eid, g, 42, shift | super_mask));
+        t.sys.improve_chord(Some(&chord));
+        // Held: exactly this key with exactly these modifiers (Caps Lock and Num Lock do not count; Shift makes the letter upper case).
+        assert!(!t.hub.process_key(t.eid, g, 42, super_mask));
+        assert!(!t.hub.process_key(t.eid, g, 42, shift));
+        assert!(!t.hub.process_key(t.eid, g, 42, shift | super_mask | keys::CONTROL));
+        assert!(!t.hub.process_key(t.eid, 0x48, 43, shift | super_mask));
+        assert!(t.hub.process_key(t.eid, g, 42, shift | super_mask | keys::LOCK | keys::MOD2));
+        // Its release goes with it, and then the key passes again.
+        assert!(t.hub.process_key(t.eid, g, 42, shift | super_mask | keys::RELEASE));
+        assert!(!t.hub.process_key(t.eid, g, 42, shift | super_mask | keys::RELEASE));
+        // Let go: it passes.
+        t.sys.improve_chord(None);
+        assert!(!t.hub.process_key(t.eid, g, 42, shift | super_mask));
     }
 
     #[test]

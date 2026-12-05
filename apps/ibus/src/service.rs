@@ -108,6 +108,9 @@ impl Pump {
             }
             Out::HidePreedit => c.emit_signal(none, path, ENGINE_IFACE, "HidePreeditText", &()).await,
             Out::Aux(t) => c.emit_signal(none, path, ENGINE_IFACE, "UpdateAuxiliaryText", &(wire::text_arg(t, &[]), true)).await,
+            Out::AuxMarked { text, attrs } => {
+                c.emit_signal(none, path, ENGINE_IFACE, "UpdateAuxiliaryText", &(wire::text_arg(text, attrs), true)).await
+            }
             Out::HideAux => c.emit_signal(none, path, ENGINE_IFACE, "HideAuxiliaryText", &()).await,
             Out::Delete { offset, n } => c.emit_signal(none, path, ENGINE_IFACE, "DeleteSurroundingText", &(*offset, *n)).await,
             Out::Forward { keyval, keycode, state } => {

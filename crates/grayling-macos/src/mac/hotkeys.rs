@@ -113,6 +113,15 @@ extern "C" fn on_hotkey(_next: EventHandlerCallRef, event: EventRef, _user: *mut
     if st != 0 || id.signature != SIGNATURE {
         return EVENT_NOT_HANDLED;
     }
+    if id.id == crate::logic::IMPROVE_HOTKEY_ID {
+        report::emit_with(|| Report::new("hotkey").name("key", "improve").flag("secure_input", secure_input()));
+        if let Ok(s) = SENDER.lock()
+            && let Some(tx) = s.as_ref()
+        {
+            let _ = tx.send(Event::Improve);
+        }
+        return 0;
+    }
     let Some(key) = crate::logic::key_of_hotkey_id(id.id) else { return EVENT_NOT_HANDLED };
     report::emit_with(|| Report::new("hotkey").name("key", key_name(key)).flag("secure_input", secure_input()));
     if let Ok(s) = SENDER.lock()
@@ -138,6 +147,9 @@ struct Held {
     keys: HashMap<Key, EventHotKeyRef>,
     /// Keys that macOS refused: reported once.
     refused: Vec<Key>,
+    /// The shortcut of Improve as it is held (the key code and the modifiers), and the registration.
+    improve: Option<((u16, u32), EventHotKeyRef)>,
+    improve_refused: bool,
 }
 
 thread_local! {
@@ -211,6 +223,48 @@ pub fn arm(keys: &[Key]) {
     });
 }
 
+/// Holds the shortcut of Improve (`Some((key code, Carbon modifiers))`), or lets it go (main thread). Refused once, with the status, when another
+/// program holds it.
+pub fn arm_improve(chord: Option<(u16, u32)>) {
+    HELD.with(|h| {
+        let mut h = h.borrow_mut();
+        if h.improve.as_ref().map(|(c, _)| *c) == chord {
+            return;
+        }
+        if let Some((_, r)) = h.improve.take() {
+            // SAFETY: `r` came from `RegisterEventHotKey` and is released once.
+            unsafe { UnregisterEventHotKey(r) };
+        }
+        let Some((code, mods)) = chord else {
+            h.improve_refused = false;
+            return;
+        };
+        if !install_handler(&mut h) {
+            return;
+        }
+        let mut r: EventHotKeyRef = std::ptr::null_mut();
+        // SAFETY: as in `arm`.
+        let st = unsafe {
+            RegisterEventHotKey(
+                u32::from(code),
+                mods,
+                EventHotKeyId { signature: SIGNATURE, id: crate::logic::IMPROVE_HOTKEY_ID },
+                GetApplicationEventTarget(),
+                0,
+                &mut r,
+            )
+        };
+        if st == 0 && !r.is_null() {
+            h.improve = Some(((code, mods), r));
+            h.improve_refused = false;
+            report::emit(Report::new("improve_armed").int("code", i64::from(code)).int("modifiers", i64::from(mods)));
+        } else if !h.improve_refused {
+            h.improve_refused = true;
+            report::emit(Report::new("hotkey_refused").name("key", "improve").int("status", st as i64));
+        }
+    });
+}
+
 /// Releases one key for a moment (the system types it into the program meanwhile), and says whether it was held.
 pub fn release_one(k: Key) -> bool {
     HELD.with(|h| {
@@ -226,7 +280,8 @@ pub fn release_one(k: Key) -> bool {
     })
 }
 
-/// Releases every key (main thread).
+/// Releases every key, and the shortcut of Improve (main thread).
 pub fn release_all() {
     arm(&[]);
+    arm_improve(None);
 }

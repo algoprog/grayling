@@ -226,6 +226,59 @@ pub struct SentenceChip {
     pub improve: bool,
 }
 
+impl SentenceChip {
+    /// The sentence cut to at most `max` characters for a chip of one line, as pieces with whether each is a changed word: a long sentence is shown
+    /// around its changes (from a little before the first, on whole words, with `…` where it is cut). A sentence that fits is whole.
+    pub fn excerpt(&self, max: usize) -> Vec<(String, bool)> {
+        let t = &self.text;
+        let total = t.chars().count();
+        // The window, in characters.
+        let (mut a, mut z) = (0, total);
+        if total > max {
+            let ch = |b: usize| t[..b].chars().count();
+            let first = self.changed.first().map_or(0, |c| ch(c.start));
+            a = first.saturating_sub(12).min(total.saturating_sub(max));
+            z = (a + max).min(total);
+        }
+        let byte = |c: usize| t.char_indices().nth(c).map_or(t.len(), |(i, _)| i);
+        let (mut ba, mut bz) = (byte(a), byte(z));
+        // On whole words: the cut moves in to a space when there is one near.
+        if a > 0
+            && let Some(i) = t[ba..].find(char::is_whitespace).filter(|i| *i < 12)
+        {
+            ba += i + 1;
+        }
+        if z < total
+            && let Some(i) = t[..bz].rfind(char::is_whitespace).filter(|i| bz - *i < 12 && *i > ba)
+        {
+            bz = i;
+        }
+        let mut out: Vec<(String, bool)> = Vec::new();
+        if ba > 0 {
+            out.push(("… ".into(), false));
+        }
+        let mut at = ba;
+        for c in &self.changed {
+            let (s, e) = (c.start.max(ba), c.end.min(bz));
+            if s >= e || s < at {
+                continue;
+            }
+            if s > at {
+                out.push((t[at..s].to_string(), false));
+            }
+            out.push((t[s..e].to_string(), true));
+            at = e;
+        }
+        if at < bz {
+            out.push((t[at..bz].to_string(), false));
+        }
+        if bz < t.len() {
+            out.push((" …".into(), false));
+        }
+        out
+    }
+}
+
 impl std::fmt::Debug for SentenceChip {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "SentenceChip({} characters, {} changed, improve: {})", self.text.chars().count(), self.changed.len(), self.improve)
@@ -372,4 +425,51 @@ pub trait System: Send {
     /// system whose API wants another thread hands it over. Only called while a screen reader runs and the person turned
     /// `with_screen_reader` on.
     fn announce(&mut self, _text: &str) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chip(text: &str, changed: &[(usize, usize)]) -> SentenceChip {
+        SentenceChip {
+            text: text.into(),
+            changed: changed.iter().map(|(start, end)| Span { start: *start, end: *end }).collect(),
+            span: Span { start: 0, end: text.len() },
+            with: text.into(),
+            improve: false,
+        }
+    }
+
+    #[test]
+    fn a_sentence_that_fits_is_shown_whole_with_its_changed_words() {
+        let c = chip("I definitely received the letter.", &[(2, 12), (13, 21)]);
+        let e = c.excerpt(90);
+        assert_eq!(e.iter().map(|(t, _)| t.as_str()).collect::<String>(), "I definitely received the letter.");
+        assert_eq!(e.iter().filter(|(_, c)| *c).map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["definitely", "received"]);
+    }
+
+    #[test]
+    fn a_long_sentence_is_cut_around_its_changes_on_whole_words() {
+        let text = format!("{} the wrong word here {}", "lorem ipsum dolor sit amet".repeat(8), "consectetur adipiscing elit ".repeat(8));
+        let at = text.find("wrong").unwrap();
+        let c = chip(&text, &[(at, at + 5)]);
+        let e = c.excerpt(80);
+        let shown: String = e.iter().map(|(t, _)| t.as_str()).collect();
+        assert!(shown.starts_with("… ") && shown.ends_with(" …"), "{shown}");
+        assert!(shown.chars().count() <= 80 + 4, "{shown}");
+        assert_eq!(e.iter().filter(|(_, c)| *c).map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["wrong"]);
+        // A change at the very start has no ellipsis before it; characters that are wider than a byte are cut at their boundaries.
+        let wide = format!("Ünïcödé wörds {}", "ünïcödé ".repeat(30));
+        let e = chip(&wide, &[(0, 8)]).excerpt(40);
+        assert!(!e[0].0.starts_with('…') && e[0].1);
+    }
+
+    #[test]
+    fn a_change_that_the_window_leaves_out_is_not_marked() {
+        let text = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon";
+        let c = chip(text, &[(0, 5), (text.len() - 7, text.len())]);
+        let e = c.excerpt(30);
+        assert_eq!(e.iter().filter(|(_, c)| *c).map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["alpha"]);
+    }
 }
