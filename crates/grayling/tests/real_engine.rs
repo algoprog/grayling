@@ -1,6 +1,6 @@
 //! The whole engine on the real models, against the Python engine's answers (`dev/real/real.json`, made by `tools/golden/real.py`):
 //! 991 requests of 40 languages, with the small model alone (always) and with the language model through a llama-server (when
-//! `GRAYLING_LLM` gives its address). Skipped unless `GRAYLING_REAL` (the folder of real.json) and `GRAYLING_MODEL` (a release folder) are
+//! `GRAYLING_LLM` gives its address; `GRAYLING_LLM_ADAPTER` says the server has the correction adapter in it, loaded and not applied). Skipped unless `GRAYLING_REAL` (the folder of real.json) and `GRAYLING_MODEL` (a release folder) are
 //! set. Both are only read.
 //!
 //! What must agree: the words, the decisions (show, plan, language, model, the fix's word and place) and the confidences (1e-3 relative
@@ -79,6 +79,9 @@ fn real_models() {
         return;
     };
     let llm_url = std::env::var("GRAYLING_LLM").ok();
+    // `GRAYLING_LLM_ADAPTER` (any value): the server has the sentence-correction adapter loaded and not applied (`--lora … --lora-init-without-apply`,
+    // two slots): every request says the adapter's scale 0, and the answers must be the same as without the adapter.
+    let adapter = std::env::var("GRAYLING_LLM_ADAPTER").is_ok();
     let g: Value = serde_json::from_str(&std::fs::read_to_string(Path::new(&real).join("real.json")).unwrap()).unwrap();
     let requests: Vec<Request> = g["requests"].as_array().unwrap().iter().map(|r| serde_json::from_value(r.clone()).unwrap()).collect();
     let marg: Calibration = serde_json::from_value(g["calibration_marg"].clone()).unwrap();
@@ -94,10 +97,10 @@ fn real_models() {
         }
         let word_conf = if run["word_conf"] == "marg" { WordConf::Marg } else { WordConf::Greedy };
         let options = LoadOptions { threads: 2, fix: true, word_conf, ..LoadOptions::default() };
-        let llm: Option<Box<dyn LargeModel>> = llm_url
-            .as_deref()
-            .filter(|_| with_llm)
-            .map(|u| Box::new(LlamaClient::new(u, options.k, std::time::Duration::from_secs(20)).unwrap()) as Box<dyn LargeModel>);
+        let llm: Option<Box<dyn LargeModel>> = llm_url.as_deref().filter(|_| with_llm).map(|u| {
+            Box::new(LlamaClient::new(u, options.k, std::time::Duration::from_secs(20)).unwrap().with_adapter(adapter))
+                as Box<dyn LargeModel>
+        });
         let mut engine = Engine::new();
         engine.load(Path::new(&model), None, llm, &options, None, Some(&marg)).unwrap();
         engine.session(session["id"].as_str().unwrap(), &texts, Some(&own));

@@ -1020,8 +1020,10 @@ impl Engine {
         let done: Completion = match llm.complete(&correct::prompt(&req.text, req.mode), correct::n_predict(&req.text), stop) {
             Ok(c) => c,
             Err(e) => {
+                // (What went wrong is kept for `llm_error`, but a slow or missing answer to a correction does not put the suggestions' use of the
+                // language model on hold: they find out for themselves, in 2 s at most.)
                 if matches!(e, Error::LlmUnavailable(_)) {
-                    self.note_llm_error(&e);
+                    self.llm_error = Some(e.to_string());
                 }
                 return Err(e);
             }

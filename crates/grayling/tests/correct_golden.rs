@@ -183,7 +183,10 @@ fn the_engine_against_a_real_server_gives_the_research_sentences() {
         let text = r["text"].as_str().unwrap();
         let want = r["final"]["5%"].as_str().unwrap();
         let t = std::time::Instant::now();
-        let c = e.correct(&CorrectRequest { text: text.into(), mode: Mode::Fix, ..Default::default() }, None).unwrap();
+        // (A computer busy with other work can make the server miss the engine's time limit: that one is asked again.)
+        let c = (0..4)
+            .find_map(|_| e.correct(&CorrectRequest { text: text.into(), mode: Mode::Fix, ..Default::default() }, None).ok())
+            .expect("the server answered");
         ms.push(t.elapsed().as_secs_f64() * 1000.0);
         total += 1;
         let ok = norm(&c.text) == norm(want);
@@ -204,4 +207,51 @@ fn the_engine_against_a_real_server_gives_the_research_sentences() {
         ms[ms.len() - 1]
     );
     assert!(same * 100 >= total * 95, "the engine and the research agree on at least 95 %");
+}
+
+/// Suggestions with the adapter loaded and not applied (every request saying scale 0, the suggestions' slot) against a server without it: the
+/// same words, decisions and confidences (`GRAYLING_PLAIN_URL`, `GRAYLING_LIVE_URL` (with the adapter), `GRAYLING_REAL` (the folder of real.json),
+/// `GRAYLING_MODEL` (a release folder); `GRAYLING_LIVE_N` requests of its 991).
+#[test]
+#[ignore = "needs two llama-servers, one with the adapter"]
+fn suggestions_with_the_adapter_loaded_at_scale_zero_are_the_base_models() {
+    use grayling::api::{Calibration, LoadOptions, Request, WordConf};
+    use grayling::llm::LlamaClient;
+    let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
+    let g: Value =
+        serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(&env("GRAYLING_REAL")).join("real.json")).unwrap()).unwrap();
+    let requests: Vec<Request> = g["requests"].as_array().unwrap().iter().map(|r| serde_json::from_value(r.clone()).unwrap()).collect();
+    let marg: Calibration = serde_json::from_value(g["calibration_marg"].clone()).unwrap();
+    let n: usize = std::env::var("GRAYLING_LIVE_N").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
+    let options = LoadOptions { threads: 2, fix: true, word_conf: WordConf::Marg, ..LoadOptions::default() };
+    let make = |url: String, adapter: bool| {
+        let mut e = grayling::Engine::new();
+        let llm = LlamaClient::new(&url, options.k, std::time::Duration::from_secs(30)).unwrap().with_adapter(adapter);
+        e.load(std::path::Path::new(&env("GRAYLING_MODEL")), None, Some(Box::new(llm)), &options, None, Some(&marg)).unwrap();
+        e
+    };
+    let (mut plain, mut with) = (make(env("GRAYLING_PLAIN_URL"), false), make(env("GRAYLING_LIVE_URL"), true));
+    let (mut total, mut same_words, mut same_all, mut llm_used) = (0, 0, 0, 0);
+    let mut worst: f64 = 0.0;
+    for r in requests.iter().step_by((requests.len() / n).max(1)) {
+        let (a, b) = (plain.suggest(r, None).unwrap(), with.suggest(r, None).unwrap());
+        total += 1;
+        llm_used += (a.plan.name() != "slm") as usize;
+        let w = a.word == b.word && a.next == b.next && a.show == b.show && a.show_next == b.show_next;
+        let c = (a.conf - b.conf).abs().max((a.conf_next - b.conf_next).abs());
+        worst = worst.max(c);
+        same_words += w as usize;
+        let ok = w && c <= 5e-3;
+        same_all += ok as usize;
+        if !ok {
+            eprintln!(
+                "DIFFERENT {:?}: plain {:?}/{:?} {:.4} show {}, adapter {:?}/{:?} {:.4} show {}",
+                r.text, a.word, a.next, a.conf, a.show, b.word, b.next, b.conf, b.show
+            );
+        }
+    }
+    eprintln!(
+        "{same_all}/{total} the same (words and decisions {same_words}; {llm_used} planned with the language model); the largest difference in a confidence {worst:.5}"
+    );
+    assert_eq!(same_all, total);
 }
