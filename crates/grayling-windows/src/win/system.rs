@@ -91,6 +91,8 @@ pub struct WinSystem {
     /// The line of the classic control last asked (its window, when, the line), and the fact last said about it.
     native: Option<(isize, Instant, Option<LineFont>, Spread)>,
     native_fact: String,
+    /// What was last said of a sentence that shows (the changed stretches, whether it is an Improve), so that a fact is said when it changes.
+    sentence_fact: Option<(usize, bool)>,
     /// The monitors' rectangles and the display generation they were read at.
     screens: Mutex<Option<(u64, Vec<Rect>)>>,
     cap: Arc<Mutex<String>>,
@@ -128,6 +130,7 @@ impl WinSystem {
             cache: HashMap::new(),
             native: None,
             native_fact: String::new(),
+            sentence_fact: None,
             screens: Mutex::new(None),
             cap: Arc::new(Mutex::new("Tab".to_string())),
             limit: Duration::from_millis(800),
@@ -429,6 +432,16 @@ impl System for WinSystem {
     }
 
     fn show(&mut self, v: &Shown) {
+        // (Counts only, as every fact: tools/e2e/app-windows.ps1 reads this one to see that a corrected sentence is on its chip.)
+        let sentence = v.sentence.as_ref().map(|c| (c.changed.len(), c.improve));
+        if sentence != self.sentence_fact {
+            if let Some((marks, improve)) = sentence {
+                self.diag.fact(&format!("show sentence marks={marks} improve={improve}"));
+            } else {
+                self.diag.fact("show sentence none");
+            }
+            self.sentence_fact = sentence;
+        }
         let frame = if v.is_empty() { Frame::default() } else { self.frame_of(v) };
         if let Some(o) = &self.overlay {
             o.show(frame);

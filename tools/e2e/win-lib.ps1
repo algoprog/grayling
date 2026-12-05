@@ -141,6 +141,19 @@ public static class Win {
         return SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT)));
     }
 
+    /// A key with the Windows key held (and Shift when asked), as one SendInput: the shortcut of Improve is Windows+Shift+G.
+    public static uint PressWin(ushort vk, bool shift) {
+        List<INPUT> l = new List<INPUT>();
+        l.Add(KeyInput(0x5B, false, true));
+        if (shift) { l.Add(KeyInput(0x10, false, false)); }
+        l.Add(KeyInput(vk, false, false));
+        l.Add(KeyInput(vk, true, false));
+        if (shift) { l.Add(KeyInput(0x10, true, false)); }
+        l.Add(KeyInput(0x5B, true, true));
+        INPUT[] a = l.ToArray();
+        return SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT)));
+    }
+
     /// A character typed on the keyboard layout (Unicode packets for what the layout has no key for).
     public static void TypeChar(char c) {
         short s = VkKeyScan(c);

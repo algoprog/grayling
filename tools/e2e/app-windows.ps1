@@ -149,6 +149,20 @@ function Wait-NoOverlay([double]$Sec = 4) {
     return ((Overlay-Visible) -eq 0)
 }
 
+# The facts the app's system said (docs/desktop.md: counts and names, never a text), one string each, in the order they came.
+function Fact-Lines { return @(Get-Content $script:FactsPath -ErrorAction SilentlyContinue | ForEach-Object { try { ($_ | ConvertFrom-Json).fact } catch { } } | Where-Object { $_ }) }
+# True once a fact like $like came after the first $from facts.
+function Wait-Fact([string]$like, [int]$from, [double]$Sec = 8) {
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt ($Sec * $Patience)) {
+        $l = @(Fact-Lines)
+        if ($l.Count -gt $from -and @($l[$from..($l.Count - 1)] | Where-Object { $_ -like $like }).Count -gt 0) { return $true }
+        Start-Sleep -Milliseconds 100
+    }
+    return $false
+}
+function Fact-Count { return @(Fact-Lines).Count }
+
 function Clear-Box { Send-Keys '^a'; Send-Keys '{DEL}'; Start-Sleep -Milliseconds 300 }
 
 # Types the sentence until the grey word shows (the host may still be loading at first: the loop asks again at the next letter).
@@ -481,6 +495,66 @@ try {
             Check 'notepad: Esc keeps the typo' ($t -ne $null -and $t -match 'recieve') ("text: '" + $t + "'")
             Check 'notepad: Esc hides it' (Wait-NoOverlay 4) 'the overlay stays'
         }
+        # ---- whole sentences (a preview: off when installed, then switched on in desktop.json)
+        # The host's fake brain (GRAYLING_FAKE=1) corrects a sentence: the words it knows are fixed, a lone i is made I, the first letter a capital;
+        # Improve also rewrites a few phrases (very good becomes great). The system says `show sentence marks=N improve=…` when one is on its chip.
+        $sent = 'I will definately recieve teh message.'
+        $fixed = 'I will definitely receive the message.'
+        Clear-Box
+        $f0 = Fact-Count
+        Send-Text "$sent " 40
+        Start-Sleep -Milliseconds 2500
+        Check 'notepad: whole sentences are off when installed: no sentence on a chip' (-not (Wait-Fact 'show sentence marks=*' $f0 1)) 'a sentence showed with the setting off'
+        Write-Settings '{"welcomed":true,"fix_sentences":true}'
+        Start-Sleep -Milliseconds 2500
+        Clear-Box
+        $f0 = Fact-Count
+        Send-Text "$sent " 40
+        $ok = Wait-Fact 'show sentence marks=3 improve=false' $f0 12
+        Check 'notepad: a finished sentence shows on a chip, with its 3 changed words marked' $ok ("facts: " + ((Fact-Lines | Select-Object -Last 6) -join ' | '))
+        if ($ok) {
+            Check 'notepad: the chip is there' (Wait-Overlay 'grayling-chip' 4) 'no grayling-chip window'
+            Check 'notepad: and the dotted lines under the words' (Wait-Overlay 'grayling-marks' 4) 'no grayling-marks window'
+            Start-Sleep -Milliseconds 400
+            Shot 'notepad-sentence'
+            $t = Get-FocusedText
+            Check 'notepad: the text is untouched until Tab' ($t -ne $null -and $t -match 'definately') ("text: '" + $t + "'")
+            Send-Keys '{TAB}'
+            $t = Wait-Text { param($x) $x -match 'definitely receive the message\.\s*$' } 8
+            Check 'notepad: Tab puts the whole corrected sentence in' ($t -ne $null -and $t -match '^I will definitely receive the message\. ?$') ("text: '" + $t + "'")
+            Check 'notepad: and the chip goes' (Wait-NoOverlay 4) 'the overlay stays'
+        }
+        # Esc dismisses it; the sentence stays as typed and Tab is the program's again.
+        Clear-Box
+        $f0 = Fact-Count
+        Send-Text 'So then i went home. ' 40
+        if (-not (Wait-Fact 'show sentence marks=1 improve=false' $f0 12)) { Fail 'notepad: sentences: Esc: the chip shows' 'no sentence chip' } else {
+            $f1 = Fact-Count
+            Send-Keys '{ESC}'
+            Check 'notepad: Esc takes the sentence off' (Wait-Fact 'show sentence none' $f1 4) 'the sentence stays'
+            $t = Wait-Text { param($x) $x -match 'So then i went home\.' } 4
+            Check 'notepad: Esc leaves the sentence as typed' ($t -ne $null -and $t -match '^So then i went home\. ?$') ("text: '" + $t + "'")
+            Send-Keys '{TAB}'
+            $t = Wait-Text { param($x) $x.Contains("`t") } 4
+            Check 'notepad: Tab goes to the program again after Esc' ($t -ne $null -and $t.Contains("`t")) ("text: '" + $t + "'")
+        }
+        # Improve, on its shortcut (Windows, Shift, G): the rewrite of the sentence just written; Tab puts it in.
+        Clear-Box
+        Send-Text 'That was a very good day. ' 40
+        Start-Sleep -Milliseconds 2000
+        $f0 = Fact-Count
+        [void][Win]::PressWin([uint16][char]'G', $true)
+        $ok = Wait-Fact 'show sentence marks=* improve=true' $f0 10
+        Check 'notepad: Improve shows the rewrite on a chip' $ok ("facts: " + ((Fact-Lines | Select-Object -Last 6) -join ' | '))
+        if ($ok) {
+            Send-Keys '{TAB}'
+            $t = Wait-Text { param($x) $x -match 'That was a great day\.' } 8
+            Check 'notepad: Tab puts the rewrite in' ($t -ne $null -and $t -match '^That was a great day\. ?$') ("text: '" + $t + "'")
+        }
+        Write-Settings '{"welcomed":true}'
+        Start-Sleep -Milliseconds 2500
+        Clear-Box
+
         # Tab with nothing showing goes to the program
         Clear-Box
         Send-Text 'xyz '
@@ -608,6 +682,16 @@ try {
         Send-Text 'Please let me know if you have any ques'
         Start-Sleep -Milliseconds 2500
         Check "${label} password: nothing shows" ((Overlay-Visible) -eq 0) 'the overlay shows in a password field'
+        # whole sentences on, a finished sentence typed in the password field: nothing shows
+        Write-Settings ('{"welcomed":true,"fix_sentences":true,"let_in":["msedge"]}')
+        Start-Sleep -Milliseconds 2500
+        Clear-Box
+        $f0 = Fact-Count
+        Send-Text 'I will definately recieve teh message. ' 40
+        Start-Sleep -Milliseconds 2500
+        Check "${label} password: no sentence shows, with whole sentences on" (((Overlay-Visible) -eq 0) -and -not (Wait-Fact 'show sentence marks=*' $f0 1)) 'a sentence showed in a password field'
+        Write-Settings '{"welcomed":true,"let_in":["msedge"]}'
+        Start-Sleep -Milliseconds 2500
         Shot "$label-password"
         Get-Process | Where-Object { $_.Id -eq $bp.Id -or $_.MainWindowTitle -like 'T|*' } | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 800

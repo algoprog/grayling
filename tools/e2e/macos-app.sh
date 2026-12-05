@@ -305,6 +305,81 @@ else
   fail "no chip for 'teh '"
 fi
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+say "== whole sentences (a preview: off when installed, then switched on in desktop.json)"
+# The host's fake brain corrects a sentence (GRAYLING_FAKE=1): the words it knows are fixed, a lone i is made I, the first letter a capital; Improve
+# also rewrites a few phrases (very good becomes great). The loop asks for the sentence once it ends with a mark and a space.
+SENT="I will definately recieve teh message."
+FIXED="I will definitely receive the message."
+reset_doc() { osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null; osa -e 'tell application "TextEdit" to activate' >/dev/null; sleep 1.5; }
+reset_doc
+M=$(mark)
+type_slow "$SENT "
+sleep 3
+N=$(count_since "$M" '.kind=="shown" and .sentence==true')
+if [ "$N" = "0" ]; then ok "whole sentences are off when installed: no chip for a finished sentence"; else fail "$N sentence chips with the setting off"; fi
+echo '{"welcomed": true, "fix_sentences": true}' >"$HOMEB/desktop.json"
+sleep 3
+reset_doc
+M=$(mark)
+type_slow "$SENT "
+if wait_for "$M" '.kind=="shown" and .sentence==true and .marks==3' 12; then
+  ok "the app shows the corrected sentence on a chip, with 3 changed words marked"
+  sleep 0.7
+  pic app-textedit-sentence
+  zoom app-textedit-sentence
+  if wait_for "$M" '.kind=="armed" and (.keys|test("tab"))' 3; then ok "the app holds Tab while a corrected sentence shows"; else fail "Tab is not held for the sentence"; fi
+else
+  fail "no chip for the finished sentence" "the doc reads: $(doc); $(since "$M" | jq -c 'select(.kind=="shown")' | tail -n 3 | tr '\n' ' ')"
+  pic app-textedit-sentence-nothing
+fi
+GOT="$(doc)"
+if [ "$GOT" = "$SENT " ]; then ok "the text is untouched until Tab"; else fail "the document reads '$GOT' before Tab"; fi
+press 48
+sleep 1.5
+GOT="$(doc)"
+if [ "$GOT" = "$FIXED " ]; then ok "Tab put the whole corrected sentence in, and kept the space after it"; else fail "after Tab on the sentence the document reads: '$GOT'" "wanted: '$FIXED '"; fi
+
+# Esc dismisses it, the sentence stays as typed, and Tab is TextEdit's again.
+reset_doc
+M=$(mark)
+type_slow "So then i went home. "
+if wait_for "$M" '.kind=="shown" and .sentence==true and .marks==1' 12; then
+  M=$(mark)
+  press 53
+  if wait_for "$M" '.kind=="hidden" or (.kind=="shown" and .sentence==false)' 4; then ok "Esc took the sentence's chip away"; else fail "the sentence's chip stayed after Esc"; fi
+  sleep 0.7
+  GOT="$(doc)"
+  if [ "$GOT" = "So then i went home. " ]; then ok "Esc left the sentence as typed"; else fail "after Esc the document reads: '$GOT'"; fi
+  press 48
+  sleep 1
+  GOT="$(doc)"
+  if [ "$GOT" = "$(printf 'So then i went home. \t')" ]; then ok "Tab went to TextEdit again after Esc (a tab character)"; else fail "Tab after Esc: the document reads '$(printf '%s' "$GOT" | od -c | head -n 2 | tr '\n' ' ')'"; fi
+else
+  fail "no chip for 'So then i went home. '" "the doc reads: $(doc)"
+fi
+
+# Improve, on its shortcut (Control Shift Command G): the rewrite of the sentence just written; Tab puts it in.
+reset_doc
+M=$(mark)
+type_slow "That was a very good day. "
+sleep 2
+M=$(mark)
+osa -e 'tell application "System Events" to key code 5 using {control down, shift down, command down}' >/dev/null
+if wait_for "$M" '.kind=="hotkey" and .key=="improve"' 4; then ok "the shortcut of Improve fired"; else fail "the shortcut of Improve did not fire" "$(since "$M" | jq -c 'select(.kind=="improve_armed" or .kind=="hotkey_refused")' | tail -n 2 | tr '\n' ' ')"; fi
+if wait_for "$M" '.kind=="shown" and .sentence==true' 10; then
+  ok "Improve shows the rewrite on a chip"
+  press 48
+  sleep 1.5
+  GOT="$(doc)"
+  if [ "$GOT" = "That was a great day. " ]; then ok "Tab put the rewrite in"; else fail "after Tab on Improve the document reads: '$GOT'"; fi
+else
+  fail "no chip after the shortcut of Improve" "the doc reads: $(doc)"
+fi
+echo '{"welcomed": true}' >"$HOMEB/desktop.json"
+sleep 3
+reset_doc
+
 # -- Tab with nothing showing goes to the program
 osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null
 sleep 2
@@ -371,6 +446,18 @@ sleep 4
 N=$(count_since "$M" '.kind=="shown"')
 if [ "$N" = "0" ]; then ok "nothing shows in a password field"; else fail "$N things showed in a password field"; fi
 if [ "$(count_since "$M" '(.kind=="focus" and .text_box=="secure") or (.kind=="read" and .path=="secure")')" != "0" ]; then ok "the app saw the password field as secure"; else fail "the password field was not secure to the app"; fi
+# Whole sentences on, and a finished sentence typed in the password field: nothing shows, nothing is asked.
+echo '{"welcomed": true, "fix_sentences": true}' >"$HOMEB/desktop.json"
+sleep 3
+M=$(mark)
+osa -e 'tell application "Safari" to activate' >/dev/null
+sleep 1
+type_slow "I will definately recieve teh message. "
+sleep 4
+N=$(count_since "$M" '.kind=="shown"')
+if [ "$N" = "0" ]; then ok "nothing shows in a password field for a finished sentence, with whole sentences on"; else fail "$N things showed in a password field with whole sentences on"; fi
+echo '{"welcomed": true}' >"$HOMEB/desktop.json"
+sleep 3
 safari_open graybox
 M=$(mark)
 osa -e 'tell application "Safari" to activate' >/dev/null
