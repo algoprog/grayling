@@ -297,7 +297,9 @@ if [ "$inner" = yes ]; then
   type_slowly "$sentence "
   sleep 1.2
   check "whole sentences are off when installed: nothing is asked of the host" 0 "$(trace_count 'host correct')"
-  check "and no chip shows for it" 0 "$(trace_count 'marked=')"
+  # (Its two typos the words' own check knows are one set, the typos alone: the chip with two marked and nothing of the engine's changes.)
+  check "and the chip is that of the typos alone, with no change of the engine's in it" 0 "$(trace_count 'marked=4')"
+  check "(the two typos are marked)" 1 "$(trace_count 'marked=2')"
   printf '{"fix_sentences": true}' >"$work/grayling/desktop.json"
   sleep 1.8
   # On: the chip, with the 4 changed stretches marked; the text is untouched until Tab.

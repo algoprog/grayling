@@ -503,7 +503,8 @@ try {
         $fixed = 'I will definitely receive the message.'
         Clear-Box
         $f0 = Fact-Count
-        Send-Text "$sent " 40
+        # (A sentence with a grammar slip and no typo: with two typos or more it is one set of them, as the checks below say.)
+        Send-Text 'So then i went home. ' 40
         Start-Sleep -Milliseconds 2500
         Check 'notepad: whole sentences are off when installed: no sentence on a chip' (-not (Wait-Fact 'show sentence marks=*' $f0 1)) 'a sentence showed with the setting off'
         Write-Settings '{"welcomed":true,"fix_sentences":true}'

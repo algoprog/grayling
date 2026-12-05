@@ -316,7 +316,8 @@ FIXED="I will definitely receive the message."
 reset_doc() { osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null; osa -e 'tell application "TextEdit" to activate' >/dev/null; sleep 1.5; }
 reset_doc
 M=$(mark)
-type_slow "$SENT "
+# (A sentence with a grammar slip and no typo: with two typos or more it is one set of them, as the tests after this one say.)
+type_slow "So then i went home. "
 sleep 3
 N=$(count_since "$M" '.kind=="shown" and .sentence==true')
 if [ "$N" = "0" ]; then ok "whole sentences are off when installed: no chip for a finished sentence"; else fail "$N sentence chips with the setting off"; fi
