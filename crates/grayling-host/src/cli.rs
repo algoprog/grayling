@@ -1010,6 +1010,7 @@ mod tests {
                 setup: None,
                 memory: None,
                 llm: LlmStatus::with(LlmState::Off, "Turned off in the settings"),
+                correct: None,
                 model: ModelStatus {
                     kind: "personal".into(),
                     trained_at: Some(10_000_000_000 - 86_400_000),

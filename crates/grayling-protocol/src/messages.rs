@@ -287,6 +287,90 @@ pub enum Suggestion {
     None(String),
 }
 
+// ---- whole-sentence correction -------------------------------------------------------------------------------------------
+
+/// What `correct` is asked to do with the sentence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CorrectMode {
+    /// Every mistake of the sentence at once, with the fewest changes; each change is shown only when the model is sure of it (the per-edit
+    /// gate, docs/suggestions.md).
+    #[default]
+    Fix,
+    /// A clearer, more natural rewrite, on request only: the rewrite as a whole, not gated.
+    Improve,
+}
+
+/// `correct`: the sentence the person has just finished. `text` is the sentence (at most 400 characters; a longer one is refused as
+/// `bad`), from the previous sentence's end or the start of the box.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CorrectRequest {
+    pub text: String,
+    /// The text before the sentence in the box, as context. The present model reads the sentence alone: it is accepted and not used yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    pub mode: CorrectMode,
+    /// The language the sentence is in, when the client knows it (`en`, `el`, `de-AT`: the part before the first `-` or `_` is read). A language the
+    /// model was not trained on is answered `nothing to fix`. Without it any language is tried.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    /// A text box or browser tab: a newer `correct` or `suggest` of the box drops the one before (answered `dropped`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab: Option<String>,
+}
+
+/// One change: the characters `start..end` (counted in characters, not bytes; `end` excluded) of the request's `text` become `replacement`
+/// (empty: deleted; `start == end`: inserted). Edits are in order, do not overlap, and are given for the **request's** text: applying all of
+/// them from the last to the first gives the answer's `text`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CorrectEdit {
+    pub start: usize,
+    pub end: usize,
+    pub replacement: String,
+    /// `case`, `punct`, `slip_nonword`, `slip_word`, `word_ins`, `word_del` or `other`.
+    pub kind: String,
+}
+
+/// The answer to `correct` (fix: the shown changes; improve: the rewrite, with the word-level changes it makes).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Correction {
+    /// The sentence with every edit applied (fix), or the rewrite (improve).
+    pub text: String,
+    pub edits: Vec<CorrectEdit>,
+    #[serde(default)]
+    pub ms: Millis,
+}
+
+/// What `correct` came to: a correction, or why not: `off`, `no language model`, `nothing to fix`, `busy`, and as for `suggest`
+/// `starting`, `dropped`, `failed`, `memory`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Corrected {
+    Correction(Box<Correction>),
+    None(String),
+}
+
+/// The longest sentence `correct` takes, in characters.
+pub const CORRECT_MAX_CHARS: usize = 400;
+
+/// The text with `edits` (offsets in characters of `text`, in order, not overlapping) applied: the answer's `text`. An edit that does not fit
+/// (out of range, or overlapping the one before) is left out.
+pub fn apply_edits(text: &str, edits: &[CorrectEdit]) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0usize;
+    for e in edits {
+        if e.start < at || e.end < e.start || e.end > chars.len() {
+            continue;
+        }
+        out.extend(&chars[at..e.start]);
+        out.push_str(&e.replacement);
+        at = e.end;
+    }
+    out.extend(&chars[at..]);
+    out
+}
+
 /// `session` `{"session", "texts": [..], "own"?: [..]}`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionFeed {
@@ -584,6 +668,10 @@ pub struct Status {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<MemoryStatus>,
     pub llm: LlmStatus,
+    /// Whole-sentence correction (`correct`): `ready` when a correction can be answered now (the language model runs with its adapter);
+    /// else `off`, `starting`, `memory` or `failed`, with the reason in `detail`. Absent from a host that has no such thing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correct: Option<LlmStatus>,
     pub model: ModelStatus,
     pub training: TrainingStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -918,6 +1006,7 @@ pub enum Request {
     Hello(Hello),
     Warm,
     Suggest(Box<SuggestRequest>),
+    Correct(Box<CorrectRequest>),
     Cancel {
         target: Id,
     },
@@ -966,6 +1055,13 @@ impl Request {
             "hello" => Request::Hello(fields(&op, body)?),
             "warm" => Request::Warm,
             "suggest" => Request::Suggest(Box::new(fields(&op, body)?)),
+            "correct" => {
+                let r: CorrectRequest = fields(&op, body)?;
+                if r.text.chars().count() > CORRECT_MAX_CHARS {
+                    return Err(WireError::bad(format!("correct: text is at most {CORRECT_MAX_CHARS} characters")));
+                }
+                Request::Correct(Box::new(r))
+            }
             "cancel" => match body.get("target") {
                 Some(t @ (Value::Number(_) | Value::String(_))) => Request::Cancel { target: t.clone() },
                 _ => return Err(WireError::bad("cancel: target is the id of a request")),
@@ -1049,6 +1145,33 @@ mod tests {
         assert_eq!(version_cmp("1.0", "1.0.0"), Ordering::Equal);
         assert_eq!(version_cmp("0.2.0-rc1", "0.2.0"), Ordering::Less);
         assert_eq!(version_cmp("v0.2.0", "0.2.0"), Ordering::Equal);
+    }
+
+    #[test]
+    fn correct_requests_and_edits() {
+        let f = Frame::parse(r#"{"id": 1, "op": "correct", "text": "i went teh store."}"#).unwrap();
+        let Request::Correct(c) = Request::from_frame(f).unwrap() else { panic!() };
+        assert_eq!((c.text.as_str(), c.mode, c.before, c.lang, c.tab), ("i went teh store.", CorrectMode::Fix, None, None, None));
+        let f =
+            Frame::parse(r#"{"id": 1, "op": "correct", "text": "A b.", "mode": "improve", "lang": "el", "tab": "t1", "before": "Hi. "}"#)
+                .unwrap();
+        let Request::Correct(c) = Request::from_frame(f).unwrap() else { panic!() };
+        assert_eq!(
+            (c.mode, c.lang.as_deref(), c.tab.as_deref(), c.before.as_deref()),
+            (CorrectMode::Improve, Some("el"), Some("t1"), Some("Hi. "))
+        );
+        let long = "x".repeat(CORRECT_MAX_CHARS + 1);
+        let f = Frame::parse(&format!(r#"{{"id": 1, "op": "correct", "text": "{long}"}}"#)).unwrap();
+        assert_eq!(Request::from_frame(f).unwrap_err().code, "bad");
+        let f = Frame::parse(r#"{"id": 1, "op": "correct", "text": "a", "mode": "shout"}"#).unwrap();
+        assert_eq!(Request::from_frame(f).unwrap_err().code, "bad");
+        let edit = |start, end, r: &str| CorrectEdit { start, end, replacement: r.into(), kind: "other".into() };
+        assert_eq!(apply_edits("i went teh store.", &[edit(0, 1, "I"), edit(7, 10, "the")]), "I went the store.");
+        assert_eq!(apply_edits("a b", &[edit(1, 1, ","), edit(2, 3, "")]), "a, ");
+        // characters, not bytes
+        assert_eq!(apply_edits("καλημερα", &[edit(5, 6, "έ")]), "καλημέρα");
+        // an edit that does not fit is left out
+        assert_eq!(apply_edits("abc", &[edit(2, 9, "x"), edit(0, 1, "y"), edit(0, 1, "z")]), "ybc");
     }
 
     #[test]

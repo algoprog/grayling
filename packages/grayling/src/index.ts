@@ -264,6 +264,8 @@ export interface SuggestStatus {
    * memory: totalMb when the computer itself has too little (needMb: what a computer needs), freeMb when too little is free now (needMb: what it needs free).
    */
   llm: { state: 'off' | 'starting' | 'ready' | 'memory' | 'failed'; detail?: string; freeMb?: number; totalMb?: number; needMb?: number };
+  /** Whole-sentence correction (`correct`): `ready` when a sentence can be corrected now; else why not. Absent from an older host. */
+  correct?: { state: 'off' | 'starting' | 'ready' | 'memory' | 'failed'; detail?: string };
   /** The small model in use: the one that came with the engine, or the one personalised on this computer. */
   model: { kind: 'base' | 'personal'; trainedAt?: number; tokens?: number; languages?: Record<string, number> };
   /**

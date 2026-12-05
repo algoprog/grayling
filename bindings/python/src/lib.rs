@@ -98,6 +98,9 @@ fn fields_of(
     Ok(out)
 }
 
+/// The fields of a `correct` request.
+const CORRECT_FIELDS: &[&str] = &["text", "before", "mode", "lang", "tab"];
+
 const REQUEST_FIELDS: &[&str] = &[
     "surface",
     "text",
@@ -469,6 +472,27 @@ impl Client {
         answer(py, v)
     }
 
+    /// Whole-sentence correction (a preview): the sentence the person has just finished, fixed (`mode="fix"`: each change shown only when the
+    /// model is sure of it) or improved (`mode="improve"`): `{"text": "I went to the store.", "edits": [{"start": 0, "end": 1,
+    /// "replacement": "I", "kind": "case"}], "ms": {…}}`, the edits for the text asked about (offsets in characters). None when there is
+    /// none to give: `correct_raw` says why.
+    #[pyo3(signature = (request=None, /, **fields))]
+    fn correct(&self, py: Python<'_>, request: Option<&Bound<'_, PyAny>>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Py<PyAny>> {
+        let v = self.correct_value(py, request, fields)?;
+        if v.get("none").is_some() {
+            return Ok(py.None());
+        }
+        answer(py, v)
+    }
+
+    /// `correct`, with what the host said as it is: a correction, or `{"none": "off" | "no language model" | "nothing to fix" | "busy" |
+    /// "starting" | "dropped" | "memory" | "failed"}`.
+    #[pyo3(signature = (request=None, /, **fields))]
+    fn correct_raw(&self, py: Python<'_>, request: Option<&Bound<'_, PyAny>>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Py<PyAny>> {
+        let v = self.correct_value(py, request, fields)?;
+        answer(py, v)
+    }
+
     /// Makes ready what a suggestion needs (the first call ever starts the set-up: about 1.1 GB of downloads); the state.
     fn warm(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let v = self.call(py, "warm", Value::Null)?;
@@ -592,6 +616,11 @@ impl Client {
 }
 
 impl Client {
+    fn correct_value(&self, py: Python<'_>, request: Option<&Bound<'_, PyAny>>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Value> {
+        let m = fields_of(py, request, fields, CORRECT_FIELDS)?;
+        self.call(py, "correct", Value::Object(m))
+    }
+
     fn suggest_value(&self, py: Python<'_>, request: Option<&Bound<'_, PyAny>>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Value> {
         let m = fields_of(py, request, fields, REQUEST_FIELDS)?;
         self.call(py, "suggest", Value::Object(m))

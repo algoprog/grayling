@@ -331,3 +331,36 @@ fn the_command_prints_its_token_keeps_it_and_serves_the_fake_brain() {
     let (_c3, _, second) = run(&["--no-token"]);
     assert!(second.starts_with("no token"), "{second}");
 }
+
+#[test]
+fn a_correction_is_200_or_204_and_is_cancelled_when_its_connection_closes() {
+    let h = home();
+    let fakes = Fakes::new();
+    let host = start(h.path(), &fakes, quiet());
+    wait_loaded(&client(&host.paths, "t"), &host);
+    let srv = Server::start(&host.paths, Some(TOKEN), None);
+    let (st, hd, body) = srv.authed("POST", "/v1/correct", Some(r#"{"text": "i went to teh store.", "tab": "k"}"#));
+    assert_eq!(st, 200, "{body}");
+    assert_eq!(header(&hd, "content-type"), Some("application/json"));
+    let a: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(a["text"], "I went to the store.");
+    assert_eq!(a["edits"][0], json!({"start": 0, "end": 1, "replacement": "I", "kind": "case"}));
+    let (st, hd, body) = srv.authed("POST", "/v1/correct", Some(r#"{"text": "Nothing wrong here."}"#));
+    assert_eq!((st, header(&hd, "grayling-none"), body.as_str()), (204, Some("nothing to fix"), ""));
+    let (st, _, body) = srv.authed("POST", "/v1/correct", Some(r#"{"text": "That is very good.", "mode": "improve"}"#));
+    assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["text"].clone()), (200, json!("That is great.")));
+    assert_eq!(srv.authed("POST", "/v1/correct", Some(r#"{"text": "x", "mode": "shout"}"#)).0, 400);
+    assert_eq!(srv.authed("POST", "/v1/correct", Some("not json")).0, 400);
+    assert_eq!(srv.authed("GET", "/v1/correct", None).0, 405);
+    assert_eq!(srv.call("POST", "/v1/correct", &[], Some(r#"{"text": "teh"}"#)).0, 401);
+    // The description names it.
+    let (st, _, body) = srv.call("GET", "/v1/openapi.json", &[], None);
+    assert!(st == 200 && body.contains("/v1/correct"));
+    // A correction that is being decoded is stopped when the connection closes.
+    fakes.script.set_delay(|_| Duration::from_secs(30));
+    let mut s = srv.connect();
+    srv.send(&mut s, "POST", "/v1/correct", &[("Authorization", &format!("Bearer {TOKEN}"))], Some(r#"{"text": "teh slow one"}"#));
+    assert!(fakes.script.wait_for("correct:teh slow one", Duration::from_secs(5)).is_some());
+    drop(s);
+    assert!(fakes.script.wait_for("correct-cancelled:teh slow one", Duration::from_secs(5)).is_some(), "{:?}", fakes.script.log());
+}

@@ -54,7 +54,11 @@ protocol, the queue, the stores (in `GRAYLING_HOME`), settings, counts, kept wor
   completed or is whole, as the word itself when the text ends with a space after it;
 - with `fix`, a dozen misspellings are fixed, the word at the caret or the one just before it (`definately`, `recieve`, `teh`,
   `seperate`, `occured`, `untill`, `tommorow`, `wich`, `adress`, `goverment`, `beleive`, `accomodate`), a capital letter kept;
-- a word with letters after the caret is left alone (unless `apart`).
+- a word with letters after the caret is left alone (unless `apart`);
+- `correct` (whole sentences, docs/protocol.md) answers from the same lists: the dozen misspellings fixed in the sentence (kind
+  `slip_nonword`), a lone `i` made `I` and a first letter made a capital (kind `case`); with `mode: "improve"` also `very good` → `great`,
+  `a lot of` → `many`, `really big` → `huge`, `kind of` → `somewhat` (kind `other`; a phrase that overlaps a fix is left). A sentence
+  with none of these has no edits (`nothing to fix`). It needs no language model and no adapter: it answers whatever `status.llm` says.
 
 For tests of the language model's process as well (the engine host never runs twice, nor its llama-server): with `GRAYLING_LLAMA_SERVER` and
 `GRAYLING_GGUF` both set to files, the status says the language model is on and the host starts the program named `llama-server` as it

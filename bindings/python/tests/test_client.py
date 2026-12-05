@@ -63,6 +63,20 @@ class TestFakeHost:
             assert c.suggest(text="the qu") is None
             assert c.suggest_raw(text="the qu") == {"none": "starting"}
 
+    def test_correct(self, host, home):
+        fixed = {"text": "I went.", "edits": [{"start": 0, "end": 1, "replacement": "I", "kind": "case"}], "ms": {"total": 1.0, "llm": 1.0, "slm": 0.0}}
+        host.handlers["correct"] = lambda f: fixed
+        with Client.connect(start=False) as c:
+            assert c.correct({"text": "i went."}, mode="improve", before=None, tab="box-1") == fixed
+            sent = host.ops("correct")[0]
+            assert (sent["text"], sent["mode"], sent["tab"]) == ("i went.", "improve", "box-1")
+            assert "before" not in sent
+            host.handlers["correct"] = lambda f: {"none": "nothing to fix"}
+            assert c.correct(text="All fine.") is None
+            assert c.correct_raw(text="All fine.") == {"none": "nothing to fix"}
+            with pytest.raises(RequestError):
+                c.correct(text="x", fix=True)  # not a field of a correction
+
     def test_the_other_requests(self, host, home):
         state = {"settings": {"llm": "auto"}, "status": {"state": "ready"}}
         host.handlers["state"] = lambda f: state
@@ -261,6 +275,14 @@ class TestRealProgram:
         a, b = fake(), fake(instance="two")
         assert a.host["pid"] == b.host["pid"]
         assert {x["instance"] for x in a.info()["clients"]} == {"", "two"}
+
+    def test_corrects_a_sentence(self, fake):
+        c = fake()
+        self.ask(c, "tha")  # (the brain has loaded)
+        a = c.correct(text="i will definately recieve it.")
+        assert a["text"] == "I will definitely receive it."
+        assert a["edits"][0] == {"start": 0, "end": 1, "replacement": "I", "kind": "case"}
+        assert c.correct_raw(text="All fine.") == {"none": "nothing to fix"}
 
     def test_fixes_and_keeps(self, fake):
         c = fake()

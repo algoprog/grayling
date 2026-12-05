@@ -66,8 +66,42 @@ export interface GraylingRequestOptions {
 /** A request to suggest: the `SuggestRequest` a text box sends, and the app's options for it. */
 export type GraylingSuggestRequest = SuggestRequest & GraylingRequestOptions;
 
+/** What `correct` does with a sentence: `fix` (every mistake, each change shown only when sure) or `improve` (a rewrite, on request only). */
+export type CorrectMode = 'fix' | 'improve';
+
+/** `correct`: the sentence the person has just finished (at most 400 characters). */
+export interface CorrectRequest {
+  text: string;
+  /** The text before the sentence in the box, as context (the model reads the sentence alone for now). */
+  before?: string;
+  /** `fix` when left out. */
+  mode?: CorrectMode;
+  /** The sentence's language when known (`en`, `el`, `de-AT`); a language the model was not trained on gets no correction. */
+  lang?: string;
+}
+
+/**
+ * One change to the request's text: the characters `start..end` (counted in characters, as `[...text]` counts them; `end` excluded)
+ * become `replacement` (empty: deleted; `start === end`: inserted). In order, not overlapping.
+ */
+export interface CorrectEdit {
+  start: number;
+  end: number;
+  replacement: string;
+  /** `case`, `punct`, `slip_nonword`, `slip_word`, `word_ins`, `word_del` or `other`. */
+  kind: string;
+}
+
+/** A corrected sentence: the request's text with every edit applied (`fix`), or the rewrite (`improve`), and the edits. */
+export interface Correction {
+  text: string;
+  edits: CorrectEdit[];
+  /** Milliseconds it took in the engine. */
+  ms?: number;
+}
+
 /** Why there was no suggestion (`unavailable`: no connection to the host, `aborted`: the caller gave up). */
-export type NoneWhy = 'starting' | 'dropped' | 'memory' | 'failed' | 'off' | 'elsewhere' | 'unavailable' | 'aborted' | 'timeout' | (string & {});
+export type NoneWhy = 'starting' | 'no language model' | 'nothing to fix' | 'busy' | 'dropped' | 'memory' | 'failed' | 'off' | 'elsewhere' | 'unavailable' | 'aborted' | 'timeout' | (string & {});
 
 /** What `suggestRaw` gives: the response, or null and why. */
 export interface SuggestOutcome<R> {

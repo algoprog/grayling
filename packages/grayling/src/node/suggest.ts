@@ -1,6 +1,6 @@
 /** `suggest`: the request to the wire, the answer back, and what an app's settings make of a request. */
 import type { SuggestFix, SuggestResponse, SuggestSettings } from '../index.js';
-import type { GraylingRequestOptions, GraylingSuggestRequest, NoneWhy, SuggestOutcome } from './types.js';
+import type { CorrectEdit, CorrectRequest, Correction, GraylingRequestOptions, GraylingSuggestRequest, NoneWhy, SuggestOutcome } from './types.js';
 import { snake, type Wire } from './wire.js';
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -50,6 +50,33 @@ export function outcomeFromWire(a: Wire, req: Pick<GraylingSuggestRequest, 'next
   const ms = a.ms && typeof a.ms === 'object' ? num((a.ms as Record<string, unknown>).total) : 0;
   if (ms) out.ms = ms;
   return { response: out };
+}
+
+/** The `correct` request as it goes over the wire (`tab`: a newer request of the box drops the one before it). */
+export function correctToWire(req: CorrectRequest, tab?: string): Wire {
+  const w: Wire = { text: req.text, mode: req.mode ?? 'fix' };
+  if (req.before !== undefined) w.before = req.before;
+  if (req.lang !== undefined) w.lang = req.lang;
+  if (tab) w.tab = tab;
+  return w;
+}
+
+/** The host's answer to `correct` (`{"none": why}` or a correction): edits that do not fit a text of this length are left out. */
+export function correctionFromWire(a: Wire, req: Pick<CorrectRequest, 'text'>): SuggestOutcome<Correction> {
+  if (typeof a.none === 'string') return { response: null, why: a.none as NoneWhy };
+  if (typeof a.text !== 'string' || !Array.isArray(a.edits)) return { response: null, why: 'failed' };
+  const n = [...req.text].length;
+  const edits: CorrectEdit[] = [];
+  let at = 0;
+  for (const e of a.edits as Record<string, unknown>[]) {
+    const { start, end, replacement, kind } = e;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || typeof replacement !== 'string' || typeof kind !== 'string') continue;
+    if ((start as number) < at || (end as number) < (start as number) || (end as number) > n) continue;
+    edits.push({ start: start as number, end: end as number, replacement, kind });
+    at = end as number;
+  }
+  const ms = a.ms && typeof a.ms === 'object' ? num((a.ms as Record<string, unknown>).total) : 0;
+  return { response: { text: a.text, edits, ...(ms ? { ms } : {}) } };
 }
 
 /**

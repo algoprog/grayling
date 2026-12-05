@@ -11,6 +11,10 @@
 //! - **Fixes** a dozen misspellings (`definately`, `recieve`, `teh`, `seperate`, `occured`, `untill`, `tommorow`, `wich`, `adress`,
 //!   `goverment`, `beleive`, `accomodate`) when `fix` is asked for: the word at the caret, or the one just before it.
 //!
+//! - **Corrects whole sentences** (`correct`): the same misspellings fixed in the sentence, a lone `i` made `I`, the first letter made a
+//!   capital; `improve` also rewrites a few phrases (`very good` → `great`, `a lot of` → `many`, `really big` → `huge`,
+//!   `kind of` → `somewhat`). The edits are the protocol's, offsets in characters of the sentence asked about.
+//!
 //! Everything else is the real host: the stores, the protocol, the queue, the settings and the status. Learning is refused (there is
 //! nothing to learn into), and no language model is started (its status says so).
 
@@ -254,6 +258,75 @@ pub fn answer_for(req: &SuggestRequest) -> Answer {
     a
 }
 
+/// Phrases `improve` rewrites (matched without case, whole words).
+const PHRASES: &[(&str, &str)] = &[("very good", "great"), ("a lot of", "many"), ("really big", "huge"), ("kind of", "somewhat")];
+
+fn upper_first(s: &str) -> String {
+    let mut cs = s.chars();
+    cs.next().into_iter().flat_map(char::to_uppercase).chain(cs).collect()
+}
+
+/// The correction of a sentence, from the lists (docs/host.md, "The fake brain"): the edits in order, offsets in characters of `req.text`.
+pub fn correct_for(req: &CorrectRequest) -> Correction {
+    let chars: Vec<char> = req.text.chars().collect();
+    let mut words: Vec<(usize, usize)> = Vec::new(); // (start, end) in chars
+    let mut i = 0;
+    while i < chars.len() {
+        if is_letter(chars[i]) {
+            let s = i;
+            while i < chars.len() && is_letter(chars[i]) {
+                i += 1;
+            }
+            words.push((s, i));
+        } else {
+            i += 1;
+        }
+    }
+    let mut edits: Vec<CorrectEdit> = Vec::new();
+    for (n, &(s, e)) in words.iter().enumerate() {
+        let w: String = chars[s..e].iter().collect();
+        let mut right = fix_of(&w);
+        let mut kind = "slip_nonword";
+        if right.is_none() && w == "i" {
+            right = Some("I".into());
+            kind = "case";
+        }
+        if n == 0 && w.chars().next().is_some_and(char::is_lowercase) {
+            right = Some(upper_first(right.as_deref().unwrap_or(&w)));
+            if kind == "slip_nonword" && fix_of(&w).is_none() {
+                kind = "case";
+            }
+        }
+        if let Some(r) = right.filter(|r| *r != w) {
+            edits.push(CorrectEdit { start: s, end: e, replacement: r, kind: kind.into() });
+        }
+    }
+    if req.mode == CorrectMode::Improve {
+        let low: Vec<char> = req.text.to_lowercase().chars().collect();
+        // (lower-casing keeps the number of characters for the letters of the lists; a sentence where it does not gets none of these)
+        if low.len() == chars.len() {
+            for (from, to) in PHRASES {
+                let pat: Vec<char> = from.chars().collect();
+                let mut at = 0;
+                while at + pat.len() <= low.len() {
+                    if low[at..at + pat.len()] == pat[..]
+                        && (at == 0 || !is_letter(low[at - 1]))
+                        && low.get(at + pat.len()).is_none_or(|c| !is_letter(*c))
+                        && !edits.iter().any(|e| e.start < at + pat.len() && at < e.end)
+                    {
+                        edits.push(CorrectEdit { start: at, end: at + pat.len(), replacement: (*to).into(), kind: "other".into() });
+                        at += pat.len();
+                    } else {
+                        at += 1;
+                    }
+                }
+            }
+        }
+        edits.sort_by_key(|e| e.start);
+    }
+    Correction { text: apply_edits(&req.text, &edits), edits, ms: Millis { total: 0.1, llm: 0.1, slm: 0.0 } }
+}
+
 /// The fake brain: loads at once, answers from the list.
 pub struct ListBrain;
 
@@ -264,6 +337,9 @@ impl Brain for ListBrain {
     fn set_llm(&mut self, _: Option<&str>) {}
     fn suggest(&mut self, req: &SuggestRequest, _cancel: &AtomicBool) -> Result<Answer, BrainError> {
         Ok(answer_for(req))
+    }
+    fn correct(&mut self, req: &CorrectRequest, _cancel: &AtomicBool) -> Result<Correction, BrainError> {
+        Ok(correct_for(req))
     }
     fn session(&mut self, _: &str, _: &[String], _: Option<&[bool]>) {}
     fn unload(&mut self) {}
@@ -337,6 +413,9 @@ impl Setup for ReadySetup {
     }
     fn prepare(&self, _: Prepare, _: Progress) -> BoxFuture<Result<(), String>> {
         Box::pin(async { Ok(()) })
+    }
+    fn correct_note(&self) -> Option<LlmStatus> {
+        Some(LlmStatus::of(LlmState::Ready))
     }
     fn llm_absent(&self) -> Option<String> {
         llm_standin().is_none().then(|| "There is no language model with GRAYLING_FAKE".into())
@@ -427,6 +506,47 @@ mod tests {
             q.fix = true;
             assert_eq!(answer_for(&q).fix.map(|f| f.word), Some(right.to_string()), "{w}");
         }
+    }
+
+    fn c(text: &str, mode: CorrectMode) -> Correction {
+        correct_for(&CorrectRequest { text: text.into(), mode, ..Default::default() })
+    }
+
+    #[test]
+    fn corrects_a_sentence() {
+        let a = c("i will definately recieve teh message tommorow.", CorrectMode::Fix);
+        assert_eq!(a.text, "I will definitely receive the message tomorrow.");
+        let kinds: Vec<&str> = a.edits.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(kinds, ["case", "slip_nonword", "slip_nonword", "slip_nonword", "slip_nonword"]);
+        assert_eq!((a.edits[0].start, a.edits[0].end, a.edits[0].replacement.as_str()), (0, 1, "I"));
+        // the edits are for the sentence asked about
+        assert_eq!(apply_edits("i will definately recieve teh message tommorow.", &a.edits), a.text);
+        // a misspelt first word: one edit, the capital kept
+        let a = c("teh cat", CorrectMode::Fix);
+        assert_eq!((a.text.as_str(), a.edits.len(), a.edits[0].kind.as_str()), ("The cat", 1, "slip_nonword"));
+        // a lone i in the middle
+        assert_eq!(c("Then i left.", CorrectMode::Fix).text, "Then I left.");
+        // nothing to fix: no edits
+        let a = c("The cat sat on the mat.", CorrectMode::Fix);
+        assert!(a.edits.is_empty() && a.text == "The cat sat on the mat.");
+        // characters, not bytes: a Greek sentence is left alone, and offsets after it count characters
+        assert!(c("Καλημέρα σας.", CorrectMode::Fix).edits.is_empty());
+        let a = c("Καλημέρα, teh cat", CorrectMode::Fix);
+        assert_eq!((a.edits[0].start, a.edits[0].end), (10, 13));
+    }
+
+    #[test]
+    fn improves_a_sentence() {
+        let a = c("That was a very good meeting and a lot of people came.", CorrectMode::Improve);
+        assert_eq!(a.text, "That was a great meeting and many people came.");
+        assert!(a.edits.iter().all(|e| e.kind == "other"));
+        // fix edits stay, and a phrase that overlaps one is left
+        let a = c("teh kind of thing.", CorrectMode::Improve);
+        assert_eq!(a.text, "The somewhat thing.");
+        assert_eq!(a.edits.len(), 2);
+        assert!(c("A fine day.", CorrectMode::Improve).edits.is_empty());
+        // the same sentence under fix has no phrase edits
+        assert!(c("a very good day.", CorrectMode::Fix).edits.len() == 1);
     }
 
     #[test]

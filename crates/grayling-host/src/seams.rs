@@ -77,6 +77,15 @@ pub struct LlmFiles {
     pub gguf: PathBuf,
 }
 
+/// The sentence-correction adapter and its gate, found (docs/suggestions.md, "Whole sentences").
+#[derive(Debug, Clone, PartialEq)]
+pub struct CorrectFiles {
+    /// The LoRA adapter (a GGUF) for the language model.
+    pub adapter: PathBuf,
+    /// `gate.json`: the per-edit thresholds of the settings.
+    pub gate: PathBuf,
+}
+
 /// Why something is not set up.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Why(pub String);
@@ -108,6 +117,18 @@ pub trait Setup: Send + Sync + 'static {
     fn llm_files(&self, quant: Quant) -> Option<LlmFiles>;
     /// Downloads what is missing, reporting progress. The future is dropped to stop it (so it must end what it started then).
     fn prepare(&self, what: Prepare, progress: Progress) -> BoxFuture<Result<(), String>>;
+    /// The sentence-correction adapter and its gate, when both are there (they sit beside the language model's file and are fetched with it).
+    fn correct_files(&self) -> Option<CorrectFiles> {
+        None
+    }
+    /// The sentence-correction model is published (its repository and revision are pinned), so that it can be fetched.
+    fn correct_published(&self) -> bool {
+        true
+    }
+    /// A set-up whose brain answers corrections whatever the language model does (the fake): the state `status.correct` has.
+    fn correct_note(&self) -> Option<LlmStatus> {
+        None
+    }
     /// The word list is published and not here yet.
     fn words_missing(&self) -> bool {
         false

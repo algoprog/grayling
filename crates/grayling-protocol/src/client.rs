@@ -732,16 +732,37 @@ impl Client {
     /// Starts a suggestion on another thread of the caller's choosing: sends it, and returns the id (to `cancel`) with the
     /// receiver of the answer.
     pub fn suggest_async(&self, req: &SuggestRequest) -> Result<(u64, Receiver<Result<Suggestion, ClientError>>), ClientError> {
+        self.ask_async("suggest", serde_json::to_value(req).unwrap_or_default(), Client::suggestion)
+    }
+
+    /// `correct`: the sentence the person has just finished, fixed (or improved). Waits for the answer (about 0.6 s).
+    pub fn correct(&self, req: &CorrectRequest) -> Result<Corrected, ClientError> {
+        let v = self.request("correct", serde_json::to_value(req).unwrap_or_default())?;
+        Client::corrected(v)
+    }
+
+    /// `correct`, started: sends it and returns the id (to `cancel`) with the receiver of the answer.
+    pub fn correct_async(&self, req: &CorrectRequest) -> Result<(u64, Receiver<Result<Corrected, ClientError>>), ClientError> {
+        self.ask_async("correct", serde_json::to_value(req).unwrap_or_default(), Client::corrected)
+    }
+
+    /// Sends a request with an id of the client's own and returns that id with the receiver of the converted answer.
+    fn ask_async<T: Send + 'static>(
+        &self,
+        op: &str,
+        body: Value,
+        convert: fn(Value) -> Result<T, ClientError>,
+    ) -> Result<(u64, Receiver<Result<T, ClientError>>), ClientError> {
         if self.is_closed() {
             return Err(ClientError::Closed);
         }
         let id = self.shared.next.fetch_add(1, Ordering::SeqCst);
-        let mut m = match serde_json::to_value(req).unwrap_or_default() {
+        let mut m = match body {
             Value::Object(m) => m,
             _ => Map::new(),
         };
         m.insert("id".into(), json!(id));
-        m.insert("op".into(), "suggest".into());
+        m.insert("op".into(), op.into());
         let (tx, rx): (Waiter, Receiver<_>) = mpsc::sync_channel(1);
         self.shared.pending.lock().unwrap().insert(id.to_string(), tx);
         let mut line = Value::Object(m).to_string();
@@ -757,13 +778,20 @@ impl Client {
         let (otx, orx) = mpsc::channel();
         std::thread::spawn(move || {
             let r = match rx.recv() {
-                Ok(Ok(v)) => Client::suggestion(v),
+                Ok(Ok(v)) => convert(v),
                 Ok(Err(e)) => Err(e),
                 Err(_) => Err(ClientError::Closed),
             };
             let _ = otx.send(r);
         });
         Ok((id, orx))
+    }
+
+    fn corrected(v: Value) -> Result<Corrected, ClientError> {
+        if let Some(why) = v.get("none").and_then(Value::as_str) {
+            return Ok(Corrected::None(why.to_string()));
+        }
+        serde_json::from_value(v).map(|c| Corrected::Correction(Box::new(c))).map_err(|e| ClientError::Protocol(format!("correct: {e}")))
     }
 
     fn suggestion(v: Value) -> Result<Suggestion, ClientError> {
