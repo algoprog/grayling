@@ -360,5 +360,16 @@
  "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "El texto que hay antes del cuadro (un mensaje al que respondes, una pregunta sobre un campo) ayuda a las sugerencias y se aprende junto con lo que escribes. Se queda en este ordenador.",
  "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "Con «Texto alrededor del cuadro» activado, el texto que aparece antes del cuadro (un mensaje al que respondes) se guarda con cada frase, cifrado igual, y se borra con ella.",
  "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "Cada frase se guarda con el texto al que responde, si «Texto alrededor del cuadro» está activado. Al borrar una frase, se borra también ese texto.",
- "Answering": "Respondiendo a"
+ "Answering": "Respondiendo a",
+ "The language model is getting ready.": "El modelo de lenguaje se está preparando.",
+ "Needs the larger language model, which is not running on this computer.": "Necesita el modelo de lenguaje grande, que no está en marcha en este equipo.",
+ "Ctrl and Alt together is AltGr on many keyboards. Add the Windows, Command or Super key.": "Ctrl y Alt juntas son AltGr en muchos teclados. Añade la tecla Windows, Comando o Super.",
+ "Use Ctrl or the Windows, Command or Super key, with a letter, a digit or an F key.": "Usa Ctrl o la tecla Windows, Comando o Super, con una letra, un dígito o una tecla F.",
+ "Press the keys…": "Pulsa las teclas…",
+ "Change": "Cambiar",
+ "Whole sentences": "Frases completas",
+ "Fix whole sentences (preview)": "Corregir frases completas (vista previa)",
+ "When you finish a sentence, each mistake gets a dotted line and a label shows the corrected sentence. Tab takes every change at once and Esc dismisses it. It runs on this computer.": "Cuando terminas una frase, cada error recibe una línea de puntos y una etiqueta muestra la frase corregida. Tab acepta todos los cambios a la vez y Esc la descarta. Se ejecuta en este equipo.",
+ "Improve the last sentence": "Mejorar la última frase",
+ "Press this shortcut, or use the menu of the Grayling icon, to see the sentence you just wrote reworded. Tab puts it in and Esc dismisses it. Only when you ask.": "Pulsa este atajo, o usa el menú del icono de Grayling, para ver la frase que acabas de escribir reformulada. Tab la acepta y Esc la descarta. Solo cuando lo pides."
 }

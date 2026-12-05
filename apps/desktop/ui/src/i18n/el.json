@@ -360,5 +360,16 @@
  "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "Το κείμενο πριν από το πλαίσιο (ένα μήνυμα που απαντάτε, μια ερώτηση πάνω από ένα πεδίο) βοηθά τις προτάσεις και μαθαίνεται μαζί με όσα γράφετε. Μένει σε αυτόν τον υπολογιστή.",
  "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "Όταν το «Κείμενο γύρω από το πλαίσιο» είναι ενεργό, το κείμενο που εμφανίζεται πριν από το πλαίσιο (ένα μήνυμα που απαντάτε) κρατιέται μαζί με κάθε πρόταση, κρυπτογραφημένο με τον ίδιο τρόπο, και διαγράφεται μαζί της.",
  "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "Κάθε πρόταση κρατιέται μαζί με το κείμενο που απαντά, όταν το «Κείμενο γύρω από το πλαίσιο» είναι ενεργό. Όταν διαγράφετε μια πρόταση, διαγράφεται και αυτό το κείμενο.",
- "Answering": "Απάντηση σε"
+ "Answering": "Απάντηση σε",
+ "The language model is getting ready.": "Το γλωσσικό μοντέλο προετοιμάζεται.",
+ "Needs the larger language model, which is not running on this computer.": "Χρειάζεται το μεγαλύτερο γλωσσικό μοντέλο, το οποίο δεν εκτελείται σε αυτόν τον υπολογιστή.",
+ "Ctrl and Alt together is AltGr on many keyboards. Add the Windows, Command or Super key.": "Τα Ctrl και Alt μαζί είναι το AltGr σε πολλά πληκτρολόγια. Προσθέστε το πλήκτρο Windows, Command ή Super.",
+ "Use Ctrl or the Windows, Command or Super key, with a letter, a digit or an F key.": "Χρησιμοποιήστε το Ctrl ή το πλήκτρο Windows, Command ή Super, με ένα γράμμα, ένα ψηφίο ή ένα πλήκτρο F.",
+ "Press the keys…": "Πατήστε τα πλήκτρα…",
+ "Change": "Αλλαγή",
+ "Whole sentences": "Ολόκληρες προτάσεις",
+ "Fix whole sentences (preview)": "Διόρθωση ολόκληρων προτάσεων (προεπισκόπηση)",
+ "When you finish a sentence, each mistake gets a dotted line and a label shows the corrected sentence. Tab takes every change at once and Esc dismisses it. It runs on this computer.": "Όταν τελειώνετε μια πρόταση, κάθε λάθος παίρνει μια διακεκομμένη γραμμή και μια ετικέτα δείχνει τη διορθωμένη πρόταση. Το Tab δέχεται όλες τις αλλαγές ταυτόχρονα και το Esc την απορρίπτει. Εκτελείται σε αυτόν τον υπολογιστή.",
+ "Improve the last sentence": "Βελτίωση της τελευταίας πρότασης",
+ "Press this shortcut, or use the menu of the Grayling icon, to see the sentence you just wrote reworded. Tab puts it in and Esc dismisses it. Only when you ask.": "Πατήστε αυτή τη συντόμευση ή χρησιμοποιήστε το μενού του εικονιδίου του Grayling για να δείτε αναδιατυπωμένη την πρόταση που μόλις γράψατε. Το Tab την εισάγει και το Esc την απορρίπτει. Μόνο όταν το ζητήσετε."
 }

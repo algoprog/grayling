@@ -352,8 +352,32 @@ pub const IMPROVE_HOTKEY_ID: u32 = 5;
 /// The virtual key code of a chord's key (ANSI positions, as the codes of `keycode`): a letter, a digit, F1 to F12, Space.
 pub fn chord_keycode(key: &str) -> Option<u16> {
     const LETTERS: [(char, u16); 26] = [
-        ('a', 0), ('b', 11), ('c', 8), ('d', 2), ('e', 14), ('f', 3), ('g', 5), ('h', 4), ('i', 34), ('j', 38), ('k', 40), ('l', 37), ('m', 46),
-        ('n', 45), ('o', 31), ('p', 35), ('q', 12), ('r', 15), ('s', 1), ('t', 17), ('u', 32), ('v', 9), ('w', 13), ('x', 7), ('y', 16), ('z', 6),
+        ('a', 0),
+        ('b', 11),
+        ('c', 8),
+        ('d', 2),
+        ('e', 14),
+        ('f', 3),
+        ('g', 5),
+        ('h', 4),
+        ('i', 34),
+        ('j', 38),
+        ('k', 40),
+        ('l', 37),
+        ('m', 46),
+        ('n', 45),
+        ('o', 31),
+        ('p', 35),
+        ('q', 12),
+        ('r', 15),
+        ('s', 1),
+        ('t', 17),
+        ('u', 32),
+        ('v', 9),
+        ('w', 13),
+        ('x', 7),
+        ('y', 16),
+        ('z', 6),
     ];
     const DIGITS: [u16; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25];
     const FUNCTION: [u16; 12] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111];
@@ -1046,7 +1070,10 @@ mod tests {
         let d = chord_hotkey(&Chord::default_for(Os::Mac)).unwrap();
         // Control, Shift and Command with G (code 5).
         assert_eq!(d, (5, carbon::CONTROL_KEY | carbon::SHIFT_KEY | carbon::CMD_KEY));
-        assert_eq!(chord_hotkey(&Chord::parse("ctrl+alt+meta+space").unwrap()), Some((keycode::SPACE, carbon::CONTROL_KEY | carbon::OPTION_KEY | carbon::CMD_KEY)));
+        assert_eq!(
+            chord_hotkey(&Chord::parse("ctrl+alt+meta+space").unwrap()),
+            Some((keycode::SPACE, carbon::CONTROL_KEY | carbon::OPTION_KEY | carbon::CMD_KEY))
+        );
         // Digits and function keys are the codes of their positions.
         assert_eq!(chord_keycode("0"), Some(29));
         assert_eq!(chord_keycode("1"), Some(18));
@@ -1058,7 +1085,12 @@ mod tests {
         assert_eq!(chord_keycode("ä"), None);
         // Every letter has a code, and no two keys share one.
         let mut seen = std::collections::HashSet::new();
-        for k in ('a'..='z').map(|c| c.to_string()).chain(('0'..='9').map(|c| c.to_string())).chain((1..=12).map(|n| format!("f{n}"))).chain(["space".to_string()]) {
+        for k in ('a'..='z')
+            .map(|c| c.to_string())
+            .chain(('0'..='9').map(|c| c.to_string()))
+            .chain((1..=12).map(|n| format!("f{n}")))
+            .chain(["space".to_string()])
+        {
             assert!(seen.insert(chord_keycode(&k).unwrap_or_else(|| panic!("{k}"))), "{k}");
         }
     }

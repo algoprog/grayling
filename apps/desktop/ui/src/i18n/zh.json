@@ -360,5 +360,16 @@
  "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "文本框之前的文字（你正在回复的消息、输入栏上方的问题）有助于提升建议，并会与你写的内容一起被学习。它只保留在这台电脑上。",
  "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "开启“文本框周围的文字”后，文本框之前显示的文字（你正在回复的消息）会与每一句一起以同样方式加密保存，并随该句一起删除。",
  "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "开启“文本框周围的文字”时，每一句会连同它所回复的文字一起保存。删除一句时，这段文字也会一并删除。",
- "Answering": "回复"
+ "Answering": "回复",
+ "The language model is getting ready.": "语言模型正在准备中。",
+ "Needs the larger language model, which is not running on this computer.": "需要较大的语言模型，但它没有在这台电脑上运行。",
+ "Ctrl and Alt together is AltGr on many keyboards. Add the Windows, Command or Super key.": "Ctrl 加 Alt 在许多键盘上就是 AltGr。请再加上 Windows、Command 或 Super 键。",
+ "Use Ctrl or the Windows, Command or Super key, with a letter, a digit or an F key.": "请使用 Ctrl 或 Windows、Command、Super 键，再加一个字母、数字或 F 键。",
+ "Press the keys…": "请按下按键…",
+ "Change": "更改",
+ "Whole sentences": "整句",
+ "Fix whole sentences (preview)": "修正整句（预览）",
+ "When you finish a sentence, each mistake gets a dotted line and a label shows the corrected sentence. Tab takes every change at once and Esc dismisses it. It runs on this computer.": "写完一句后，每处错误都会加上虚线，标签会显示改正后的句子。按 Tab 一次接受所有更改，按 Esc 忽略。全部在这台电脑上运行。",
+ "Improve the last sentence": "改进上一句",
+ "Press this shortcut, or use the menu of the Grayling icon, to see the sentence you just wrote reworded. Tab puts it in and Esc dismisses it. Only when you ask.": "按下此快捷键，或使用 Grayling 图标的菜单，即可看到刚写的句子被改写。按 Tab 采用，按 Esc 忽略。仅在你需要时才会运行。"
 }

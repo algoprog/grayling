@@ -8,6 +8,7 @@ const LANGS: [&str; 7] = ["de", "es", "fr", "pt", "el", "ja", "zh"];
 #[rustfmt::skip]
 const TABLE: &[(&str, [&str; 7])] = &[
     ("Suggestions on", ["Vorschläge an", "Sugerencias activadas", "Suggestions activées", "Sugestões ativadas", "Προτάσεις ενεργές", "候補を表示", "显示建议"]),
+    ("Improve the last sentence", ["Letzten Satz verbessern", "Mejorar la última frase", "Améliorer la dernière phrase", "Melhorar a última frase", "Βελτίωση της τελευταίας πρότασης", "直前の文を改善", "改进上一句"]),
     ("Pause for an hour", ["Eine Stunde pausieren", "Pausar una hora", "Pause d'une heure", "Pausar por uma hora", "Παύση για μία ώρα", "1時間停止", "暂停一小时"]),
     ("Pause until tomorrow", ["Bis morgen pausieren", "Pausar hasta mañana", "Pause jusqu'à demain", "Pausar até amanhã", "Παύση μέχρι αύριο", "明日まで停止", "暂停到明天"]),
     ("Turn suggestions on", ["Vorschläge einschalten", "Activar las sugerencias", "Réactiver les suggestions", "Ativar as sugestões", "Ενεργοποίηση προτάσεων", "候補を再開", "恢复建议"]),
@@ -47,6 +48,8 @@ const TABLE: &[(&str, [&str; 7])] = &[
     ("Quiet while a screen reader is on", ["Leise, solange ein Screenreader läuft", "En silencio mientras hay un lector de pantalla activo", "Silencieux tant qu'un lecteur d'écran est actif", "Em silêncio enquanto um leitor de tela estiver ativo", "Σιωπηλό όσο είναι ενεργό ένα πρόγραμμα ανάγνωσης οθόνης", "スクリーンリーダーの使用中は静かにしています", "屏幕阅读器运行时保持安静"]),
     // What a screen reader is told: the word and the key, or the right word for the wrong one (docs/accessibility.md).
     ("{word}, {key}", ["{word}, {key}", "{word}, {key}", "{word}, {key}", "{word}, {key}", "{word}, {key}", "{word}、{key}", "{word}，{key}"]),
+    ("Corrected: {text}, {key}", ["Korrigiert: {text}, {key}", "Corregida: {text}, {key}", "Corrigée : {text}, {key}", "Corrigida: {text}, {key}", "Διορθωμένη: {text}, {key}", "修正後: {text}、{key}", "已更正：{text}，{key}"]),
+    ("Reworded: {text}, {key}", ["Umformuliert: {text}, {key}", "Reformulada: {text}, {key}", "Reformulée : {text}, {key}", "Reformulada: {text}, {key}", "Αναδιατυπωμένη: {text}, {key}", "言い換え: {text}、{key}", "已改写：{text}，{key}"]),
     ("{word}, for {typed}, {key}", ["{word}, statt {typed}, {key}", "{word}, en vez de {typed}, {key}", "{word}, à la place de {typed}, {key}", "{word}, no lugar de {typed}, {key}", "{word}, αντί για {typed}, {key}", "{word}、{typed} の代わりに、{key}", "{word}，替代 {typed}，{key}"]),
     ("{word}, for {typed}", ["{word}, statt {typed}", "{word}, en vez de {typed}", "{word}, à la place de {typed}", "{word}, no lugar de {typed}", "{word}, αντί για {typed}", "{word}、{typed} の代わりに", "{word}，替代 {typed}"]),
     ("Tab", ["Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab"]),
@@ -87,6 +90,8 @@ pub fn spoken(lang: &str, s: &grayling_app::Spoken) -> String {
             t(lang, "{word}, for {typed}, {key}").replace("{word}", word).replace("{typed}", typed).replace("{key}", &key(*k))
         }
         Spoken::Fix { word, typed, key: None } => t(lang, "{word}, for {typed}").replace("{word}", word).replace("{typed}", typed),
+        Spoken::Sentence { text, improve: false, key: k } => t(lang, "Corrected: {text}, {key}").replace("{text}", text).replace("{key}", &key(*k)),
+        Spoken::Sentence { text, improve: true, key: k } => t(lang, "Reworded: {text}, {key}").replace("{text}", text).replace("{key}", &key(*k)),
     }
 }
 
@@ -106,7 +111,7 @@ mod tests {
                 assert!(!c.is_empty(), "{key} in {}", LANGS[i]);
                 assert_eq!(key.contains("{n}"), c.contains("{n}"), "{key} in {}: {{n}}", LANGS[i]);
                 assert_eq!(key.contains("{name}"), c.contains("{name}"), "{key} in {}: {{name}}", LANGS[i]);
-                for hole in ["{word}", "{typed}", "{key}"] {
+                for hole in ["{word}", "{typed}", "{key}", "{text}"] {
                     assert_eq!(key.contains(hole), c.contains(hole), "{key} in {}: {hole}", LANGS[i]);
                 }
             }
@@ -131,6 +136,11 @@ mod tests {
         let r = Spoken::Word { word: "Welt".into(), key: Accept::Right };
         assert_eq!(spoken("de", &r), "Welt, Pfeil nach rechts");
         assert_eq!(spoken("", &r), "Welt, Right arrow");
+        let sentence = Spoken::Sentence { text: "I received the letter.".into(), improve: false, key: Accept::Tab };
+        assert_eq!(spoken("", &sentence), "Corrected: I received the letter., Tab");
+        assert_eq!(spoken("de", &sentence), "Korrigiert: I received the letter., Tab");
+        let reworded = Spoken::Sentence { text: "Thanks.".into(), improve: true, key: Accept::Right };
+        assert_eq!(spoken("fr", &reworded), "Reformulée : Thanks., Flèche droite");
         let c = Spoken::Fix { word: "the".into(), typed: "teh".into(), key: None };
         assert_eq!(spoken("fr", &c), "the, à la place de teh");
         assert_eq!(spoken("", &c), "the, for teh");

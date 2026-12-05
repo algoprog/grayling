@@ -364,7 +364,8 @@ impl Corrector {
         Corrector::remember(&mut self.done, h);
         let before = b.before[..s.start].trim_end();
         let before = tail_chars(before, BEFORE_MAX);
-        let ask = CorrectAsk { text: text.to_string(), before: (!before.is_empty()).then(|| before.to_string()), mode, lang: None, tab: None };
+        let ask =
+            CorrectAsk { text: text.to_string(), before: (!before.is_empty()).then(|| before.to_string()), mode, lang: None, tab: None };
         let id = self.next_id();
         self.out = Some(Out { id, box_id: b.id, before: b.before.clone(), after: b.after.clone(), sentence: s, mode });
         acts.push(Act::Ask { id, ask });
@@ -820,8 +821,11 @@ mod tests {
             (ask.text.as_str(), ask.mode, ask.before.as_deref()),
             ("I will send the docs tomorow", CorrectMode::Improve, Some("Thanks for the mail."))
         );
-        let r =
-            CorrectReply::Correction(Box::new(Correction { text: "I will send the documents tomorrow.".into(), edits: vec![], ms: Default::default() }));
+        let r = CorrectReply::Correction(Box::new(Correction {
+            text: "I will send the documents tomorrow.".into(),
+            edits: vec![],
+            ms: Default::default(),
+        }));
         assert!(c.answered(*id, r, Some(&bx(before, ""))));
         let v = c.view().unwrap();
         assert!(v.chip.improve && v.marks.is_empty() && v.chip.changed.is_empty());

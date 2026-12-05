@@ -173,6 +173,49 @@ export function acceptLabel(a: Accept, platform: Platform): string {
   return platform === 'macos' ? '⌃ Space' : 'Ctrl+Space';
 }
 
+// ---- the shortcut of Improve
+
+/** The shortcut a system has when the person chose none (the same as the app's: crates/grayling-app/src/chord.rs). */
+export function improveDefault(platform: Platform): string {
+  return platform === 'macos' ? 'ctrl+shift+meta+g' : 'shift+meta+g';
+}
+
+/** A shortcut as the person reads it: ⌃⇧⌘G on a Mac, Ctrl+Shift+Win+G on Windows, Ctrl+Shift+Super+G on Linux. */
+export function chordLabel(chord: string, platform: Platform): string {
+  const parts = chord.split('+');
+  const key = parts[parts.length - 1] ?? '';
+  const mods = new Set(parts.slice(0, -1));
+  const k = key === 'space' ? 'Space' : key.toUpperCase();
+  if (platform === 'macos') {
+    return (mods.has('ctrl') ? '⌃' : '') + (mods.has('alt') ? '⌥' : '') + (mods.has('shift') ? '⇧' : '') + (mods.has('meta') ? '⌘' : '') + (key === 'space' ? ' Space' : k);
+  }
+  const names = [mods.has('ctrl') && 'Ctrl', mods.has('alt') && 'Alt', mods.has('shift') && 'Shift', mods.has('meta') && (platform === 'windows' ? 'Win' : 'Super')].filter(Boolean) as string[];
+  return [...names, k].join('+');
+}
+
+/** Why a shortcut is not allowed (what the app refuses too), or undefined when it is fine. */
+export function chordProblem(chord: string): 'needs-ctrl-or-meta' | 'altgr' | undefined {
+  const parts = chord.split('+');
+  const mods = new Set(parts.slice(0, -1));
+  if (!mods.has('ctrl') && !mods.has('meta')) return 'needs-ctrl-or-meta';
+  if (mods.has('ctrl') && mods.has('alt') && !mods.has('meta')) return 'altgr';
+  return undefined;
+}
+
+/** The shortcut a key press names (`ctrl+shift+meta+g`), or undefined for a modifier alone or a key a shortcut cannot be (it is the position of the key that counts, not what a layout makes of it). */
+export function chordOfEvent(e: { code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }): string | undefined {
+  let key: string | undefined;
+  const letter = /^Key([A-Z])$/.exec(e.code);
+  const digit = /^Digit([0-9])$/.exec(e.code);
+  const fn = /^F([1-9]|1[0-2])$/.exec(e.code);
+  if (letter) key = letter[1].toLowerCase();
+  else if (digit) key = digit[1];
+  else if (fn) key = 'f' + fn[1];
+  else if (e.code === 'Space') key = 'space';
+  if (!key) return undefined;
+  return [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.shiftKey && 'shift', e.metaKey && 'meta', key].filter(Boolean).join('+');
+}
+
 // ---- the welcome
 
 export type WelcomeStep = 'hello' | 'words' | 'allow' | 'ready';

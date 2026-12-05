@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAUSE, PAUSED_FOR_EVER, PRECISION, RateMeter, acceptLabel, activityOf, isPaused, pausedForEver, programPatch, sureness, todayNumbers, toneOf, trainingEta, welcomeSteps } from '../src/logic';
+import { chordLabel, chordOfEvent, chordProblem, improveDefault, PAUSE, PAUSED_FOR_EVER, PRECISION, RateMeter, acceptLabel, activityOf, isPaused, pausedForEver, programPatch, sureness, todayNumbers, toneOf, trainingEta, welcomeSteps } from '../src/logic';
 import { scenarioState } from '../src/mock';
 
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
@@ -136,5 +136,37 @@ describe('keys and steps', () => {
     expect(welcomeSteps(scenarioState('first-mac').state)).toEqual(['hello', 'words', 'allow', 'ready']);
     expect(welcomeSteps(scenarioState('first-linux').state)).toEqual(['hello', 'words', 'allow', 'ready']);
     expect(welcomeSteps(scenarioState('first-windows').state)).toEqual(['hello', 'words', 'ready']);
+  });
+});
+
+describe('the shortcut of Improve', () => {
+  it('has the default the app has, and reads it as keys the person knows', () => {
+    expect(improveDefault('macos')).toBe('ctrl+shift+meta+g');
+    expect(improveDefault('windows')).toBe('shift+meta+g');
+    expect(improveDefault('linux')).toBe('shift+meta+g');
+    expect(chordLabel('ctrl+shift+meta+g', 'macos')).toBe('⌃⇧⌘G');
+    expect(chordLabel('shift+meta+g', 'windows')).toBe('Shift+Win+G');
+    expect(chordLabel('shift+meta+g', 'linux')).toBe('Shift+Super+G');
+    expect(chordLabel('ctrl+f9', 'windows')).toBe('Ctrl+F9');
+    expect(chordLabel('ctrl+space', 'macos')).toBe('⌃ Space');
+  });
+  it('names a key press by the position of the key, and ignores a modifier alone', () => {
+    const e = (code: string, o: Partial<{ ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }> = {}) => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...o });
+    expect(chordOfEvent(e('KeyG', { ctrlKey: true, shiftKey: true, metaKey: true }))).toBe('ctrl+shift+meta+g');
+    expect(chordOfEvent(e('Digit7', { ctrlKey: true }))).toBe('ctrl+7');
+    expect(chordOfEvent(e('F12', { metaKey: true }))).toBe('meta+f12');
+    expect(chordOfEvent(e('Space', { ctrlKey: true }))).toBe('ctrl+space');
+    expect(chordOfEvent(e('ShiftLeft', { shiftKey: true }))).toBeUndefined();
+    expect(chordOfEvent(e('Enter', { ctrlKey: true }))).toBeUndefined();
+    expect(chordOfEvent(e('F13', { ctrlKey: true }))).toBeUndefined();
+  });
+  it('refuses what the app refuses', () => {
+    expect(chordProblem('g')).toBe('needs-ctrl-or-meta');
+    expect(chordProblem('shift+g')).toBe('needs-ctrl-or-meta');
+    expect(chordProblem('alt+g')).toBe('needs-ctrl-or-meta');
+    expect(chordProblem('ctrl+alt+g')).toBe('altgr');
+    expect(chordProblem('ctrl+alt+meta+g')).toBeUndefined();
+    expect(chordProblem('ctrl+g')).toBeUndefined();
+    expect(chordProblem('shift+meta+g')).toBeUndefined();
   });
 });

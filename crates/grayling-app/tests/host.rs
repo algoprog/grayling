@@ -2,7 +2,9 @@
 //! after the host died, without losing what waited for it.
 #![cfg(unix)]
 
-use grayling_app::link::{AskOptions, CorrectAsk, CorrectMode, CorrectReply, HostLink, Link, LinkEvent, LinkSink, NoAnswer, NoCorrection, Reply};
+use grayling_app::link::{
+    AskOptions, CorrectAsk, CorrectMode, CorrectReply, HostLink, Link, LinkEvent, LinkSink, NoAnswer, NoCorrection, Reply,
+};
 use grayling_host::service::Timings;
 use grayling_host::testing::{Fakes, TestHost};
 use grayling_protocol::client::{Client, Options};

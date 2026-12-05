@@ -320,3 +320,20 @@ fn learning_takes_the_corrected_sentence_as_typed_and_a_rewrite_is_not_learned()
     r.advance(50);
     assert_eq!(kept(&r), ["Thanks for the mail."]);
 }
+
+#[test]
+fn a_screen_reader_hears_the_corrected_sentence_once_and_hiding_forgets_it() {
+    let (mut r, _d) = rig(true);
+    r.change_settings(json!({ "with_screen_reader": true }));
+    r.sys.set_screen_reader(true);
+    let id = sentence(&mut r);
+    r.link.corrected(id, correction());
+    r.pump();
+    r.advance(800);
+    assert_eq!(r.sys.announced(), [format!("Corrected: {FIXED}, Tab")]);
+    r.advance(5_000);
+    assert_eq!(r.sys.announced().len(), 1, "nothing twice");
+    r.press(Key::Escape);
+    r.advance(1_000);
+    assert_eq!(r.sys.announced().len(), 1);
+}

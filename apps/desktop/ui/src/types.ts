@@ -12,6 +12,10 @@ export interface DesktopSettings {
   next_word: boolean;
   mid_text: boolean;
   fix_typos: boolean;
+  /** Whole sentences (preview): a finished sentence is corrected, every change at once (needs the language model; off when installed). */
+  fix_sentences: boolean;
+  /** The shortcut of "Improve the last sentence", as `ctrl+shift+meta+g`; "" is this system's own. */
+  improve_shortcut: string;
   /** A space after a word that Tab or → takes, taken back when punctuation is typed next. */
   space_after: boolean;
   learn: boolean;
@@ -69,6 +73,8 @@ export interface HostStatus {
   setup?: { what: SetupWhat; done: number; total: number };
   /** Resident memory of the engine host and of llama-server, in MB. */
   memory?: { host_mb: number; llm_mb: number };
+  /** Whole-sentence correction: ready when a correction can be answered now (the language model runs with its adapter). */
+  correct?: { state: 'off' | 'starting' | 'ready' | 'memory' | 'failed'; detail?: string };
   llm?: { state: 'off' | 'starting' | 'ready' | 'memory' | 'failed'; detail?: string; free_mb?: number; total_mb?: number; need_mb?: number };
   model?: { kind: 'base' | 'personal'; trained_at?: number; tokens?: number; languages?: number };
   training?: {

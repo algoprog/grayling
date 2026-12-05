@@ -113,6 +113,13 @@ impl Engine {
         }
     }
 
+    /// "Improve the last sentence" (the tray item): the loop asks for the sentence before the caret of the box in front. Nothing without a loop.
+    pub fn improve(&self) {
+        if let Some(h) = self.inner.lock().unwrap_or_else(|e| e.into_inner()).handle.as_ref() {
+            h.improve();
+        }
+    }
+
     /// Ends the loop: hidden, hotkeys released, what waits sent, the bag written. Waits for it.
     pub fn stop(&self) {
         let h = self.inner.lock().unwrap_or_else(|e| e.into_inner()).handle.take();

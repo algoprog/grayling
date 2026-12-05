@@ -89,6 +89,7 @@ struct Shown {
     look: Option<(bool, &'static str)>,
     status: String,
     toggle: Option<bool>,
+    improve: Option<bool>,
     leave: (String, bool),
     saved: String,
     texts: String,
@@ -98,6 +99,7 @@ struct Parts {
     tray: TrayIcon<Wry>,
     status: MenuItem<Wry>,
     toggle: CheckMenuItem<Wry>,
+    improve: MenuItem<Wry>,
     pause_hour: MenuItem<Wry>,
     pause_day: MenuItem<Wry>,
     leave: MenuItem<Wry>,
@@ -209,6 +211,7 @@ pub fn build(app: &AppHandle, core: &Arc<Core>) -> tauri::Result<()> {
     let lang = core.lang();
     let status = MenuItem::with_id(app, "status", t(&lang, "Starting…"), false, None::<&str>)?;
     let toggle = CheckMenuItem::with_id(app, "toggle", t(&lang, "Suggestions on"), true, true, None::<&str>)?;
+    let improve = MenuItem::with_id(app, "improve", t(&lang, "Improve the last sentence"), false, None::<&str>)?;
     let pause_hour = MenuItem::with_id(app, "pause_hour", t(&lang, "Pause for an hour"), true, None::<&str>)?;
     let pause_day = MenuItem::with_id(app, "pause_day", t(&lang, "Pause until tomorrow"), true, None::<&str>)?;
     let leave = MenuItem::with_id(app, "leave", t(&lang, "Leave out the program in front"), false, None::<&str>)?;
@@ -217,7 +220,7 @@ pub fn build(app: &AppHandle, core: &Arc<Core>) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", t(&lang, "Quit Grayling"), true, None::<&str>)?;
     let sep = || PredefinedMenuItem::separator(app);
     let (s1, s2, s3) = (sep()?, sep()?, sep()?);
-    let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![&status, &s1, &toggle, &pause_hour, &pause_day];
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![&status, &s1, &toggle, &improve, &pause_hour, &pause_day];
     if cfg!(any(target_os = "macos", windows)) {
         items.push(&leave);
     }
@@ -242,7 +245,7 @@ pub fn build(app: &AppHandle, core: &Arc<Core>) -> tauri::Result<()> {
         })
         .build(app)?;
     let _ =
-        PARTS.set(Parts { tray, status, toggle, pause_hour, pause_day, leave, saved, settings, quit, shown: Mutex::new(Shown::default()) });
+        PARTS.set(Parts { tray, status, toggle, improve, pause_hour, pause_day, leave, saved, settings, quit, shown: Mutex::new(Shown::default()) });
     Ok(())
 }
 
@@ -258,6 +261,7 @@ fn on_menu(app: &AppHandle, core: &Arc<Core>, id: &str) {
             };
             let _ = core.update_settings(&patch);
         }
+        "improve" => core.engine.improve(),
         "pause_hour" => {
             let _ = core.update_settings(&serde_json::json!({ "paused_until": now + 3_600_000 }));
         }
@@ -318,6 +322,12 @@ pub fn refresh(_app: &AppHandle, core: &Arc<Core>, state: &AppState) {
         let _ = p.toggle.set_checked(on);
         shown.toggle = Some(on);
     }
+    // "Improve the last sentence" is there to use when the setting is on and Grayling is not paused.
+    let can_improve = on && s.fix_sentences;
+    if shown.improve != Some(can_improve) {
+        let _ = p.improve.set_enabled(can_improve);
+        shown.improve = Some(can_improve);
+    }
     if shown.leave != leave {
         let _ = p.leave.set_text(&leave.0);
         let _ = p.leave.set_enabled(leave.1);
@@ -331,6 +341,7 @@ pub fn refresh(_app: &AppHandle, core: &Arc<Core>, state: &AppState) {
     let texts = lang.clone();
     if shown.texts != texts {
         let _ = p.toggle.set_text(t(&lang, "Suggestions on"));
+        let _ = p.improve.set_text(t(&lang, "Improve the last sentence"));
         let _ = p.pause_hour.set_text(t(&lang, "Pause for an hour"));
         let _ = p.pause_day.set_text(t(&lang, "Pause until tomorrow"));
         let _ = p.settings.set_text(t(&lang, "Settings…"));

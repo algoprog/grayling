@@ -1,11 +1,12 @@
-import { Button, confirmAction, Group, PageTitle, Row, Segmented, Slider, Switch } from '../components/ui';
+import { useEffect, useState } from 'preact/hooks';
+import { Button, confirmAction, Group, Kbd, PageTitle, Row, Segmented, Slider, Switch } from '../components/ui';
 import { demoParts } from '../demo';
 import { fmtPercent } from '../format';
 import { t, tn } from '../i18n';
 import { appState, ipc } from '../ipc';
-import { acceptLabel, PRECISION, sureness, type Sureness } from '../logic';
+import { acceptLabel, chordLabel, chordOfEvent, chordProblem, improveDefault, PRECISION, sureness, type Sureness } from '../logic';
 import { quietly, setSetting } from '../store';
-import type { Accept } from '../types';
+import type { Accept, HostStatus, Platform } from '../types';
 
 const SURE_HINT: Record<Sureness, () => string> = {
   more: () => t('Shows a word more often, and is wrong more often: about 2 in 10 shown are right.'),
@@ -24,6 +25,65 @@ function Preview({ size, opacity }: { size: number; opacity: number }) {
         <span class="preview-next">{d.words[0]}</span>
       </span>
     </div>
+  );
+}
+
+/** Why whole sentences cannot be switched on now, or undefined when they can. */
+function sentencesWhy(status: HostStatus | undefined): string | undefined {
+  const c = status?.correct;
+  if (c?.state === 'ready') return undefined;
+  if (c?.state === 'starting' || status?.state === 'setting-up' || status?.state === 'starting' || status?.state === 'waiting') {
+    return t('The language model is getting ready.');
+  }
+  return t('Needs the larger language model, which is not running on this computer.');
+}
+
+/** The shortcut of "Improve the last sentence": shown as keys, changed by pressing the new ones. */
+function ImproveShortcut({ chord, platform }: { chord: string; platform: Platform }) {
+  const [listening, setListening] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const shown = chord || improveDefault(platform);
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        setListening(false);
+        setProblem(undefined);
+        return;
+      }
+      const c = chordOfEvent(e);
+      if (!c) return;
+      e.preventDefault();
+      const why = chordProblem(c);
+      if (why) {
+        setProblem(why === 'altgr' ? t('Ctrl and Alt together is AltGr on many keyboards. Add the Windows, Command or Super key.') : t('Use Ctrl or the Windows, Command or Super key, with a letter, a digit or an F key.'));
+        return;
+      }
+      setListening(false);
+      setProblem(undefined);
+      void setSetting({ improve_shortcut: c === improveDefault(platform) ? '' : c });
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [listening, platform]);
+  return (
+    <>
+      <Kbd>{listening ? t('Press the keys…') : chordLabel(shown, platform)}</Kbd>
+      <Button small onClick={() => (setProblem(undefined), setListening(!listening))}>
+        {listening ? t('Cancel') : t('Change')}
+      </Button>
+      {!listening && chord !== '' && chord !== improveDefault(platform) && (
+        <Button small onClick={() => void setSetting({ improve_shortcut: '' })}>
+          {t('Reset')}
+        </Button>
+      )}
+      {problem && (
+        <div class="row-hint" role="alert">
+          {problem}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -78,6 +138,27 @@ export function Suggestions() {
         >
           <Switch target="text-around" on={st.text_around} onChange={(text_around) => void setSetting({ text_around })} />
         </Row>
+      </Group>
+      <Group title={t('Whole sentences')}>
+        <Row
+          label={t('Fix whole sentences (preview)')}
+          hint={sentencesWhy(s.host.status) && !st.fix_sentences ? sentencesWhy(s.host.status) : t('When you finish a sentence, each mistake gets a dotted line and a label shows the corrected sentence. Tab takes every change at once and Esc dismisses it. It runs on this computer.')}
+        >
+          <Switch
+            target="fix-sentences"
+            on={st.fix_sentences}
+            disabled={!st.fix_sentences && sentencesWhy(s.host.status) !== undefined}
+            onChange={(fix_sentences) => void setSetting({ fix_sentences })}
+          />
+        </Row>
+        {st.fix_sentences && (
+          <Row
+            label={t('Improve the last sentence')}
+            hint={t('Press this shortcut, or use the menu of the Grayling icon, to see the sentence you just wrote reworded. Tab puts it in and Esc dismisses it. Only when you ask.')}
+          >
+            <ImproveShortcut chord={st.improve_shortcut} platform={s.platform} />
+          </Row>
+        )}
       </Group>
       <Group>
         <Row label={t('Space after a word Tab takes')} hint={t('Adds the space a phone keyboard adds. A comma or period typed next takes it back.')}>

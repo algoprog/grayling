@@ -30,7 +30,9 @@ pub const MOD_NOREPEAT: u32 = 0x4000;
 pub fn chord_vk(key: &str) -> Option<u32> {
     match key {
         "space" => Some(VK_SPACE),
-        k if k.len() == 1 => k.chars().next().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).map(|c| c.to_ascii_uppercase() as u32),
+        k if k.len() == 1 => {
+            k.chars().next().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).map(|c| c.to_ascii_uppercase() as u32)
+        }
         k => k.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=12).contains(n)).map(|n| 0x70 + n - 1),
     }
 }

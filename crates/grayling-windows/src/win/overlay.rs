@@ -642,7 +642,8 @@ impl Renderer {
         let all = format!("{}{}{}{}", c.pre, c.strong, c.post, c.rest);
         let (a, b) = (c.pre.encode_utf16().count(), c.pre.encode_utf16().count() + c.strong.encode_utf16().count());
         // The stretches that changed: the one word of a fix, or the words of a corrected sentence.
-        let ranges: Vec<(usize, usize)> = if c.changed.is_empty() { (b > a).then_some((a, b)).into_iter().collect() } else { c.changed.clone() };
+        let ranges: Vec<(usize, usize)> =
+            if c.changed.is_empty() { (b > a).then_some((a, b)).into_iter().collect() } else { c.changed.clone() };
         let word = self.text(&all, &Face::segoe(), px, &ranges, false)?;
         let rest_from = all.encode_utf16().count() - c.rest.encode_utf16().count();
         let rest_len = c.rest.encode_utf16().count();

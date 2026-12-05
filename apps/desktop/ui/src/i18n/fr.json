@@ -360,5 +360,16 @@
  "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "Le texte qui précède la zone (un message auquel vous répondez, une question au-dessus d’un champ) aide les suggestions et est appris avec ce que vous écrivez. Il reste sur cet ordinateur.",
  "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "Avec « Texte autour de la zone » activé, le texte qui précède la zone (un message auquel vous répondez) est conservé avec chaque phrase, chiffré de la même façon, et supprimé avec elle.",
  "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "Chaque phrase est conservée avec le texte auquel elle répond, quand « Texte autour de la zone » est activé. Supprimer une phrase supprime aussi ce texte.",
- "Answering": "En réponse à"
+ "Answering": "En réponse à",
+ "The language model is getting ready.": "Le modèle de langage se prépare.",
+ "Needs the larger language model, which is not running on this computer.": "Nécessite le grand modèle de langage, qui ne tourne pas sur cet ordinateur.",
+ "Ctrl and Alt together is AltGr on many keyboards. Add the Windows, Command or Super key.": "Ctrl et Alt ensemble correspondent à AltGr sur beaucoup de claviers. Ajoutez la touche Windows, Commande ou Super.",
+ "Use Ctrl or the Windows, Command or Super key, with a letter, a digit or an F key.": "Utilisez Ctrl ou la touche Windows, Commande ou Super, avec une lettre, un chiffre ou une touche F.",
+ "Press the keys…": "Appuyez sur les touches…",
+ "Change": "Modifier",
+ "Whole sentences": "Phrases entières",
+ "Fix whole sentences (preview)": "Corriger les phrases entières (aperçu)",
+ "When you finish a sentence, each mistake gets a dotted line and a label shows the corrected sentence. Tab takes every change at once and Esc dismisses it. It runs on this computer.": "Quand vous terminez une phrase, chaque erreur reçoit un trait pointillé et une étiquette montre la phrase corrigée. Tab accepte tous les changements d'un coup, Échap la rejette. Tout se passe sur cet ordinateur.",
+ "Improve the last sentence": "Améliorer la dernière phrase",
+ "Press this shortcut, or use the menu of the Grayling icon, to see the sentence you just wrote reworded. Tab puts it in and Esc dismisses it. Only when you ask.": "Appuyez sur ce raccourci, ou utilisez le menu de l'icône Grayling, pour voir la phrase que vous venez d'écrire reformulée. Tab l'accepte, Échap la rejette. Seulement à votre demande."
 }

@@ -13,11 +13,11 @@ use crate::ahead::{Ahead, Op};
 use crate::compose::{self, Composer, Feed, Table};
 use crate::content::{self, Content};
 use crate::keys::{self, Swallowed, Verdict};
-use grayling_app::chord::Chord;
 use crate::panel;
 use crate::surround::{self, Edit, Surround};
 use crate::typed::Typed;
 use crate::wire::{self, Attr, Prop};
+use grayling_app::chord::Chord;
 use grayling_app::settings::{Accept, SettingsFile};
 use grayling_app::system::{BoxState, Event, Key, Rect, Shown, System};
 use std::collections::HashMap;
@@ -2255,7 +2255,13 @@ mod tests {
         let id = t.sys.read().unwrap().id;
         let text = "I definitely received the letter.";
         let changed = vec![Span { start: 2, end: 12 }, Span { start: 13, end: 21 }, Span { start: 22, end: 25 }];
-        let sentence = SentenceChip { text: text.into(), changed, span: Span { start: 2, end: 25 }, with: "definitely received the".into(), improve: false };
+        let sentence = SentenceChip {
+            text: text.into(),
+            changed,
+            span: Span { start: 2, end: 25 },
+            with: "definitely received the".into(),
+            improve: false,
+        };
         let chip = Chip { span: Span { start: 2, end: 12 }, typed: "definately".into(), word: "definitely".into(), tab: true };
         let v = Shown { box_id: id, sentence: Some(sentence.clone()), chip: Some(chip), ..Shown::default() };
         t.sys.show(&v);

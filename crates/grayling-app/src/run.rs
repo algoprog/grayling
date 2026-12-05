@@ -78,6 +78,8 @@ pub enum Spoken {
     Word { word: String, key: Accept },
     /// A word typed wrong, and the right one.
     Fix { word: String, typed: String, key: Option<Accept> },
+    /// A whole sentence, corrected (`improve` false) or reworded on request (`improve` true), as it will read once `key` takes it.
+    Sentence { text: String, improve: bool, key: Accept },
 }
 
 /// What a word typed in a box is, in a log: how much, never which words.
@@ -87,6 +89,9 @@ impl std::fmt::Debug for Spoken {
             Spoken::Word { word, key } => write!(f, "Spoken::Word({} characters, {key:?})", word.chars().count()),
             Spoken::Fix { word, typed, key } => {
                 write!(f, "Spoken::Fix({} for {} characters, {key:?})", word.chars().count(), typed.chars().count())
+            }
+            Spoken::Sentence { text, improve, key } => {
+                write!(f, "Spoken::Sentence({} characters, improve {improve}, {key:?})", text.chars().count())
             }
         }
     }
@@ -107,6 +112,8 @@ pub fn plain_speech() -> Speech {
             Spoken::Word { word, key } => format!("{word}, {}", label(key)),
             Spoken::Fix { word, typed, key: Some(k) } => format!("{word}, for {typed}, {}", label(k)),
             Spoken::Fix { word, typed, key: None } => format!("{word}, for {typed}"),
+            Spoken::Sentence { text, improve: false, key } => format!("Corrected: {text}, {}", label(key)),
+            Spoken::Sentence { text, improve: true, key } => format!("Reworded: {text}, {}", label(key)),
         }
     })
 }
@@ -1043,6 +1050,9 @@ impl Looper {
             return None;
         }
         let accept = self.s().accept;
+        if let Some(c) = &self.shown.sentence {
+            return Some(Spoken::Sentence { text: c.text.clone(), improve: c.improve, key: accept });
+        }
         if let Some(c) = &self.shown.chip {
             return Some(Spoken::Fix { word: c.word.clone(), typed: c.typed.clone(), key: c.tab.then_some(accept) });
         }
@@ -1582,6 +1592,11 @@ impl Handle {
 
     pub fn ask_permission(&self) {
         let _ = self.tx.send(Input::Control(Control::AskPermission));
+    }
+
+    /// "Improve the last sentence" from the tray.
+    pub fn improve(&self) {
+        let _ = self.tx.send(Input::Control(Control::Improve));
     }
 
     /// Ends the loop and waits for it.

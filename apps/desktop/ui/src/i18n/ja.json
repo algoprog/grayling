@@ -360,5 +360,16 @@
  "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "入力欄の前にあるテキスト（返信するメッセージや、入力欄の上の質問）は、候補の精度を高め、書いた内容といっしょに学習されます。このコンピューターの外には出ません。",
  "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "「入力欄の周りのテキスト」がオンのときは、入力欄の前に表示されているテキスト（返信するメッセージなど）が、各文といっしょに同じ方法で暗号化して保存され、文を削除すると一緒に削除されます。",
  "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "「入力欄の周りのテキスト」がオンのときは、各文が返信先のテキストといっしょに保存されます。文を削除すると、そのテキストも削除されます。",
- "Answering": "返信先"
+ "Answering": "返信先",
+ "The language model is getting ready.": "言語モデルを準備しています。",
+ "Needs the larger language model, which is not running on this computer.": "大きい方の言語モデルが必要ですが、このコンピュータでは動作していません。",
+ "Ctrl and Alt together is AltGr on many keyboards. Add the Windows, Command or Super key.": "CtrlとAltを同時に押すと、多くのキーボードでAltGrになります。Windows、Command、またはSuperキーを加えてください。",
+ "Use Ctrl or the Windows, Command or Super key, with a letter, a digit or an F key.": "Ctrl、またはWindows・Command・Superキーに、英字・数字・Fキーのいずれかを組み合わせてください。",
+ "Press the keys…": "キーを押してください…",
+ "Change": "変更",
+ "Whole sentences": "文全体",
+ "Fix whole sentences (preview)": "文全体を修正（プレビュー）",
+ "When you finish a sentence, each mistake gets a dotted line and a label shows the corrected sentence. Tab takes every change at once and Esc dismisses it. It runs on this computer.": "文を書き終えると、間違いごとに点線が付き、ラベルに修正後の文が表示されます。Tab ですべての変更を一度に取り込み、Esc で閉じます。処理はこのコンピュータ上で行われます。",
+ "Improve the last sentence": "直前の文を改善",
+ "Press this shortcut, or use the menu of the Grayling icon, to see the sentence you just wrote reworded. Tab puts it in and Esc dismisses it. Only when you ask.": "このショートカットか、Grayling アイコンのメニューを使うと、書いたばかりの文の言い換えが表示されます。Tab で取り込み、Esc で閉じます。依頼したときだけ動作します。"
 }

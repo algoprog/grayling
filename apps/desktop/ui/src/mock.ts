@@ -40,6 +40,8 @@ const defaults = (): DesktopSettings => ({
   next_word: true,
   mid_text: true,
   fix_typos: true,
+  fix_sentences: false,
+  improve_shortcut: '',
   space_after: true,
   learn: true,
   text_around: true,
@@ -74,6 +76,7 @@ export function scenarioState(name: string, platformParam?: string | null): { st
   const status: HostStatus = {
     state: 'ready',
     llm: { state: 'ready', total_mb: 16384, free_mb: 8200, need_mb: 1100 },
+    correct: { state: 'ready' },
     model: { kind: 'personal', trained_at: now - 9 * 3600000, tokens: 182000, languages: 193 },
     training: { state: 'idle', last_at: now - 9 * 3600000, next: now + 15 * 3600000, device: { kind: 'cpu', name: 'Apple M2' } },
     stats: { requests: 4210, p50_ms: 31, p90_ms: 118 },
@@ -126,6 +129,7 @@ export function scenarioState(name: string, platformParam?: string | null): { st
       status.state = 'setting-up';
       status.detail = 'Downloading the small model: 126 of 314 MB';
       status.llm = { state: 'off' };
+      status.correct = { state: 'off' };
       status.setup = { what: 'small', done: 132_000_000, total: 329_000_000 };
       status.memory = undefined;
       break;
@@ -140,12 +144,14 @@ export function scenarioState(name: string, platformParam?: string | null): { st
       status.state = 'failed';
       status.detail = 'The download of the small model stopped: huggingface.co did not answer (connection timed out).';
       status.llm = { state: 'off' };
+      status.correct = { state: 'off' };
       break;
     case 'host-gone':
       state.host = { connected: false, error: 'The engine did not start: another copy of it is closing. Try again in a moment.' };
       break;
     case 'no-llm':
       status.llm = { state: 'memory', total_mb: 4096, free_mb: 410, need_mb: 1100, detail: 'Not enough free memory for the language model.' };
+      status.correct = { state: 'memory' };
       status.memory = { host_mb: 151, llm_mb: 0 };
       break;
     case 'bag':

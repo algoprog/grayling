@@ -360,5 +360,16 @@
  "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer.": "Der Text vor dem Feld (eine Nachricht, die du beantwortest, eine Frage über einem Feld) hilft den Vorschlägen und wird zusammen mit dem gelernt, was du schreibst. Er bleibt auf diesem Computer.",
  "With “Text around the box” on, the text shown before the box (a message you answer) is kept with each sentence, encrypted the same way, and deleted with it.": "Ist „Text um das Feld“ an, wird der Text vor dem Feld (eine Nachricht, die du beantwortest) mit jedem Satz gespeichert – genauso verschlüsselt – und mit ihm gelöscht.",
  "Each sentence is kept with the text it answered, when “Text around the box” is on. Deleting a sentence deletes that text too.": "Jeder Satz wird mit dem Text gespeichert, den er beantwortet, wenn „Text um das Feld“ an ist. Löschst du einen Satz, wird auch dieser Text gelöscht.",
- "Answering": "Antwort auf"
+ "Answering": "Antwort auf",
+ "The language model is getting ready.": "Das Sprachmodell wird vorbereitet.",
+ "Needs the larger language model, which is not running on this computer.": "Benötigt das größere Sprachmodell, das auf diesem Computer nicht läuft.",
+ "Ctrl and Alt together is AltGr on many keyboards. Add the Windows, Command or Super key.": "Strg und Alt zusammen ist auf vielen Tastaturen AltGr. Nimm die Windows-, Befehls- oder Super-Taste dazu.",
+ "Use Ctrl or the Windows, Command or Super key, with a letter, a digit or an F key.": "Verwende Strg oder die Windows-, Befehls- oder Super-Taste mit einem Buchstaben, einer Ziffer oder einer F-Taste.",
+ "Press the keys…": "Drücke die Tasten …",
+ "Change": "Ändern",
+ "Whole sentences": "Ganze Sätze",
+ "Fix whole sentences (preview)": "Ganze Sätze korrigieren (Vorschau)",
+ "When you finish a sentence, each mistake gets a dotted line and a label shows the corrected sentence. Tab takes every change at once and Esc dismisses it. It runs on this computer.": "Wenn du einen Satz beendest, bekommt jeder Fehler eine gepunktete Linie, und ein Label zeigt den korrigierten Satz. Tab übernimmt alle Änderungen auf einmal, Esc verwirft sie. Alles läuft auf diesem Computer.",
+ "Improve the last sentence": "Letzten Satz verbessern",
+ "Press this shortcut, or use the menu of the Grayling icon, to see the sentence you just wrote reworded. Tab puts it in and Esc dismisses it. Only when you ask.": "Drücke dieses Tastenkürzel oder nutze das Menü des Grayling-Symbols, um den eben geschriebenen Satz umformuliert zu sehen. Tab übernimmt ihn, Esc verwirft ihn. Nur auf Wunsch."
 }
