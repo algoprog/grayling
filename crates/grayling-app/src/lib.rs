@@ -23,6 +23,7 @@
 #![deny(unsafe_code)]
 
 pub mod bag;
+pub mod chord;
 pub mod clock;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -32,6 +33,7 @@ pub mod link;
 pub mod policy;
 pub mod provider;
 pub mod run;
+pub mod sentence;
 pub mod sentences;
 pub mod settings;
 pub mod system;

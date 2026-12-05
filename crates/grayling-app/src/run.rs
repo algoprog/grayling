@@ -21,10 +21,12 @@
 //! * **Nothing typed is logged.** This module has no log.
 
 use crate::bag::{CONTEXT_WORDS, Finished, Follower, Own, SharedBag};
+use crate::chord::{Chord, Os};
 use crate::clock::{Clock, Millis};
-use crate::link::{AskOptions, Link, LinkEvent, LinkSink, NoAnswer, Reply};
+use crate::link::{AskOptions, CorrectReply, Link, LinkEvent, LinkSink, NoAnswer, Reply};
 use crate::policy::{Policy, Why};
 use crate::provider;
+use crate::sentence::{Act, Corrector};
 use crate::sentences;
 use crate::settings::{Accept, Settings, SettingsFile};
 use crate::system::{BoxState, Chip, Event, GreyText, Key, Shown, Span, System};
@@ -41,6 +43,8 @@ use std::time::Duration;
 
 /// Reads of the box are at least this far apart.
 pub const READ_EVERY_MS: Millis = 8;
+/// An Improve asked for (the shortcut, the tray) waits this long for the box to be read (the tray's menu takes the focus for a moment).
+pub const IMPROVE_WAIT_MS: Millis = 10_000;
 /// While something shows, the caret is read again this often.
 pub const CARET_EVERY_MS: Millis = 100;
 /// Counts and judged guesses are sent to the host in batches this far apart.
@@ -160,6 +164,8 @@ pub enum Control {
     SettingsChanged,
     /// Show the system's prompt for the permission to read boxes.
     AskPermission,
+    /// "Improve the last sentence" from the tray: the sentence before the caret of the box that has the focus, as soon as the box is read.
+    Improve,
     /// End: hide, release the hotkeys, send what waits, write the bag.
     Quit,
 }
@@ -194,6 +200,20 @@ pub fn suggester_key(accept: Accept, k: Key) -> Option<TKey> {
         (Accept::CtrlSpace, Key::CtrlSpace) => Some(TKey::Tab),
         _ => None,
     }
+}
+
+/// The hotkeys to hold while a corrected sentence shows: the key of `accept` (it takes every change) and Esc.
+pub fn sentence_keys(accept: Accept) -> Vec<Key> {
+    let mut v = vec![
+        match accept {
+            Accept::Tab => Key::Tab,
+            Accept::Right => Key::Right,
+            Accept::CtrlSpace => Key::CtrlSpace,
+        },
+        Key::Escape,
+    ];
+    v.sort();
+    v
 }
 
 /// The hotkeys to hold for what shows now: exactly those `s.takes` says would be taken, as the keys of `accept`.
@@ -263,6 +283,14 @@ pub struct Looper {
     speech: Speech,
     policy: Policy,
     sug: Suggester,
+    /// Whole sentences: a finished sentence corrected, the last one improved on request.
+    fixer: Corrector,
+    /// An Improve was asked for and waits for the box to be read (until this time).
+    improve_due: Option<Millis>,
+    /// The shortcut of Improve as the system holds it now.
+    chord: Option<Chord>,
+    /// The system's key serial when the correction out was asked for.
+    fix_serial: u64,
     follower: Follower,
     /// The setting `text_around` as it was last looked at (turning it off clears what waits).
     around_on: bool,
@@ -358,6 +386,10 @@ impl Looper {
             speech: c.speech,
             policy,
             sug,
+            fixer: Corrector::new(),
+            improve_due: None,
+            chord: None,
+            fix_serial: 0,
             follower: Follower::new(),
             around_on,
             permission: true,
@@ -599,6 +631,7 @@ impl Looper {
                 self.blur();
             }
             Event::Key(k) => self.on_key(k),
+            Event::Improve => self.want_improve(),
             Event::Permission(p) => {
                 self.permission = p;
                 if p {
@@ -622,6 +655,7 @@ impl Looper {
                 self.settings_applied();
             }
             Control::AskPermission => self.sys.ask_permission(),
+            Control::Improve => self.want_improve(),
             Control::Quit => self.shutdown(),
         }
     }
@@ -662,7 +696,83 @@ impl Looper {
                 self.link.texts_reply(reply);
             }
             LinkEvent::Answer { id, reply } => self.on_answer(id, reply),
+            LinkEvent::Corrected { id, reply } => self.on_corrected(id, reply),
         }
+    }
+
+    /// The answer to a correction: shown when the box is still as it was when asked.
+    fn on_corrected(&mut self, id: u64, reply: CorrectReply) {
+        if !self.fixer.asking() {
+            return;
+        }
+        // A key that changes the text was passed on after the box was read for this request: the answer is for text from before it.
+        let stale = self.fix_serial != self.sys.key_serial();
+        if stale {
+            self.dirty = true;
+        }
+        self.refresh_if_dirty();
+        let b = self.box_now.take();
+        let changed = !stale && self.fixer.answered(id, reply, b.as_ref());
+        self.box_now = b;
+        if changed {
+            self.refresh_shown();
+        }
+    }
+
+    /// Whole sentences are on and the engine can be asked.
+    fn fixing(&self) -> bool {
+        self.s().fix_sentences && self.host_up && self.engine == Some(State::Ready)
+    }
+
+    /// A sentence can be replaced in the box the system reads now (not a text put together from keys, not a program where deleting fails).
+    fn can_fix(&self) -> bool {
+        self.sys.fixes() && !self.sys.partial()
+    }
+
+    /// Improve was asked for (the shortcut or the tray): it is done at the next read of the box.
+    fn want_improve(&mut self) {
+        if self.fixing() && self.possible() {
+            self.improve_due = Some(self.clock.mono() + IMPROVE_WAIT_MS);
+            self.dirty = true;
+        }
+    }
+
+    /// What the corrector said to do.
+    fn run_acts(&mut self, box_id: u64, acts: Vec<Act>) {
+        for a in acts {
+            match a {
+                Act::Ask { id, ask } => {
+                    self.fix_serial = self.read_serial;
+                    self.link.correct(id, box_id, &ask);
+                }
+                Act::Cancel { id } => self.link.cancel(id),
+            }
+        }
+    }
+
+    /// The box was read: a finished sentence is asked about, an Improve that waited is asked for, what shows or is out for a box that changed goes.
+    fn fix_observe(&mut self) {
+        let Some(b) = self.box_now.take() else { return };
+        let (on, can) = (self.fixing(), self.can_fix());
+        let mut acts = self.fixer.observe(&b, on, can);
+        if on
+            && can
+            && let Some(due) = self.improve_due
+        {
+            if self.clock.mono() <= due {
+                acts.extend(self.fixer.improve(&b, on, can));
+            }
+            self.improve_due = None;
+        }
+        self.run_acts(b.id, acts);
+        self.box_now = Some(b);
+    }
+
+    /// Forgets what the corrector shows and has out (the focus left, the setting went off, the host went).
+    fn fix_reset(&mut self) {
+        let id = self.box_now.as_ref().map_or(0, |b| b.id);
+        let acts = self.fixer.reset();
+        self.run_acts(id, acts);
     }
 
     fn on_answer(&mut self, id: u64, reply: Reply) {
@@ -769,6 +879,7 @@ impl Looper {
                 self.look_again = None;
                 if let Some(field) = self.prepare(*b) {
                     let now = self.clock.mono();
+                    self.fix_observe();
                     let effects = self.sug.sync(now, Some(field));
                     self.apply(effects);
                 }
@@ -887,6 +998,7 @@ impl Looper {
     fn hide_all(&mut self) {
         let now = self.clock.mono();
         let effects = self.sug.reset(now);
+        self.fix_reset();
         self.box_now = None;
         self.apply(effects);
         self.wake = None;
@@ -991,11 +1103,21 @@ impl Looper {
         let chips = chips_of(v);
         let grey = if v.mid { chips.mid.clone() } else { v.grey.clone() };
         let s = &self.settings.get();
+        // A corrected sentence takes the place of everything else (the next word waits; its marks are the sentence's).
+        let sentence = self.fixer.view();
         let mut shown = Shown {
             box_id: b.id,
-            grey: grey.map(|g| GreyText { word: g.word, next: g.next, mid: v.mid }),
-            marks: v.marks.iter().map(|m| Span { start: m.start, end: m.end }).collect(),
-            chip: chips.fix.map(|f| Chip { span: Span { start: f.start, end: f.end }, typed: f.typed, word: f.word, tab: f.tab }),
+            grey: if sentence.is_some() { None } else { grey.map(|g| GreyText { word: g.word, next: g.next, mid: v.mid }) },
+            marks: match sentence {
+                Some(sh) => sh.marks.clone(),
+                None => v.marks.iter().map(|m| Span { start: m.start, end: m.end }).collect(),
+            },
+            chip: if sentence.is_some() {
+                None
+            } else {
+                chips.fix.map(|f| Chip { span: Span { start: f.start, end: f.end }, typed: f.typed, word: f.word, tab: f.tab })
+            },
+            sentence: sentence.map(|sh| sh.chip.clone()),
             caret: b.caret,
             bounds: b.bounds,
             font: b.font.clone(),
@@ -1021,10 +1143,21 @@ impl Looper {
         }
         // Only what is drawn has keys: a suggestion that cannot be drawn (the caret cannot be read) has nothing for them to do.
         let on = self.box_now.is_some() && self.possible() && !self.shown.is_empty();
-        let want = if on { keys_to_arm(&self.sug, self.s().accept) } else { Vec::new() };
+        let want = match on {
+            true if self.fixer.view().is_some() => sentence_keys(self.s().accept),
+            true => keys_to_arm(&self.sug, self.s().accept),
+            false => Vec::new(),
+        };
         if want != self.armed {
             self.armed.clone_from(&want);
             self.sys.arm(&want);
+        }
+        // The shortcut of Improve: held only while a box that suggestions show in has the focus and whole sentences can be asked for.
+        let chord = (self.fixing() && self.can_fix() && self.possible() && self.box_now.is_some() && !self.program_left_out)
+            .then(|| Chord::from_setting(&self.s().improve_shortcut, Os::this()));
+        if chord != self.chord {
+            self.chord.clone_from(&chord);
+            self.sys.improve_chord(chord.as_ref());
         }
         // The space added after a word Tab took: the system may take it back itself as it commits the key.
         let back = match &self.box_now {
@@ -1165,8 +1298,23 @@ impl Looper {
         let now = self.clock.mono();
         // The suggestion is judged against the box as it is this moment, before the key is: a text that came since the box was last read (Firefox sends its
         // text just before a key) may have had a letter typed through the grey word, or none of it: Tab then takes the rest, or goes to the program.
+        self.fix_observe();
         let effects = self.sug.sync(now, Some(field.clone()));
         self.apply(effects);
+        // A corrected sentence that shows has the key: Tab (or what `accept` names) puts every change in, Esc dismisses it.
+        if self.fixer.view().is_some() {
+            match tk {
+                TKey::Tab => self.take_sentence(k),
+                TKey::Escape => {
+                    self.fixer.dismiss();
+                    self.refresh_shown();
+                }
+                // → was not held for it: it moves the caret in the program.
+                TKey::Right => self.sys.pass(k),
+            }
+            self.dirty = false;
+            return;
+        }
         let (taken, effects) = self.sug.key(now, tk, Some(field));
         if taken {
             self.taken = Some(k);
@@ -1175,6 +1323,34 @@ impl Looper {
         }
         self.apply(effects);
         self.dirty = false;
+    }
+
+    /// Tab on a corrected sentence: the box's words from the first change to the last are replaced, as one change that Undo takes back.
+    fn take_sentence(&mut self, k: Key) {
+        let Some(a) = self.fixer.take() else {
+            self.sys.pass(k);
+            return;
+        };
+        let ok = match self.box_now.clone() {
+            Some(b) => self.sys.replace(&b, a.start, a.end, &a.with),
+            None => false,
+        };
+        if ok {
+            // A correction is what the person accepted, so learning takes it as a fix of a word does: the words they typed in its place go out of
+            // what is followed and the corrected ones come in (what they did not type is never learned). A rewrite is the model's: the stretch ends.
+            self.own = Own::Replaced { start: a.start, end: a.end, word: if a.improve { String::new() } else { a.with } };
+        } else {
+            // Nothing could be put in: the key goes to the program.
+            self.sys.pass(k);
+        }
+        let field = self.read_after_change();
+        self.fix_observe();
+        if let Some(f) = field {
+            let now = self.clock.mono();
+            let effects = self.sug.sync(now, Some(f));
+            self.apply(effects);
+        }
+        self.refresh_shown();
     }
 
     // ---- settings, gates
@@ -1220,6 +1396,13 @@ impl Looper {
                 }
             }
             // What shows was asked for with or without it.
+            self.dirty = true;
+        }
+        // Whole sentences turned off: what shows goes, what is out is cancelled; turned on: the box is read again.
+        if !self.s().fix_sentences {
+            self.fix_reset();
+            self.improve_due = None;
+        } else {
             self.dirty = true;
         }
         let learn = self.s().learn;

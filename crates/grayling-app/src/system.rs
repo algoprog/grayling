@@ -180,6 +180,8 @@ pub enum Event {
     Sleep,
     /// The system ends the app.
     Quit,
+    /// The shortcut of "Improve the last sentence" ([`System::improve_chord`]) was pressed (and swallowed).
+    Improve,
 }
 
 /// The grey text: the rest of the word at the caret and the word after it (dimmer).
@@ -208,6 +210,28 @@ pub struct Chip {
     pub tab: bool,
 }
 
+/// The chip of a whole sentence (docs/desktop.md, "Whole sentences"): the corrected sentence with the changes marked, or the rewrite of Improve. It
+/// stands by the caret, wide, with the key that takes it. The words of the box it changes are in [`Shown::marks`] (dotted, as a word typed wrong).
+#[derive(Clone, PartialEq, Eq)]
+pub struct SentenceChip {
+    /// The sentence as it will be: the corrected one, or the rewrite.
+    pub text: String,
+    /// The changed words, as byte spans of `text` (a rewrite has none: it is shown whole).
+    pub changed: Vec<Span>,
+    /// What the key replaces: bytes of `before + picked + after`, from the sentence's first change to its last (a rewrite: the whole sentence).
+    pub span: Span,
+    /// The replacement of `span`, which is `text` cut to what `span` covers.
+    pub with: String,
+    /// An Improve rewrite, not a correction.
+    pub improve: bool,
+}
+
+impl std::fmt::Debug for SentenceChip {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SentenceChip({} characters, {} changed, improve: {})", self.text.chars().count(), self.changed.len(), self.improve)
+    }
+}
+
 /// The `Debug` of what shows says how much, never which words (the chip holds a word that was typed).
 impl std::fmt::Debug for GreyText {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -232,6 +256,8 @@ pub struct Shown {
     /// The words typed wrong, underlined.
     pub marks: Vec<Span>,
     pub chip: Option<Chip>,
+    /// A whole sentence corrected (or rewritten): its chip. While it shows nothing else does (no grey text, no chip of a word).
+    pub sentence: Option<SentenceChip>,
     pub caret: Option<Rect>,
     pub bounds: Option<Rect>,
     pub font: Option<Font>,
@@ -245,7 +271,7 @@ pub struct Shown {
 impl Shown {
     /// Whether there is nothing to draw.
     pub fn is_empty(&self) -> bool {
-        self.grey.is_none() && self.marks.is_empty() && self.chip.is_none()
+        self.grey.is_none() && self.marks.is_empty() && self.chip.is_none() && self.sentence.is_none()
     }
 }
 
@@ -301,6 +327,10 @@ pub trait System: Send {
     /// Puts `word` in place of the bytes `start..end` of `before + picked + after` of `b`, as one change that can be undone, and leaves
     /// the caret where it was in relation to the text after it.
     fn replace(&mut self, b: &BoxState, start: usize, end: usize, word: &str) -> bool;
+    /// Holds the shortcut of "Improve the last sentence" (`Some`), or lets it go (`None`): the loop says `Some` only while a box that suggestions
+    /// show in has the focus and whole sentences are on, so the chord works nowhere else. Pressed, it is swallowed and [`Event::Improve`] comes. Called
+    /// only when it changes. A system that has no way to hold a shortcut leaves it (the tray item still works).
+    fn improve_chord(&mut self, _chord: Option<&crate::chord::Chord>) {}
     /// Draws what shows; [`Shown::default`] hides it all.
     fn show(&mut self, v: &Shown);
     /// [`System::show`] for what was worked out from a box read when [`System::key_serial`] was `serial`: a system that sees a key that changes the text pass between that read and this

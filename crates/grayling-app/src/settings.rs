@@ -56,6 +56,11 @@ pub struct Settings {
     pub next_word: bool,
     pub mid_text: bool,
     pub fix_typos: bool,
+    /// Whole sentences: when a sentence is finished (a sentence mark and a space), the engine's language model corrects it; the changed words are
+    /// marked and Tab puts them all in (a preview; docs/suggestions.md, "Whole sentences"). Off when installed.
+    pub fix_sentences: bool,
+    /// The shortcut of "Improve the last sentence" (docs/desktop.md): `ctrl+shift+meta+g` and so on ([`crate::chord::Chord`]); "" is this system's own.
+    pub improve_shortcut: String,
     /// Put a space after a word that Tab or → takes, as a phone's keyboard does (taken back when punctuation is typed next).
     pub space_after: bool,
     pub learn: bool,
@@ -93,6 +98,8 @@ impl Default for Settings {
             next_word: true,
             mid_text: true,
             fix_typos: true,
+            fix_sentences: false,
+            improve_shortcut: String::new(),
             space_after: true,
             learn: true,
             text_around: true,
@@ -111,13 +118,15 @@ impl Default for Settings {
     }
 }
 
-const NAMES: [&str; 19] = [
+const NAMES: [&str; 21] = [
     "enabled",
     "paused_until",
     "precision",
     "next_word",
     "mid_text",
     "fix_typos",
+    "fix_sentences",
+    "improve_shortcut",
     "space_after",
     "learn",
     "text_around",
@@ -177,6 +186,14 @@ impl Settings {
             "next_word" => self.next_word = boolean(v, name)?,
             "mid_text" => self.mid_text = boolean(v, name)?,
             "fix_typos" => self.fix_typos = boolean(v, name)?,
+            "fix_sentences" => self.fix_sentences = boolean(v, name)?,
+            "improve_shortcut" => {
+                self.improve_shortcut = match v.as_str() {
+                    Some("") => String::new(),
+                    Some(t) => crate::chord::Chord::parse(t).map_err(|e| format!("{name}: {e}"))?.name(),
+                    None => return Err(format!("{name}: a shortcut such as ctrl+shift+meta+g, or \"\" for this system's own")),
+                }
+            }
             "space_after" => self.space_after = boolean(v, name)?,
             "learn" => self.learn = boolean(v, name)?,
             "text_around" => self.text_around = boolean(v, name)?,
@@ -248,6 +265,8 @@ impl Settings {
         put!(next_word, json!(self.next_word));
         put!(mid_text, json!(self.mid_text));
         put!(fix_typos, json!(self.fix_typos));
+        put!(fix_sentences, json!(self.fix_sentences));
+        put!(improve_shortcut, json!(self.improve_shortcut));
         put!(space_after, json!(self.space_after));
         put!(learn, json!(self.learn));
         put!(text_around, json!(self.text_around));
@@ -273,6 +292,8 @@ impl Settings {
         m.insert("next_word".into(), json!(self.next_word));
         m.insert("mid_text".into(), json!(self.mid_text));
         m.insert("fix_typos".into(), json!(self.fix_typos));
+        m.insert("fix_sentences".into(), json!(self.fix_sentences));
+        m.insert("improve_shortcut".into(), json!(self.improve_shortcut));
         m.insert("space_after".into(), json!(self.space_after));
         m.insert("learn".into(), json!(self.learn));
         m.insert("text_around".into(), json!(self.text_around));

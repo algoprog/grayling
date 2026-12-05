@@ -5,7 +5,7 @@
 use crate::bag::{Bag, SharedBag};
 use crate::clock::{Clock, Millis};
 use crate::keys::MemoryKeyStore;
-use crate::link::{AskOptions, ClaimedApp, Link, LinkEvent, LinkSink, NoAnswer, Reply, TextsReply};
+use crate::link::{AskOptions, ClaimedApp, CorrectAsk, CorrectReply, Link, LinkEvent, LinkSink, NoAnswer, NoCorrection, Reply, TextsReply};
 use crate::run::{Config, Input, Looper, plain_speech};
 use crate::settings::SettingsFile;
 use crate::system::{App, BoxState, Event, Key, Rect, Shown, System};
@@ -108,6 +108,9 @@ pub struct FakeInner {
     /// What `System::partial` and `System::fixes` say.
     pub partial: bool,
     pub fixes: bool,
+    /// The shortcut of Improve as the loop holds it (None: not held), and every change of it in order.
+    pub chord: Option<crate::chord::Chord>,
+    pub chords: Vec<Option<crate::chord::Chord>>,
 }
 
 /// A system with one text box. Clones are the same system: the loop owns one, the test another.
@@ -166,6 +169,8 @@ impl FakeSystem {
             key_serial: 0,
             partial: false,
             fixes: true,
+            chord: None,
+            chords: Vec::new(),
         })))
     }
 
@@ -440,6 +445,22 @@ impl FakeSystem {
         });
     }
 
+    /// The shortcut of Improve as the loop holds it now, and every change of it.
+    pub fn chord(&self) -> Option<crate::chord::Chord> {
+        self.with(|s| s.chord.clone())
+    }
+
+    pub fn chords(&self) -> Vec<Option<crate::chord::Chord>> {
+        self.with(|s| s.chords.clone())
+    }
+
+    /// The person presses the shortcut of Improve (only when the loop holds it).
+    pub fn press_improve(&self) {
+        if self.with(|s| s.chord.is_some()) {
+            self.send(Event::Improve);
+        }
+    }
+
     pub fn wanted(&self) -> Vec<bool> {
         self.with(|s| s.wanted.clone())
     }
@@ -573,6 +594,13 @@ impl System for FakeSystem {
         self.with(|s| s.shows.push(v.clone()));
     }
 
+    fn improve_chord(&mut self, chord: Option<&crate::chord::Chord>) {
+        self.with(|s| {
+            s.chord = chord.cloned();
+            s.chords.push(chord.cloned());
+        });
+    }
+
     fn arm(&mut self, keys: &[Key]) {
         self.with(|s| {
             s.armed = keys.to_vec();
@@ -632,7 +660,14 @@ pub struct LinkInner {
     pub open: Vec<(u64, u64)>,
     /// Answers asks at once with what this says (None: the test answers).
     pub brain: Option<Brain>,
+    /// The corrections asked for (id, box, what), the ones not answered yet, and what answers them at once (None: the test answers).
+    pub corrections: Vec<(u64, u64, CorrectAsk)>,
+    pub open_corrections: Vec<u64>,
+    pub correct_brain: Option<CorrectBrain>,
 }
+
+/// What answers corrections at once.
+pub type CorrectBrain = Arc<dyn Fn(&CorrectAsk) -> CorrectReply + Send + Sync>;
 
 /// A link to no host: the test says what the host says. Clones are the same link.
 #[derive(Clone)]
@@ -660,6 +695,9 @@ impl FakeLink {
             host_up: true,
             open: Vec::new(),
             brain: None,
+            corrections: Vec::new(),
+            open_corrections: Vec::new(),
+            correct_brain: None,
         })))
     }
 
@@ -699,6 +737,34 @@ impl FakeLink {
     /// Requests wait for the test to answer them again.
     pub fn clear_brain(&self) {
         self.with(|l| l.brain = None);
+    }
+
+    /// Answers every correction at once with `f`'s answer (as the engine host's scripted brain does).
+    pub fn set_correct_brain(&self, f: impl Fn(&CorrectAsk) -> CorrectReply + Send + Sync + 'static) {
+        self.with(|l| l.correct_brain = Some(Arc::new(f)));
+    }
+
+    /// Corrections wait for the test to answer them again.
+    pub fn clear_correct_brain(&self) {
+        self.with(|l| l.correct_brain = None);
+    }
+
+    /// The host answers a correction.
+    pub fn corrected(&self, id: u64, reply: CorrectReply) {
+        self.with(|l| l.open_corrections.retain(|i| *i != id));
+        let sink = self.with(|l| l.sink.clone());
+        if let Some(s) = sink {
+            s(LinkEvent::Corrected { id, reply });
+        }
+    }
+
+    /// The corrections asked for so far.
+    pub fn corrections(&self) -> Vec<(u64, u64, CorrectAsk)> {
+        self.with(|l| l.corrections.clone())
+    }
+
+    pub fn last_correction(&self) -> Option<(u64, u64, CorrectAsk)> {
+        self.with(|l| l.corrections.last().cloned())
     }
 
     pub fn set_state(&self, s: State) {
@@ -779,13 +845,27 @@ impl Link for FakeLink {
         }
     }
 
+    fn correct(&mut self, id: u64, tab: u64, ask: &CorrectAsk) {
+        let brain = self.with(|l| {
+            l.corrections.push((id, tab, ask.clone()));
+            l.open_corrections.push(id);
+            l.correct_brain.clone()
+        });
+        if let Some(b) = brain {
+            self.corrected(id, b(ask));
+        }
+    }
+
     fn cancel(&mut self, id: u64) {
-        let open = self.with(|l| {
+        let (open, correction) = self.with(|l| {
             l.cancels.push(id);
-            l.open.iter().any(|(i, _)| *i == id)
+            (l.open.iter().any(|(i, _)| *i == id), l.open_corrections.contains(&id))
         });
         if open {
             self.answer_none(id, NoAnswer::Dropped);
+        }
+        if correction {
+            self.corrected(id, CorrectReply::None(NoCorrection::Busy));
         }
     }
 
