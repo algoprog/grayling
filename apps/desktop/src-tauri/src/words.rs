@@ -90,8 +90,12 @@ pub fn spoken(lang: &str, s: &grayling_app::Spoken) -> String {
             t(lang, "{word}, for {typed}, {key}").replace("{word}", word).replace("{typed}", typed).replace("{key}", &key(*k))
         }
         Spoken::Fix { word, typed, key: None } => t(lang, "{word}, for {typed}").replace("{word}", word).replace("{typed}", typed),
-        Spoken::Sentence { text, improve: false, key: k } => t(lang, "Corrected: {text}, {key}").replace("{text}", text).replace("{key}", &key(*k)),
-        Spoken::Sentence { text, improve: true, key: k } => t(lang, "Reworded: {text}, {key}").replace("{text}", text).replace("{key}", &key(*k)),
+        Spoken::Sentence { text, improve: false, key: k } => {
+            t(lang, "Corrected: {text}, {key}").replace("{text}", text).replace("{key}", &key(*k))
+        }
+        Spoken::Sentence { text, improve: true, key: k } => {
+            t(lang, "Reworded: {text}, {key}").replace("{text}", text).replace("{key}", &key(*k))
+        }
     }
 }
 

@@ -244,8 +244,19 @@ pub fn build(app: &AppHandle, core: &Arc<Core>) -> tauri::Result<()> {
             }
         })
         .build(app)?;
-    let _ =
-        PARTS.set(Parts { tray, status, toggle, improve, pause_hour, pause_day, leave, saved, settings, quit, shown: Mutex::new(Shown::default()) });
+    let _ = PARTS.set(Parts {
+        tray,
+        status,
+        toggle,
+        improve,
+        pause_hour,
+        pause_day,
+        leave,
+        saved,
+        settings,
+        quit,
+        shown: Mutex::new(Shown::default()),
+    });
     Ok(())
 }
 
