@@ -824,6 +824,8 @@ pub struct Engine {
     /// The personal one, when there is one: loaded beside it.
     personal: Option<Slot>,
     llm: Option<Box<dyn LargeModel>>,
+    /// Whole-sentence correction: the gate and its word list, when they are loaded (`correct`).
+    corrector: Option<crate::correct::Corrector>,
     opts: LoadOptions,
     /// The thresholds in use: the release's own with the app's points, or the app's table for the whole-word confidence.
     calibration: Calibration,
@@ -879,6 +881,7 @@ impl Engine {
             base: None,
             personal: None,
             llm: None,
+            corrector: None,
             opts: LoadOptions::default(),
             calibration: Calibration::new(),
             caches: None,
@@ -985,6 +988,51 @@ impl Engine {
         self.tops.clear();
         self.llm_error = None;
         self.llm_down_until = 0.0;
+    }
+
+    /// The gate and word list of whole-sentence correction came (or went: None). Kept across `load`.
+    pub fn set_corrector(&mut self, c: Option<crate::correct::Corrector>) {
+        self.corrector = c;
+    }
+
+    /// The setting of the gate in use, when it is loaded.
+    pub fn corrector(&mut self) -> Option<&mut crate::correct::Corrector> {
+        self.corrector.as_mut()
+    }
+
+    /// Whole-sentence correction (a preview): the sentence fixed (each change kept only when the model is sure of it) or improved. The
+    /// language model must run with the correction adapter (`Error::LlmUnavailable` otherwise). `stop` is asked while the model works:
+    /// when it says true, `Error::Cancelled`. A sentence with nothing to change comes back with no edits.
+    pub fn correct(&mut self, req: &crate::correct::CorrectRequest, stop: Option<&dyn Fn() -> bool>) -> Result<crate::correct::Correction> {
+        use crate::correct::{self, Completion, Correction, Corrector, Mode};
+        if req.text.chars().count() > correct::MAX_CHARS {
+            return Err(Error::Request(format!("the sentence is at most {} characters", correct::MAX_CHARS)));
+        }
+        let t0 = (self.timer)();
+        let nothing = |text: &str| Correction { text: text.to_string(), edits: Vec::new(), ms: Millis::default() };
+        if req.text.trim().is_empty() || !Corrector::knows_language(req.lang.as_deref()) {
+            return Ok(nothing(&req.text));
+        }
+        let Some(corrector) = self.corrector.as_ref() else {
+            return Err(Error::LlmUnavailable("sentence correction is not loaded".into()));
+        };
+        let Some(llm) = self.llm.as_mut() else { return Err(Error::LlmUnavailable("no language model".into())) };
+        let done: Completion = match llm.complete(&correct::prompt(&req.text, req.mode), correct::n_predict(&req.text), stop) {
+            Ok(c) => c,
+            Err(e) => {
+                if matches!(e, Error::LlmUnavailable(_)) {
+                    self.note_llm_error(&e);
+                }
+                return Err(e);
+            }
+        };
+        let edits = match req.mode {
+            Mode::Fix => corrector.fix(&req.text, &done),
+            Mode::Improve => corrector.improve(&req.text, &done),
+        };
+        let text = correct::apply(&req.text, &edits);
+        let ms = round1(((self.timer)() - t0) * 1000.0);
+        Ok(Correction { text, edits, ms: Millis { total: ms, llm: ms, slm: 0.0 } })
     }
 
     /// Whether the language model is there and not being left alone after a failure: plans are made as if there were none otherwise (it

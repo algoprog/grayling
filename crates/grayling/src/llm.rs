@@ -21,6 +21,13 @@ pub const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 /// The language model's top of the next-token distribution: the ids and their log-probabilities.
 pub trait LargeModel: Send {
     fn top_logprobs(&mut self, prompt: &[u32]) -> Result<Vec<(u32, f32)>>;
+
+    /// Whole-sentence correction: the greedy answer to a text prompt with the correction adapter on, and its tokens' log-probabilities.
+    /// `stop` is asked while waiting: when it says true the request is given up (`Error::Cancelled`) and the server's work for it ends.
+    /// A model without the adapter says `Error::LlmUnavailable`.
+    fn complete(&mut self, _prompt: &str, _n_predict: u32, _stop: Option<&dyn Fn() -> bool>) -> Result<crate::correct::Completion> {
+        Err(crate::Error::LlmUnavailable("this language model has no correction adapter".into()))
+    }
 }
 
 /// The prompt as the server should see it. Up to `MAX_PROMPT_TOKENS` it is whole. Over that, the front is dropped in whole steps of
@@ -68,6 +75,19 @@ struct Body<'a> {
     n_probs: usize,
     temperature: u8,
     cache_prompt: bool,
+    /// With the correction adapter loaded the server wants to be told its scale in every request (llama.cpp does not take 0 for a request
+    /// without the field): 0 here, so that a suggestion is the base model's, exactly. And the slot: the first, the second is the corrections'.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lora: Option<[LoraScale; 1]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id_slot: Option<u8>,
+}
+
+#[cfg(feature = "native")]
+#[derive(Serialize)]
+struct LoraScale {
+    id: u8,
+    scale: f32,
 }
 
 /// Only the part of the answer that is read: the first step's top list.
@@ -122,6 +142,8 @@ pub struct LlamaClient {
     k: usize,
     timeout: std::time::Duration,
     conn: Option<std::io::BufReader<std::net::TcpStream>>,
+    /// The server has the correction adapter loaded (and a second slot): every suggestion says so, with the adapter off.
+    adapter: bool,
 }
 
 #[cfg(feature = "native")]
@@ -148,7 +170,15 @@ impl LlamaClient {
             k,
             timeout: timeout.max(std::time::Duration::from_millis(1)),
             conn: None,
+            adapter: false,
         })
+    }
+
+    /// The server was started with the correction adapter (`--lora … --lora-init-without-apply`, two slots): suggestions send the adapter's
+    /// scale 0 and the first slot, `complete` scale 1 and the second.
+    pub fn with_adapter(mut self, adapter: bool) -> LlamaClient {
+        self.adapter = adapter;
+        self
     }
 
     fn connect(&self) -> std::result::Result<std::io::BufReader<std::net::TcpStream>, Fail> {
@@ -226,7 +256,8 @@ impl LlamaClient {
 
     /// One request with n_predict tokens: the first step's top list, with the ids that fit u32.
     fn ask(&mut self, ids: &[u32], n_predict: u32) -> Result<Vec<(u32, f32)>> {
-        let body = serde_json::to_vec(&Body { prompt: ids, n_predict, n_probs: self.k, temperature: 0, cache_prompt: true })
+        let (lora, id_slot) = if self.adapter { (Some([LoraScale { id: 0, scale: 0.0 }]), Some(0)) } else { (None, None) };
+        let body = serde_json::to_vec(&Body { prompt: ids, n_predict, n_probs: self.k, temperature: 0, cache_prompt: true, lora, id_slot })
             .map_err(|e| crate::Error::Llm(e.to_string()))?;
         let data = self.post(&body)?;
         let answer: Answer =
@@ -254,6 +285,144 @@ impl LargeModel for LlamaClient {
             Err(_) => self.ask(ids, 2),
         }
     }
+
+    fn complete(&mut self, prompt: &str, n_predict: u32, stop: Option<&dyn Fn() -> bool>) -> Result<crate::correct::Completion> {
+        if !self.adapter {
+            return Err(crate::Error::LlmUnavailable("the language model runs without the correction adapter".into()));
+        }
+        self.complete_with_adapter(prompt, n_predict, stop)
+    }
+}
+
+/// A request of a body that is read with short waits, so that it can be given up.
+#[cfg(feature = "native")]
+impl LlamaClient {
+    fn complete_with_adapter(
+        &mut self,
+        prompt: &str,
+        n_predict: u32,
+        stop: Option<&dyn Fn() -> bool>,
+    ) -> Result<crate::correct::Completion> {
+        use std::io::{Read, Write};
+        let body = serde_json::json!({
+            "prompt": prompt, "n_predict": n_predict, "temperature": 0, "top_k": 1, "stop": ["\n"], "cache_prompt": true, "n_probs": 2,
+            "lora": [{"id": 0, "scale": 1.0}], "id_slot": 1,
+        })
+        .to_string();
+        let gone = |e: std::io::Error| crate::Error::LlmUnavailable(format!("llama-server is not reachable: {e}"));
+        // A connection of its own for each: giving up is closing it, and the server then ends its work for the request.
+        let addr = {
+            use std::net::ToSocketAddrs;
+            (self.host.as_str(), self.port)
+                .to_socket_addrs()
+                .map_err(gone)?
+                .next()
+                .ok_or_else(|| crate::Error::LlmUnavailable("no address".into()))?
+        };
+        let mut s = std::net::TcpStream::connect_timeout(&addr, self.timeout).map_err(gone)?;
+        let _ = s.set_nodelay(true);
+        s.set_write_timeout(Some(self.timeout)).map_err(gone)?;
+        let head = format!(
+            "POST {}/completion HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            self.base,
+            self.host,
+            self.port,
+            body.len()
+        );
+        s.write_all(head.as_bytes()).and_then(|_| s.write_all(body.as_bytes())).map_err(gone)?;
+        s.set_read_timeout(Some(std::time::Duration::from_millis(15))).map_err(gone)?;
+        let end = std::time::Instant::now() + COMPLETE_LIMIT;
+        let mut raw: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 16 * 1024];
+        loop {
+            if stop.is_some_and(|f| f()) {
+                return Err(crate::Error::Cancelled);
+            }
+            if std::time::Instant::now() > end {
+                return Err(crate::Error::LlmUnavailable("llama-server did not answer in time".into()));
+            }
+            match s.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    raw.extend_from_slice(&buf[..n]);
+                    if raw.len() > MAX_ANSWER {
+                        return Err(crate::Error::Llm("the answer is too long".into()));
+                    }
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
+                    ) => {}
+                Err(e) => return Err(gone(e)),
+            }
+        }
+        let (status, data) = split_response(&raw)
+            .ok_or_else(|| crate::Error::LlmUnavailable("llama-server answered with something that is not HTTP".into()))?;
+        if status != 200 {
+            return Err(crate::Error::LlmUnavailable(format!("llama-server answered {status}")));
+        }
+        completion_from(&data)
+    }
+}
+
+/// How long a correction may take in all (the host cancels one at 10 s).
+#[cfg(feature = "native")]
+const COMPLETE_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The status and body of a whole HTTP/1.x answer that was read to the end of the connection (chunked bodies are put together).
+#[cfg(feature = "native")]
+fn split_response(raw: &[u8]) -> Option<(u16, Vec<u8>)> {
+    let at = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = String::from_utf8_lossy(&raw[..at]);
+    let mut lines = head.lines();
+    let status = lines.next()?.split_whitespace().nth(1)?.parse::<u16>().ok()?;
+    let chunked = lines.any(|l| l.to_ascii_lowercase().replace(' ', "").starts_with("transfer-encoding:chunked"));
+    let body = &raw[at + 4..];
+    if !chunked {
+        return Some((status, body.to_vec()));
+    }
+    let mut out = Vec::new();
+    let mut rest = body;
+    loop {
+        let eol = rest.windows(2).position(|w| w == b"\r\n")?;
+        let size = usize::from_str_radix(String::from_utf8_lossy(&rest[..eol]).split(';').next()?.trim(), 16).ok()?;
+        rest = &rest[eol + 2..];
+        if size == 0 {
+            return Some((status, out));
+        }
+        if rest.len() < size {
+            return None;
+        }
+        out.extend_from_slice(&rest[..size]);
+        rest = rest.get(size + 2..)?;
+    }
+}
+
+/// The text and the tokens' log-probabilities (to 4 decimals, as the gate's thresholds were fitted) of a `/completion` answer.
+#[cfg(feature = "native")]
+fn completion_from(data: &[u8]) -> Result<crate::correct::Completion> {
+    #[derive(Deserialize)]
+    struct Tok {
+        token: String,
+        logprob: f64,
+    }
+    #[derive(Deserialize)]
+    struct Whole {
+        content: String,
+        #[serde(default)]
+        completion_probabilities: Vec<Tok>,
+    }
+    let w: Whole =
+        serde_json::from_slice(data).map_err(|e| crate::Error::Llm(format!("llama-server answered without a completion: {e}")))?;
+    Ok(crate::correct::Completion {
+        content: w.content,
+        tokens: w
+            .completion_probabilities
+            .into_iter()
+            .map(|t| crate::correct::Tok { text: t.token, lp: (t.logprob * 1e4).round() / 1e4 })
+            .collect(),
+    })
 }
 
 /// host and port of "host:port", "[v6]:port" or "host" (port 80 by default).
@@ -427,7 +596,7 @@ mod server_tests {
     use crate::Error;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
@@ -445,7 +614,13 @@ mod server_tests {
         no_probs: bool,
         /// the answer is chunked, and says it closes the connection
         chunked_close: bool,
+        /// the answer is a completion (text and tokens with log-probabilities), and the server closes the connection after it
+        completion: bool,
+        /// the server never answers a request that has `id_slot` 1 (a correction), and notes when its connection closes
+        hang_corrections: bool,
     }
+
+    static CLOSED_BY_CLIENT: AtomicUsize = AtomicUsize::new(0);
 
     struct Fake {
         url: String,
@@ -502,10 +677,31 @@ mod server_tests {
             }
             let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
             let n_predict = json["n_predict"].as_u64().unwrap_or(1);
+            let corr = json["id_slot"] == 1;
             seen.lock().unwrap().push((path, json));
             std::thread::sleep(b.delay);
             if b.status != 200 {
                 let _ = writer.write_all(format!("HTTP/1.1 {} Busy\r\nContent-Length: 4\r\n\r\nbusy", b.status).as_bytes());
+                return;
+            }
+            if b.completion || b.hang_corrections {
+                if corr && b.hang_corrections {
+                    // wait for the client to go away
+                    writer.set_read_timeout(Some(Duration::from_secs(5))).ok();
+                    let mut one = [0u8; 1];
+                    let closed = matches!(reader.get_mut().read(&mut one), Ok(0) | Err(_));
+                    if closed {
+                        CLOSED_BY_CLIENT.fetch_add(1, Ordering::SeqCst);
+                    }
+                    return;
+                }
+                let a = r#"{"content":" I went to the store.","completion_probabilities":[{"id":1,"token":" I","logprob":-0.123456,"top_logprobs":[]},{"id":2,"token":" went","logprob":-0.00004,"top_logprobs":[]}]}"#;
+                let out = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    a.len(),
+                    a
+                );
+                let _ = writer.write_all(out.as_bytes());
                 return;
             }
             let answer = if b.no_probs || (b.no_probs_first && n_predict == 1) {
@@ -644,5 +840,62 @@ mod server_tests {
         let mut c = LlamaClient::new(&format!("{addr}/llama/"), 2, Duration::from_secs(2)).unwrap();
         c.top_logprobs(&[1]).unwrap();
         assert_eq!(fake.requests()[0].0, "/llama/completion");
+    }
+
+    #[test]
+    fn with_the_adapter_every_suggestion_says_scale_0_and_the_first_slot_and_without_it_nothing_is_added() {
+        let fake = Fake::start(Behaviour { status: 200, ..Default::default() });
+        let mut c = client(&fake.url).with_adapter(true);
+        c.top_logprobs(&[1, 2, 3]).unwrap();
+        let (_, body) = &fake.requests()[0];
+        assert_eq!(body["lora"], serde_json::json!([{"id": 0, "scale": 0.0}]));
+        assert_eq!(body["id_slot"], 0);
+        let mut plain = client(&fake.url);
+        plain.top_logprobs(&[1, 2, 3]).unwrap();
+        let (_, body) = &fake.requests()[1];
+        assert!(body.get("lora").is_none() && body.get("id_slot").is_none());
+    }
+
+    #[test]
+    fn a_completion_asks_with_the_adapter_on_in_the_second_slot_and_gives_the_text_and_the_log_probabilities() {
+        let fake = Fake::start(Behaviour { status: 200, completion: true, ..Default::default() });
+        let mut c = client(&fake.url).with_adapter(true);
+        let got = c.complete("Text: i went\nCorrected:", 40, None).unwrap();
+        assert_eq!(got.content, " I went to the store.");
+        assert_eq!(got.tokens.iter().map(|t| (t.text.as_str(), t.lp)).collect::<Vec<_>>(), [(" I", -0.1235), (" went", -0.0)]);
+        let (path, body) = &fake.requests()[0];
+        assert_eq!(path, "/completion");
+        assert_eq!(body["prompt"], "Text: i went\nCorrected:");
+        assert_eq!((body["n_predict"].clone(), body["temperature"].clone(), body["top_k"].clone()), (40.into(), 0.into(), 1.into()));
+        assert_eq!(body["stop"], serde_json::json!(["\n"]));
+        assert_eq!(body["lora"], serde_json::json!([{"id": 0, "scale": 1.0}]));
+        assert_eq!(body["id_slot"], 1);
+        // a model without the adapter says so, and nothing is sent
+        let before = fake.requests().len();
+        let mut plain = client(&fake.url);
+        assert!(matches!(plain.complete("x", 4, None), Err(crate::Error::LlmUnavailable(_))));
+        assert_eq!(fake.requests().len(), before);
+    }
+
+    #[test]
+    fn a_completion_that_is_given_up_closes_its_connection_at_once() {
+        let fake = Fake::start(Behaviour { status: 200, hang_corrections: true, ..Default::default() });
+        let mut c = client(&fake.url).with_adapter(true);
+        let t0 = Instant::now();
+        let flag = AtomicBool::new(false);
+        let stopper = std::thread::scope(|sc| {
+            sc.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                flag.store(true, Ordering::SeqCst);
+            });
+            c.complete("Text: x\nCorrected:", 20, Some(&|| flag.load(Ordering::SeqCst)))
+        });
+        assert!(matches!(stopper, Err(crate::Error::Cancelled)));
+        assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
+        let seen = Instant::now();
+        while CLOSED_BY_CLIENT.load(Ordering::SeqCst) == 0 && seen.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(CLOSED_BY_CLIENT.load(Ordering::SeqCst), 1, "the server saw the connection close");
     }
 }

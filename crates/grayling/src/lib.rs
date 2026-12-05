@@ -11,6 +11,7 @@ pub mod api;
 pub mod cache;
 pub mod chars;
 pub mod config;
+pub mod correct;
 pub mod decode;
 pub mod engine;
 pub mod fixes;
