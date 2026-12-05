@@ -49,8 +49,9 @@ pub fn brain(r: &Request) -> Reply {
     }
 }
 
-/// Words the correcting brain fixes.
-const FIXES: &[(&str, &str)] = &[("definately", "definitely"), ("recieve", "receive"), ("teh", "the"), ("tommorow", "tomorrow")];
+/// Words the correcting brain fixes. (Not `definately` and `teh`: those are left to the words' own check ([`brain`]), so that a sentence with them
+/// shows the engine's changes and the words typed wrong as one set, the way the whole-sentence tests need.)
+const FIXES: &[(&str, &str)] = &[("recieve", "receive"), ("tommorow", "tomorrow")];
 /// Phrases it rewrites when asked to improve (matched as whole words, without case).
 const PHRASES: &[(&str, &str)] = &[("very good", "great"), ("a lot of", "many")];
 
@@ -165,8 +166,8 @@ mod tests {
     #[test]
     fn the_correcting_brain_fixes_a_sentence_and_improves_one_on_request() {
         let CorrectReply::Correction(c) = correct("i will definately recieve teh message.", CorrectMode::Fix) else { panic!() };
-        assert_eq!(c.text, "I will definitely receive the message.");
-        assert_eq!(c.edits.iter().map(|e| (e.start, e.end)).collect::<Vec<_>>(), [(0, 1), (7, 17), (18, 25), (26, 29)]);
+        assert_eq!(c.text, "I will definately receive teh message.", "the two words typed wrong are the words' own check's");
+        assert_eq!(c.edits.iter().map(|e| (e.start, e.end)).collect::<Vec<_>>(), [(0, 1), (18, 25)]);
         let CorrectReply::Correction(c) = correct("That was a very good day.", CorrectMode::Improve) else { panic!() };
         assert_eq!(c.text, "That was a great day.");
         assert!(matches!(correct("That was a very good day.", CorrectMode::Fix), CorrectReply::None(NoCorrection::NothingToFix)));

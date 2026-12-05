@@ -811,6 +811,21 @@ pub struct Mark {
     pub id: Option<String>,
 }
 
+/// A word typed wrong that stands in the box, for whoever joins such words into a set ([`crate::Suggester::typo_fixes`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypoFix {
+    /// The mark's name ([`Mark::at`]).
+    pub at: u64,
+    /// Where it stands, as bytes of the box's text (before + picked + after).
+    pub start: usize,
+    pub end: usize,
+    /// The word as typed, and the word to put in its place.
+    pub typed: String,
+    pub word: String,
+    /// The word was still being typed when it was found.
+    pub open: bool,
+}
+
 /// A stretch of the text (before + after the caret): byte offsets of its characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spot {

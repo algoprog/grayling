@@ -722,6 +722,7 @@ impl Looper {
         let changed = !stale && self.fixer.answered(id, reply, b.as_ref());
         self.box_now = b;
         if changed {
+            // (The sentence waits for the words typed wrong in it: they are joined as it is drawn.)
             self.refresh_shown();
         }
     }
@@ -761,6 +762,8 @@ impl Looper {
     fn fix_observe(&mut self) {
         let Some(b) = self.box_now.take() else { return };
         let (on, can) = (self.fixing(), self.can_fix());
+        // A sentence with two or more words typed wrong is one set, with the preview off as well: as long as words typed wrong are looked for.
+        self.fixer.set_typo_sets(self.s().fix_typos && self.possible());
         let mut acts = self.fixer.observe(&b, on, can);
         if on
             && can
@@ -1109,18 +1112,26 @@ impl Looper {
             self.caret_due = None;
             return;
         };
+        // The words typed wrong that stand in the box join the sentence that waits (what it changes, and they: one set).
+        let typos = self.sug.typo_fixes();
+        self.fixer.sync_typos(&typos);
         let v = self.sug.view();
         let chips = chips_of(v);
         let grey = if v.mid { chips.mid.clone() } else { v.grey.clone() };
         let s = &self.settings.get();
-        // A corrected sentence takes the place of everything else (the next word waits; its marks are the sentence's).
+        // A corrected sentence takes the place of everything else (the next word waits; the words typed wrong in other sentences keep their line).
         let sentence = self.fixer.view();
         let mut shown = Shown {
             box_id: b.id,
             grey: if sentence.is_some() { None } else { grey.map(|g| GreyText { word: g.word, next: g.next, mid: v.mid }) },
-            marks: match sentence {
-                Some(sh) => sh.marks.clone(),
-                None => v.marks.iter().map(|m| Span { start: m.start, end: m.end }).collect(),
+            marks: {
+                let mut marks: Vec<Span> = v.marks.iter().map(|m| Span { start: m.start, end: m.end }).collect();
+                if let Some(sh) = sentence {
+                    marks.retain(|m| !sh.marks.iter().any(|x| m.start < x.end && x.start < m.end));
+                    marks.extend(sh.marks.iter().cloned());
+                    marks.sort_by_key(|m| m.start);
+                }
+                marks
             },
             chip: if sentence.is_some() {
                 None
@@ -1316,7 +1327,11 @@ impl Looper {
             match tk {
                 TKey::Tab => self.take_sentence(k),
                 TKey::Escape => {
-                    self.fixer.dismiss();
+                    // The words typed wrong that were in the set go with it, and are not offered again one by one.
+                    if let Some(ats) = self.fixer.dismiss() {
+                        let effects = self.sug.drop_typos(&ats);
+                        self.apply(effects);
+                    }
                     self.refresh_shown();
                 }
                 // → was not held for it: it moves the caret in the program.

@@ -157,6 +157,13 @@ the loop's few lines in `run.rs` (`fix_observe`, `run_acts`, `refresh_shown`, `t
   last, so that a long sentence with one change in it still replaces only that part). A correction is checked before it shows: edits in order, in bounds, no overlap, at most 24,
   no control character, a replacement of at most 200 characters, and the replaced text equals the answer's `text`; anything else shows nothing. The answer is shown only while the box is still as it was when asked (a space
   or a line break more is allowed, up to 8 characters).
+- **One set per sentence** (`Corrector::sync_typos`, `Suggester::typo_fixes` / `drop_typos`). Once a finished sentence is waited on (`armed`: asked about, or, with the setting off, with
+  `fix_typos` on, only waiting for typos), the words typed wrong that stand in it are joined with the engine's changes, whatever the order they came in (a mark can arrive after the answer,
+  and the set is worked out again each time). The engine's change wins where it touches a word that has a mark of its own (an overlap, or an insertion inside it); the other fixes are added, in order
+  of position, as edits of the same sentence, so the chip's text, its changed stretches and the span Tab replaces follow from all of them at once (offsets after an earlier edit are of the sentence as typed). A word still
+  being typed (`open`), one outside the sentence, one whose text is not what the mark says and a replacement with a control character are left out. With no change from the engine (none, or `NothingToFix`) or with the setting off,
+  the sentence shows as a set only when **two or more** words typed wrong are joined; with one the chip of the word is as before. Tab replaces it all as one change and the marks go with the text; Esc dismisses the sentence and drops every mark of it
+  (the joined ones and those the engine's changes cover: `Showing.typos`, `covered`) so that no chip of a single word comes back, and what is dropped is not marked again in the session (`kept`, nothing is saved as a kept word).
 - **Precedence.** While a sentence shows it has Tab and Esc (`sentence_keys`: the key `accept` names, whichever it is, and Escape; → stays the program's); the next-word suggestion and the chip of a single
   word wait, and come back when it is gone. A chip of a single word that was waiting under it comes back after Esc, with its own Esc.
 - **Taking it.** Tab replaces the span with the system's own `replace` (the same call as the fix of a word: macOS selects the range through accessibility and types; Windows selects and types
@@ -198,10 +205,10 @@ and sends `Event::Improve`.
 
 ### How it is tested
 
-The loop with a scripted answer (`tests/sentences.rs`, 17 tests: off by default, ask once, marks and one chip, Tab at the end and in the middle, Esc, typing on, a late answer, precedence, the exclusions, the setting off, Improve by the shortcut and the tray, learning,
-the screen reader), the real `HostLink` against an in-process host with the fake brain (`tests/host.rs`), the IBus hub (`apps/ibus`, the chip, the chord) and the shortcuts' codes on each system. On GitHub's computers, with the packed app and the host's fake brain
+The loop with a scripted answer (`tests/sentences.rs`, 23 tests: off by default, ask once, marks and one chip, Tab at the end and in the middle, Esc, typing on, a late answer, precedence, the exclusions, the setting off, Improve by the shortcut and the tray, learning,
+the screen reader; and the set: words typed wrong joined with the engine's changes, Tab, Esc, two typos alone with the setting off or when the engine has nothing, one typo alone left as it is; the merge itself in `sentence.rs`'s unit tests: overlap, order, offsets after earlier edits, a mark that comes late), the real `HostLink` against an in-process host with the fake brain (`tests/host.rs`), the IBus hub (`apps/ibus`, the chip, the chord) and the shortcuts' codes on each system. On GitHub's computers, with the packed app and the host's fake brain
 (`GRAYLING_FAKE=1`: it fixes a dozen misspellings, makes a lone `i` an `I` and the first letter a capital; Improve also rewrites `very good` as `great`): `tools/e2e/macos-app.sh`, `tools/e2e/app-windows.ps1` and, with the harness brain of `apps/ibus`, `tools/e2e/ibus.sh` type a sentence with errors and check that
-the marks and the chip show, that Tab leaves the corrected sentence in the box, that Esc dismisses it and gives Tab back to the program, that Improve works on its shortcut, that nothing shows with the setting off (it is off when installed), and that a password box never shows or asks anything.
+the marks and the chip show, that Tab leaves the corrected sentence in the box, that Esc dismisses it and gives Tab back to the program, that Improve works on its shortcut, that nothing shows with the setting off (it is off when installed), that a sentence with a grammar slip and three typos is fixed completely by one Tab (macOS, Windows, Linux), that two typos alone are one chip and one Tab with the setting off, and that a password box never shows or asks anything. (On Linux the harness brain leaves `definately` and `teh` to the word check, so the chip joins the engine's changes with them.)
 
 ## Settings (`<data>/desktop.json`, only what differs)
 

@@ -353,3 +353,132 @@ fn a_sentence_the_engine_had_nothing_for_is_asked_about_again_in_another_box() {
     r.advance(50);
     assert_eq!(r.link.corrections().len(), before + 1);
 }
+
+// ---- words typed wrong join the sentence: one set, one Tab
+
+/// A brain for the words' own check: three misspellings are marked as the person types them.
+fn typo_brain(r: &Rig) {
+    use grayling_app::link::Reply;
+    use grayling_typing::types::{Answer, Fix};
+    r.link.set_brain(|req| {
+        for (typed, word) in [("definately", "definitely"), ("recieved", "received"), ("teh", "the")] {
+            if req.text.ends_with(&format!("{typed} ")) {
+                let fix = Fix { back: typed.chars().count() as i64 + 1, typed: typed.into(), word: word.into(), conf: 0.99, open: false };
+                return Reply::Answer(Box::new(Answer { show: false, fix: Some(fix), ..answer("", "") }));
+            }
+        }
+        Reply::None(grayling_app::link::NoAnswer::Dropped)
+    });
+}
+
+/// The engine corrects only the first word of the sentence (the other two are left to the words' own check).
+fn one_correction() -> CorrectReply {
+    CorrectReply::Correction(Box::new(Correction {
+        text: "I definitely recieved teh letter.".into(),
+        edits: vec![CorrectEdit { start: 2, end: 12, replacement: "definitely".into(), kind: "spelling".into() }],
+        ms: Default::default(),
+    }))
+}
+
+#[test]
+fn the_words_typed_wrong_join_the_correction_one_tab_puts_them_all_right() {
+    let (mut r, _d) = rig(true);
+    typo_brain(&r);
+    r.type_str(TYPED, 120);
+    r.type_str(" ", 120);
+    r.advance(300);
+    let id = r.link.last_correction().expect("asked").0;
+    r.link.corrected(id, one_correction());
+    r.pump();
+    let shown = r.sys.shown();
+    let chip = shown.sentence.expect("one set");
+    assert_eq!(chip.text, FIXED, "the engine's word and the two the words' check marked");
+    assert_eq!(shown.marks.len(), 3);
+    assert!(shown.chip.is_none(), "no chip of a single word beside it");
+    assert_eq!(r.sys.text(), format!("{TYPED} "), "untouched until Tab");
+    r.press(Key::Tab);
+    assert_eq!(r.sys.text(), format!("{FIXED} "));
+    r.advance(500);
+    let s = r.sys.shown();
+    assert!(s.sentence.is_none() && s.chip.is_none() && s.marks.is_empty(), "nothing comes back: {s:?}");
+}
+
+#[test]
+fn esc_dismisses_the_whole_set_and_no_chip_of_a_word_comes_back() {
+    let (mut r, _d) = rig(true);
+    typo_brain(&r);
+    r.type_str(TYPED, 120);
+    r.type_str(" ", 120);
+    r.advance(300);
+    let id = r.link.last_correction().expect("asked").0;
+    r.link.corrected(id, one_correction());
+    r.pump();
+    assert!(r.sys.shown().sentence.is_some());
+    r.press(Key::Escape);
+    r.advance(500);
+    let s = r.sys.shown();
+    assert!(s.sentence.is_none() && s.chip.is_none(), "no chip of a word after it: {s:?}");
+    assert!(s.marks.is_empty(), "and no dotted line: the set went as one");
+    assert_eq!(r.sys.text(), format!("{TYPED} "));
+    assert!(r.sys.armed().is_empty(), "Tab is the program's again");
+}
+
+#[test]
+fn two_words_typed_wrong_alone_are_one_set_with_the_preview_off() {
+    let (mut r, _d) = rig(false);
+    typo_brain(&r);
+    r.type_str("I definately recieved the letter.", 120);
+    // One word typed wrong so far is the word's own chip; the sentence is not finished.
+    r.type_str(" ", 120);
+    r.advance(500);
+    assert!(r.link.corrections().is_empty(), "nothing is asked of the engine with the preview off");
+    let shown = r.sys.shown();
+    let chip = shown.sentence.expect("the words typed wrong are a set");
+    assert_eq!(chip.text, "I definitely received the letter.");
+    assert_eq!(shown.marks.len(), 2, "the marks stay");
+    assert!(r.sys.armed().contains(&Key::Tab) && r.sys.armed().contains(&Key::Escape));
+    r.press(Key::Tab);
+    assert_eq!(r.sys.text(), "I definitely received the letter. ");
+    r.advance(500);
+    assert!(r.sys.shown().is_empty());
+}
+
+#[test]
+fn two_words_typed_wrong_alone_esc_dismisses_both() {
+    let (mut r, _d) = rig(false);
+    typo_brain(&r);
+    r.type_str("I definately recieved the letter. ", 120);
+    r.advance(500);
+    assert!(r.sys.shown().sentence.is_some());
+    r.press(Key::Escape);
+    r.advance(500);
+    let s = r.sys.shown();
+    assert!(s.is_empty(), "nothing of it is left: {s:?}");
+    assert_eq!(r.sys.text(), "I definately recieved the letter. ");
+}
+
+#[test]
+fn one_word_typed_wrong_keeps_its_own_chip_with_the_preview_off() {
+    let (mut r, _d) = rig(false);
+    typo_brain(&r);
+    r.type_str("I definately go home. ", 120);
+    r.advance(500);
+    let s = r.sys.shown();
+    assert!(s.sentence.is_none(), "one word is not a set");
+    assert_eq!(s.marks.len(), 1);
+}
+
+#[test]
+fn when_the_engine_has_nothing_the_words_typed_wrong_are_a_set() {
+    let (mut r, _d) = rig(true);
+    typo_brain(&r);
+    r.type_str("I definately recieved the letter. ", 120);
+    r.advance(300);
+    let id = r.link.last_correction().expect("asked").0;
+    r.link.corrected(id, CorrectReply::None(NoCorrection::NothingToFix));
+    r.pump();
+    r.advance(100);
+    assert_eq!(r.sys.shown().sentence.expect("a set").text, "I definitely received the letter.");
+    r.press(Key::Tab);
+    assert_eq!(r.sys.text(), "I definitely received the letter. ");
+}

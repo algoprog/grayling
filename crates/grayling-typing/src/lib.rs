@@ -12,5 +12,5 @@ pub mod logic;
 pub mod types;
 
 pub use controller::{Effect, Effects, Key, Millis, Suggester};
-pub use logic::{Context, Field, Gate, Grey, Place, View};
+pub use logic::{Context, Field, Gate, Grey, Place, TypoFix, View};
 pub use types::{Answer, Counts, Request};

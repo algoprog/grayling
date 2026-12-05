@@ -384,6 +384,43 @@ impl Suggester {
         &self.marks
     }
 
+    /// The words typed wrong that stand in the box now, with where each stands (bytes of the box's text before + picked + after) and the word that
+    /// goes in its place; none while a word is selected, an input method composes, or words typed wrong are not looked for. A word still being typed
+    /// (`open`) is told as such. The app joins these into one set with a corrected sentence's changes (docs/desktop.md, "Whole sentences").
+    pub fn typo_fixes(&self) -> Vec<TypoFix> {
+        let Some(f) = &self.last else { return Vec::new() };
+        if f.selected || f.composing || !self.fix_on() {
+            return Vec::new();
+        }
+        let text = text_of(f);
+        let mut v: Vec<TypoFix> = place_marks(&text, self.marks.iter().filter(|m| m.id == f.id))
+            .into_iter()
+            .map(|p| TypoFix {
+                at: p.mark.at,
+                start: p.spot.start,
+                end: p.spot.end,
+                typed: text[p.spot.start..p.spot.end].to_string(),
+                word: p.mark.word.clone(),
+                open: p.mark.open,
+            })
+            .collect();
+        v.sort_by_key(|t| t.start);
+        v
+    }
+
+    /// The person dismissed these marks (by `at`) together with a corrected sentence: they go, and are not marked again in this box. Unlike Esc on a
+    /// chip, nothing is told to the engine or counted: the words are not said to be right.
+    pub fn drop_typos(&mut self, ats: &[u64]) -> Effects {
+        for &at in ats {
+            if let Some(m) = self.marks.iter().find(|m| m.at == at) {
+                self.kept.insert(m.typed.to_lowercase());
+            }
+            self.remove_mark(at);
+        }
+        self.publish();
+        std::mem::take(&mut self.out)
+    }
+
     /// Whether [`Suggester::key`] would take `key` now, by the box as it was last read: Tab and Esc while a grey word or a chip whose Tab
     /// it is shows, → while a grey word shows and nothing follows the caret. The app registers these keys as hotkeys only while this is
     /// true (and releases them when it is not): it never sees a key that is not for the suggestion. Ask again after every call that

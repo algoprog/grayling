@@ -11,6 +11,10 @@
 - **Whole sentences (a preview, off until you switch it on).** Settings → Suggestions → **Fix whole sentences (preview)**, where the language model runs. When you finish a
   sentence, each word it would change gets the dotted line, and a label shows the corrected sentence: **Tab puts every change in at once**, Esc leaves your sentence as it was
   (and it is not offered again), and typing on hides it. While it shows, Tab and Esc are its; the next-word suggestion comes back when it is gone.
+- **One Tab for a whole sentence.** A sentence with a mix of typos and grammar or wording mistakes, one or more of each, is fixed all at once: the words typed wrong that
+  still wait in it join the label, so Tab puts in the corrected sentence with every one of them and Esc leaves them all as you wrote them (none of them comes back as a label of its own).
+  Where the model changed a word itself, its change is the one taken. This holds with **Fix whole sentences** off as well, for typos alone: when you finish a sentence with
+  **two or more** words typed wrong, the label shows the sentence with all their fixes and one Tab takes them all. With one word typed wrong it is the label of that word, as always.
 - **Improve the last sentence**, only when you ask: press the shortcut (**⌃⇧⌘G** on a Mac, **Windows+Shift+G** on Windows, **Super+Shift+G** on Linux; Settings changes it) or choose it in the
   menu of the Grayling icon, and the label shows the sentence you just wrote, reworded. Tab puts it in, Esc leaves yours.
 

@@ -14,6 +14,7 @@
 
 use crate::link::{CorrectAsk, CorrectMode, CorrectReply, Correction};
 use crate::system::{BoxState, SentenceChip, Span};
+use grayling_typing::TypoFix;
 use std::collections::VecDeque;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -220,6 +221,25 @@ pub struct Showing {
     pub chip: SentenceChip,
     /// The words that change, as bytes of the box's text (before + picked + after), without overlap and in order.
     pub marks: Vec<Span>,
+    /// The words typed wrong (by the name of their marks) that Tab puts right with the rest, and Esc dismisses with it.
+    pub typos: Vec<u64>,
+    /// The marks of words the engine changed too: not joined, but dropped with the set on Esc, so no chip of that word comes back.
+    covered: Vec<u64>,
+}
+
+/// One change of a sentence: bytes of the sentence, and what takes the place of them.
+type Edit = (usize, usize, String);
+
+/// A finished sentence, waiting for what the engine says and for the words typed wrong in it: what shows is worked out from it and from them
+/// ([`Corrector::sync_typos`]).
+struct Armed {
+    box_id: u64,
+    before: String,
+    after: String,
+    hash: u64,
+    sentence: Sentence,
+    /// The changes the engine's correction made (checked): none when it had nothing, or was not asked.
+    edits: Vec<Edit>,
 }
 
 impl std::fmt::Debug for Showing {
@@ -252,6 +272,9 @@ pub struct Corrector {
     seen: Option<Seen>,
     out: Option<Out>,
     showing: Option<Showing>,
+    armed: Option<Armed>,
+    /// A finished sentence with two or more words typed wrong is offered as one set, with no correction asked for.
+    typo_sets: bool,
     /// The box `done` is about: another box starts it again.
     home: Option<u64>,
     /// Sentences (hashes) of that box asked about (never asked twice there), and those dismissed with Esc anywhere (never asked or shown again).
@@ -284,6 +307,7 @@ impl Corrector {
     pub fn reset(&mut self) -> Vec<Act> {
         self.seen = None;
         self.showing = None;
+        self.armed = None;
         self.out.take().map(|o| Act::Cancel { id: o.id }).into_iter().collect()
     }
 
@@ -306,7 +330,7 @@ impl Corrector {
     pub fn observe(&mut self, b: &BoxState, on: bool, can: bool) -> Vec<Act> {
         let mut acts = Vec::new();
         let prev = self.seen.take();
-        if !on || !can {
+        if !can || !(on || self.typo_sets) {
             return self.reset();
         }
         self.seen = Some(Seen { box_id: b.id, before: b.before.clone(), after: b.after.clone() });
@@ -319,6 +343,11 @@ impl Corrector {
             && !still(&mut s.before, &s.after, s.box_id, b)
         {
             self.showing = None;
+        }
+        if let Some(a) = &mut self.armed
+            && !still(&mut a.before, &a.after, a.box_id, b)
+        {
+            self.armed = None;
         }
         if let Some(o) = &mut self.out
             && !still(&mut o.before, &o.after, o.box_id, b)
@@ -340,9 +369,93 @@ impl Corrector {
             && let (Some(p), Some(s)) = (prev.as_ref(), locate(&b.before, true))
             && locate(&p.before, true).is_none()
         {
-            acts.extend(self.ask(b, s, CorrectMode::Fix));
+            if on {
+                acts.extend(self.ask(b, s, CorrectMode::Fix));
+            } else {
+                acts.extend(self.out.take().map(|o| Act::Cancel { id: o.id }));
+                self.armed = None;
+                self.arm(b.id, &b.before, &b.after, s, Vec::new());
+            }
         }
         acts
+    }
+
+    /// Whether finished sentences with two or more words typed wrong are offered as one set (the setting for words typed wrong).
+    pub fn set_typo_sets(&mut self, on: bool) {
+        self.typo_sets = on;
+        if !on {
+            self.armed = None;
+        }
+    }
+
+    /// A finished sentence is waited on, for the words typed wrong in it to be joined with its changes (none, or the engine's). Not one that was dismissed.
+    fn arm(&mut self, box_id: u64, before: &str, after: &str, sentence: Sentence, edits: Vec<Edit>) {
+        let hash = hash_of(&before[sentence.start..sentence.end]);
+        if self.dismissed.contains(&hash) {
+            return;
+        }
+        self.armed = Some(Armed { box_id, before: before.to_string(), after: after.to_string(), hash, sentence, edits });
+    }
+
+    /// The words typed wrong that stand in the box now (`Suggester::typo_fixes`): they join the changes of the sentence that waits, and what shows is
+    /// worked out again. The engine's changes win where a word is changed by both; the rest are added in order. With none from the engine the
+    /// words typed wrong alone are a set when there are two or more. Returns whether what shows changed.
+    pub fn sync_typos(&mut self, typos: &[TypoFix]) -> bool {
+        let Some(a) = &self.armed else { return false };
+        let base = a.sentence.start;
+        let text = &a.before[a.sentence.start..a.sentence.end];
+        let mut edits = a.edits.clone();
+        let own = edits.len();
+        let mut joined: Vec<u64> = Vec::new();
+        let mut covered: Vec<u64> = Vec::new();
+        let mut typos = typos.to_vec();
+        typos.sort_by_key(|t| t.start);
+        for t in &typos {
+            if t.open || t.word.is_empty() || t.word == t.typed || t.start < base || t.end > base + text.len() || t.start >= t.end {
+                continue;
+            }
+            let (s, z) = (t.start - base, t.end - base);
+            if text.get(s..z) != Some(t.typed.as_str()) || t.word.chars().any(char::is_control) || t.word.chars().count() > 200 {
+                continue;
+            }
+            // (A change that touches the word, or an insertion inside it, is the engine's or another word's.)
+            if edits.iter().any(|(es, ez, _)| s < *ez && *es < z || (*es == *ez && s < *es && *es < z)) {
+                covered.push(t.at);
+                continue;
+            }
+            edits.push((s, z, t.word.clone()));
+            joined.push(t.at);
+        }
+        edits.sort_by_key(|e| (e.0, e.1));
+        let show = own > 0 || joined.len() >= 2;
+        let new = if show {
+            build(base, text, &edits).map(|(chip, marks)| Showing {
+                box_id: a.box_id,
+                before: a.before.clone(),
+                after: a.after.clone(),
+                hash: a.hash,
+                chip,
+                marks,
+                typos: joined,
+                covered,
+            })
+        } else {
+            None
+        };
+        let same = match (&self.showing, &new) {
+            (None, None) => true,
+            (Some(x), Some(y)) => x.chip == y.chip && x.marks == y.marks && x.typos == y.typos && x.covered == y.covered,
+            _ => false,
+        };
+        if same {
+            // (What shows keeps the box as it was last seen.)
+            if let (Some(x), Some(y)) = (&mut self.showing, new) {
+                x.before = y.before;
+            }
+            return false;
+        }
+        self.showing = new;
+        true
     }
 
     /// Asks for the last sentence before the caret to be rewritten (Improve): the sentence that ends there, or the one being written.
@@ -353,6 +466,7 @@ impl Corrector {
         let Some(s) = locate(&b.before, false) else { return Vec::new() };
         let mut acts: Vec<Act> = self.out.take().map(|o| Act::Cancel { id: o.id }).into_iter().collect();
         self.showing = None;
+        self.armed = None;
         acts.extend(self.ask(b, s, CorrectMode::Improve));
         acts
     }
@@ -385,14 +499,22 @@ impl Corrector {
         if !still(&mut o.before, &o.after.clone(), o.box_id, b) {
             return false;
         }
-        let CorrectReply::Correction(c) = reply else { return false };
         let text = &o.before[o.sentence.start..o.sentence.end];
-        let shown = match o.mode {
-            CorrectMode::Fix => fix_view(&o, text, &c),
-            CorrectMode::Improve => improve_view(&o, text, &c),
-        };
-        match shown {
+        if o.mode == CorrectMode::Fix {
+            // Whatever the engine said, the sentence waits for the words typed wrong in it (with its changes, or alone).
+            let edits = match &reply {
+                CorrectReply::Correction(c) => checked(text, c).unwrap_or_default(),
+                CorrectReply::None(_) => Vec::new(),
+            };
+            if !edits.is_empty() || self.typo_sets {
+                self.arm(o.box_id, &o.before, &o.after, o.sentence.clone(), edits);
+            }
+            return self.armed.is_some();
+        }
+        let CorrectReply::Correction(c) = reply else { return false };
+        match improve_view(&o, text, &c) {
             Some(s) => {
+                self.armed = None;
                 self.showing = Some(Showing {
                     box_id: o.box_id,
                     before: o.before.clone(),
@@ -400,6 +522,8 @@ impl Corrector {
                     hash: hash_of(text),
                     chip: s.0,
                     marks: s.1,
+                    typos: Vec::new(),
+                    covered: Vec::new(),
                 });
                 true
             }
@@ -410,34 +534,37 @@ impl Corrector {
     /// Tab: what to put in the box, when something shows. What shows goes (the box changes under it).
     pub fn take(&mut self) -> Option<Apply> {
         let s = self.showing.take()?;
+        self.armed = None;
         Some(Apply { start: s.chip.span.start, end: s.chip.span.end, with: s.chip.with.clone(), improve: s.chip.improve })
     }
 
-    /// Esc: what shows goes, and the sentence is not offered again.
-    pub fn dismiss(&mut self) -> bool {
-        match self.showing.take() {
-            Some(s) => {
-                Corrector::remember(&mut self.dismissed, s.hash);
-                true
-            }
-            None => false,
-        }
+    /// Esc: what shows goes, and the sentence is not offered again. The words typed wrong that were in the set (by the name of their marks) are to be
+    /// dropped by the caller; `None` when nothing showed.
+    pub fn dismiss(&mut self) -> Option<Vec<u64>> {
+        let s = self.showing.take()?;
+        self.armed = None;
+        Corrector::remember(&mut self.dismissed, s.hash);
+        let mut all = s.typos;
+        all.extend(s.covered);
+        Some(all)
     }
 
     /// Hides what shows without a word of it being dismissed (the box was changed by the loop itself).
     pub fn hide(&mut self) {
         self.showing = None;
+        self.armed = None;
     }
 }
 
-/// The correction of a sentence as edits: checked, and put as a chip. `None` when anything is wrong with it (it is never shown then).
-fn fix_view(o: &Out, text: &str, c: &Correction) -> Option<(SentenceChip, Vec<Span>)> {
+/// The engine's correction of a sentence as edits, checked: in order, in bounds, none empty or without effect, and the sentence with them made is the
+/// answer's `text`. `None` when anything is wrong with it (it is never shown then).
+fn checked(text: &str, c: &Correction) -> Option<Vec<Edit>> {
     if c.edits.is_empty() || c.edits.len() > EDITS_MAX {
         return None;
     }
     // The characters of the answer as bytes of the sentence.
     let offsets: Vec<usize> = text.char_indices().map(|(i, _)| i).chain(std::iter::once(text.len())).collect();
-    let mut edits = Vec::new();
+    let mut edits: Vec<Edit> = Vec::new();
     let mut last_end = 0;
     for e in &c.edits {
         if e.start > e.end || e.end >= offsets.len() || offsets[e.start] < last_end || e.replacement.chars().count() > 200 {
@@ -451,13 +578,18 @@ fn fix_view(o: &Out, text: &str, c: &Correction) -> Option<(SentenceChip, Vec<Sp
             return None;
         }
         last_end = z;
-        edits.push((s, z, e.replacement.as_str()));
+        edits.push((s, z, e.replacement.clone()));
     }
-    // The sentence with the changes made is what the answer says it is.
+    let (corrected, _) = apply(text, &edits);
+    (corrected == c.text && corrected != text).then_some(edits)
+}
+
+/// The sentence with the edits made, and the stretches of it that changed (bytes of the result).
+fn apply(text: &str, edits: &[Edit]) -> (String, Vec<Span>) {
     let mut corrected = String::new();
     let mut at = 0;
     let mut changed = Vec::new();
-    for (s, z, r) in &edits {
+    for (s, z, r) in edits {
         corrected.push_str(&text[at..*s]);
         if !r.is_empty() {
             changed.push(Span { start: corrected.len(), end: corrected.len() + r.len() });
@@ -466,13 +598,18 @@ fn fix_view(o: &Out, text: &str, c: &Correction) -> Option<(SentenceChip, Vec<Sp
         at = *z;
     }
     corrected.push_str(&text[at..]);
-    if corrected != c.text || corrected == text {
+    (corrected, changed)
+}
+
+/// The chip and the marks of a sentence with these changes (in order, not overlapping): `base` is where the sentence begins in the box's text.
+fn build(base: usize, text: &str, edits: &[Edit]) -> Option<(SentenceChip, Vec<Span>)> {
+    let (corrected, changed) = apply(text, edits);
+    if corrected == text {
         return None;
     }
     // The words of the box that change: what each edit takes out, or for an insertion the word beside it.
-    let base = o.sentence.start;
     let mut marks: Vec<Span> = Vec::new();
-    for (s, z, _) in &edits {
+    for (s, z, _) in edits {
         let span = if s == z { word_beside(text, *s) } else { Some((*s, *z)) };
         if let Some((a, z)) = span {
             let m = Span { start: base + a, end: base + z };
@@ -484,14 +621,14 @@ fn fix_view(o: &Out, text: &str, c: &Correction) -> Option<(SentenceChip, Vec<Sp
     }
     // Tab replaces from the first change to the last.
     let (first, last) = (edits.first()?, edits.last()?);
-    let last_new_end = changed_end(&edits, text.len(), last);
+    let last_new_end = changed_end(edits, text.len(), last);
     let with = corrected[first.0..last_new_end].to_string();
     let chip = SentenceChip { text: corrected, changed, span: Span { start: base + first.0, end: base + last.1 }, with, improve: false };
     Some((chip, marks))
 }
 
 /// Where the last edit's replacement ends in the corrected sentence.
-fn changed_end(edits: &[(usize, usize, &str)], _len: usize, last: &(usize, usize, &str)) -> usize {
+fn changed_end(edits: &[Edit], _len: usize, last: &Edit) -> usize {
     let delta: isize = edits.iter().map(|(s, z, r)| r.len() as isize - (*z - *s) as isize).sum();
     ((last.1 as isize) + delta) as usize
 }
@@ -530,7 +667,7 @@ fn improve_view(o: &Out, text: &str, c: &Correction) -> Option<(SentenceChip, Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::link::CorrectEdit;
+    use crate::link::{CorrectEdit, NoCorrection};
     use crate::system::App;
 
     fn bx(before: &str, after: &str) -> BoxState {
@@ -672,6 +809,7 @@ mod tests {
             CorrectReply::Correction(Box::new(fix(text, &[(2, 12, "definitely"), (13, 21, "received"), (22, 25, "the")], corrected)));
         let b = bx(&format!("{text} "), "");
         assert!(c.answered(*id, reply, Some(&b)));
+        c.sync_typos(&[]);
         let v = c.view().expect("shows");
         assert_eq!(v.marks, vec![Span { start: 2, end: 12 }, Span { start: 13, end: 21 }, Span { start: 22, end: 25 }]);
         assert_eq!(v.chip.text, corrected);
@@ -694,6 +832,7 @@ mod tests {
         // "the the" -> "the": delete characters 16..20 ("the ").
         let reply = CorrectReply::Correction(Box::new(fix(text, &[(15, 19, "")], "We went to the shop.")));
         assert!(c.answered(*id, reply, Some(&bx(&format!("{text} "), ""))));
+        c.sync_typos(&[]);
         let v = c.view().unwrap();
         assert_eq!(v.marks, vec![Span { start: 15, end: 19 }]);
         assert!(v.chip.changed.is_empty());
@@ -705,6 +844,7 @@ mod tests {
         let [Act::Ask { id, .. }] = acts.as_slice() else { panic!() };
         let reply = CorrectReply::Correction(Box::new(fix(text, &[(7, 7, ",")], "However, we left.")));
         assert!(c.answered(*id, reply, Some(&bx(&format!("{text} "), ""))));
+        c.sync_typos(&[]);
         assert_eq!(c.view().unwrap().marks, vec![Span { start: 0, end: 7 }]);
         assert_eq!(c.take().unwrap().with, ",");
     }
@@ -718,6 +858,7 @@ mod tests {
         // "schön" is the five characters 31..36; replaced by "schon".
         let reply = CorrectReply::Correction(Box::new(fix(text, &[(31, 36, "schon")], "Ich habe einen Fehler gemacht, schon.")));
         assert!(c.answered(*id, reply, Some(&bx(&format!("{text} "), ""))));
+        c.sync_typos(&[]);
         let a = c.take().unwrap();
         assert_eq!(&text[a.start..a.end], "schön");
         assert_eq!(a.with, "schon");
@@ -756,6 +897,7 @@ mod tests {
             let acts = typed(c, text, &format!("{text} "));
             let [Act::Ask { id, .. }] = acts.as_slice() else { panic!() };
             assert!(c.answered(*id, reply(), Some(&bx(&format!("{text} "), ""))));
+            c.sync_typos(&[]);
         };
         let mut c = Corrector::new();
         shows(&mut c);
@@ -810,8 +952,9 @@ mod tests {
         let [Act::Ask { id, .. }] = acts.as_slice() else { panic!() };
         let reply = CorrectReply::Correction(Box::new(fix(text, &[(2, 12, "definitely")], "I definitely recieved teh letter.")));
         assert!(c.answered(*id, reply, Some(&bx(&format!("{text} "), ""))));
-        assert!(c.dismiss());
-        assert!(!c.dismiss(), "nothing left to dismiss");
+        c.sync_typos(&[]);
+        assert!(c.dismiss().is_some());
+        assert!(c.dismiss().is_none(), "nothing left to dismiss");
         // The same sentence typed again, in another place.
         c.reset();
         assert!(typed(&mut c, &format!("Hello. {text}"), &format!("Hello. {text} ")).is_empty());
@@ -862,5 +1005,178 @@ mod tests {
         let mut sel = bx("Hello there. ", "");
         sel.picked = "x".into();
         assert!(c.improve(&sel, true, true).is_empty());
+    }
+
+    // ---- words typed wrong join the sentence: one set, one Tab
+
+    fn typo(at: u64, start: usize, typed: &str, word: &str) -> TypoFix {
+        TypoFix { at, start, end: start + typed.len(), typed: typed.into(), word: word.into(), open: false }
+    }
+
+    /// The sentence typed, asked about and answered with `edits`; the words typed wrong are then told.
+    fn answered_with(text: &str, edits: &[(usize, usize, &str)], corrected: &str, typos: &[TypoFix]) -> Corrector {
+        let mut c = Corrector::new();
+        c.set_typo_sets(true);
+        let acts = typed(&mut c, text, &format!("{text} "));
+        let [Act::Ask { id, .. }] = acts.as_slice() else { panic!("{acts:?}") };
+        let r = CorrectReply::Correction(Box::new(fix(text, edits, corrected)));
+        assert!(c.answered(*id, r, Some(&bx(&format!("{text} "), ""))));
+        c.sync_typos(typos);
+        c
+    }
+
+    #[test]
+    fn the_words_typed_wrong_in_the_sentence_join_the_changes_in_order() {
+        let text = "I definately recieved teh letter.";
+        // The engine changed one word; the other two were marked by the words' own check.
+        let typos = [typo(7, 22, "teh", "the"), typo(5, 13, "recieved", "received")];
+        let mut c = answered_with(text, &[(2, 12, "definitely")], "I definitely recieved teh letter.", &typos);
+        let v = c.view().expect("one set");
+        assert_eq!(v.chip.text, "I definitely received the letter.");
+        assert_eq!(v.marks, vec![Span { start: 2, end: 12 }, Span { start: 13, end: 21 }, Span { start: 22, end: 25 }]);
+        assert_eq!(v.chip.changed.iter().map(|s| &v.chip.text[s.start..s.end]).collect::<Vec<_>>(), ["definitely", "received", "the"]);
+        assert_eq!(v.typos, vec![5, 7]);
+        let a = c.take().unwrap();
+        assert_eq!((a.start, a.end, a.with.as_str()), (2, 25, "definitely received the"));
+        let mut t = format!("{text} ");
+        t.replace_range(a.start..a.end, &a.with);
+        assert_eq!(t, "I definitely received the letter. ");
+    }
+
+    #[test]
+    fn where_the_engine_changed_a_word_its_change_wins_and_a_word_inside_the_text_keeps_its_place() {
+        let text = "Teh cat sat on teh mat, however it left.";
+        // The engine: "Teh" -> "The" (0..3) and a comma after "however" (inserted, 31..31); the words' check also marked "Teh" (another word for it)
+        // and the second "teh" (which the engine left).
+        let typos = [typo(1, 0, "Teh", "Thee"), typo(2, 15, "teh", "the")];
+        let c = answered_with(text, &[(0, 3, "The"), (31, 31, ",")], "The cat sat on teh mat, however, it left.", &typos);
+        let v = c.view().unwrap();
+        assert_eq!(v.chip.text, "The cat sat on the mat, however, it left.", "the engine's word, the added one, the comma");
+        assert_eq!(v.typos, vec![2], "only the word the engine left is joined");
+        // Offsets of the replaced stretch follow the changes before it (here from the first change to the last).
+        let mut c = c;
+        let a = c.take().unwrap();
+        let mut t = format!("{text} ");
+        t.replace_range(a.start..a.end, &a.with);
+        assert_eq!(t, "The cat sat on the mat, however, it left. ");
+    }
+
+    #[test]
+    fn a_word_typed_wrong_in_another_sentence_or_still_being_typed_is_not_joined() {
+        let text = "I definately go.";
+        let mut c = Corrector::new();
+        let before = format!("Teh first. {text} ");
+        c.observe(&bx(&format!("Teh first. {text}"), ""), true, true);
+        let acts = c.observe(&bx(&before, ""), true, true);
+        let [Act::Ask { id, .. }] = acts.as_slice() else { panic!("{acts:?}") };
+        let r = CorrectReply::Correction(Box::new(fix(text, &[(2, 12, "definitely")], "I definitely go.")));
+        assert!(c.answered(*id, r, Some(&bx(&before, ""))));
+        let mut open = typo(2, 15, "defi", "definitely");
+        open.open = true;
+        let same = TypoFix { word: "teh".into(), ..typo(3, 11, "teh", "teh") };
+        c.sync_typos(&[typo(1, 0, "Teh", "The"), open, same]);
+        assert_eq!(c.view().unwrap().typos, Vec::<u64>::new());
+        assert_eq!(c.view().unwrap().chip.text, "I definitely go.");
+    }
+
+    #[test]
+    fn two_words_typed_wrong_alone_are_one_set_and_one_is_not() {
+        let text = "I definately recieved the letter.";
+        let mut c = Corrector::new();
+        c.set_typo_sets(true);
+        // The preview is off: nothing is asked.
+        c.observe(&bx(text, ""), false, true);
+        let acts = c.observe(&bx(&format!("{text} "), ""), false, true);
+        assert!(acts.is_empty());
+        c.sync_typos(&[typo(1, 2, "definately", "definitely")]);
+        assert!(c.view().is_none(), "one word: its own chip stays");
+        // The second one is found a moment later: the set shows, the marks stay where the words are.
+        assert!(c.sync_typos(&[typo(1, 2, "definately", "definitely"), typo(2, 13, "recieved", "received")]));
+        let v = c.view().unwrap();
+        assert_eq!(v.chip.text, "I definitely received the letter.");
+        assert_eq!(v.marks, vec![Span { start: 2, end: 12 }, Span { start: 13, end: 21 }]);
+        assert_eq!(v.typos, vec![1, 2]);
+        assert!(!v.chip.improve);
+        let a = c.take().unwrap();
+        assert_eq!((a.start, a.end, a.with.as_str()), (2, 21, "definitely received"));
+        // Switched off, or the words' check off: no set.
+        let mut c = Corrector::new();
+        c.observe(&bx(text, ""), false, true);
+        assert!(c.observe(&bx(&format!("{text} "), ""), false, true).is_empty());
+        c.sync_typos(&[typo(1, 2, "definately", "definitely"), typo(2, 13, "recieved", "received")]);
+        assert!(c.view().is_none());
+    }
+
+    #[test]
+    fn when_the_engine_has_nothing_the_words_typed_wrong_are_a_set_if_there_are_two() {
+        let text = "I definately recieved the letter.";
+        for (reply, n, shows) in [
+            (CorrectReply::None(NoCorrection::NothingToFix), 2, true),
+            (CorrectReply::None(NoCorrection::Busy), 2, true),
+            (CorrectReply::None(NoCorrection::Failed), 1, false),
+            (CorrectReply::Correction(Box::new(fix(text, &[], text))), 2, true),
+        ] {
+            let mut c = Corrector::new();
+            c.set_typo_sets(true);
+            let acts = typed(&mut c, text, &format!("{text} "));
+            let [Act::Ask { id, .. }] = acts.as_slice() else { panic!() };
+            c.answered(*id, reply, Some(&bx(&format!("{text} "), "")));
+            let all = [typo(1, 2, "definately", "definitely"), typo(2, 13, "recieved", "received")];
+            c.sync_typos(&all[..n]);
+            assert_eq!(c.view().is_some(), shows);
+        }
+        // With the words' check off, nothing waits for them.
+        let mut c = Corrector::new();
+        let acts = typed(&mut c, text, &format!("{text} "));
+        let [Act::Ask { id, .. }] = acts.as_slice() else { panic!() };
+        c.answered(*id, CorrectReply::None(NoCorrection::NothingToFix), Some(&bx(&format!("{text} "), "")));
+        c.sync_typos(&[typo(1, 2, "definately", "definitely"), typo(2, 13, "recieved", "received")]);
+        assert!(c.view().is_none());
+    }
+
+    #[test]
+    fn esc_dismisses_the_whole_set_and_it_is_not_offered_again() {
+        let text = "I definately recieved teh letter.";
+        let typos = [typo(5, 13, "recieved", "received"), typo(7, 22, "teh", "the")];
+        let mut c = answered_with(text, &[(2, 12, "definitely")], "I definitely recieved teh letter.", &typos);
+        assert_eq!(c.dismiss(), Some(vec![5, 7]), "the marks that went with it are named, to be dropped");
+        assert!(c.view().is_none());
+        // Nothing comes back for the same words: the sentence waits for nothing, and the typed-again sentence is not armed.
+        assert!(!c.sync_typos(&typos));
+        assert!(c.view().is_none());
+        c.reset();
+        c.set_typo_sets(true);
+        c.observe(&bx(text, ""), false, true);
+        c.observe(&bx(&format!("{text} "), ""), false, true);
+        c.sync_typos(&typos);
+        assert!(c.view().is_none(), "dismissed for good");
+        // The same for a set of words alone.
+        let mut c = Corrector::new();
+        c.set_typo_sets(true);
+        c.observe(&bx(text, ""), false, true);
+        c.observe(&bx(&format!("{text} "), ""), false, true);
+        c.sync_typos(&typos);
+        assert_eq!(c.dismiss(), Some(vec![5, 7]));
+        c.reset();
+        c.observe(&bx(text, ""), false, true);
+        c.observe(&bx(&format!("{text} "), ""), false, true);
+        c.sync_typos(&typos);
+        assert!(c.view().is_none());
+    }
+
+    #[test]
+    fn typing_on_ends_the_set_and_what_it_waits_for() {
+        let text = "I definately recieved the letter.";
+        let typos = [typo(1, 2, "definately", "definitely"), typo(2, 13, "recieved", "received")];
+        let mut c = Corrector::new();
+        c.set_typo_sets(true);
+        c.observe(&bx(text, ""), false, true);
+        c.observe(&bx(&format!("{text} "), ""), false, true);
+        c.sync_typos(&typos);
+        assert!(c.view().is_some());
+        c.observe(&bx(&format!("{text} T"), ""), false, true);
+        assert!(c.view().is_none());
+        assert!(!c.sync_typos(&typos), "nothing waits any more");
+        assert!(c.view().is_none());
     }
 }

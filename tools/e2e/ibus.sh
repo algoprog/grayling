@@ -304,13 +304,14 @@ if [ "$inner" = yes ]; then
   tmark=$(wc -c <"$trace")
   start_box
   type_slowly "$sentence "
-  if wait_for 8 trace_has 'aux chars=[0-9]* marked=4'; then say "PASS  the corrected sentence is on the chip, with its 4 changes marked"; else say "FAIL  no chip for the sentence: $(tail -c 600 "$trace" | tr '\n' ' ')"; fails=$((fails + 1)); fi
+  # (The harness brain corrects `i` and `recieve` and leaves `definately` and `teh` to the words' own check: the 4 marks are one set of both.)
+  if wait_for 8 trace_has 'aux chars=[0-9]* marked=4'; then say "PASS  the corrected sentence is on the chip, with its 4 changes marked (the engine's two and the two typos it left)"; else say "FAIL  no chip for the sentence: $(tail -c 600 "$trace" | tr '\n' ' ')"; fails=$((fails + 1)); fi
   check "the sentence was asked about once" 1 "$(trace_count 'host correct')"
   check "what was typed is in the box until Tab" "$sentence " "$(box_text)"
   shot 05-sentence-chip
   xdotool key Tab
   wait_for 5 text_is "$fixed " || true
-  check "Tab replaces the whole sentence and keeps the space after it" "$fixed " "$(box_text)"
+  check "one Tab fixes the grammar slip and the three typos, and keeps the space after the sentence" "$fixed " "$(box_text)"
   # Esc: the sentence is left as it was, the chip goes, and Tab is the program's again (a text view types a tab). (A sentence without a word that the
   # harness brain also knows as a typo, so that no chip of a single word is there to take the place of the sentence's.)
   esc="i will recieve the message."
@@ -325,6 +326,31 @@ if [ "$inner" = yes ]; then
   xdotool key Tab
   wait_for 4 text_is "$(printf '%s \t' "$esc")" || true
   check "and Tab is the program's again" "$(printf '%s \t' "$esc")" "$(box_text)"
+  # Several typos alone take one Tab as well: with whole sentences off, a finished sentence with two words typed wrong is one chip with both fixes
+  # (nothing is asked of the host), one Tab puts both right and Esc dismisses both (no chip of a single word comes back).
+  printf '{"fix_sentences": false}' >"$work/grayling/desktop.json"
+  sleep 1.8
+  typos="I definately wrote teh message."
+  tmark=$(wc -c <"$trace")
+  start_box
+  type_slowly "$typos "
+  if wait_for 8 trace_has 'aux chars=[0-9]* marked=2'; then say "PASS  two typos in a finished sentence are one chip with both marked, with whole sentences off"; else say "FAIL  no chip for two typos in a sentence: $(tail -c 600 "$trace" | tr '\n' ' ')"; fails=$((fails + 1)); fi
+  check "and nothing was asked of the host" 0 "$(trace_count 'host correct')"
+  xdotool key Tab
+  wait_for 5 text_is "I definitely wrote the message. " || true
+  check "one Tab puts both typos right" "I definitely wrote the message. " "$(box_text)"
+  start_box --textview
+  tmark=$(wc -c <"$trace")
+  type_slowly "$typos "
+  wait_for 8 trace_has 'aux chars=[0-9]* marked=2' || true
+  tmark=$(wc -c <"$trace")
+  xdotool key Escape
+  if wait_for 4 trace_has 'aux hidden'; then say "PASS  Esc hides the chip of the two typos"; else say "FAIL  Esc did not hide the chip of the two typos"; fails=$((fails + 1)); fi
+  sleep 1.2
+  check "and no chip of a single word comes back" 0 "$(trace_count 'aux chars=')"
+  check "and the text is as typed" "$typos " "$(box_text)"
+  printf '{"fix_sentences": true}' >"$work/grayling/desktop.json"
+  sleep 1.8
   # Improve: asked for, on its shortcut, for the sentence just written.
   start_box
   type_slowly "That was a very good day. "

@@ -498,7 +498,8 @@ try {
         # ---- whole sentences (a preview: off when installed, then switched on in desktop.json)
         # The host's fake brain (GRAYLING_FAKE=1) corrects a sentence: the words it knows are fixed, a lone i is made I, the first letter a capital;
         # Improve also rewrites a few phrases (very good becomes great). The system says `show sentence marks=N improve=…` when one is on its chip.
-        $sent = 'I will definately recieve teh message.'
+        # (A lone i, a grammar slip, and three words typed wrong: one chip, one Tab; the marks are 4: the engine's words and the typos it left.)
+        $sent = 'i will definately recieve teh message.'
         $fixed = 'I will definitely receive the message.'
         Clear-Box
         $f0 = Fact-Count
@@ -510,8 +511,8 @@ try {
         Clear-Box
         $f0 = Fact-Count
         Send-Text "$sent " 40
-        $ok = Wait-Fact 'show sentence marks=3 improve=false' $f0 12
-        Check 'notepad: a finished sentence shows on a chip, with its 3 changed words marked' $ok ("facts: " + ((Fact-Lines | Select-Object -Last 6) -join ' | '))
+        $ok = Wait-Fact 'show sentence marks=4 improve=false' $f0 12
+        Check 'notepad: a finished sentence shows on a chip, with its 4 changed words marked (a grammar slip and three typos)' $ok ("facts: " + ((Fact-Lines | Select-Object -Last 6) -join ' | '))
         if ($ok) {
             Check 'notepad: the chip is there' (Wait-Overlay 'grayling-chip' 4) 'no grayling-chip window'
             Check 'notepad: and the dotted lines under the words' (Wait-Overlay 'grayling-marks' 4) 'no grayling-marks window'
@@ -521,7 +522,7 @@ try {
             Check 'notepad: the text is untouched until Tab' ($t -ne $null -and $t -match 'definately') ("text: '" + $t + "'")
             Send-Keys '{TAB}'
             $t = Wait-Text { param($x) $x -match 'definitely receive the message\.\s*$' } 8
-            Check 'notepad: Tab puts the whole corrected sentence in' ($t -ne $null -and $t -match '^I will definitely receive the message\. ?$') ("text: '" + $t + "'")
+            Check 'notepad: one Tab fixes the grammar slip and the three typos' ($t -ne $null -and $t -match '^I will definitely receive the message\. ?$') ("text: '" + $t + "'")
             Check 'notepad: and the chip goes' (Wait-NoOverlay 4) 'the overlay stays'
         }
         # Esc dismisses it; the sentence stays as typed and Tab is the program's again.
@@ -538,6 +539,32 @@ try {
             $t = Wait-Text { param($x) $x.Contains("`t") } 4
             Check 'notepad: Tab goes to the program again after Esc' ($t -ne $null -and $t.Contains("`t")) ("text: '" + $t + "'")
         }
+        # Several typos alone take one Tab as well: with whole sentences off, a finished sentence with two words typed wrong is one chip with both
+        # fixes; one Tab puts both right, Esc dismisses both (no chip of a single word comes back).
+        Write-Settings '{"welcomed":true,"fix_sentences":false}'
+        Start-Sleep -Milliseconds 2500
+        Clear-Box
+        $f0 = Fact-Count
+        Send-Text 'I definately recieve the message. ' 40
+        if (-not (Wait-Fact 'show sentence marks=2 improve=false' $f0 12)) { Fail 'notepad: two typos alone: one chip' ('no sentence chip; facts: ' + ((Fact-Lines | Select-Object -Last 6) -join ' | ')) } else {
+            Send-Keys '{TAB}'
+            $t = Wait-Text { param($x) $x -match 'definitely receive the message\.\s*$' } 8
+            Check 'notepad: one Tab puts both typos right' ($t -ne $null -and $t -match '^I definitely receive the message\. ?$') ("text: '" + $t + "'")
+        }
+        Clear-Box
+        $f0 = Fact-Count
+        Send-Text 'I definately recieve the message. ' 40
+        if (-not (Wait-Fact 'show sentence marks=2 improve=false' $f0 12)) { Fail 'notepad: two typos alone: Esc: the chip shows' 'no sentence chip' } else {
+            $f1 = Fact-Count
+            Send-Keys '{ESC}'
+            Check 'notepad: Esc takes both typos off' (Wait-Fact 'show sentence none' $f1 4) 'the sentence stays'
+            Start-Sleep -Milliseconds 1500
+            Check 'notepad: and no chip or mark of a single word comes back' (((Overlay-Visible) -eq 0) -and -not (Wait-Fact 'show sentence marks=*' $f1 1)) 'something showed again after Esc'
+            $t = Wait-Text { param($x) $x -match 'definately' } 4
+            Check 'notepad: Esc leaves the text as typed' ($t -ne $null -and $t -match '^I definately recieve the message\. ?$') ("text: '" + $t + "'")
+        }
+        Write-Settings '{"welcomed":true,"fix_sentences":true}'
+        Start-Sleep -Milliseconds 2500
         # Improve, on its shortcut (Windows, Shift, G): the rewrite of the sentence just written; Tab puts it in.
         Clear-Box
         Send-Text 'That was a very good day. ' 40

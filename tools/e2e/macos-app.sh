@@ -309,7 +309,9 @@ fi
 say "== whole sentences (a preview: off when installed, then switched on in desktop.json)"
 # The host's fake brain corrects a sentence (GRAYLING_FAKE=1): the words it knows are fixed, a lone i is made I, the first letter a capital; Improve
 # also rewrites a few phrases (very good becomes great). The loop asks for the sentence once it ends with a mark and a space.
-SENT="I will definately recieve teh message."
+# (A lone i, a grammar slip, and three words typed wrong: one chip, one Tab. The words the engine changed are marked once, and the words typed wrong
+# that it left join them: the marks are 4.)
+SENT="i will definately recieve teh message."
 FIXED="I will definitely receive the message."
 reset_doc() { osa -e 'tell application "TextEdit" to set text of front document to ""' >/dev/null; osa -e 'tell application "TextEdit" to activate' >/dev/null; sleep 1.5; }
 reset_doc
@@ -323,8 +325,8 @@ sleep 3
 reset_doc
 M=$(mark)
 type_slow "$SENT "
-if wait_for "$M" '.kind=="shown" and .sentence==true and .marks==3' 12; then
-  ok "the app shows the corrected sentence on a chip, with 3 changed words marked"
+if wait_for "$M" '.kind=="shown" and .sentence==true and .marks==4' 12; then
+  ok "the app shows the corrected sentence on a chip, with 4 changed words marked (the grammar slip and the three typos)"
   sleep 0.7
   pic app-textedit-sentence
   zoom app-textedit-sentence
@@ -338,7 +340,7 @@ if [ "$GOT" = "$SENT " ]; then ok "the text is untouched until Tab"; else fail "
 press 48
 sleep 1.5
 GOT="$(doc)"
-if [ "$GOT" = "$FIXED " ]; then ok "Tab put the whole corrected sentence in, and kept the space after it"; else fail "after Tab on the sentence the document reads: '$GOT'" "wanted: '$FIXED '"; fi
+if [ "$GOT" = "$FIXED " ]; then ok "one Tab fixed the grammar slip and the three typos, and kept the space after the sentence"; else fail "after Tab on the sentence the document reads: '$GOT'" "wanted: '$FIXED '"; fi
 
 # Esc dismisses it, the sentence stays as typed, and Tab is TextEdit's again.
 reset_doc
@@ -358,6 +360,39 @@ if wait_for "$M" '.kind=="shown" and .sentence==true and .marks==1' 12; then
 else
   fail "no chip for 'So then i went home. '" "the doc reads: $(doc)"
 fi
+
+# Several typos alone take one Tab as well: with whole sentences off, a finished sentence with two words typed wrong is one chip with both fixes,
+# one Tab puts both right, and Esc dismisses both (no chip of a single word comes back).
+echo '{"welcomed": true, "fix_sentences": false}' >"$HOMEB/desktop.json"
+sleep 3
+reset_doc
+M=$(mark)
+type_slow "I definately recieve the message. "
+if wait_for "$M" '.kind=="shown" and .sentence==true and .marks==2' 12; then
+  ok "with whole sentences off, two typos in a finished sentence are one chip (both marked)"
+  press 48
+  sleep 1.5
+  GOT="$(doc)"
+  if [ "$GOT" = "I definitely receive the message. " ]; then ok "one Tab put both typos right"; else fail "after Tab the document reads: '$GOT'"; fi
+else
+  fail "no chip for two typos in a sentence, with whole sentences off" "the doc reads: $(doc); $(since "$M" | jq -c 'select(.kind=="shown")' | tail -n 3 | tr '\n' ' ')"
+fi
+reset_doc
+M=$(mark)
+type_slow "I definately recieve the message. "
+if wait_for "$M" '.kind=="shown" and .sentence==true and .marks==2' 12; then
+  M=$(mark)
+  press 53
+  sleep 1.5
+  N=$(count_since "$M" '.kind=="shown" and (.sentence==true or .marks>0)')
+  if [ "$N" = "0" ]; then ok "Esc dismissed both typos: no chip or mark comes back"; else fail "$N chips or marks came back after Esc"; fi
+  GOT="$(doc)"
+  if [ "$GOT" = "I definately recieve the message. " ]; then ok "Esc left the text as typed"; else fail "after Esc the document reads: '$GOT'"; fi
+else
+  fail "no chip for two typos in a sentence, before Esc" "the doc reads: $(doc)"
+fi
+echo '{"welcomed": true, "fix_sentences": true}' >"$HOMEB/desktop.json"
+sleep 3
 
 # Improve, on its shortcut (Control Shift Command G): the rewrite of the sentence just written; Tab puts it in.
 reset_doc
