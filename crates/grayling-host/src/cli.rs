@@ -22,6 +22,8 @@ pub const USAGE: &str = "grayling: word suggestions as you type, on this compute
   grayling status [--json]                    what the engine host is doing: set up or not, models, memory, who is connected, learning
   grayling suggest TEXT [--after TEXT] [--json]
                                               the rest of the word at the end of TEXT (starts the engine host when it is not running)
+  grayling correct TEXT [--improve] [--lang CODE] [--json]
+                                              the sentence TEXT corrected (preview: needs the language model; --improve rewrites it)
   grayling try [--fake]                       a text box in this terminal, to see how it feels
   grayling setup [--small-only]               download the models now, with progress
   grayling settings [NAME VALUE] [--json]     show the settings, or change one
@@ -54,6 +56,9 @@ fn help_of(cmd: &str) -> Option<&'static str> {
         }
         "suggest" => {
             "grayling suggest TEXT [--after TEXT] [--json] [--wait SECONDS]\n\nThe rest of the word at the end of TEXT, then the next word. Starts the host when it is not running, and waits up to\n--wait seconds (60) for it to be set up and loaded. Exit code 1 when there is nothing to show.\n--json prints the whole answer."
+        }
+        "correct" => {
+            "grayling correct TEXT [--improve] [--lang CODE] [--json] [--wait SECONDS]\n\nThe sentence TEXT with its mistakes fixed (a preview: it needs the language model with the sentence-correction adapter), each change kept\nonly when the model is sure of it; --improve gives a clearer rewrite instead. TEXT is one sentence of at most 400 characters; --lang\nis its language (en, el, de-AT) when you know it. Prints the corrected sentence; exit code 1 when there is nothing to fix or no answer\n(the reason goes to stderr). --json prints the whole answer."
         }
         "setup" => {
             "grayling setup [--small-only]\n\nDownloads what word suggestions need, now, with a progress line: the small model (about 0.3 GB), and unless --small-only\nor the language model is off in the settings, llama.cpp and the language model (about 0.9 GB more). What an earlier Hydor\nleft on this computer is linked in instead of downloaded. Nothing is downloaded by the host itself."
@@ -119,6 +124,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
         Some("info") => info(rest),
         Some("stop") => stop(rest),
         Some("suggest") => suggest(rest),
+        Some("correct") => correct(rest),
         Some("setup") => setup(rest),
         Some("settings") => settings(rest),
         Some("learn") => learn(rest),
@@ -615,6 +621,66 @@ fn suggest(rest: &[String]) -> ExitCode {
                     println!("{}", json!({ "none": why }));
                 } else {
                     eprintln!("no suggestion: {why}{}", if why == "starting" { " (still starting; try again)" } else { "" });
+                }
+                return ExitCode::from(1);
+            }
+            Err(e) => return fail(e),
+        }
+    }
+}
+
+// ---- correct ------------------------------------------------------------------------------------------------------------
+
+fn correct(rest: &[String]) -> ExitCode {
+    let mut a = Args::new(rest);
+    let json = a.flag("--json");
+    let improve = a.flag("--improve");
+    let lang = match a.option("--lang") {
+        Ok(v) => v,
+        Err(e) => return usage_error("correct", &e),
+    };
+    let wait = match a.option("--wait") {
+        Ok(Some(v)) => match v.parse::<f64>().ok().filter(|v| *v >= 0.0 && v.is_finite()) {
+            Some(w) => w,
+            None => return usage_error("correct", "--wait needs a number of seconds"),
+        },
+        Ok(None) => 60.0,
+        Err(e) => return usage_error("correct", &e),
+    };
+    let words = match a.words() {
+        Ok(w) => w,
+        Err(e) => return usage_error("correct", &e),
+    };
+    let [text] = words.as_slice() else { return usage_error("correct", "give the sentence, as one argument") };
+    let c = match Client::connect_or_start(&options(), |_| {}) {
+        Ok(c) => c,
+        Err(e) => return fail(e),
+    };
+    let req = CorrectRequest {
+        text: text.clone(),
+        mode: if improve { CorrectMode::Improve } else { CorrectMode::Fix },
+        lang,
+        tab: Some("cli".into()),
+        ..Default::default()
+    };
+    // The first request starts the set-up, the loading and the language model: it is asked again until it is answered.
+    let deadline = Instant::now() + Duration::from_secs_f64(wait);
+    loop {
+        match c.correct(&req) {
+            Ok(Corrected::Correction(r)) => {
+                if json {
+                    println!("{}", serde_json::to_string(&*r).unwrap_or_default());
+                } else {
+                    println!("{}", r.text);
+                }
+                return ExitCode::SUCCESS;
+            }
+            Ok(Corrected::None(why)) if why == "starting" && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(500)),
+            Ok(Corrected::None(why)) => {
+                if json {
+                    println!("{}", json!({ "none": why }));
+                } else {
+                    eprintln!("no correction: {why}{}", if why == "starting" { " (still starting; try again)" } else { "" });
                 }
                 return ExitCode::from(1);
             }

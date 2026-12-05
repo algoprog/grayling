@@ -211,7 +211,7 @@ On its own this model is weaker than a larger one, so the engine can run it besi
 [Qwen3.5-0.8B-Base](https://huggingface.co/Qwen/Qwen3.5-0.8B-Base) and mix the two guesses, word piece by word piece. The
 apps start llama.cpp's `llama-server` on the 8-bit file
 [`Qwen3.5-0.8B-Base-Q8_0.gguf`](https://huggingface.co/ggml-org/Qwen3.5-0.8B-Base-GGUF) (or the 4-bit `Q4_0`, which needs
-less memory), as `llama-server -m <file> -t <threads> -np 1 -c 2048 --host 127.0.0.1 --port <port> --no-webui`, and give
+less memory), as `llama-server -m <file> -t <threads> -np 1 -c 2048 --host 127.0.0.1 --port <port> --no-webui` (with the sentence-correction adapter: `-np 2 -c 4096 --lora <adapter> --lora-init-without-apply`, and every request then says the adapter's scale, [how](suggestions.md)), and give
 its address to the engine: `Engine.load(path, llm_url="http://127.0.0.1:<port>")`. The engine asks the server for its top
 guesses and mixes them with this model's ([how](suggestions.md)). Both
 models share the same tokenizer, which is why they can be mixed.

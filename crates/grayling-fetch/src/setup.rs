@@ -128,6 +128,9 @@ pub struct Overrides {
     pub llama_server: Option<PathBuf>,
     /// `GRAYLING_PYTHON`: a Python for learning, used as it is (for both the processor and the graphics card).
     pub python: Option<PathBuf>,
+    /// `GRAYLING_CORRECT_DIR`: a folder that holds the sentence-correction files (the adapter's `.gguf`, `gate.json`, `vocab.bin`), used
+    /// as they are (nothing is downloaded, linked or removed in it).
+    pub correct_dir: Option<PathBuf>,
     /// `HF_ENDPOINT`: a mirror of Hugging Face (`https://…`).
     pub hf_endpoint: Option<String>,
 }
@@ -145,6 +148,7 @@ impl Overrides {
             gguf: get("GRAYLING_GGUF").map(PathBuf::from),
             llama_server: get("GRAYLING_LLAMA_SERVER").map(PathBuf::from),
             python: get("GRAYLING_PYTHON").map(PathBuf::from),
+            correct_dir: get("GRAYLING_CORRECT_DIR").map(PathBuf::from),
             hf_endpoint: get("HF_ENDPOINT"),
         }
     }
@@ -192,7 +196,7 @@ pub fn hydor_cache_dir(p: &Platform) -> Option<PathBuf> {
     Some(base.join("suggest"))
 }
 
-use crate::pins::{GGUF_PREFIX, RELEASE_PREFIX, folder_name};
+use crate::pins::{CORRECT_PREFIX, GGUF_PREFIX, RELEASE_PREFIX, folder_name};
 const HYDOR_RELEASE_PREFIX: &str = "hydor-suggest-49m-";
 
 pub(crate) fn mb(n: u64) -> u64 {
@@ -249,6 +253,14 @@ fn same_file_in(sources: &[PathBuf], f: &PinFile, cancel: &Cancel, verified: &Ve
         }
     }
     None
+}
+
+/// The sentence-correction files, where they are (see [`Setup::correct_paths`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CorrectPaths {
+    pub adapter: PathBuf,
+    pub gate: PathBuf,
+    pub vocab: PathBuf,
 }
 
 /// Puts the file `from` at `dest` without downloading it: a hard link (no room needed), else a copy under a temporary name that takes its
@@ -492,6 +504,64 @@ impl Setup {
         self.env.model_dir.is_none() && crate::pins::words_published(&self.pins.words_revision) && self.words_path().is_none()
     }
 
+    /// The sentence-correction release's folder: `GRAYLING_CORRECT_DIR`, else the pinned release in the cache.
+    pub fn correct_dir(&self) -> PathBuf {
+        match &self.env.correct_dir {
+            Some(d) => d.clone(),
+            None => self.cache.join(folder_name(CORRECT_PREFIX, &self.pins.correct_revision)),
+        }
+    }
+
+    /// The pinned file of the sentence-correction release called `name`, or (`.gguf`) the adapter, whatever it is called.
+    fn correct_pin(&self, name: &str) -> Option<&PinFile> {
+        self.pins.correct_files.iter().find(|f| if name == ".gguf" { f.name.ends_with(".gguf") } else { f.name == name })
+    }
+
+    /// The sentence-correction files, when all three are there. In the pinned release they are of the pinned sizes; in a folder of one's own
+    /// (`GRAYLING_CORRECT_DIR`) `gate.json` and `vocab.bin` are any such files, and the adapter is the pinned name or else the only `.gguf`.
+    pub fn correct_paths(&self) -> Option<CorrectPaths> {
+        let dir = self.correct_dir();
+        if self.env.correct_dir.is_some() {
+            let adapter = match self.correct_pin(".gguf").map(|f| dir.join(&f.name)) {
+                Some(p) if p.is_file() => p,
+                _ => {
+                    let mut ggufs: Vec<PathBuf> = fs::read_dir(&dir)
+                        .ok()?
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.extension().is_some_and(|x| x == "gguf") && p.is_file())
+                        .collect();
+                    if ggufs.len() != 1 {
+                        return None;
+                    }
+                    ggufs.remove(0)
+                }
+            };
+            let (gate, vocab) = (dir.join("gate.json"), dir.join("vocab.bin"));
+            return (gate.is_file() && vocab.is_file()).then_some(CorrectPaths { adapter, gate, vocab });
+        }
+        if !crate::pins::words_published(&self.pins.correct_revision) {
+            return None;
+        }
+        let whole =
+            self.pins.correct_files.iter().all(|f| fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.is_file() && m.len() == f.bytes));
+        if !whole || self.pins.correct_files.len() != 3 {
+            return None;
+        }
+        let at = |n: &str| self.correct_pin(n).map(|f| dir.join(&f.name));
+        Some(CorrectPaths { adapter: at(".gguf")?, gate: at("gate.json")?, vocab: at("vocab.bin")? })
+    }
+
+    /// The sentence-correction release is published (its revision is known), not here, and no folder of one's own is named: it is to be fetched.
+    pub fn correct_missing(&self) -> bool {
+        self.env.correct_dir.is_none() && crate::pins::words_published(&self.pins.correct_revision) && self.correct_paths().is_none()
+    }
+
+    /// Whether the sentence-correction release is published (or a folder of one's own is named).
+    pub fn correct_published(&self) -> bool {
+        self.env.correct_dir.is_some() || crate::pins::words_published(&self.pins.correct_revision)
+    }
+
     pub fn gguf_dir(&self) -> PathBuf {
         self.cache.join(folder_name(GGUF_PREFIX, &self.pins.gguf_revision))
     }
@@ -600,6 +670,9 @@ impl Setup {
             }
         }
         if let Some(q) = llm {
+            if self.correct_missing() {
+                n += self.pins.correct_files.iter().map(|f| f.bytes).sum::<u64>();
+            }
             if self.gguf_path(q).is_none() {
                 n += self.gguf_pin(q).bytes;
             }
@@ -874,6 +947,59 @@ impl Setup {
             }
         })?;
         if self.words_path().is_some() { Ok(()) } else { Err(SetupError::failed("The word list is missing after the download")) }
+    }
+
+    /// The sentence-correction files (nothing to do for a folder of one's own, nor before the release is published): the files that are not
+    /// there, from the pinned revision of the repository, each checked against its size and SHA-256.
+    pub fn prepare_correct(&self, report: impl Fn(&str) + Send + Sync + 'static, cancel: &Cancel) -> Result<(), SetupError> {
+        let r = self.single("correct", report, cancel, |r| self.make_correct(r, cancel));
+        self.clear_bytes();
+        r
+    }
+
+    fn make_correct(&self, report: &Report, cancel: &Cancel) -> Result<(), SetupError> {
+        if !self.correct_missing() {
+            return Ok(());
+        }
+        let dir = self.correct_dir();
+        fs::create_dir_all(&dir).map_err(|e| SetupError::failed(format!("Could not make the folder {}: {e}", dir.display())))?;
+        let missing: Vec<&PinFile> = self
+            .pins
+            .correct_files
+            .iter()
+            .filter(|f| !fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.is_file() && m.len() == f.bytes))
+            .collect();
+        let total: u64 = missing.iter().map(|f| f.bytes).sum();
+        if free_bytes(&self.cache) < total.saturating_add(DISK_MARGIN) {
+            return Err(SetupError::failed(format!("Not enough disk space for the sentence-correction model ({} MB).", mb(total))));
+        }
+        let plan = self.plan(
+            missing
+                .iter()
+                .map(|f| PlanFile {
+                    url: self.hf_url(&self.pins.correct_repo, &self.pins.correct_revision, &f.from),
+                    dest: dir.join(&f.name).to_string_lossy().into_owned(),
+                    bytes: Some(f.bytes),
+                    sha256: Some(f.sha256.clone()),
+                    unpack: None,
+                })
+                .collect(),
+        );
+        let mut tally = Tally::new(0);
+        run_child(&self.fetch, &plan, cancel, &mut |p| {
+            if let Some((done, _)) = tally.update(p) {
+                report(&if done >= total {
+                    "Checking the sentence-correction model".to_string()
+                } else {
+                    format!("Downloading the sentence-correction model: {} of {} MB", mb(done), mb(total))
+                });
+            }
+        })?;
+        if self.correct_paths().is_some() {
+            Ok(())
+        } else {
+            Err(SetupError::failed("The sentence-correction files are missing after the download"))
+        }
     }
 
     /// The language model's GGUF file for a size.

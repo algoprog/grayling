@@ -196,3 +196,38 @@ fn a_reader_of_suggest_through_a_pipe_gets_the_end_when_the_command_ends_not_the
     let c = Client::connect(&opts(&paths, "t"), |_| {}).expect("the host the command started is not running");
     c.stop().unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn correct_prints_the_fixed_sentence_and_says_why_when_there_is_nothing() {
+    let h = home();
+    let paths = Paths::for_home(h.path()).unwrap();
+    let _end = Cleanup(paths.clone());
+    let go = |args: &[&str]| {
+        let o = Command::new(BIN).args(args).env("GRAYLING_HOME", h.path()).env("GRAYLING_FAKE", "1").output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).to_string(), String::from_utf8_lossy(&o.stderr).to_string())
+    };
+    let (c, out, _) = go(&["correct", "i went to teh store yesterday."]);
+    assert_eq!((c, out.trim()), (0, "I went to the store yesterday."));
+    let (c, out, _) = go(&["correct", "i went to teh store yesterday.", "--json"]);
+    assert_eq!(c, 0);
+    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(v["text"], "I went to the store yesterday.");
+    assert_eq!(v["edits"][0], serde_json::json!({"start": 0, "end": 1, "replacement": "I", "kind": "case"}));
+    // a sentence that needs nothing: no answer but the reason, and the exit code 1
+    let (c, out, _) = go(&["correct", "All fine.", "--json"]);
+    assert_eq!(c, 1);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(out.trim()).unwrap(), serde_json::json!({"none": "nothing to fix"}));
+    let (c, out, err) = go(&["correct", "All fine."]);
+    assert_eq!((c, out.as_str()), (1, ""));
+    assert!(err.contains("no correction: nothing to fix"), "{err}");
+    let (c, out, _) = go(&["correct", "this is much better than it was", "--improve", "--lang", "en"]);
+    assert_eq!(c, 0, "{out}");
+    assert!(!out.trim().is_empty());
+    assert_eq!(go(&["correct"]).0, 2);
+    assert_eq!(go(&["correct", "a", "b"]).0, 2);
+    let (c, _, err) = go(&["correct", &"x".repeat(401)]);
+    assert_eq!(c, 1, "{err}");
+    assert!(err.contains("no correction") || err.contains("bad") || err.contains("400"), "{err}");
+    assert_eq!(go(&["stop"]).0, 0);
+}

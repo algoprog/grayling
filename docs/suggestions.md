@@ -231,3 +231,51 @@ TypeScript ran (`typing_traces_space.json`) are replayed by the Rust one event f
 - The controller counts (`suggester.ts`, with the pure rules in `logic.ts`); `usage.ts` batches them for the tab and
   sends them every 15 s while there is something to send and when the page is hidden (`keepalive`).
 
+
+## Whole sentences (a preview)
+
+Besides the next word, the language model can correct a whole sentence the person has just finished (`correct` in docs/protocol.md; the
+apps offer it as "Fix whole sentences (preview)", off until it is switched on, and "Improve" on request). Nothing leaves the computer: it is
+the same llama-server.
+
+- **The model**: a LoRA adapter (rank 16, `grayling-0.8b-v2-adapter-f16.gguf`, 20 MB) for Qwen3.5-0.8B-Base, trained on corrected
+  sentences of fifteen languages (en de es fr el it pt pl tr cs nl sv ru uk ro) (`algoprog/grayling-0.8b` on Hugging Face; the research is in `research/sentence-fix/ft/RESULTS_V2.md`). The
+  release holds the adapter, `gate.json` (the thresholds below) and `vocab.bin` (the word list the gate needs, see below). They are fetched
+  with the language model, only where it is used, pinned like it (repository, revision, size, SHA-256: `crates/grayling-pins`, `CORRECT_*`;
+  nothing is downloaded and the status says "not published yet" until the revision is filled in). `GRAYLING_CORRECT_DIR` names a folder of
+  one's own that holds them (the adapter's `.gguf`, `gate.json`, `vocab.bin`) and is used as it is.
+- **llama-server** starts with `--lora <adapter> --lora-init-without-apply -np 2 -c 4096` (two slots, 2048 tokens each; one slot is the
+  suggestions', one the corrections', so a correction never makes a suggestion wait for a slot). In llama.cpp b12498 a request without a
+  `lora` field does **not** default to scale 0, so **every** request says it: `"lora": [{"id": 0, "scale": 0}]` for a suggestion (the
+  word guesses are exactly the base model's: the golden and end-to-end tests of the suggestions are run with the adapter loaded and
+  stay the same) and `scale 1` for a correction. If the server does not start with the adapter (a file that is not one, a build that does
+  not take it) it is started once more without it: suggestions go on, the status says why there is no correction.
+- **The request**: the prompt and decoding of the research (an instruction, `Text: <sentence>`, `Corrected:`; greedy; at most
+  characters + 24 tokens, 300 at most; it stops at the new line), the answer's token log-probabilities are kept (4 decimals, as the research's runs kept them). Fix and Improve have
+  their own instruction header; the sentence is at most 400 characters and a language the adapter was not trained on is `nothing to fix`
+  (the fifteen above, `LANGUAGES` in `correct/mod.rs`; the part of `lang` before the first `-` or `_` is read).
+- **The gate** (`crates/grayling/src/correct/gate.rs`, a port of the research's `ft/edit_gate.py`): the answer and the sentence are split into
+  words and aligned (`diff.rs`, `difflib.SequenceMatcher` with no junk), each difference is an edit with a kind: `case`, `punct`,
+  `slip_nonword` (a word that is not a word of the language, changed to one: a typing slip), `slip_word`, `word_ins`, `word_del`, `other`.
+  An edit's confidence is the sum of the log-probabilities of the answer's tokens that overlap it; it is **shown only when it reaches
+  the threshold of its kind** in `gate.json` for the setting in use (`1%`, `2%`, `3%`, `5%` by the share of human-corrected test sentences
+  the setting changes; **5% by default**; a kind that is `null` is never shown). The sentence then has only the shown edits applied. A
+  rewrite that fails the guard (Levenshtein ratio at most 0.5, length between 0.5 and 1.5, trigram cosine at least 0.6, the same dominant
+  script) is dropped whole. `slip_nonword` against `slip_word` needs the word list: `vocab.bin`, 981,033 words (the ones that occur at least
+  twice in the sentences the adapter was made from), as sorted 40-bit FNV-1a hashes of the lower-cased words
+  (`tools/correct/make_vocab.py` makes it from the research's `vocab.json`; a hash clash can only make a rare non-word look like a word,
+  and the golden test shows it changes no edit on 231,000 words).
+- **Improve** is the rewrite as a whole, no per-edit gate: it must keep the language and a length between 0.5 and 1.6 times the sentence's,
+  else it is `nothing to fix`. Its edits (word level, with kinds) are still given, so that a client can mark what changed. (The research gave no
+  gate for it; the limits are wide on purpose: on the research's recorded Improve answers (JFLEG test 747, held-out CoEdIT 1,211) every one passes,
+  the length being 0.74 to 1.15 times the sentence's (1st to 99th percentile) and the trigram cosine at least 0.71 (1st percentile), so the
+  guard only stops an answer in another language or script, an empty one, or a runaway.)
+- **Scheduling**: the worker has a second queue, behind the suggestions. A correction runs only when no suggestion waits; a suggestion
+  that comes while one decodes stops it (closing its connection: llama-server stops decoding at once) and the correction is `busy`
+  (`dropped` when the same box asked for the suggestion); a correction that waited more than 2 s is `busy`. A new request from the same
+  `tab` drops the one before.
+- **Held to the research**: `crates/grayling/tests/correct_golden.rs` runs the Rust gate on 473 recorded answers of the model with their
+  log-probabilities (typing slips, learner corpora in seven languages, FLORES, informal text; made by `tools/golden/correct_make.py`
+  from the research's runs) and compares every guard verdict, edit (kind, confidence, words) and the sentence shown at each of the four
+  settings with the Python gate's, with no model; the same test takes a bigger file (`GRAYLING_CORRECT_GOLDEN`), on which it matches all
+  15,992 answers recorded. Another test (ignored: it needs a llama-server with the adapter) runs the whole path.

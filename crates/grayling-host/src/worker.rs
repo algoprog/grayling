@@ -25,6 +25,8 @@ pub struct LoadSpec {
     pub personal_dir: Option<std::path::PathBuf>,
     /// The language model's address, when it runs (it may come later: `set_llm`).
     pub llm_url: Option<String>,
+    /// The language model runs with the sentence-correction adapter loaded in it.
+    pub llm_adapter: bool,
     pub threads: usize,
     /// The app's thresholds at precisions the release's table does not list.
     pub calibration: Option<Calibration>,
@@ -32,6 +34,8 @@ pub struct LoadSpec {
     pub calibration_marg: Option<Calibration>,
     /// The word list (a file), when there is one.
     pub words: Option<std::path::PathBuf>,
+    /// The sentence-correction gate (`gate.json`) and its word list (`vocab.bin`), when they are there.
+    pub correct: Option<(std::path::PathBuf, std::path::PathBuf)>,
 }
 
 /// What a load answers (the engine's `Loaded`).
@@ -151,7 +155,7 @@ struct Running {
 }
 
 enum Control {
-    Load(LoadSpec, oneshot::Sender<Result<BrainLoaded, String>>),
+    Load(Box<LoadSpec>, oneshot::Sender<Result<BrainLoaded, String>>),
     SetLlm(Option<String>, bool),
     Session(String, Vec<String>, Option<Vec<bool>>),
     Unload,
@@ -225,7 +229,7 @@ impl Worker {
     /// Loads (or loads again: the engine swaps in what it built). The answer comes when it is done.
     pub fn load(&self, spec: LoadSpec) -> oneshot::Receiver<Result<BrainLoaded, String>> {
         let (tx, rx) = oneshot::channel();
-        lock(&self.shared).control.push_back(Control::Load(spec, tx));
+        lock(&self.shared).control.push_back(Control::Load(Box::new(spec), tx));
         self.wake();
         rx
     }

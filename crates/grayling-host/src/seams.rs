@@ -84,6 +84,8 @@ pub struct CorrectFiles {
     pub adapter: PathBuf,
     /// `gate.json`: the per-edit thresholds of the settings.
     pub gate: PathBuf,
+    /// `vocab.bin`: the word list the gate tells a misspelling from a wrong word with.
+    pub vocab: PathBuf,
 }
 
 /// Why something is not set up.
@@ -105,6 +107,8 @@ pub enum Prepare {
     Llm(Quant),
     /// The word list beside the small model (a help, not a need).
     Words,
+    /// The sentence-correction adapter, gate and word list (a help, not a need).
+    Correct,
 }
 
 /// Progress text, shown as the status's detail.
@@ -128,6 +132,10 @@ pub trait Setup: Send + Sync + 'static {
     /// A set-up whose brain answers corrections whatever the language model does (the fake): the state `status.correct` has.
     fn correct_note(&self) -> Option<LlmStatus> {
         None
+    }
+    /// The sentence-correction files are published and not here yet (they are fetched with the language model).
+    fn correct_missing(&self) -> bool {
+        false
     }
     /// The word list is published and not here yet.
     fn words_missing(&self) -> bool {

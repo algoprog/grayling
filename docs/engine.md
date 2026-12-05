@@ -24,7 +24,8 @@ them); `dev/real/` (not in git) holds them for the real models (`tools/golden/re
 | `chars.rs` | `chars.py` | letters and edit distances |
 | `fixes.rs` | `fixes.py` | words typed wrong |
 | `words.rs` | | the word list: lists by language, the words that begin with some letters, the choice among them (`pick`), its options (`WordsOptions`) |
-| `engine.rs` | `engine.py` | `Engine`: load, suggest, session |
+| `correct/` | `ft/edit_gate.py` (the research) | whole-sentence correction: `diff.rs` (difflib's `SequenceMatcher`), `vocab.rs` (the word list), `gate.rs` (the guard, edit kinds and confidences, the thresholds), `mod.rs` (the prompt, `Corrector`) |
+| `engine.rs` | `engine.py` | `Engine`: load, suggest, session, correct |
 
 ## Signatures
 
@@ -136,11 +137,16 @@ pub struct SessionCaches;
 impl SessionCaches { pub fn new(v: u32, size: usize) -> Self; pub fn set(&mut self, session: &str, seqs: &[Vec<u32>]); pub fn state(&mut self, session: Option<&str>, extras: &[Vec<u32>], extra_key: u64) -> CacheState; }
 
 // llm.rs
-pub trait LargeModel: Send { fn top_logprobs(&mut self, prompt: &[u32]) -> Result<Vec<(u32, f32)>>; }
+pub trait LargeModel: Send {
+    fn top_logprobs(&mut self, prompt: &[u32]) -> Result<Vec<(u32, f32)>>;
+    /// The adapter's greedy answer to a text prompt, with its tokens' log-probabilities (`Error::LlmUnavailable` by default); `stop` is asked every 15 ms.
+    fn complete(&mut self, prompt: &str, n_predict: u32, stop: Option<&dyn Fn() -> bool>) -> Result<correct::Completion>;
+}
 pub fn cut_prompt(ids: &[u32]) -> &[u32];
 pub fn dense_from_top(top: &[(u32, f32)], v: usize, tail: Option<&[f32]>) -> Row;
 pub struct LlamaClient;                                               // ("native") llama-server over HTTP/1.1 on a kept-alive TcpStream, std only
-impl LlamaClient { pub fn new(url: &str, k: usize, timeout: Duration) -> Result<LlamaClient>; }
+impl LlamaClient { pub fn new(url: &str, k: usize, timeout: Duration) -> Result<LlamaClient>; pub fn with_adapter(self, adapter: bool) -> LlamaClient; }
+// with the adapter every request carries "lora": [{"id": 0, "scale": 0}] (suggestions, slot 0) or scale 1 (complete, slot 1, its own short-lived connection)
 
 // chars.rs
 pub const MAX_CHARS: usize = 16;
@@ -189,6 +195,8 @@ impl Engine {
     pub fn forget_rows(&mut self);                                    // the rows kept for the next request of the same context (tests, measurements)   // words.bin (training/scripts/build_wordlist.py); None takes it away
     pub fn suggest(&mut self, req: &Request, cancel: Option<Cancel>) -> Result<Answer>;
     pub fn session(&mut self, session: &str, texts: &[String], own: Option<&[bool]>);
+    pub fn set_corrector(&mut self, c: Option<correct::Corrector>);   // the gate and word list of whole-sentence correction (kept across load)
+    pub fn correct(&mut self, req: &correct::CorrectRequest, stop: Option<&dyn Fn() -> bool>) -> Result<correct::Correction>;   // docs/suggestions.md, "Whole sentences"
     pub fn is_loaded(&self) -> bool;
     pub fn requests(&self) -> u64;
     pub fn percentile(&self, q: f64) -> Option<f64>;                  // ms, over the last 500 requests

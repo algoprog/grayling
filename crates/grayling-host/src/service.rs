@@ -205,6 +205,8 @@ struct Inner {
     llm_prep_failed: HashMap<Quant, (Instant, u32)>,
     /// When the word list was last fetched for (it is tried again after a while, not at every request).
     words_tried: Option<Instant>,
+    /// The same for the sentence-correction files.
+    correct_tried: Option<Instant>,
     llm_given: Option<String>,
     notify_pending: bool,
     requests: u64,
@@ -363,6 +365,7 @@ impl Service {
                     llm_epoch: 0,
                     llm_prep_failed: HashMap::new(),
                     words_tried: None,
+                    correct_tried: None,
                     llm_given: None,
                     notify_pending: false,
                     requests: 0,
@@ -813,8 +816,14 @@ impl Service {
     // ---- setting up and loading --------------------------------------------------------------------------------------------
 
     fn load_key(&self, paths: &SetupPaths, s: &Settings) -> String {
-        json!([paths.personal.as_ref().map(|p| p.trained_at.max(1)).unwrap_or(0), engine_threads(s), paths.model_dir, paths.words])
-            .to_string()
+        json!([
+            paths.personal.as_ref().map(|p| p.trained_at.max(1)).unwrap_or(0),
+            engine_threads(s),
+            paths.model_dir,
+            paths.words,
+            self.setup.correct_files().map(|f| (f.gate, f.vocab))
+        ])
+        .to_string()
     }
 
     fn load_spec(&self, paths: &SetupPaths, s: &Settings) -> LoadSpec {
@@ -822,10 +831,12 @@ impl Service {
             model_dir: paths.model_dir.clone(),
             personal_dir: paths.personal.as_ref().map(|p| p.dir.clone()),
             llm_url: if self.llama.running() { self.llama.url() } else { None },
+            llm_adapter: self.llama.running() && self.llama.adapter(),
             threads: engine_threads(s),
             calibration: paths.calibration.clone(),
             calibration_marg: paths.calibration_marg.clone(),
             words: paths.words.clone(),
+            correct: self.setup.correct_files().map(|f| (f.gate, f.vocab)),
         }
     }
 
@@ -1137,6 +1148,13 @@ impl Service {
             return;
         }
         let Some(files) = self.setup.llm_files(s.quant) else { return };
+        if gone() {
+            return;
+        }
+        self.fetch_correct_files().await;
+        if gone() {
+            return;
+        }
         let url = self
             .llama
             .start(StartOptions {
@@ -1148,6 +1166,27 @@ impl Service {
             .await;
         if url.is_some() && !gone() {
             self.sync_llm();
+        }
+    }
+
+    /// The sentence-correction files (the adapter, the gate and its word list) are fetched when they are published and not here, before the
+    /// language model starts with them; tried again after a while, not at every start. A failure is only logged: suggestions do not need them.
+    async fn fetch_correct_files(self: &Arc<Self>) {
+        if !self.setup.correct_missing() {
+            return;
+        }
+        {
+            let mut g = self.lock();
+            if g.correct_tried.is_some_and(|t| t.elapsed() < WORDS_RETRY) {
+                return;
+            }
+            g.correct_tried = Some(Instant::now());
+        }
+        let llama = self.llama.clone();
+        let say: Progress = Arc::new(move |d: String| llama.note(LlmStatus::with(LlmState::Starting, d)));
+        match self.setup.prepare(Prepare::Correct, say).await {
+            Ok(()) => log::line("the sentence-correction model is downloaded"),
+            Err(e) => log::line(&format!("the sentence-correction model could not be downloaded: {e}")),
         }
     }
 
