@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use grayling_protocol::messages::*;
 
 use crate::gpu::{ChooseOptions, GPU_ROOMY_MB, Kind, Pick, choose_device};
-use crate::learner::{Halt, Inner, Pending, plural};
+use crate::learner::{Halt, Inner, Pending, Provider, plural};
 use crate::personal::{PersonalState, has_personal, personal_state, swap_in};
 use crate::scripts;
 use crate::state::LastDevice;
@@ -55,11 +55,12 @@ struct Counts {
     agent: u64,
     doc: u64,
     fresh: u64,
-    providers: Vec<crate::learner::Provider>,
+    providers: Vec<Provider>,
 }
 
 enum Collect {
     Halted,
+    Unavailable,
     Failed(String),
 }
 
@@ -186,10 +187,9 @@ impl Inner {
         mk_private(&l.personal()).map_err(|e| e.to_string())?;
         mk_private(&l.work()).map_err(|e| e.to_string())?;
         // Every run is a fresh run: it starts from the published model and reads all the person's writing (up to the time it began),
-        // so a model is never a copy of a copy. It has something to learn only when more was written after the last run's cut-off
-        // (`since`). A stopped run reads again up to the same time. If available sources changed, train.py checks the input hash
-        // and starts from the published model instead of applying a checkpoint for different texts. A personal model made from another published
-        // model (or from none we know of) has learnt nothing from this one: all the writing counts as new.
+        // so a model is never a copy of a copy. Fresh text is writing after the last run's cut-off (`since`) or writing from a
+        // source that was left out. A stopped run reads again up to the same time. The trainer checks the input hash before
+        // using a checkpoint. When the published model changes, all the writing counts as new.
         let saved = if has_personal(&l.personal()) { personal_state(&l.personal()) } else { None };
         let saved = saved.filter(|s| s.base.as_deref() == Some(release.base.as_str()));
         let since = saved.as_ref().map_or(0, |s| s.since);
@@ -210,6 +210,11 @@ impl Inner {
         let n = match self.collect(until, since, saved.as_ref().and_then(|s| s.providers.as_deref())) {
             Ok(n) => n,
             Err(Collect::Halted) => return Ok(self.fail(self.ended(), true)),
+            Err(Collect::Unavailable) => {
+                let mut o = self.fail("Nothing new to learn from", true);
+                o.attempt = false;
+                return Ok(o);
+            }
             Err(Collect::Failed(why)) => {
                 // Not an attempt: the next check tries again.
                 let mut o = self.fail(&why, false);
@@ -344,16 +349,19 @@ impl Inner {
 
     // ---- the texts ---------------------------------------------------------------------------------------------------------
 
-    /// Asks every provider for its texts, each into a file of its own (private), and joins them into `texts.jsonl`.
-    fn collect(&self, until: u64, fresh_since: u64, previous: Option<&[crate::learner::Provider]>) -> Result<Counts, Collect> {
+    /// Asks connected providers to write into private files and joins the successful exports into `texts.jsonl`.
+    fn collect(&self, until: u64, fresh_since: u64, previous: Option<&[Provider]>) -> Result<Counts, Collect> {
         let l = &self.cfg.layout;
-        let mut chosen: BTreeMap<crate::learner::Provider, (u64, u64)> = BTreeMap::new();
+        let mut chosen: BTreeMap<Provider, (u64, u64)> = BTreeMap::new();
         let seq = {
             let mut c = self.lock();
             for (id, k) in &c.conns {
                 if chosen.get(&k.provider).is_none_or(|(t, i)| (k.typed_at, *id) > (*t, *i)) {
                     chosen.insert(k.provider.clone(), (k.typed_at, *id));
                 }
+            }
+            if chosen.is_empty() {
+                return Err(Collect::Unavailable);
             }
             c.seq += 1;
             c.seq
@@ -373,10 +381,10 @@ impl Inner {
                 sends.push((*conn, reference, event));
             }
             for (conn, reference, event) in sends {
-                if !self.hooks.send_texts(conn, event) {
-                    if let Some(pending) = self.lock().pending.get_mut(&reference) {
-                        pending.reply = Some(Err("it went away".into()));
-                    }
+                if !self.hooks.send_texts(conn, event)
+                    && let Some(pending) = self.lock().pending.get_mut(&reference)
+                {
+                    pending.reply = Some(Err("it went away".into()));
                 }
             }
             let deadline = Instant::now() + self.cfg.timings.texts_wait;
@@ -405,7 +413,9 @@ impl Inner {
                             counts.agent += reply.agent;
                             counts.doc += reply.doc;
                             counts.fresh += reply.fresh;
-                            counts.providers.push(provider.clone());
+                            if reply.user > 0 || reply.agent > 0 || reply.doc > 0 {
+                                counts.providers.push(provider.clone());
+                            }
                             successful.push(part.clone());
                         }
                         reply => {

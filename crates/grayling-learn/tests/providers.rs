@@ -98,10 +98,11 @@ fn manual_learning_continues_when_a_recent_provider_is_offline() {
 fn scheduled_learning_continues_when_a_recent_provider_is_offline() {
     let w = World::new();
     w.provider(1, "hydor", some(3));
-    w.provider(2, "desktop", some(4));
     w.learner.disconnected(1);
     let far = T0 + 24 * 3_600_000;
     w.clock.set(far);
+    assert!(!w.learner.check(far), "an empty check must leave learning due");
+    w.provider(2, "desktop", some(4));
     assert!(w.learner.check(far));
     w.end();
     assert_eq!(w.runs()[0].get("texts"), "4");
@@ -125,6 +126,19 @@ fn returning_provider_history_is_new_again_after_an_offline_run() {
     assert_eq!(w.runs()[2].get("texts"), "4");
     let events = w.hooks.events.lock().unwrap();
     assert_eq!(events[events.len() - 1].fresh_since, 0);
+}
+
+#[test]
+fn a_source_that_previously_exported_no_texts_can_contribute_older_history() {
+    let w = World::new();
+    w.provider(1, "hydor", some(0));
+    w.provider(2, "desktop", some(4));
+    w.learn_to_end();
+    w.clock.advance(1000);
+    w.provider(1, "hydor", some(3));
+    w.learn_to_end();
+    assert_eq!(w.runs().len(), 2);
+    assert_eq!(w.runs()[1].get("texts"), "7");
 }
 
 #[test]

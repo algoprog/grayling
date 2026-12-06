@@ -20,7 +20,7 @@ pub const PERSONAL_FILES: [&str; 2] = ["model.safetensors", "config.json"];
 #[serde(rename_all = "camelCase")]
 pub struct PersonalState {
     pub trained_at: u64,
-    /// The time its texts were read until: the next run has something to learn only when more was written after it.
+    /// The time its texts were read until, used as the next run's freshness cutoff for these providers.
     #[serde(default)]
     pub since: u64,
     /// Providers represented in this model; absent on models made by older versions.

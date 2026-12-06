@@ -27,7 +27,7 @@ pub struct Timings {
     /// The gap between runs: about a day (a computer that is off at night too), a week.
     pub gap_nightly: Duration,
     pub gap_weekly: Duration,
-    /// A client seen with texts this recently is waited for before a scheduled run.
+    /// How long a client that offered texts is shown as a known provider.
     pub known_for: Duration,
     pub min_free_mb: u64,
     /// A provider has this long to write its texts.
@@ -293,6 +293,9 @@ impl Inner {
         }
         // The clients that are connected were seen now.
         let live: Vec<Provider> = self.lock().conns.values().map(|c| c.provider.clone()).collect();
+        if live.is_empty() {
+            return false;
+        }
         for p in live {
             self.store.saw(&p.client, &p.instance, now);
         }
@@ -479,7 +482,7 @@ impl Learner {
         self.inner.settled(within)
     }
 
-    /// Whether the schedule says it is time to learn (the gap, and the quiet are not all of it: see `check`).
+    /// Whether the gap has elapsed and the computer is quiet. See `check` for the remaining conditions.
     pub fn train_due(&self, now: u64) -> bool {
         self.inner.train_due(now)
     }
