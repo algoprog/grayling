@@ -1,5 +1,25 @@
 # Changes
 
+## 0.1.12 · 6 December 2026
+
+- **Fix whole sentences**, a preview, off until you switch it on: Settings → Suggestions → **Fix whole sentences (preview)**, on
+  computers that run the larger model (8 GB of memory or more). When you finish a sentence, each word Grayling would change gets the
+  dotted line and a label shows the corrected sentence: **Tab puts every change in at once**, Esc leaves your sentence as it was.
+  Typos, grammar and punctuation are fixed in one pass, in 15 languages, by [grayling-0.8b](https://huggingface.co/algoprog/grayling-0.8b),
+  a 20 MB addition to the larger model that is downloaded with it (25 MB with its word list). It shows a change only when it is sure
+  enough of it: on sentences people typed, it fixed almost half of those with mistakes completely, made about 1 in 100 worse, and
+  changed about 2 in 100 of those without mistakes.
+- **One Tab for a whole sentence**: in a sentence with several mistakes, typos and grammar mixed, the words typed wrong join the
+  corrected sentence, so one Tab fixes them all. With Fix whole sentences off, a finished sentence with two or more words typed wrong
+  also gets one label, and one Tab puts in all their fixes.
+- **Improve the last sentence**, only when you ask: **⌃⇧⌘G** on a Mac, **Windows+Shift+G** on Windows, **Super+Shift+G** on Linux
+  (Settings changes it), or in the menu of the Grayling icon. The label shows the sentence reworded, and Tab puts it in.
+- What you accept is learned as the fix of a word is, the corrected words as yours; a rewrite by Improve is not learned as your
+  writing.
+- **Quit always quits**, within 8 seconds, whatever Grayling is waiting for.
+- For developers: `grayling correct`, `POST /v1/correct`, `status.correct`, and `correct` in the Rust, Node and Python clients;
+  [docs/correction.md](docs/correction.md) has the model's details.
+
 ## 0.1.11 · 4 December 2026
 
 - **Grey text stays when a program is busy for a moment** (Windows): when a program such as Firefox, as it starts, did not answer for an
