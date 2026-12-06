@@ -545,12 +545,12 @@ try {
         function Send-Typos-Sentence {
             Send-Text 'I definately ' 40
             [void](Wait-Overlay 'grayling-chip' 8)
-            Send-Text 'recieve ' 40
+            Send-Text 'wait untill ' 40
             Start-Sleep -Milliseconds 1500
-            Send-Text 'the message. ' 40
+            Send-Text 'tomorrow. ' 40
         }
         # Several typos alone take one Tab as well: with whole sentences off, a finished sentence with two words typed wrong is one chip with both
-        # fixes; one Tab puts both right, Esc dismisses both (no chip of a single word comes back).
+        # fixes; one Tab puts both right, Esc dismisses both (no chip of a single word comes back). (Not `recieve`: the test above kept it with Esc, for good.)
         Write-Settings '{"welcomed":true,"fix_sentences":false}'
         Start-Sleep -Milliseconds 2500
         Clear-Box
@@ -558,8 +558,8 @@ try {
         Send-Typos-Sentence
         if (-not (Wait-Fact 'show sentence marks=2 improve=false' $f0 12)) { Fail 'notepad: two typos alone: one chip' ('no sentence chip; the shows: ' + ((Fact-Lines | Where-Object { $_ -like 'show *' } | Select-Object -Last 8) -join ' | ')) } else {
             Send-Keys '{TAB}'
-            $t = Wait-Text { param($x) $x -match 'definitely receive the message\.\s*$' } 8
-            Check 'notepad: one Tab puts both typos right' ($t -ne $null -and $t -match '^I definitely receive the message\. ?$') ("text: '" + $t + "'")
+            $t = Wait-Text { param($x) $x -match 'definitely wait until tomorrow\.\s*$' } 8
+            Check 'notepad: one Tab puts both typos right' ($t -ne $null -and $t -match '^I definitely wait until tomorrow\. ?$') ("text: '" + $t + "'")
         }
         Clear-Box
         $f0 = Fact-Count
@@ -571,7 +571,7 @@ try {
             Start-Sleep -Milliseconds 1500
             Check 'notepad: and no chip or mark of a single word comes back' (((Overlay-Visible) -eq 0) -and -not (Wait-Fact 'show sentence marks=*' $f1 1) -and -not (Wait-Fact 'show marks=[1-9]*' $f1 1)) 'something showed again after Esc'
             $t = Wait-Text { param($x) $x -match 'definately' } 4
-            Check 'notepad: Esc leaves the text as typed' ($t -ne $null -and $t -match '^I definately recieve the message\. ?$') ("text: '" + $t + "'")
+            Check 'notepad: Esc leaves the text as typed' ($t -ne $null -and $t -match '^I definately wait untill tomorrow\. ?$') ("text: '" + $t + "'")
         }
         Write-Settings '{"welcomed":true,"fix_sentences":true}'
         Start-Sleep -Milliseconds 2500
