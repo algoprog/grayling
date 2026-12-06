@@ -98,6 +98,7 @@ impl Setup for RealSetup {
                 match what {
                     Prepare::Small => f.prepare_release(say, &cancel),
                     Prepare::Words => f.prepare_words(say, &cancel),
+                    Prepare::Correct => f.prepare_correct(say, &cancel),
                     Prepare::Llm(q) => {
                         let (a, b) = (say.clone(), say);
                         f.prepare_llama(a, &cancel).and_then(|()| f.prepare_gguf(quant_of(q), b, &cancel))
@@ -112,6 +113,19 @@ impl Setup for RealSetup {
 
     fn words_missing(&self) -> bool {
         self.fetcher.words_missing()
+    }
+
+    fn correct_files(&self) -> Option<CorrectFiles> {
+        let p = self.fetcher.correct_paths()?;
+        Some(CorrectFiles { adapter: p.adapter, gate: p.gate, vocab: p.vocab })
+    }
+
+    fn correct_published(&self) -> bool {
+        self.fetcher.correct_published()
+    }
+
+    fn correct_missing(&self) -> bool {
+        self.fetcher.correct_missing()
     }
 
     fn llm_unsupported(&self) -> Option<String> {

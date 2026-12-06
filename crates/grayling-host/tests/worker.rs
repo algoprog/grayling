@@ -13,10 +13,12 @@ fn spec() -> LoadSpec {
         model_dir: std::env::temp_dir(),
         personal_dir: None,
         llm_url: None,
+        llm_adapter: false,
         threads: 1,
         calibration: None,
         calibration_marg: None,
         words: None,
+        correct: None,
     }
 }
 

@@ -1,0 +1,20 @@
+# grayling-0.8b: whole-sentence correction
+
+The model behind **Fix whole sentences (preview)** ([how it is used](suggestions.md#whole-sentences-a-preview)). A LoRA adapter (rank 16, f16 GGUF 20,468,320 bytes; PEFT copy 40,934,752 bytes) for Qwen3.5-0.8B-Base. Switched on per request (`lora: [{id: 0, scale: 1}]`); with scale 0, or no adapter, the answers are the base model's (300 of 300 identical), so word suggestions are untouched. Two tasks by the instruction in the prompt: **Correct** (minimal edits, all errors at once; behind a per-edit gate) and **Improve** (clearer, more natural; on request only).
+
+Files on Hugging Face ([algoprog/grayling-0.8b](https://huggingface.co/algoprog/grayling-0.8b)): the adapter GGUF, `gate.json` (the per-edit thresholds of the 1/2/3/5% settings; Grayling uses 5%) and `vocab.bin` (the gate's word list, made by `tools/correct/make_vocab.py`).
+
+## Training data 
+Human corrections: W&I+LOCNESS train, FCE train, Falko-MERLIN train (de), AKCES-GEC train (cs), UA-GEC train (uk), COWS-L2H train (es), Greek Learner Corpus, CoEdIT (gec, clarity, coherence), IteraTeR sentence revisions (clarity, fluency, coherence, style); every corrected target again as an unchanged copy. GitHub Typo Corpus misspellings in clean English; C4_200M and WikiEdits-MultiGEC; typing slips generated from keystroke statistics (Dhakal et al., fitted on 76,122 participants; the typed text and 1,584 participants are test-only); real web (FineWeb-2) and chat (WildChat) lines in 15 languages corrected by Qwen3.5-35B-A3B and Qwen3.5-27B (shared edits, both judgements, log-probability gain: fitted on dev); errors written by the 35B into clean sentences and kept when the 27B undoes them; teacher rewrites for Improve kept when the other teacher judges them better. Mixed 1:1 by tokens with general text (30% chat). 15 languages: en de es fr el it pt pl tr cs nl sv ru uk ro. 
+Never in training: dev and test splits of every set used as a test (BEA dev, CoNLL-2014, JFLEG, Falko-MERLIN dev/test, AKCES-GEC dev/test, UA-GEC test, COWS-L2H validation/test, Greek Native Corpus, FLORES-200, the keystroke text), checked by exact and 60-character-prefix match.
+
+## Results (test sets)
+* Gate: an edit is shown only if the summed log-probability of its own tokens reaches the threshold of its kind (case, punctuation, slip of a non-word, slip of a word, other; inserted and deleted words never), fitted on dev only. At a gate that changes 2% of human-corrected targets: real typing fixed completely 24.8% against 14.6% for the base under its own gate (paired +7.4, 95% interval +5.3..+9.4), 0.6% made worse; 5%: 45.5% against 24.3% (+20.9), 1.3% made worse. Ungated 56% fixed, 11% worse (base 41%, 17%).
+* The teachers call about 80% of the changes to human-corrected targets real fixes; estimated true false alarms 0.1-0.4% at the 2% setting, 0.2-0.8% at 5%, made worse at most 0.1%.
+* FLORES devtest at the 2% setting: 0.4-2.7% of correct sentences changed (en 1.9, de 1.4, es 1.5, fr 0.4, it 0.7, pt 2.2, el 2.7, pl 1.4, tr 1.3); informal chat 0.1%.
+* Learner sets, ungated: BEA dev F0.5 48.2 (base 40.7), complete fixes 13.2% (11.9%); CoNLL-2014 60.5 (52.1); German 60.0 (39.0), Czech 61.5 (40.6), Spanish 45.9 (26.9), Ukrainian 56.1 (20.2). In-domain: it trained on these corpora's training splits.
+* Improve: JFLEG GLEU 59.4 (zero-shot base 53.9; source 40.5); CoEdIT held-out closeness to the human revision 91.1 (unchanged 89.6).
+* Speed: median 0.58 s per sentence (0.69 s for 15-25 words) on 4 threads, Q8_0.
+
+## Limits
+Not 60% of typing errors fixed at 2% worse: a gate loses most letter-level fixes. The teacher classification is circular (the teachers also made the data) and its two teachers agree on 82%. No MultiGEC sets, no Italian learner data, Greek and Portuguese are above 2% on correct text at the 2% setting. Improve is judged by human revision sets only; the teachers' judge rarely says Worse. The slip statistics are English-keyboard typing, applied to other languages by their key layouts.

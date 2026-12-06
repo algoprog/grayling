@@ -8,6 +8,7 @@ with to `record-<pid>.json` next to itself, and acts as the file `mode` next to 
   crash          writes to stderr and exits with 1 before it listens
   hang           listens, and never gets healthy
   ignore-term    healthy, and ignores SIGTERM
+  no-lora        healthy, but exits with 1 before it listens when started with --lora (a build or file that cannot take the adapter)
 """
 import http.server
 import json
@@ -30,7 +31,7 @@ t0 = time.time()
 
 if kind == "ignore-term":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
-if kind == "crash":
+if kind == "crash" or (kind == "no-lora" and "--lora" in args):
     sys.stderr.write("llama: loading model\n")
     sys.stderr.write("llama: error: cannot load model: boom\n")
     sys.stderr.flush()
@@ -42,7 +43,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        ready = kind in ("healthy", "die", "ignore-term") or (kind == "loading" and time.time() - t0 >= value)
+        ready = kind in ("healthy", "die", "ignore-term", "no-lora") or (kind == "loading" and time.time() - t0 >= value)
         if self.path != "/health":
             self.send_response(404)
             self.end_headers()

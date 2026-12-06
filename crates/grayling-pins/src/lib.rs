@@ -202,10 +202,39 @@ pub fn words_published(revision: &str) -> bool {
     revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// The sentence-correction release (<https://huggingface.co/algoprog/grayling-0.8b>): a LoRA adapter for the language model (a GGUF file,
+/// loaded into llama-server and applied to correction requests only), `gate.json` (the per-edit thresholds of the settings) and `vocab.bin`
+/// (the word list the gate tells a misspelling from a wrong word with). The three are fetched beside the language model, and only where it
+/// is used. Until the revision is filled in ([`words_published`] says whether it is a commit's id) nothing is downloaded and
+/// the correction is not offered.
+pub const CORRECT_REPO: &str = "algoprog/grayling-0.8b";
+pub const CORRECT_REVISION: &str = "";
+pub const CORRECT_ADAPTER: PinnedFile = PinnedFile {
+    from: "grayling-0.8b-v2-adapter-f16.gguf",
+    name: "grayling-0.8b-v2-adapter-f16.gguf",
+    bytes: 20_468_320,
+    sha256: "a78fc24d3c481809cbf0cf4c02b61df61121feda186f72983cc7de90088ed2d3",
+};
+pub const CORRECT_GATE: PinnedFile = PinnedFile {
+    from: "gate.json",
+    name: "gate.json",
+    bytes: 1_880,
+    sha256: "de3795a89a3037a2b7a590f7374e6a4c51edb75641953c8e48def50d3c81c191",
+};
+pub const CORRECT_VOCAB: PinnedFile = PinnedFile {
+    from: "vocab.bin",
+    name: "vocab.bin",
+    bytes: 4_905_181,
+    sha256: "fbd297560a3b27af32ed18a268132f6630ba197ff103fca99388992001deae64",
+};
+pub const CORRECT_FILES: &[PinnedFile] = &[CORRECT_ADAPTER, CORRECT_GATE, CORRECT_VOCAB];
+
 /// The folders of the cache: `suggest-49m-<the first 12 digits of the revision>` and `qwen3.5-0.8b-base-<…>`. (A release folder holds a
 /// `.complete` file with the whole revision once every file is there.)
 pub const RELEASE_PREFIX: &str = "suggest-49m-";
 pub const GGUF_PREFIX: &str = "qwen3.5-0.8b-base-";
+/// The sentence-correction release's folder: `correct-<the first 12 digits of the revision>`.
+pub const CORRECT_PREFIX: &str = "correct-";
 
 /// The name of a revision's folder in the cache, with `prefix`.
 pub fn folder_name(prefix: &str, revision: &str) -> String {
@@ -382,6 +411,10 @@ pub struct Pins {
     /// The word list (optional) and the revision of the small model's repository it is at (empty: not published yet).
     pub words: PinFile,
     pub words_revision: String,
+    /// The sentence-correction release (adapter, gate, word list) and its revision (empty: not published yet).
+    pub correct_repo: String,
+    pub correct_revision: String,
+    pub correct_files: Vec<PinFile>,
     pub uv_version: String,
     pub uv_assets: BTreeMap<String, Archive>,
     pub uv_url_base: String,
@@ -412,6 +445,9 @@ impl Pins {
             small_needs: SMALL_MODEL_NEEDS.iter().map(|s| s.to_string()).collect(),
             words: (&WORDS_FILE).into(),
             words_revision: WORDS_REVISION.into(),
+            correct_repo: CORRECT_REPO.into(),
+            correct_revision: CORRECT_REVISION.into(),
+            correct_files: CORRECT_FILES.iter().map(PinFile::from).collect(),
             uv_version: UV_VERSION.into(),
             uv_assets,
             uv_url_base: UV_URL_BASE.into(),
@@ -479,6 +515,20 @@ mod tests {
         assert!(WORDS_REVISION.is_empty() || words_published(WORDS_REVISION));
         assert!(words_published("db7f41395e51501c99b8896bf63c98e7e445a18b"));
         assert!(!words_published("") && !words_published("db7f41395e51") && !words_published(&"g".repeat(40)));
+    }
+
+    #[test]
+    fn the_sentence_correction_release_is_pinned_and_not_published_yet() {
+        assert_eq!(
+            CORRECT_FILES.iter().map(|f| f.name).collect::<Vec<_>>(),
+            ["grayling-0.8b-v2-adapter-f16.gguf", "gate.json", "vocab.bin"]
+        );
+        for f in CORRECT_FILES {
+            assert_eq!((f.from, f.sha256.len()), (f.name, 64));
+            assert!(f.bytes > 0 && f.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        }
+        assert!(CORRECT_REVISION.is_empty() || words_published(CORRECT_REVISION));
+        assert_eq!(folder_name(CORRECT_PREFIX, "89abcdef0123456789abcdef0123456789abcdef"), "correct-89abcdef0123");
     }
 
     #[test]

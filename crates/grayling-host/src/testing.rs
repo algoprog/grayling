@@ -199,6 +199,11 @@ pub struct FakeSetup {
     pub words: Arc<Mutex<Option<PathBuf>>>,
     pub words_published: AtomicBool,
     pub words_prepares: AtomicU64,
+    /// How many times the sentence-correction files were asked for.
+    pub correct_prepares: AtomicU64,
+    /// The sentence-correction files the set-up has, and the ones a `Prepare::Correct` brings (published, not downloaded yet).
+    pub correct: Arc<Mutex<Option<crate::seams::CorrectFiles>>>,
+    pub correct_pending: Arc<Mutex<Option<crate::seams::CorrectFiles>>>,
 }
 
 impl FakeSetup {
@@ -216,6 +221,9 @@ impl FakeSetup {
             words: Arc::default(),
             words_published: AtomicBool::new(false),
             words_prepares: AtomicU64::new(0),
+            correct_prepares: AtomicU64::new(0),
+            correct: Arc::default(),
+            correct_pending: Arc::default(),
         })
     }
 }
@@ -241,6 +249,14 @@ impl Setup for FakeSetup {
         self.words_published.load(Ordering::SeqCst) && self.words.lock().unwrap().is_none()
     }
 
+    fn correct_files(&self) -> Option<crate::seams::CorrectFiles> {
+        self.correct.lock().unwrap().clone()
+    }
+
+    fn correct_missing(&self) -> bool {
+        self.correct_pending.lock().unwrap().is_some()
+    }
+
     fn llm_files(&self, _quant: Quant) -> Option<LlmFiles> {
         self.llm.lock().unwrap().clone()
     }
@@ -252,13 +268,16 @@ impl Setup for FakeSetup {
             Prepare::Small => self.prepares.fetch_add(1, Ordering::SeqCst),
             Prepare::Llm(_) => self.llm_prepares.fetch_add(1, Ordering::SeqCst),
             Prepare::Words => self.words_prepares.fetch_add(1, Ordering::SeqCst),
+            Prepare::Correct => self.correct_prepares.fetch_add(1, Ordering::SeqCst),
         };
         let ready = self.ready.clone();
         let words_file = self.dir.join("words.bin");
         let words = self.words.clone();
         let bytes = self.bytes.clone();
+        let (correct, pending) = (self.correct.clone(), self.correct_pending.clone());
         let which = match what {
             Prepare::Small | Prepare::Words => grayling_protocol::messages::SetupWhat::Small,
+            Prepare::Correct => grayling_protocol::messages::SetupWhat::Llm,
             Prepare::Llm(_) => grayling_protocol::messages::SetupWhat::Llm,
         };
         Box::pin(async move {
@@ -277,6 +296,9 @@ impl Setup for FakeSetup {
                     }
                     if what == Prepare::Words {
                         *words.lock().unwrap() = Some(words_file);
+                    }
+                    if what == Prepare::Correct {
+                        *correct.lock().unwrap() = pending.lock().unwrap().take();
                     }
                     Ok(())
                 }

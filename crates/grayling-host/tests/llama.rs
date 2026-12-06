@@ -101,6 +101,49 @@ fn llama(dir: &Path, cfg: LlamaConfig) -> (Arc<Llama>, Arc<Procs>, Arc<std::sync
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn with_the_adapter_it_has_two_slots_and_the_adapter_loaded_and_not_applied() {
+    if !have_python() {
+        return;
+    }
+    let work = home();
+    let fake = Fake::new("healthy");
+    std::fs::write(work.path().join("adapter.gguf"), b"not an adapter").unwrap();
+    let adapter = work.path().join("adapter.gguf");
+    let (l, _procs, _) = llama(work.path(), cfg());
+    assert!(!l.adapter());
+    l.start(StartOptions { adapter: Some(adapter.clone()), ..fake.opts() }).await.expect("a url");
+    assert!(l.adapter() && l.status().state == LlmState::Ready);
+    let args: Vec<String> = serde_json::from_value(fake.records().pop().unwrap()["args"].clone()).unwrap();
+    let at = |a: &str| args.iter().position(|x| x == a).unwrap_or_else(|| panic!("{a} in {args:?}"));
+    assert_eq!(args[at("-np") + 1], "2");
+    assert_eq!(args[at("-c") + 1], "4096");
+    assert_eq!(args[at("--lora") + 1], path_str(&adapter));
+    assert!(args.contains(&"--lora-init-without-apply".to_string()));
+    l.stop(None, LlmState::Off);
+    assert!(!l.adapter());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_server_that_cannot_take_the_adapter_is_started_again_without_it() {
+    if !have_python() {
+        return;
+    }
+    let work = home();
+    let fake = Fake::new("no-lora");
+    std::fs::write(work.path().join("adapter.gguf"), b"x").unwrap();
+    let (l, _procs, _) = llama(work.path(), cfg());
+    let url = l.start(StartOptions { adapter: Some(work.path().join("adapter.gguf")), ..fake.opts() }).await;
+    assert!(url.is_some(), "the language model runs without the adapter");
+    assert!(l.running() && !l.adapter() && l.status().state == LlmState::Ready);
+    let records = fake.records();
+    assert_eq!(records.len(), 2, "started twice");
+    let first: Vec<String> = serde_json::from_value(records[0]["args"].clone()).unwrap();
+    let second: Vec<String> = serde_json::from_value(records[1]["args"].clone()).unwrap();
+    assert!(first.contains(&"--lora".to_string()) && !second.contains(&"--lora".to_string()));
+    assert_eq!(second[second.iter().position(|x| x == "-np").unwrap() + 1], "1");
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn it_starts_with_llama_servers_arguments_and_environment() {
     if !have_python() {
         return;
@@ -469,4 +512,67 @@ fn a_language_model_that_cannot_be_fetched_does_not_stop_the_small_one() {
         c.suggest(&req("x")).unwrap();
     }
     assert_eq!(fakes.setup.llm_prepares.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// The sentence-correction files are fetched before the language model starts, once, and the server is started with the adapter in it; the
+/// engine is told, and the status says a correction can be answered.
+#[test]
+fn the_correction_files_are_fetched_before_the_server_starts_with_them_in_it() {
+    if !have_python() {
+        return;
+    }
+    let h = home();
+    let fake = Fake::new("healthy");
+    let fakes = Fakes::new();
+    *fakes.setup.llm.lock().unwrap() = Some(fake.files());
+    let dir = h.path().join("correct");
+    std::fs::create_dir_all(&dir).unwrap();
+    let files =
+        grayling_host::seams::CorrectFiles { adapter: dir.join("a.gguf"), gate: dir.join("gate.json"), vocab: dir.join("vocab.bin") };
+    *fakes.setup.correct_pending.lock().unwrap() = Some(files.clone());
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    assert!(c.state().unwrap().status.correct.is_some_and(|s| s.state != LlmState::Ready), "not ready before");
+    c.set(json!({"llm": "on"})).unwrap();
+    c.warm().unwrap();
+    until(Duration::from_secs(10), || (c.state().unwrap().status.llm.state == LlmState::Ready).then_some(())).expect("the server is up");
+    assert_eq!(fakes.setup.correct_prepares.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let args: Vec<String> = serde_json::from_value(fake.records().pop().unwrap()["args"].clone()).unwrap();
+    assert_eq!(args[args.iter().position(|x| x == "--lora").expect("--lora") + 1], files.adapter.display().to_string());
+    assert!(args.contains(&"--lora-init-without-apply".to_string()));
+    assert!(
+        fakes.script.wait_for("set_llm:http://127.0.0.1:", SECS).is_some_and(|l| l.ends_with(" +adapter")),
+        "the engine knows the adapter is in"
+    );
+    assert_eq!(c.state().unwrap().status.correct.map(|s| s.state), Some(LlmState::Ready));
+}
+
+/// Files that cannot be fetched are only logged: the server starts without the adapter and suggestions go on.
+#[test]
+fn correction_files_that_cannot_be_fetched_stop_nothing() {
+    if !have_python() {
+        return;
+    }
+    let h = home();
+    let fake = Fake::new("healthy");
+    let fakes = Fakes::new();
+    *fakes.setup.llm.lock().unwrap() = Some(fake.files());
+    let dir = h.path().join("correct");
+    *fakes.setup.correct_pending.lock().unwrap() =
+        Some(grayling_host::seams::CorrectFiles { adapter: dir.join("a.gguf"), gate: dir.join("g"), vocab: dir.join("v") });
+    // (Only the correction fetch fails: the server's files are there already.)
+    *fakes.setup.prepare_error.lock().unwrap() = Some("offline".into());
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    c.set(json!({"llm": "on"})).unwrap();
+    c.warm().unwrap();
+    until(Duration::from_secs(10), || (c.state().unwrap().status.llm.state == LlmState::Ready).then_some(())).expect("the server is up");
+    let args: Vec<String> = serde_json::from_value(fake.records().pop().unwrap()["args"].clone()).unwrap();
+    assert!(!args.contains(&"--lora".to_string()));
+    assert!(c.state().unwrap().status.correct.is_some_and(|s| s.state != LlmState::Ready));
+    // not tried again at every request
+    for _ in 0..3 {
+        c.suggest(&req("x")).unwrap();
+    }
+    assert_eq!(fakes.setup.correct_prepares.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

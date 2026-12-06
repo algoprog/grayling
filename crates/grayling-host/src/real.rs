@@ -8,9 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use grayling::api::WordConf;
+use grayling::correct::{Corrector, GateFile, Words};
 use grayling::llm::{LargeModel, LlamaClient};
 use grayling::{Engine, Error, LoadOptions};
-use grayling_protocol::messages::{Answer, SuggestRequest};
+use grayling_protocol::messages::{Answer, CorrectRequest, Correction, SuggestRequest};
 
 use crate::worker::{Brain, BrainError, BrainLoaded, LoadSpec};
 
@@ -37,10 +38,19 @@ impl Default for RealBrain {
     }
 }
 
-/// A client of llama-server at `url` (None when it cannot be made: the engine goes on without the language model).
-fn llm(url: Option<&str>) -> Option<Box<dyn LargeModel>> {
-    let c = LlamaClient::new(url?, LLM_TOP_K, LLM_TIMEOUT).ok()?;
+/// A client of llama-server at `url` (None when it cannot be made: the engine goes on without the language model). `adapter`: the server
+/// has the sentence-correction adapter in it, so every request says its scale.
+fn llm(url: Option<&str>, adapter: bool) -> Option<Box<dyn LargeModel>> {
+    let c = LlamaClient::new(url?, LLM_TOP_K, LLM_TIMEOUT).ok()?.with_adapter(adapter);
     Some(Box::new(c))
+}
+
+/// The gate and its word list, read from their files (None when either cannot be: there is no correction then, and suggestions go on).
+fn corrector(gate: &std::path::Path, vocab: &std::path::Path) -> Result<Corrector, String> {
+    let gate = std::fs::read_to_string(gate).map_err(|e| format!("{}: {e}", gate.display()))?;
+    let words = std::fs::read(vocab).map_err(|e| format!("{}: {e}", vocab.display()))?;
+    let gate = GateFile::parse(&gate).map_err(|e| e.to_string())?;
+    Ok(Corrector::new(gate, Words::from_bytes(words).map_err(|e| e.to_string())?))
 }
 
 impl Brain for RealBrain {
@@ -61,12 +71,21 @@ impl Brain for RealBrain {
             .load(
                 &spec.model_dir,
                 spec.personal_dir.as_deref(),
-                llm(spec.llm_url.as_deref()),
+                llm(spec.llm_url.as_deref(), spec.llm_adapter),
                 &options,
                 spec.calibration.as_ref(),
                 spec.calibration_marg.as_ref(),
             )
             .map_err(|e| e.to_string())?;
+        // (Sentence correction: the gate and its word list; when they cannot be read it is off, with the reason in the log.)
+        self.engine.set_corrector(match spec.correct.as_ref().map(|(g, v)| corrector(g, v)) {
+            Some(Ok(c)) => Some(c),
+            Some(Err(e)) => {
+                crate::log::line(&format!("sentence correction is off: {e}"));
+                None
+            }
+            None => None,
+        });
         // (A list that cannot be read is left out: the words are chosen by the models alone.)
         self.words = spec.words.as_deref().is_some_and(|p| self.engine.load_word_list(Some(p)).is_ok());
         if !self.words {
@@ -76,7 +95,24 @@ impl Brain for RealBrain {
     }
 
     fn set_llm(&mut self, url: Option<&str>) {
-        self.engine.set_llm(llm(url));
+        self.engine.set_llm(llm(url, false));
+    }
+
+    fn set_llm_adapter(&mut self, url: Option<&str>, adapter: bool) {
+        self.engine.set_llm(llm(url, adapter));
+    }
+
+    fn correct(&mut self, req: &CorrectRequest, cancel: &AtomicBool) -> Result<Correction, BrainError> {
+        let failed = |e: serde_json::Error| BrainError::Failed(e.to_string());
+        let request: grayling::correct::CorrectRequest =
+            serde_json::from_value(serde_json::to_value(req).map_err(failed)?).map_err(failed)?;
+        let stop = || cancel.load(Ordering::Relaxed);
+        match self.engine.correct(&request, Some(&stop)) {
+            Ok(c) => serde_json::from_value(serde_json::to_value(c).map_err(failed)?).map_err(failed),
+            Err(Error::Cancelled) => Err(BrainError::Cancelled),
+            Err(Error::LlmUnavailable(_)) => Err(BrainError::NoLanguageModel),
+            Err(e) => Err(BrainError::Failed(e.to_string())),
+        }
     }
 
     fn suggest(&mut self, req: &SuggestRequest, cancel: &AtomicBool) -> Result<Answer, BrainError> {
