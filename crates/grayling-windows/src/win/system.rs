@@ -93,6 +93,7 @@ pub struct WinSystem {
     native_fact: String,
     /// What was last said of a sentence that shows (the changed stretches, whether it is an Improve), so that a fact is said when it changes.
     sentence_fact: Option<(usize, bool)>,
+    marks_fact: (usize, bool),
     /// The monitors' rectangles and the display generation they were read at.
     screens: Mutex<Option<(u64, Vec<Rect>)>>,
     cap: Arc<Mutex<String>>,
@@ -131,6 +132,7 @@ impl WinSystem {
             native: None,
             native_fact: String::new(),
             sentence_fact: None,
+            marks_fact: (0, false),
             screens: Mutex::new(None),
             cap: Arc::new(Mutex::new("Tab".to_string())),
             limit: Duration::from_millis(800),
@@ -441,6 +443,12 @@ impl System for WinSystem {
                 self.diag.fact("show sentence none");
             }
             self.sentence_fact = sentence;
+        }
+        // (Counts only: the dotted lines and whether a chip of a word is on; tools/e2e/app-windows.ps1 reads it when a set does not show.)
+        let marks = (v.marks.len(), v.chip.is_some());
+        if marks != self.marks_fact {
+            self.diag.fact(&format!("show marks={} chip={}", marks.0, marks.1));
+            self.marks_fact = marks;
         }
         let frame = if v.is_empty() { Frame::default() } else { self.frame_of(v) };
         if let Some(o) = &self.overlay {

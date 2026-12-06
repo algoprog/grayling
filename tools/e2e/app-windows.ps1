@@ -556,7 +556,7 @@ try {
         Clear-Box
         $f0 = Fact-Count
         Send-Typos-Sentence
-        if (-not (Wait-Fact 'show sentence marks=2 improve=false' $f0 12)) { Fail 'notepad: two typos alone: one chip' ('no sentence chip; facts: ' + ((Fact-Lines | Select-Object -Last 6) -join ' | ')) } else {
+        if (-not (Wait-Fact 'show sentence marks=2 improve=false' $f0 12)) { Fail 'notepad: two typos alone: one chip' ('no sentence chip; the shows: ' + ((Fact-Lines | Where-Object { $_ -like 'show *' } | Select-Object -Last 8) -join ' | ')) } else {
             Send-Keys '{TAB}'
             $t = Wait-Text { param($x) $x -match 'definitely receive the message\.\s*$' } 8
             Check 'notepad: one Tab puts both typos right' ($t -ne $null -and $t -match '^I definitely receive the message\. ?$') ("text: '" + $t + "'")
@@ -564,12 +564,12 @@ try {
         Clear-Box
         $f0 = Fact-Count
         Send-Typos-Sentence
-        if (-not (Wait-Fact 'show sentence marks=2 improve=false' $f0 12)) { Fail 'notepad: two typos alone: Esc: the chip shows' 'no sentence chip' } else {
+        if (-not (Wait-Fact 'show sentence marks=2 improve=false' $f0 12)) { Fail 'notepad: two typos alone: Esc: the chip shows' ('no sentence chip; the shows: ' + ((Fact-Lines | Where-Object { $_ -like 'show *' } | Select-Object -Last 8) -join ' | ')) } else {
             $f1 = Fact-Count
             Send-Keys '{ESC}'
             Check 'notepad: Esc takes both typos off' (Wait-Fact 'show sentence none' $f1 4) 'the sentence stays'
             Start-Sleep -Milliseconds 1500
-            Check 'notepad: and no chip or mark of a single word comes back' (((Overlay-Visible) -eq 0) -and -not (Wait-Fact 'show sentence marks=*' $f1 1)) 'something showed again after Esc'
+            Check 'notepad: and no chip or mark of a single word comes back' (((Overlay-Visible) -eq 0) -and -not (Wait-Fact 'show sentence marks=*' $f1 1) -and -not (Wait-Fact 'show marks=[1-9]*' $f1 1)) 'something showed again after Esc'
             $t = Wait-Text { param($x) $x -match 'definately' } 4
             Check 'notepad: Esc leaves the text as typed' ($t -ne $null -and $t -match '^I definately recieve the message\. ?$') ("text: '" + $t + "'")
         }
