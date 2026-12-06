@@ -1,6 +1,4 @@
-//! The providers of texts and the schedule: a provider that errors or goes away fails the run (and the next check tries again),
-//! the texts are deleted whatever happens, a run waits for every client seen in the last 14 days, and the gap, the quiet and the
-//! memory are checked with a clock the test holds. Also the swap of the model folders and what a crash leaves.
+//! Provider availability, temporary texts, the schedule, and recovery of model folders.
 #![cfg(unix)]
 
 mod common;
@@ -85,53 +83,113 @@ fn texts_from_several_providers_are_joined_into_one_private_file_and_the_counts_
 }
 
 #[test]
-fn every_client_seen_in_the_last_14_days_must_be_connected_for_a_run() {
+fn manual_learning_continues_when_a_recent_provider_is_offline() {
     let w = World::new();
     w.provider(1, "hydor", some(3));
-    w.provider(2, "desktop", some(3));
-    assert_eq!(w.learner.known_providers().len(), 2);
-    // One goes away: a run now is refused with its name, and the schedule starts nothing.
+    w.provider(2, "desktop", some(4));
     w.learner.disconnected(1);
-    let e = w.learner.learn(LearnAction::Now).unwrap_err();
-    assert_eq!(e, "Open Hydor first: its texts are learned from too");
-    assert!(!w.learner.check(T0 + 13 * 24 * 3_600_000), "13 days after it was last connected: still waited for");
-    assert_eq!(w.runs().len(), 0);
-    // It is back.
-    w.provider(1, "hydor", some(3));
     w.learner.learn(LearnAction::Now).unwrap();
     w.end();
     assert_eq!(w.runs().len(), 1);
-    // Gone for more than 14 days: no longer waited for.
-    w.learner.disconnected(1);
-    w.clock.advance(15 * 24 * 3_600_000);
-    w.hooks.last_request.store(0, std::sync::atomic::Ordering::SeqCst);
-    // (The other client was connected all along: it is seen now.)
-    w.learner.provide(2, Provider::new("desktop", ""), Provide { on: true, typed_at: 0 });
-    w.hooks.providers.lock().unwrap().insert(2, some(3));
-    assert_eq!(w.learner.known_providers(), vec![Provider::new("desktop", "")]);
-    assert!(w.learner.learn(LearnAction::Now).is_ok());
-    w.end();
-    // A client that says it has no texts any more is not waited for either.
-    w.learner.provide(2, Provider::new("desktop", ""), Provide { on: false, typed_at: 0 });
-    assert!(w.learner.known_providers().is_empty());
-    // The two instances of a client are two providers.
-    w.learner.provide(5, Provider::new("hydor", "a"), Provide { on: true, typed_at: 0 });
-    w.learner.provide(6, Provider::new("hydor", "b"), Provide { on: true, typed_at: 0 });
-    w.learner.disconnected(6);
-    assert_eq!(w.learner.learn(LearnAction::Now).unwrap_err(), "Open Hydor first: its texts are learned from too");
+    assert_eq!(w.runs()[0].get("texts"), "4");
 }
 
 #[test]
-fn what_providers_were_seen_is_kept_across_a_restart() {
-    let mut w = World::new();
+fn scheduled_learning_continues_when_a_recent_provider_is_offline() {
+    let w = World::new();
     w.provider(1, "hydor", some(3));
-    w.restart();
-    // The host is new and Hydor has not connected yet: the run waits for it.
-    assert!(w.learner.learn(LearnAction::Now).is_err());
-    assert!(!w.learner.check(T0 + 10 * 24 * 3_600_000));
-    w.provider(1, "hydor", some(3));
-    assert!(w.learner.learn(LearnAction::Now).is_ok());
+    w.provider(2, "desktop", some(4));
+    w.learner.disconnected(1);
+    let far = T0 + 24 * 3_600_000;
+    w.clock.set(far);
+    assert!(w.learner.check(far));
     w.end();
+    assert_eq!(w.runs()[0].get("texts"), "4");
+}
+
+#[test]
+fn returning_provider_history_is_new_again_after_an_offline_run() {
+    let w = World::new();
+    w.provider(1, "hydor", some(3));
+    w.provider(2, "desktop", some(4));
+    w.learn_to_end();
+    w.learner.disconnected(1);
+    w.clock.advance(1000);
+    w.provider(2, "desktop", lines(vec![user(T0 + 500, "new desktop text")]));
+    w.learn_to_end();
+    assert_eq!(w.runs().len(), 2);
+    w.clock.advance(1000);
+    w.provider(1, "hydor", some(3));
+    w.learn_to_end();
+    assert_eq!(w.runs().len(), 3);
+    assert_eq!(w.runs()[2].get("texts"), "4");
+    let events = w.hooks.events.lock().unwrap();
+    assert_eq!(events[events.len() - 1].fresh_since, 0);
+}
+
+#[test]
+fn failed_and_silent_providers_do_not_block_a_successful_provider() {
+    for behavior in [Behavior::Error("locked".into()), Behavior::Vanish, Behavior::Disappear, Behavior::Silent] {
+        let w = World::with(|t| t.texts_wait = Duration::from_millis(100));
+        w.provider(1, "hydor", behavior);
+        w.provider(2, "desktop", some(4));
+        w.learn_to_end();
+        assert_eq!(w.runs().len(), 1);
+        assert_eq!(w.runs()[0].get("texts"), "4");
+        assert!(!w.layout.texts().exists());
+    }
+}
+
+#[test]
+fn unavailable_or_unchanged_sources_preserve_the_existing_model() {
+    let w = World::new();
+    w.provider(1, "desktop", some(4));
+    w.learn_to_end();
+    let state = fs::read(w.layout.personal().join("state.json")).unwrap();
+    w.clock.advance(1000);
+    w.learn_to_end();
+    assert_eq!(w.runs().len(), 1);
+    assert_eq!(fs::read(w.layout.personal().join("state.json")).unwrap(), state);
+    w.provider(1, "desktop", Behavior::Error("locked".into()));
+    w.learn_to_end();
+    assert_eq!(w.status().detail.as_deref(), Some("Desktop could not give its texts: locked"));
+    assert_eq!(fs::read(w.layout.personal().join("state.json")).unwrap(), state);
+}
+
+#[test]
+fn legacy_model_without_provider_metadata_uses_its_global_cutoff() {
+    let w = World::new();
+    w.provider(1, "desktop", some(4));
+    w.learn_to_end();
+    let path = w.layout.personal().join("state.json");
+    let mut state: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    state.as_object_mut().unwrap().remove("providers");
+    fs::write(&path, state.to_string()).unwrap();
+    w.clock.advance(1000);
+    w.learn_to_end();
+    assert_eq!(w.runs().len(), 1);
+    assert_eq!(w.hooks.events.lock().unwrap().last().unwrap().fresh_since, T0);
+}
+
+#[test]
+fn resumed_run_collects_only_live_sources_and_changes_the_corpus() {
+    let w = World::new();
+    w.provider(1, "hydor", some(3));
+    w.provider(2, "desktop", some(4));
+    w.flag("hold", true);
+    w.learner.learn(LearnAction::Now).unwrap();
+    w.wait_progress();
+    let first = w.runs()[0].clone();
+    w.learner.learn(LearnAction::Pause).unwrap();
+    w.end();
+    w.learner.disconnected(1);
+    w.flag("hold", false);
+    w.learn_to_end();
+    let runs = w.runs();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[1].get("texts"), "4");
+    assert_ne!(runs[1].get("sha"), first.get("sha"));
+    assert!(!w.layout.texts().exists());
 }
 
 // ---- the schedule --------------------------------------------------------------------------------------------------------------

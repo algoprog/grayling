@@ -100,7 +100,7 @@ impl Config {
 }
 
 /// A client that offers its texts: its name and the instance.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct Provider {
     pub client: String,
     pub instance: String,
@@ -279,19 +279,7 @@ impl Inner {
         }
     }
 
-    /// The first client seen with texts in the last 14 days that is not connected now (its name for the person), if any.
-    pub(crate) fn missing_provider(&self, now: u64) -> Option<String> {
-        let known = self.store.get().providers;
-        let c = self.lock();
-        let window = self.cfg.timings.known_for.as_millis() as u64;
-        known
-            .iter()
-            .filter(|s| now.saturating_sub(s.at) <= window)
-            .find(|s| !c.conns.values().any(|k| k.provider.client == s.client && k.provider.instance == s.instance))
-            .map(|s| Provider::new(&s.client, &s.instance).name())
-    }
-
-    /// The scheduled check: personalise when it is due and the computer has the memory and every client with texts is here.
+    /// The scheduled check: personalise when it is due and the computer has the memory and available providers can be asked.
     pub(crate) fn check(self: &Arc<Self>, now: u64) -> bool {
         let s = self.hooks.settings();
         if !s.personalise || self.lock().running || !self.train_due(now) || self.hooks.release().is_err() {
@@ -301,9 +289,6 @@ impl Inner {
             return false;
         }
         if self.hooks.memory_available().is_some_and(|b| b / (1024 * 1024) < self.cfg.timings.min_free_mb) {
-            return false;
-        }
-        if self.missing_provider(now).is_some() {
             return false;
         }
         // The clients that are connected were seen now.
@@ -494,7 +479,7 @@ impl Learner {
         self.inner.settled(within)
     }
 
-    /// Whether the schedule says it is time to learn (the gap, the quiet and the clients that must be here are not all of it: see `check`).
+    /// Whether the schedule says it is time to learn (the gap, and the quiet are not all of it: see `check`).
     pub fn train_due(&self, now: u64) -> bool {
         self.inner.train_due(now)
     }
@@ -524,10 +509,6 @@ impl Learner {
                         need as f64 / 1024.0,
                         free as f64 / 1024.0
                     ));
-                }
-                // Texts of a client that is away would be missing from the run: the run waits for the person to open it.
-                if let Some(name) = i.missing_provider(i.now()) {
-                    return Err(format!("Open {name} first: its texts are learned from too"));
                 }
                 // A paused run is resumed: the pause ends, and the run goes on once the one that was paused has let go of its work folder.
                 let resume = i.store.paused().is_some();

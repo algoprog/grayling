@@ -23,6 +23,9 @@ pub struct PersonalState {
     /// The time its texts were read until: the next run has something to learn only when more was written after it.
     #[serde(default)]
     pub since: u64,
+    /// Providers represented in this model; absent on models made by older versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub providers: Option<Vec<crate::learner::Provider>>,
     /// What it was learnt from (the published model's id): another base, or none, and the next run learns again from the new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,

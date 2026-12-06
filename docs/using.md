@@ -57,7 +57,9 @@ suggest words themselves (Edge, Word, Outlook, Google Docs).
 - **Learning** runs about once a day, after 10 minutes without typing, at the lowest priority on half of the processor's cores (at most
   8), and only when 3 GB of memory are free. For a month of heavy typing (100,000 words) a run takes about 4 to 12 minutes on 4 cores of
   a recent processor, two to three times as long on one without bfloat16, and about 2.3 GB of memory; each run reads all you have
-  written, so it grows with that. A graphics card, or Apple silicon, is used when there is one. The first time, it downloads PyTorch:
+  written by the sources currently available, so it grows with that. Hydor is optional: if it or another source is away or fails, learning
+  continues with the sources that answer. The model is rebuilt from their available history; when a source returns, its earlier history
+  can be included again. A graphics card, or Apple silicon, is used when there is one. The first time, it downloads PyTorch:
   150 to 300 MB, depending on the system, about 1 GB on disk. Intel Macs do not learn. Numbers: [evals/learn-0.1.8](../evals/learn-0.1.8/results.md).
 - **Updates** install themselves while you are not typing (Settings → General → **Update automatically**). The deb and rpm packages are
   updated by your system instead.

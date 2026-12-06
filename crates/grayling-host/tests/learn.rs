@@ -119,22 +119,22 @@ fn a_client_with_texts_gets_the_event_writes_its_file_and_the_model_is_learned()
 }
 
 #[test]
-fn a_client_that_is_away_is_named_when_a_run_is_asked_for_and_nothing_starts() {
+fn an_offline_client_does_not_block_learning() {
     let r = rig();
     {
         let c = client(&r.host.paths, "hydor");
         c.provide(true, 0).unwrap();
-        assert_eq!(r.adapter.learner().known_providers().len(), 1);
     }
-    // Hydor closes: the host sees it go.
-    let other = client(&r.host.paths, "cli");
-    assert!(
-        until(Duration::from_secs(5), || (other.info().ok()?.clients.len() == 1).then_some(())).is_some(),
-        "the host did not see hydor go"
-    );
-    let err = other.learn(LearnAction::Now).expect_err("refused");
-    assert_eq!(err.code(), Some("cannot"));
-    assert!(err.to_string().contains("Open Hydor first: its texts are learned from too"), "{err}");
-    assert_eq!(other.state().unwrap().status.training.state, TrainState::Waiting);
-    assert!(!r.adapter.learner().active());
+    let (other, rx) = client_events(&r.host.paths, "desktop");
+    other.provide(true, 0).unwrap();
+    assert!(until(Duration::from_secs(5), || (other.info().ok()?.clients.len() == 1).then_some(())).is_some());
+    other.learn(LearnAction::Now).unwrap();
+    let ev = loop {
+        if let Event::Texts(t) = rx.recv_timeout(Duration::from_secs(10)).unwrap() {
+            break t;
+        }
+    };
+    fs::write(&ev.file, lines(4)).unwrap();
+    other.request("texts", json!({"ref": ev.reference, "user": 4, "agent": 0, "doc": 0, "fresh": 4})).unwrap();
+    assert!(until(Duration::from_secs(20), || r.data.join("personal/model.safetensors").exists().then_some(())).is_some());
 }

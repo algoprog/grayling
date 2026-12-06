@@ -170,7 +170,7 @@ engine       the version
   would (the text shown right before the box, in full: only its last 100 words are read, at most 256 tokens), and leave it out when
   there is none; a provider that sends none (every older one) learns as before, from `<bos> <user> text`. `reply` on a `doc` or an
   `agent` line is ignored.
-- A run waits until every provider that was seen in the last 14 days is connected, so that nothing one of them taught is lost.
+- A run asks connected providers only. If one fails, disconnects or times out, the others can still contribute; if none answers successfully, the error is reported. The model is rebuilt from available history, so it may temporarily omit an absent provider. When it reconnects, its history can be included again, even if older than the last run. Provider identities, not their raw texts, are recorded with the model. Older models without that record use their existing global cutoff.
 
 ## Claims
 

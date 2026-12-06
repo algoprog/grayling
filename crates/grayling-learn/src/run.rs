@@ -55,6 +55,7 @@ struct Counts {
     agent: u64,
     doc: u64,
     fresh: u64,
+    providers: Vec<crate::learner::Provider>,
 }
 
 enum Collect {
@@ -186,11 +187,12 @@ impl Inner {
         mk_private(&l.work()).map_err(|e| e.to_string())?;
         // Every run is a fresh run: it starts from the published model and reads all the person's writing (up to the time it began),
         // so a model is never a copy of a copy. It has something to learn only when more was written after the last run's cut-off
-        // (`since`). A run that was stopped goes on from its resume state with the texts it had: read again up to the same time
-        // (nothing written since is in them), so train.py sees the same texts file. A personal model made from another published
+        // (`since`). A stopped run reads again up to the same time. If available sources changed, train.py checks the input hash
+        // and starts from the published model instead of applying a checkpoint for different texts. A personal model made from another published
         // model (or from none we know of) has learnt nothing from this one: all the writing counts as new.
         let saved = if has_personal(&l.personal()) { personal_state(&l.personal()) } else { None };
-        let since = saved.filter(|s| s.base.as_deref() == Some(release.base.as_str())).map_or(0, |s| s.since);
+        let saved = saved.filter(|s| s.base.as_deref() == Some(release.base.as_str()));
+        let since = saved.as_ref().map_or(0, |s| s.since);
         let (mut since, mut until, mut seed, mut resumed) = (since, started_at, run_seed(started_at), false);
         if let Some(j) = fs::read(l.job()).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
             // A run begun from another published model (or from none we know of) is not gone on with: it starts over from this one.
@@ -205,7 +207,7 @@ impl Inner {
         if !resumed {
             let _ = fs::remove_dir_all(l.out());
         }
-        let n = match self.collect(until, if resumed { until } else { since }) {
+        let n = match self.collect(until, since, saved.as_ref().and_then(|s| s.providers.as_deref())) {
             Ok(n) => n,
             Err(Collect::Halted) => return Ok(self.fail(self.ended(), true)),
             Err(Collect::Failed(why)) => {
@@ -219,7 +221,7 @@ impl Inner {
             return Ok(self.fail(self.ended(), true));
         }
         let count = n.user + n.agent + n.doc;
-        if count == 0 || (!resumed && n.fresh == 0) {
+        if count == 0 || n.fresh == 0 {
             let _ = fs::remove_file(l.job());
             return Ok(self.fail("Nothing new to learn from", true));
         }
@@ -317,6 +319,7 @@ impl Inner {
         let state = PersonalState {
             trained_at: self.now(),
             since: until,
+            providers: Some(n.providers),
             base: Some(release.base.clone()),
             tokens: finished.tokens,
             languages: finished.languages.clone(),
@@ -342,40 +345,38 @@ impl Inner {
     // ---- the texts ---------------------------------------------------------------------------------------------------------
 
     /// Asks every provider for its texts, each into a file of its own (private), and joins them into `texts.jsonl`.
-    fn collect(&self, until: u64, fresh_since: u64) -> Result<Counts, Collect> {
+    fn collect(&self, until: u64, fresh_since: u64, previous: Option<&[crate::learner::Provider]>) -> Result<Counts, Collect> {
         let l = &self.cfg.layout;
         let mut chosen: BTreeMap<crate::learner::Provider, (u64, u64)> = BTreeMap::new();
         let seq = {
             let mut c = self.lock();
-            for (id, k) in c.conns.iter() {
-                let better = chosen.get(&k.provider).is_none_or(|(t, i)| (k.typed_at, *id) > (*t, *i));
-                if better {
+            for (id, k) in &c.conns {
+                if chosen.get(&k.provider).is_none_or(|(t, i)| (k.typed_at, *id) > (*t, *i)) {
                     chosen.insert(k.provider.clone(), (k.typed_at, *id));
                 }
             }
             c.seq += 1;
             c.seq
         };
-        let mut parts: Vec<PathBuf> = Vec::new();
-        let mut refs: Vec<String> = Vec::new();
-        let result = (|| -> Result<(), Collect> {
+        let mut parts = Vec::new();
+        let result = (|| -> Result<Counts, Collect> {
             let mut sends = Vec::new();
             for (i, (p, (_, conn))) in chosen.iter().enumerate() {
                 let reference = format!("{seq}-{i}");
                 let part = l.work().join(format!("texts-{seq}-{i}.part"));
-                create_private(&part).map_err(|e| Collect::Failed(format!("{} could not give its texts: {e}", p.name())))?;
-                parts.push(part.clone());
-                refs.push(reference.clone());
+                create_private(&part).map_err(|e| Collect::Failed(format!("The texts file could not be created: {e}")))?;
+                parts.push((p.clone(), reference.clone(), part.clone()));
                 self.lock().pending.insert(reference.clone(), Pending { conn: *conn, name: p.name(), reply: None });
-                sends.push((
-                    *conn,
-                    p.name(),
-                    TextsEvent { reference, file: part.to_string_lossy().into_owned(), since: 0, until, fresh_since },
-                ));
+                let fresh_since = if previous.is_some_and(|ps| !ps.contains(p)) { 0 } else { fresh_since };
+                let event =
+                    TextsEvent { reference: reference.clone(), file: part.to_string_lossy().into_owned(), since: 0, until, fresh_since };
+                sends.push((*conn, reference, event));
             }
-            for (conn, name, event) in sends {
+            for (conn, reference, event) in sends {
                 if !self.hooks.send_texts(conn, event) {
-                    return Err(Collect::Failed(format!("{name} could not give its texts: it went away")));
+                    if let Some(pending) = self.lock().pending.get_mut(&reference) {
+                        pending.reply = Some(Err("it went away".into()));
+                    }
                 }
             }
             let deadline = Instant::now() + self.cfg.timings.texts_wait;
@@ -384,44 +385,60 @@ impl Inner {
                 if c.halted.is_some() {
                     return Err(Collect::Halted);
                 }
-                let mut all = true;
-                for r in &refs {
-                    match c.pending.get(r).and_then(|p| p.reply.as_ref().map(|x| (x, &p.name))) {
-                        Some((Err(e), name)) => return Err(Collect::Failed(format!("{name} could not give its texts: {e}"))),
-                        Some((Ok(_), _)) => {}
-                        None => all = false,
-                    }
-                }
-                if all {
-                    return Ok(());
+                if parts.iter().all(|(_, r, _)| c.pending.get(r).is_some_and(|p| p.reply.is_some())) {
+                    break;
                 }
                 let left = deadline.saturating_duration_since(Instant::now());
                 if left.is_zero() {
-                    let name = refs
-                        .iter()
-                        .find_map(|r| c.pending.get(r).filter(|p| p.reply.is_none()).map(|p| p.name.clone()))
-                        .unwrap_or_default();
-                    return Err(Collect::Failed(format!("{name} could not give its texts: it did not answer in time")));
+                    break;
                 }
                 c = self.cv.wait_timeout(c, left).unwrap_or_else(|e| e.into_inner()).0;
             }
+            let mut counts = Counts { user: 0, agent: 0, doc: 0, fresh: 0, providers: Vec::new() };
+            let mut successful = Vec::new();
+            let mut error = None;
+            for (provider, reference, part) in &parts {
+                if let Some(pending) = c.pending.remove(reference) {
+                    match pending.reply {
+                        Some(Ok(reply)) => {
+                            counts.user += reply.user;
+                            counts.agent += reply.agent;
+                            counts.doc += reply.doc;
+                            counts.fresh += reply.fresh;
+                            counts.providers.push(provider.clone());
+                            successful.push(part.clone());
+                        }
+                        reply => {
+                            let why = match reply {
+                                Some(Err(e)) => e,
+                                _ => "it did not answer in time".into(),
+                            };
+                            if error.is_none() {
+                                error = Some(format!("{} could not give its texts: {why}", pending.name));
+                            }
+                        }
+                    }
+                }
+            }
+            drop(c);
+            if successful.is_empty()
+                && let Some(error) = error
+            {
+                return Err(Collect::Failed(error));
+            }
+            join_parts(&successful, &l.texts()).map_err(|e| Collect::Failed(format!("The texts could not be read: {e}")))?;
+            Ok(counts)
         })();
-        let replies: Vec<TextsReply> = {
+        {
             let mut c = self.lock();
-            refs.iter().filter_map(|r| c.pending.remove(r)).filter_map(|p| p.reply).filter_map(Result::ok).collect()
-        };
-        let joined =
-            result.and_then(|()| join_parts(&parts, &l.texts()).map_err(|e| Collect::Failed(format!("The texts could not be read: {e}"))));
-        for p in &parts {
+            for (_, reference, _) in &parts {
+                c.pending.remove(reference);
+            }
+        }
+        for (_, _, p) in &parts {
             let _ = fs::remove_file(p);
         }
-        joined?;
-        Ok(Counts {
-            user: replies.iter().map(|r| r.user).sum(),
-            agent: replies.iter().map(|r| r.agent).sum(),
-            doc: replies.iter().map(|r| r.doc).sum(),
-            fresh: replies.iter().map(|r| r.fresh).sum(),
-        })
+        result
     }
 
     // ---- where, and with what -------------------------------------------------------------------------------------------------
