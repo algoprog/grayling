@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.13 · 6 December 2026
+
+Grayling keeps learning when Hydor is closed.
+
+- **Learn now** and scheduled learning use the writing sources that respond. If a source is unavailable, Grayling rebuilds its
+  personal model from the writing it can read. When the source returns, Grayling can learn from its older writing again.
+
 ## 0.1.12 · 6 December 2026
 
 - **Fix whole sentences**, a preview, off until you switch it on: Settings → Suggestions → **Fix whole sentences (preview)**, on

@@ -350,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "grayling"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "bytemuck",
  "half",
@@ -366,11 +366,11 @@ dependencies = [
 
 [[package]]
 name = "grayling-pins"
-version = "0.1.12"
+version = "0.1.13"
 
 [[package]]
 name = "grayling-protocol"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "interprocess",
  "libc",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-python"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "grayling",
  "grayling-pins",
