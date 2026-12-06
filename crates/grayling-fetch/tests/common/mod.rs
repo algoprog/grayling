@@ -340,6 +340,8 @@ pub fn test_pins(rev: &str, llama: Option<(&str, &[u8])>, uv: Option<(&str, &[u8
     p.small_revision = rev.into();
     // No word list unless a test asks for one (the real pins name the published list's revision).
     p.words_revision = String::new();
+    // No sentence-correction release either (tests/correct.rs names its own).
+    p.correct_revision = String::new();
     p.small_needs = small_files.iter().map(|f| f.name.clone()).collect();
     p.small_files = small_files;
     p.gguf_repo = "test/gguf".into();

@@ -239,10 +239,10 @@ apps offer it as "Fix whole sentences (preview)", off until it is switched on, a
 the same llama-server.
 
 - **The model**: a LoRA adapter (rank 16, `grayling-0.8b-v2-adapter-f16.gguf`, 20 MB) for Qwen3.5-0.8B-Base, trained on corrected
-  sentences of fifteen languages (en de es fr el it pt pl tr cs nl sv ru uk ro) (`algoprog/grayling-0.8b` on Hugging Face; the research is in `research/sentence-fix/ft/RESULTS_V2.md`). The
+  sentences of fifteen languages (en de es fr el it pt pl tr cs nl sv ru uk ro) ([`algoprog/grayling-0.8b`](https://huggingface.co/algoprog/grayling-0.8b) on Hugging Face; how it was made and measured: [correction.md](correction.md)). The
   release holds the adapter, `gate.json` (the thresholds below) and `vocab.bin` (the word list the gate needs, see below). They are fetched
   with the language model, only where it is used, pinned like it (repository, revision, size, SHA-256: `crates/grayling-pins`, `CORRECT_*`;
-  nothing is downloaded and the status says "not published yet" until the revision is filled in). `GRAYLING_CORRECT_DIR` names a folder of
+  with an empty revision nothing is downloaded and the status says "not published yet"). `GRAYLING_CORRECT_DIR` names a folder of
   one's own that holds them (the adapter's `.gguf`, `gate.json`, `vocab.bin`) and is used as it is.
 - **llama-server** starts with `--lora <adapter> --lora-init-without-apply -np 2 -c 4096` (two slots, 2048 tokens each; one slot is the
   suggestions', one the corrections', so a correction never makes a suggestion wait for a slot). In llama.cpp b12498 a request without a

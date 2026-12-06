@@ -208,7 +208,7 @@ pub fn words_published(revision: &str) -> bool {
 /// is used. Until the revision is filled in ([`words_published`] says whether it is a commit's id) nothing is downloaded and
 /// the correction is not offered.
 pub const CORRECT_REPO: &str = "algoprog/grayling-0.8b";
-pub const CORRECT_REVISION: &str = "";
+pub const CORRECT_REVISION: &str = "70500e40ccb3811ce14af388d36fd13791ba9576";
 pub const CORRECT_ADAPTER: PinnedFile = PinnedFile {
     from: "grayling-0.8b-v2-adapter-f16.gguf",
     name: "grayling-0.8b-v2-adapter-f16.gguf",
