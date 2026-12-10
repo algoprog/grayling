@@ -81,6 +81,7 @@ class TestFakeHost:
         state = {"settings": {"llm": "auto"}, "status": {"state": "ready"}}
         host.handlers["state"] = lambda f: state
         host.handlers["warm"] = lambda f: state
+        host.handlers["retry"] = lambda f: state
         host.handlers["set"] = lambda f: {"settings": {"llm": "off"}, "status": {"state": "ready"}}
         host.handlers["keep"] = lambda f: {"kept": 3}
         host.handlers["usage"] = lambda f: {"usage": {"total": {"shown": 5}}, "thresholds": {"judged": 0}}
@@ -89,10 +90,14 @@ class TestFakeHost:
         with Client.connect(start=False) as c:
             assert c.state() == state
             assert c.warm() == state
+            assert c.retry() == state
+            assert len(host.ops("retry")) == 1
             assert c.set(llm="off")["settings"]["llm"] == "off"
             assert host.ops("set")[0]["settings"] == {"llm": "off"}
             c.set({"threads": 2}, personalise=False)
             assert host.ops("set")[1]["settings"] == {"threads": 2, "personalise": False}
+            c.set(mirror="https://hf-mirror.com")
+            assert host.ops("set")[2]["settings"] == {"mirror": "https://hf-mirror.com"}
             assert c.keep("teh") == 3
             u = c.usage({"shown": 5, "taken": 2}, {"slm": {"right": [1] * 40, "total": [2] * 40}})
             assert u["usage"]["total"]["shown"] == 5

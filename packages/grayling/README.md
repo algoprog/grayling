@@ -155,6 +155,7 @@ others reject with the code `unavailable`.
 | `warm()`, `state()`, `set(patch)` | the `{ settings, status }`; `set` changes the settings that every program shares (a bad one is the error `bad`, and changes nothing) |
 | `watch(fn)`, `on('state' \| 'claims' \| 'connect' \| 'disconnect', fn)` | events (a `state` that says `failed` comes the moment the engine goes, and the real one when it is back); they return what stops listening. The engine is asked for `state` and `claims` only while someone listens. |
 | `usage(counts, judged)`, `resetUsage()` | add counts of what suggestions did (never any text) to this client's; the usage and thresholds |
+| `retry()` | try again now after a failed download or a language model that did not start (the host does it by itself later; a download goes on from what is there); the state |
 | `keep(word)`, `forgetKept()` | words kept as typed: never offered as a typo again, to any program |
 | `learn('now' \| 'pause' \| 'stop' \| 'forget')` | the learning of the personal model |
 | `session(id, texts, own)` | the earlier text of a chat session, for the session cache |

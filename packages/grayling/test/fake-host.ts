@@ -63,7 +63,7 @@ export interface FakeOptions {
 }
 
 export const snakeState = (engine: string): Frame => ({
-  settings: { llm: 'auto', quant: 'q8', threads: 0, personalise: true, schedule: 'nightly', user_weight: 4, train_threads: 0, train_gpu: true },
+  settings: { llm: 'auto', quant: 'q8', threads: 0, personalise: true, schedule: 'nightly', user_weight: 4, train_threads: 0, train_gpu: true, mirror: '' },
   status: {
     state: 'ready',
     llm: { state: 'memory', free_mb: 100, total_mb: 4000, need_mb: 8000 },
@@ -163,6 +163,7 @@ export class FakeHost {
     if (h) return h(f, c);
     switch (f.op) {
       case 'warm':
+      case 'retry':
       case 'state':
         return snakeState(this.engine);
       case 'set':

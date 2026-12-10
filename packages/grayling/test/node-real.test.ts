@@ -113,13 +113,16 @@ describe('the real host', { skip }, () => {
     const home = newHome();
     const g = await real(home);
     const s = await g.state();
-    assert.deepEqual(Object.keys(s.settings).sort(), ['llm', 'personalise', 'quant', 'schedule', 'threads', 'trainGpu', 'trainThreads', 'userWeight']);
+    assert.deepEqual(Object.keys(s.settings).sort(), ['llm', 'mirror', 'personalise', 'quant', 'schedule', 'threads', 'trainGpu', 'trainThreads', 'userWeight']);
     assert.ok(['waiting', 'setting-up', 'starting', 'ready', 'failed', 'off'].includes(s.status.state));
     assert.equal(typeof s.status.engine, 'string');
     assert.equal((await g.set({ threads: 3, llm: 'off' })).settings.threads, 3);
     assert.equal((await g.state()).settings.llm, 'off');
     await assert.rejects(g.set({ threads: 99 }), (e: GraylingError) => e.code === 'bad' && /threads/.test(e.message));
     await assert.rejects(g.set({ nope: 1 } as never), (e: GraylingError) => e.code === 'bad' && /not a setting/.test(e.message));
+    assert.equal((await g.set({ mirror: 'https://hf-mirror.com' })).settings.mirror, 'https://hf-mirror.com');
+    await assert.rejects(g.set({ mirror: 'http://hf-mirror.com' }), (e: GraylingError) => e.code === 'bad' && /mirror/.test(e.message));
+    assert.equal((await g.set({ mirror: '' })).settings.mirror, '');
     const u = await g.usage({ shown: 4, typedThrough: 2, midShown: 1 });
     assert.equal(u.usage.total.shown, 4);
     assert.equal(u.usage.today.typedThrough, 2);

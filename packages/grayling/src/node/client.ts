@@ -547,6 +547,19 @@ export class Grayling {
     }
   }
 
+  /**
+   * Try again now, after a failed download or a language model that did not start: the host forgets the failures it was waiting out and
+   * starts again at once (a download goes on from what is there). Null when the host is not there.
+   */
+  async retry(): Promise<GraylingState | null> {
+    try {
+      return this.remember(stateFromWire(await this.call('retry')));
+    } catch (e) {
+      if (isDown(e)) return null;
+      throw e;
+    }
+  }
+
   /** Chat text for the session cache (the person's own words are `own: true`). Best effort: nothing happens when the host is not there. */
   async session(id: string, texts: string[], own?: boolean[]): Promise<void> {
     try {

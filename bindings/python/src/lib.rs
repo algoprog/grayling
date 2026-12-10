@@ -499,6 +499,13 @@ impl Client {
         answer(py, v)
     }
 
+    /// Try again now, after a failed download or a language model that did not start: the host forgets the failures it was waiting out
+    /// and starts again at once (a download goes on from what is there); the state.
+    fn retry(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let v = self.call(py, "retry", Value::Null)?;
+        answer(py, v)
+    }
+
     /// The settings and the status: `{"settings": {…}, "status": {"state": "ready", …}}`.
     fn state(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let v = self.call(py, "state", Value::Null)?;

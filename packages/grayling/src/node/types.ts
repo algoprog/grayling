@@ -6,7 +6,13 @@ import type { SuggestCounts, SuggestJudged, SuggestRequest, SuggestSettings, Sug
  * `typedWords`, `contextWords`, `switchByLanguage`, `sessionCache`, `sources`) is the app's own and is sent with each request
  * (`GraylingRequestOptions`) or never leaves the app.
  */
-export type GraylingSettings = Pick<SuggestSettings, 'llm' | 'quant' | 'threads' | 'personalise' | 'schedule' | 'userWeight' | 'trainThreads' | 'trainGpu'>;
+export type GraylingSettings = Pick<SuggestSettings, 'llm' | 'quant' | 'threads' | 'personalise' | 'schedule' | 'userWeight' | 'trainThreads' | 'trainGpu'> & {
+  /**
+   * Where downloads come from: empty (huggingface.co), or the `https://` address of a mirror of Hugging Face (at most 200 characters).
+   * It wins over the `HF_ENDPOINT` variable. Every file is checked against its checksum either way. Not part of `SuggestSettings`.
+   */
+  mirror: string;
+};
 
 /** The names of `GraylingSettings`, to pick them out of a patch of the app's whole settings. */
 export const GRAYLING_SETTING_KEYS = ['llm', 'quant', 'threads', 'personalise', 'schedule', 'userWeight', 'trainThreads', 'trainGpu'] as const satisfies readonly (keyof GraylingSettings)[];
@@ -21,6 +27,7 @@ export const GRAYLING_SETTING_DEFAULTS: GraylingSettings = {
   userWeight: 4,
   trainThreads: 0,
   trainGpu: true,
+  mirror: '',
 };
 
 /** `SuggestStatus` as the host says it (the same shape), and the engine's version. `usage` and `thresholds` are this client's. */

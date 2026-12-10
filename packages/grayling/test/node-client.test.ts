@@ -93,7 +93,7 @@ describe('the ops, with names mapped both ways', () => {
   it('state: settings and status have the shape of SuggestStatus; language codes are not renamed', async () => {
     const { g } = await setup();
     const s = await g.state();
-    assert.deepEqual(s.settings, { llm: 'auto', quant: 'q8', threads: 0, personalise: true, schedule: 'nightly', userWeight: 4, trainThreads: 0, trainGpu: true });
+    assert.deepEqual(s.settings, { llm: 'auto', quant: 'q8', threads: 0, personalise: true, schedule: 'nightly', userWeight: 4, trainThreads: 0, trainGpu: true, mirror: '' });
     assert.equal(s.status.state, 'ready');
     assert.deepEqual(s.status.llm, { state: 'memory', freeMb: 100, totalMb: 4000, needMb: 8000 });
     assert.deepEqual(s.status.model, { kind: 'personal', trainedAt: 1700000000000, tokens: 12345, languages: { eng_Latn: 10, ell_Grek: 2 } });
@@ -111,6 +111,12 @@ describe('the ops, with names mapped both ways', () => {
     const { g, host } = await setup();
     assert.equal((await g.warm())?.status.state, 'ready');
     assert.equal(host.frames('warm').length, 1);
+  });
+
+  it('retry asks the host to try again now and gives the state', async () => {
+    const { g, host } = await setup();
+    assert.equal((await g.retry())?.status.state, 'ready');
+    assert.equal(host.frames('retry').length, 1);
   });
 
   it('set sends snake_case and gives the new state', async () => {
