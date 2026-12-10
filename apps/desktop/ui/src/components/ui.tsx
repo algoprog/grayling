@@ -203,6 +203,52 @@ export function Slider({ value, min, max, step, onChange, format, label }: { val
   );
 }
 
+// ---- a line of text, sent when the person is done with it (Enter, or leaving the field)
+
+/** `check` gives what is wrong with the text, or null: a wrong one is not sent, and the field says why. Esc puts back what was there. */
+export function TextField({ value, onCommit, check, placeholder, label }: { value: string; onCommit: (v: string) => void; check?: (v: string) => string | null; placeholder?: string; label?: string }) {
+  const ids = useIds();
+  const errorId = useId();
+  const [local, setLocal] = useState(value);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setLocal(value), [value]);
+  const commit = () => {
+    const v = local.trim();
+    const wrong = check?.(v) ?? null;
+    setError(wrong);
+    if (wrong) return;
+    setLocal(v);
+    if (v !== value) onCommit(v);
+  };
+  return (
+    <span class="text-field">
+      <input
+        type="url"
+        spellcheck={false}
+        autocomplete="off"
+        id={ids?.control}
+        value={local}
+        placeholder={placeholder}
+        aria-label={label}
+        aria-labelledby={label ? undefined : ids?.label}
+        aria-describedby={[ids?.hint, error && errorId].filter(Boolean).join(' ') || undefined}
+        aria-invalid={error ? true : undefined}
+        onInput={(e) => (setLocal(e.currentTarget.value), setError(null))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+          else if (e.key === 'Escape') (setLocal(value), setError(null));
+        }}
+      />
+      {error && (
+        <span class="text-field-error" id={errorId} role="alert">
+          {error}
+        </span>
+      )}
+    </span>
+  );
+}
+
 // ---- buttons
 
 type BtnProps = {

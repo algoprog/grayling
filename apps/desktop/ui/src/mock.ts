@@ -14,6 +14,7 @@ export const SCENARIOS = [
   'failed',
   'host-gone',
   'no-llm', // no language model for lack of memory
+  'llm-failed', // the language model's download failed
   'bag', // 1,240 sentences in the bag
   'update', // an update waiting
   'updated', // the app updated itself, and General has not said so yet
@@ -57,7 +58,7 @@ const defaults = (): DesktopSettings => ({
   welcomed: false,
 });
 
-const hostDefaults = (): HostSettings => ({ llm: 'auto', quant: 'q8', threads: 0, personalise: true, schedule: 'nightly', user_weight: 4, train_threads: 0, train_gpu: true });
+const hostDefaults = (): HostSettings => ({ llm: 'auto', quant: 'q8', threads: 0, personalise: true, schedule: 'nightly', user_weight: 4, train_threads: 0, train_gpu: true, mirror: '' });
 
 function bagMonths(total: number) {
   if (total === 0) return [];
@@ -152,6 +153,11 @@ export function scenarioState(name: string, platformParam?: string | null): { st
     case 'no-llm':
       status.llm = { state: 'memory', total_mb: 4096, free_mb: 410, need_mb: 1100, detail: 'Not enough free memory for the language model.' };
       status.correct = { state: 'memory' };
+      status.memory = { host_mb: 151, llm_mb: 0 };
+      break;
+    case 'llm-failed':
+      status.llm = { state: 'failed', detail: 'The download of Qwen3.5-0.8B-Base-Q8_0.gguf.part failed: The connection was cut off: Peer disconnected (after 6 tries)' };
+      status.correct = { state: 'off' };
       status.memory = { host_mb: 151, llm_mb: 0 };
       break;
     case 'bag':
@@ -487,6 +493,14 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
       if (!remove) setTimeout(() => ((state.input.active = true), emit()), live ? 4000 : 1200);
       return reply();
     },
+    // The engine forgets what failed and starts again: set-up when it is what failed, else the language model.
+    retry: () => {
+      const st = hs();
+      if (st.state === 'failed') startSetup(0.4);
+      else if (st.llm?.state === 'failed') st.llm = { state: 'starting', detail: 'Downloading the language model: 318 of 795 MB' };
+      return reply();
+    },
+    open_models_folder: () => null,
     set_up_models: ({ small_only }) => {
       smallOnly = !!small_only;
       startSetup(0.02);

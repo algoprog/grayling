@@ -261,6 +261,8 @@ pub fn run() {
             commands::open_permission_settings,
             commands::set_up_input_source,
             commands::set_up_models,
+            commands::retry,
+            commands::open_models_folder,
             commands::bag_list,
             commands::bag_delete,
             commands::learn,

@@ -90,6 +90,10 @@ export const ipc = {
   learn: (action: LearnAction) => act('learn', { action }),
   forgetKept: () => act('forget_kept'),
   resetCounts: () => act('reset_counts'),
+  /** Forgets the failures the engine is waiting out and starts again now; a download goes on from where it stopped. */
+  retry: () => act('retry'),
+  /** Opens the folder where the language model's file is kept (it is made when it is not there). */
+  openModelsFolder: () => call<void>('open_models_folder'),
   setAutostart: (on: boolean) => act('set_autostart', { on }),
   /** Turns macOS' own grey words (inline predictive text) on or off. */
   setSystemPredictions: (on: boolean) => act('set_system_predictions', { on }),

@@ -81,6 +81,8 @@ d('every screen, in both themes, is accessible (axe) and quiet (no console error
       { name: `settings general screen-reader ${theme}`, o: { scenario: 'screen-reader', theme } },
       { name: `settings suggestions screen-reader ${theme}`, o: { scenario: 'screen-reader', page: 'suggestions', theme } },
       { name: `settings model no-llm ${theme}`, o: { scenario: 'no-llm', page: 'model', theme } },
+      { name: `settings model llm-failed ${theme}`, o: { scenario: 'llm-failed', page: 'model', theme } },
+      { name: `settings model bad address ${theme}`, o: { scenario: 'ready', page: 'model', theme }, steps: async (p) => (await p.getByRole('textbox', { name: 'Download from' }).fill('http://x'), void (await p.keyboard.press('Enter'))) },
       { name: `settings programs windows ${theme}`, o: { scenario: 'ready', platform: 'windows', page: 'programs', theme } },
       { name: `settings learning bag ${theme}`, o: { scenario: 'bag', page: 'learning', theme } },
       { name: `settings sentences ${theme}`, o: { scenario: 'bag', page: 'learning', theme }, steps: async (p) => void (await p.getByRole('button', { name: 'Show the sentences' }).click()) },
@@ -493,6 +495,53 @@ d('settings: what each control does', () => {
       await slider.focus();
       await page.keyboard.press('ArrowRight');
       await ex(slider).attr('aria-valuetext', '1');
+    } finally {
+      await context.close();
+    }
+  });
+  it('offers to try again when the language model did not start, and asks the engine to', async () => {
+    const { page, context } = await open({ scenario: 'llm-failed', page: 'model' });
+    try {
+      await ex(page.getByText('Not running: it did not start.')).visible();
+      await ex(page.getByText(/Peer disconnected/)).visible();
+      await ex(page.getByText(/the download continues from where it stopped/)).visible();
+      await ex(page.getByRole('button', { name: 'Open the models folder' })).visible();
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await ex(page.getByText('Starting', { exact: true })).visible();
+      await ex(page.getByText('Downloading the language model: 318 MB of 795 MB')).visible();
+      await ex(page.getByRole('button', { name: 'Try again' })).count(0);
+    } finally {
+      await context.close();
+    }
+  });
+  it('offers to try again when getting ready failed', async () => {
+    const { page, context } = await open({ scenario: 'failed' });
+    try {
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await ex(page.getByRole('button', { name: 'Try again' })).count(0);
+    } finally {
+      await context.close();
+    }
+  });
+  it('takes an https download address, says why another is not one, and keeps it', async () => {
+    const { page, context } = await open({ scenario: 'ready', page: 'model' });
+    try {
+      const field = page.getByRole('textbox', { name: 'Download from' });
+      await ex(field).value('');
+      await ex(field).attr('placeholder', 'https://huggingface.co');
+      await field.fill('http://hf-mirror.com');
+      await page.keyboard.press('Enter');
+      await ex(page.getByRole('alert')).contains('https:// address');
+      await ex(field).attr('aria-invalid', 'true');
+      await page.keyboard.press('Escape');
+      await ex(field).value('');
+      await field.fill('  https://hf-mirror.com ');
+      await page.keyboard.press('Enter');
+      await ex(field).value('https://hf-mirror.com');
+      // It is a setting of the engine: it is there after going to another page and back.
+      await page.getByRole('button', { name: 'General', exact: true }).click();
+      await page.getByRole('button', { name: 'Model', exact: true }).click();
+      await ex(page.getByRole('textbox', { name: 'Download from' })).value('https://hf-mirror.com');
     } finally {
       await context.close();
     }

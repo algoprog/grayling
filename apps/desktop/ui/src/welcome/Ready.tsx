@@ -34,6 +34,7 @@ export function Ready() {
         ) : failed ? (
           <Banner tone="bad" title={t('Getting ready did not work')} actions={<Button small icon="refresh" onClick={start}>{t('Try again')}</Button>}>
             {plain(s.host.status?.detail)}
+            <span class="row-hint-more">{t('Grayling also tries again by itself later, and the download continues from where it stopped.')}</span>
           </Banner>
         ) : done ? (
           <div class="get-done">

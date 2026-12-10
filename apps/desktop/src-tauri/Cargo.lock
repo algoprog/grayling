@@ -1564,6 +1564,7 @@ dependencies = [
  "chrono",
  "grayling-app",
  "grayling-macos",
+ "grayling-pins",
  "grayling-protocol",
  "grayling-windows",
  "minisign-verify",
@@ -1606,6 +1607,10 @@ dependencies = [
  "serde_json",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "grayling-pins"
+version = "0.1.13"
 
 [[package]]
 name = "grayling-protocol"

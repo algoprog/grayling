@@ -251,6 +251,18 @@ impl HostConn {
         Ok(())
     }
 
+    /// Asks the host to forget what failed and to start again now (a download goes on from where it stopped).
+    pub fn retry(&self) -> Result<(), String> {
+        let s = self.need()?.retry().map_err(|e| plain(&e))?;
+        self.set_view(|v| v.state = Some(s));
+        Ok(())
+    }
+
+    /// The folder the engine keeps its models in (it says where: it may have been told by `GRAYLING_HOME`).
+    pub fn cache_dir(&self) -> Result<PathBuf, String> {
+        Ok(PathBuf::from(self.need()?.info().map_err(|e| plain(&e))?.cache))
+    }
+
     /// A suggestion for a text box of the app's own pages (the try-it box of the welcome), asked for with the person's `settings` (a fix
     /// of a word typed wrong, the word inside a text, the precision and the next word): the answer as the web package's `SuggestResponse`
     /// (camelCase), or `null` when the host has none yet or the settings leave nothing to ask.

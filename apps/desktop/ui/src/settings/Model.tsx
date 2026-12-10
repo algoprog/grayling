@@ -1,4 +1,4 @@
-import { Dot, Group, PageTitle, Row, Segmented, Slider } from '../components/ui';
+import { Button, Dot, Group, Link, PageTitle, Row, Segmented, Slider, TextField } from '../components/ui';
 import { plain } from '../hostwords';
 import { fmtMB, fmtMs, fmtNum } from '../format';
 import { t } from '../i18n';
@@ -12,7 +12,7 @@ function llmLine(llm: HostStatus['llm'] | undefined, mode: HostSettings['llm']):
     case 'ready':
       return { tone: 'on', text: t('Running') };
     case 'starting':
-      return { tone: 'busy', text: t('Starting') };
+      return { tone: 'busy', text: t('Starting'), why: plain(llm.detail) };
     case 'memory':
       return {
         tone: 'warn',
@@ -27,6 +27,11 @@ function llmLine(llm: HostStatus['llm'] | undefined, mode: HostSettings['llm']):
     default:
       return { tone: 'quiet', text: t('Not running yet.'), why: plain(llm?.detail) ?? t('It starts after the first download.') };
   }
+}
+
+/** The download address as the engine takes it: empty, or an https:// address without spaces, at most 200 characters. */
+export function mirrorError(v: string): string | null {
+  return v === '' || (v.length <= 200 && /^https:\/\/(?![.:@/?#])[\x21-\x7e]+$/.test(v)) ? null : t('Use an https:// address without spaces, at most 200 characters.');
 }
 
 export function Model() {
@@ -45,6 +50,7 @@ export function Model() {
     );
   }
   const l = llmLine(status?.llm, host.llm);
+  const failed = host.llm !== 'off' && status?.llm?.state === 'failed';
   const mem = status?.memory;
   const stats = status?.stats;
   return (
@@ -70,13 +76,37 @@ export function Model() {
               <span>{l.text}</span>
             </span>
           }
-          hint={l.why}
-        />
+          hint={
+            failed ? (
+              <>
+                {l.why}
+                <span class="row-hint-more">{t('Grayling also tries again by itself later, and the download continues from where it stopped.')}</span>
+              </>
+            ) : (
+              l.why
+            )
+          }
+          stack={failed}
+        >
+          {failed && (
+            <div class="btn-row">
+              <Button small icon="refresh" onClick={() => void quietly(ipc.retry())}>
+                {t('Try again')}
+              </Button>
+              <Link onClick={() => void quietly(ipc.openModelsFolder())}>{t('Open the models folder')}</Link>
+            </div>
+          )}
+        </Row>
         <Row label={t('Size')} hint={t('8-bit guesses a little better; 4-bit is smaller and quicker to load.')} stack>
           <Segmented value={host.quant} onChange={(quant) => set({ quant })} options={[{ value: 'q8', label: t('8-bit') }, { value: 'q4', label: t('4-bit') }]} />
         </Row>
         <Row label={t('Threads')} hint={t('How many processor threads it may use. Automatic picks from the computer’s cores.')}>
           <Slider value={host.threads} min={0} max={32} step={1} onChange={(threads) => set({ threads })} format={(n) => (n === 0 ? t('Automatic') : fmtNum(n))} />
+        </Row>
+      </Group>
+      <Group title={t('Downloads')}>
+        <Row label={t('Download from')} stack hint={t('A mirror of Hugging Face, such as https://hf-mirror.com, if huggingface.co is slow or blocked where you are. Files are checked against their checksums either way.')}>
+          <TextField value={host.mirror ?? ''} placeholder="https://huggingface.co" check={mirrorError} onCommit={(mirror) => set({ mirror })} />
         </Row>
       </Group>
       <Group title={t('In use')}>

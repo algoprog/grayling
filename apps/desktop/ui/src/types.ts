@@ -45,6 +45,8 @@ export interface HostSettings {
   user_weight: number;
   train_threads: number;
   train_gpu: boolean;
+  /** Where downloads come from: empty (huggingface.co), or the https:// address of a mirror of it. */
+  mirror: string;
 }
 
 export interface Counts {

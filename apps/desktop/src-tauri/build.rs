@@ -12,6 +12,8 @@ const COMMANDS: &[&str] = &[
     "open_permission_settings",
     "set_up_input_source",
     "set_up_models",
+    "retry",
+    "open_models_folder",
     "bag_list",
     "bag_delete",
     "learn",

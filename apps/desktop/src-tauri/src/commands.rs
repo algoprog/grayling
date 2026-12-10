@@ -4,6 +4,7 @@
 use crate::core::{AppState, Core};
 use crate::{bagview, input, programs, updates, urls};
 use grayling_app::Clock;
+use grayling_pins::{GGUF_PREFIX, GGUF_REVISION, folder_name};
 use grayling_protocol::messages::LearnAction;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -119,9 +120,36 @@ pub async fn set_up_models(core: Core_<'_>, small_only: Option<bool>) -> Result<
         } else if core.chose_small.swap(false, Ordering::SeqCst) {
             core.host.set_settings(json!({ "llm": "auto" }))?;
         }
-        core.host.warm()?;
+        // (Not `warm`: after a failed download the engine waits before the next try, and the person pressed a button now.)
+        core.host.retry()?;
         core.notify();
         Ok(core.state())
+    })
+    .await?
+}
+
+/// Tries again now what failed: set-up, or the language model's download (which goes on from where it stopped).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn retry(core: Core_<'_>) -> Result<AppState, String> {
+    let core = core.inner().clone();
+    blocking(move || {
+        core.host.retry()?;
+        core.notify();
+        Ok(core.state())
+    })
+    .await?
+}
+
+/// Opens the folder of the language model's file, for a person who got the file some other way (docs/using.md). It is made when it is
+/// not there, so that there is somewhere to put the file.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn open_models_folder(app: AppHandle, core: Core_<'_>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let core = core.inner().clone();
+    blocking(move || {
+        let dir = core.host.cache_dir()?.join(folder_name(GGUF_PREFIX, GGUF_REVISION));
+        std::fs::create_dir_all(&dir).map_err(|e| format!("The models folder could not be made: {e}"))?;
+        app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|_| "Grayling could not open the folder.".to_string())
     })
     .await?
 }
@@ -296,7 +324,7 @@ pub async fn try_suggest(core: Core_<'_>, request: Value) -> Result<Value, Strin
 }
 
 /// The commands, for the build script (the permissions of the capabilities file are made from these names) and the handler.
-pub const NAMES: [&str; 24] = [
+pub const NAMES: [&str; 26] = [
     "app_state",
     "set_settings",
     "set_host_settings",
@@ -305,6 +333,8 @@ pub const NAMES: [&str; 24] = [
     "open_permission_settings",
     "set_up_input_source",
     "set_up_models",
+    "retry",
+    "open_models_folder",
     "bag_list",
     "bag_delete",
     "learn",

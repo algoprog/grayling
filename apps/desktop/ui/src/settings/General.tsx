@@ -132,8 +132,9 @@ function Notices({ s }: { s: AppState }) {
     );
   if (s.host.connected && s.host.status?.state === 'failed')
     out.push(
-      <Banner key="failed" tone="bad" title={t('Getting ready did not work')} actions={<Button small icon="refresh" onClick={() => void quietly(ipc.setUpModels(false))}>{t('Try again')}</Button>}>
+      <Banner key="failed" tone="bad" title={t('Getting ready did not work')} actions={<Button small icon="refresh" onClick={() => void quietly(ipc.retry())}>{t('Try again')}</Button>}>
         {plain(s.host.status.detail)}
+        <span class="row-hint-more">{t('Grayling also tries again by itself later, and the download continues from where it stopped.')}</span>
       </Banner>,
     );
   for (const p of visibleProblems(s.problems))

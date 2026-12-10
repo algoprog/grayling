@@ -37,6 +37,8 @@ base64 = "0.22"
 minisign-verify = "0.2"
 grayling-app = { path = "../../../crates/grayling-app" }
 grayling-protocol = { path = "../../../crates/grayling-protocol" }
+# The name of the language model's folder in the cache ("Open the models folder").
+grayling-pins = { path = "../../../crates/grayling-pins" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The file dialog of "Add a program…" (tauri-plugin-dialog 2.8 needs an rfd that conflicts with Tauri 2.13's gtk 0.19).
