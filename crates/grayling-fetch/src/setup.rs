@@ -761,10 +761,11 @@ impl Setup {
                             |_| {
                                 // (The check is in flight now: a request for the file from here on waits for it.)
                                 let _ = tx.send(());
-                                if me.gguf_path(q).is_some() {
+                                let f = me.gguf_pin(q);
+                                // (A file that is there and right but was never checked is checked now, not copied over.)
+                                if me.gguf_path(q).is_some() || is_file_of(&me.gguf_dir().join(&f.name), f, &me.verified) {
                                     return Ok(());
                                 }
-                                let f = me.gguf_pin(q);
                                 if let Some(src) = same_file_in(&sources, f, &Cancel::new(), &me.verified)
                                     && bring_in(&src, &me.gguf_dir().join(&f.name))
                                 {
@@ -1063,7 +1064,10 @@ impl Setup {
             if cancel.is_cancelled() {
                 return Err(SetupError::Stopped);
             }
-            let _ = fs::remove_file(&there);
+            // Not ours to delete (someone may have put it there): out of the way as `<name>.wrong`, and the pinned file is downloaded.
+            let mut aside = there.as_os_str().to_owned();
+            aside.push(".wrong");
+            let _ = fs::rename(&there, PathBuf::from(aside));
         }
         let mut sources = siblings(&self.cache, GGUF_PREFIX, Some(&dir));
         if let Some(h) = &self.hydor_cache {

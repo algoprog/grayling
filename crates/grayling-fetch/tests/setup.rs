@@ -837,6 +837,9 @@ fn a_wrong_file_at_the_place_of_the_language_model_is_not_used_and_the_right_one
     assert_eq!(fs::read(s.gguf_path(Quant::Q4).unwrap()).unwrap(), gguf_body(4));
     assert_eq!(fs::read(s.gguf_path(Quant::Q8).unwrap()).unwrap(), gguf_body(8));
     assert_eq!(f.server.hits().len(), 2, "each was downloaded");
+    // What was there is kept aside, not deleted.
+    assert_eq!(fs::read(s.gguf_dir().join("m-q4.gguf.wrong")).unwrap(), wrong);
+    assert_eq!(fs::read(s.gguf_dir().join("m-q8.gguf.wrong")).unwrap(), gguf_body(8)[..10]);
 }
 
 #[test]
