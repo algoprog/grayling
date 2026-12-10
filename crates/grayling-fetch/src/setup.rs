@@ -1057,7 +1057,7 @@ impl Setup {
         // its size and SHA-256 are right, and not used (it is made way for the download) when they are not.
         let there = dir.join(&f.name);
         if there.exists() {
-            report("Checking the language model file");
+            report("Checking the language model");
             if is_file_of(&there, f, &self.verified) {
                 return Ok(());
             }
