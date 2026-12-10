@@ -4,7 +4,7 @@
 
 [package]
 name = "grayling-desktop"
-version = "0.1.13"
+version = "0.1.14"
 description = "Grayling's desktop app: the tray, the welcome and settings windows, updates, and on macOS and Windows the loop that suggests in every program."
 edition = "2024"
 rust-version = "1.89"

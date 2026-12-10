@@ -3,7 +3,7 @@
     <name>org.freedesktop.IBus.Grayling</name>
     <description>Grayling: suggestions as you type</description>
     <exec>/usr/lib/grayling/grayling-ibus --ibus</exec>
-    <version>0.1.13</version>
+    <version>0.1.14</version>
     <author>Grayling contributors</author>
     <license>AGPL-3.0-only</license>
     <homepage>https://github.com/algoprog/grayling</homepage>
@@ -21,7 +21,7 @@
             <rank>0</rank>
             <symbol>G</symbol>
             <setup>/usr/bin/grayling-desktop --settings</setup>
-            <version>0.1.13</version>
+            <version>0.1.14</version>
             <textdomain>grayling</textdomain>
             <icon_prop_key>grayling</icon_prop_key>
         </engine>

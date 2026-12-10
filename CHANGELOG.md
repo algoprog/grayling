@@ -1,5 +1,22 @@
 # Changes
 
+## 0.1.14 · 10 December 2026
+
+A failed model download recovers by itself, or with **Try again**.
+
+- **Downloads try again by themselves.** When the connection drops, the server is busy or no data comes for a while, Grayling
+  tries again up to five more times over about two minutes, each time from where the download stopped. A slow line that keeps
+  moving is not given up on.
+- **Try again** on Settings → Model when the language model could not be downloaded or started, beside **Open the models
+  folder**. The Try again buttons on General and in the welcome now start the download at once too: before, they waited for the
+  next scheduled try.
+- **Download from**, on Settings → Model: a mirror of Hugging Face, such as https://hf-mirror.com, for places where huggingface.co
+  is slow or blocked. Every file is still checked against its fixed checksum, so a mirror cannot send a different model.
+- **Bring your own model file.** A language model file you download yourself and put in the models folder under its name is used
+  without downloading it again, after one check of its checksum (a wrong file is set aside, not deleted).
+  [docs/using.md](docs/using.md) has the folders, names and links.
+- For developers: `grayling retry`, `POST /v1/retry`, `retry()` in the Rust, Node and Python clients, and the `mirror` setting.
+
 ## 0.1.13 · 6 December 2026
 
 Grayling keeps learning when Hydor is closed.
