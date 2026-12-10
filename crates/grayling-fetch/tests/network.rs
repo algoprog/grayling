@@ -24,6 +24,7 @@ fn calibration_json_and_uv_for_this_system() {
             unpack: None,
         }],
         stall_secs: 60,
+        retry_ms: None,
     };
     let mut child = Command::new(env!("CARGO_BIN_EXE_grayling-fetch")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();

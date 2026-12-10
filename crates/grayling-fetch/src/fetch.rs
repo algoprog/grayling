@@ -80,7 +80,11 @@ fn unpack_done(to: &Path, find: &str) -> bool {
 pub fn run_plan(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &mut dyn FnMut(Progress)) -> Result<(), FetchError> {
     check_plan(plan).map_err(FetchError::Failed)?;
     check_disk(plan)?;
-    let o = Options::new(Duration::from_secs(if plan.stall_secs == 0 { crate::plan::STALL_SECS } else { plan.stall_secs }), cancel.clone());
+    let mut o =
+        Options::new(Duration::from_secs(if plan.stall_secs == 0 { crate::plan::STALL_SECS } else { plan.stall_secs }), cancel.clone());
+    if let Some(ms) = &plan.retry_ms {
+        o = o.with_retry_waits(ms.iter().map(|m| Duration::from_millis(*m)).collect());
+    }
     for f in &plan.files {
         let dest = Path::new(&f.dest);
         if let Some(u) = &f.unpack {

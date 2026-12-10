@@ -28,7 +28,8 @@ fn with_correct(rev: &str, own: Option<std::path::PathBuf>) -> (Fixture, Setup) 
         .with_overrides(Overrides { hf_endpoint: Some(f.server.base()), correct_dir: own, ..Default::default() })
         .with_hydor_cache(None)
         .with_hydor_llama(None)
-        .with_stall_secs(5);
+        .with_stall_secs(5)
+        .with_retry_waits(vec![]);
     (f, setup)
 }
 

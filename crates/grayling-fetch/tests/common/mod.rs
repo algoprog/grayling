@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -37,6 +37,13 @@ pub enum Route {
         to: String,
     },
     Status(u16),
+    /// The file (with `Range` understood) whose first `drops` answers end after `after` bytes of the body that was promised (the
+    /// connection is closed on them); the ones after are whole. `drops` is counted down as they happen.
+    Flaky {
+        body: Vec<u8>,
+        drops: Arc<AtomicUsize>,
+        after: usize,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -171,8 +178,12 @@ fn serve(mut s: TcpStream, routes: &Mutex<HashMap<String, Route>>, hits: &Mutex<
             s.write_all(head(200, "", body.len()).as_bytes())?;
             s.write_all(&body)
         }
-        Some(Route::File(body)) => ranged(&mut s, &body, range, None, stop),
-        Some(Route::Slow { body, chunk, ms }) => ranged(&mut s, &body, range, Some((chunk, ms)), stop),
+        Some(Route::File(body)) => ranged(&mut s, &body, range, None, None, stop),
+        Some(Route::Slow { body, chunk, ms }) => ranged(&mut s, &body, range, Some((chunk, ms)), None, stop),
+        Some(Route::Flaky { body, drops, after }) => {
+            let dropping = drops.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
+            ranged(&mut s, &body, range, None, dropping.then_some(after), stop)
+        }
         Some(Route::Stall { prefix, declared }) => {
             s.write_all(head(200, "", declared).as_bytes())?;
             s.write_all(&prefix)?;
@@ -190,7 +201,15 @@ fn serve(mut s: TcpStream, routes: &Mutex<HashMap<String, Route>>, hits: &Mutex<
     }
 }
 
-fn ranged(s: &mut TcpStream, body: &[u8], range: Option<usize>, pace: Option<(usize, u64)>, stop: &AtomicBool) -> std::io::Result<()> {
+/// `cut`: only this many bytes of the body are sent (the head says all of it), and the connection closes.
+fn ranged(
+    s: &mut TcpStream,
+    body: &[u8],
+    range: Option<usize>,
+    pace: Option<(usize, u64)>,
+    cut: Option<usize>,
+    stop: &AtomicBool,
+) -> std::io::Result<()> {
     let total = body.len();
     let (status, extra, from) = match range {
         Some(r) if r >= total => {
@@ -204,6 +223,10 @@ fn ranged(s: &mut TcpStream, body: &[u8], range: Option<usize>, pace: Option<(us
     };
     let h = format!("HTTP/1.1 {status} {}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n", reason(status), total - from);
     s.write_all(h.as_bytes())?;
+    if let Some(n) = cut {
+        s.write_all(&body[from..(from + n).min(total)])?;
+        return s.flush();
+    }
     match pace {
         None => s.write_all(&body[from..]),
         Some((chunk, ms)) => {
@@ -421,7 +444,8 @@ pub fn fixture_with(rev: &str, words: bool) -> Fixture {
         .with_overrides(Overrides { hf_endpoint: Some(server.base()), ..Default::default() })
         .with_hydor_cache(None)
         .with_hydor_llama(None)
-        .with_stall_secs(5);
+        .with_stall_secs(5)
+        .with_retry_waits(vec![]);
     Fixture { dir, data, cache, server, setup, llama_archive, uv_archive }
 }
 

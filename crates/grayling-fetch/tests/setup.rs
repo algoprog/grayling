@@ -799,3 +799,58 @@ fn nothing_is_asked_for_a_word_list_that_is_not_published() {
     assert!(f.setup.words_path().is_none());
     f.setup.prepare_words(|_| {}, &Cancel::new()).unwrap();
 }
+
+#[test]
+fn a_language_model_file_put_at_its_place_is_taken_without_a_download_once_its_checksum_is_right() {
+    let f = fixture("r1111111111111111");
+    let s = &f.setup;
+    // Put there by the person (a browser, `hf download`, a download manager), under the pinned name.
+    let place = s.gguf_dir().join("m-q8.gguf");
+    fs::create_dir_all(s.gguf_dir()).unwrap();
+    fs::write(&place, gguf_body(8)).unwrap();
+    f.server.clear();
+    // Not known to be right until it was checked, once.
+    assert!(s.gguf_path(Quant::Q8).is_none());
+    s.prepare_gguf(Quant::Q8, |_| {}, &Cancel::new()).unwrap();
+    assert!(f.server.hits().is_empty(), "nothing was downloaded: {:?}", f.server.hits());
+    assert_eq!(s.gguf_path(Quant::Q8), Some(place.clone()));
+    assert_eq!(fs::read(&place).unwrap(), gguf_body(8));
+    // A copy of the program that starts later knows it without hashing it again (the check is remembered in the cache).
+    assert_eq!(Setup::new(&f.data, &f.cache).with_pins(s.pins().clone()).gguf_path(Quant::Q8), Some(place));
+}
+
+#[test]
+fn a_wrong_file_at_the_place_of_the_language_model_is_not_used_and_the_right_one_is_downloaded() {
+    let f = fixture("r1111111111111111");
+    let s = &f.setup;
+    let place = s.gguf_dir().join("m-q4.gguf");
+    fs::create_dir_all(s.gguf_dir()).unwrap();
+    // The right size, other bytes (and a cut-short file of the wrong size, for the other size).
+    let mut wrong = gguf_body(4);
+    wrong[0] ^= 0xff;
+    fs::write(&place, &wrong).unwrap();
+    fs::write(s.gguf_dir().join("m-q8.gguf"), &gguf_body(8)[..10]).unwrap();
+    assert!(s.gguf_path(Quant::Q4).is_none() && s.gguf_path(Quant::Q8).is_none());
+    for q in [Quant::Q4, Quant::Q8] {
+        s.prepare_gguf(q, |_| {}, &Cancel::new()).unwrap();
+    }
+    assert_eq!(fs::read(s.gguf_path(Quant::Q4).unwrap()).unwrap(), gguf_body(4));
+    assert_eq!(fs::read(s.gguf_path(Quant::Q8).unwrap()).unwrap(), gguf_body(8));
+    assert_eq!(f.server.hits().len(), 2, "each was downloaded");
+}
+
+#[test]
+fn the_download_address_of_the_settings_wins_over_hf_endpoint_and_is_used_by_the_next_download() {
+    let f = fixture("r1111111111111111");
+    let other = Server::start(&[("/test/gguf/resolve/gggggggggggggggggggg/m-q4.gguf", Route::File(gguf_body(4)))]);
+    let s = &f.setup;
+    s.set_mirror(&format!("{}/", other.base()));
+    s.prepare_gguf(Quant::Q4, |_| {}, &Cancel::new()).unwrap();
+    assert!(f.server.hits().is_empty(), "the variable's address was not asked: {:?}", f.server.hits());
+    assert_eq!(other.hits().len(), 1);
+    assert_eq!(fs::read(s.gguf_path(Quant::Q4).unwrap()).unwrap(), gguf_body(4));
+    // Empty: the variable's address again.
+    s.set_mirror("");
+    s.prepare_gguf(Quant::Q8, |_| {}, &Cancel::new()).unwrap();
+    assert_eq!(f.server.hits().len(), 1);
+}

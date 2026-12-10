@@ -357,6 +357,10 @@ pub struct Setup {
     hydor_cache: Option<PathBuf>,
     hydor_llama: Option<PathBuf>,
     stall_secs: u64,
+    /// The waits before the tries again of a failed transfer, in milliseconds (None: the usual); for tests.
+    retry_ms: Option<Vec<u64>>,
+    /// The download address the person chose in the settings (empty: none). It is read at each download, so a change is used by the next one.
+    mirror: Arc<std::sync::RwLock<String>>,
     flights: Flights,
     /// What was hashed already (`<cache>/.verified.json`).
     verified: Arc<Verified>,
@@ -382,6 +386,8 @@ impl Setup {
             platform,
             hydor_llama: None,
             stall_secs: STALL_SECS,
+            retry_ms: None,
+            mirror: Arc::default(),
             flights: Flights::default(),
             now: Arc::default(),
         }
@@ -429,6 +435,19 @@ impl Setup {
     pub fn with_stall_secs(mut self, s: u64) -> Setup {
         self.stall_secs = s;
         self
+    }
+
+    /// The waits before each new try of a transfer that failed for a reason that passes (the usual are 2, 5, 15, 30 and 60 seconds).
+    pub fn with_retry_waits(mut self, ms: Vec<u64>) -> Setup {
+        self.retry_ms = Some(ms);
+        self
+    }
+
+    /// The address downloads come from (`https://…`, a mirror of Hugging Face): it wins over `HF_ENDPOINT`; empty: neither it nor the
+    /// variable is in the way. Every file is checked against its pinned size and SHA-256, so a mirror cannot change what is used. The next
+    /// download uses it.
+    pub fn set_mirror(&self, mirror: &str) {
+        *self.mirror.write().unwrap_or_else(|e| e.into_inner()) = mirror.trim().to_string();
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -573,13 +592,18 @@ impl Setup {
         }
     }
 
-    /// The language model's file for a size: `GRAYLING_GGUF`, else the pinned file in the cache; None when it is not there.
+    /// The language model's file for a size: `GRAYLING_GGUF` (used as it is), else the pinned file in the cache; None when it is not there,
+    /// or is there and not known to be the right file. A file that someone put there (a download of their own) is taken once its size
+    /// and SHA-256 are the pinned ones: that is checked by `prepare_gguf` (once: what was hashed is remembered, see `verified.rs`), and
+    /// this is cheap.
     pub fn gguf_path(&self, q: Quant) -> Option<PathBuf> {
         if let Some(own) = &self.env.gguf {
             return own.exists().then(|| own.clone());
         }
-        let p = self.gguf_dir().join(&self.gguf_pin(q).name);
-        p.exists().then_some(p)
+        let pin = self.gguf_pin(q);
+        let p = self.gguf_dir().join(&pin.name);
+        let right_size = fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == pin.bytes);
+        (right_size && self.verified.known(&p).is_some_and(|h| h.eq_ignore_ascii_case(&pin.sha256))).then_some(p)
     }
 
     pub fn llama_folder(&self) -> PathBuf {
@@ -618,7 +642,9 @@ impl Setup {
     }
 
     fn hf_base(&self) -> String {
-        self.env.hf_endpoint.as_deref().unwrap_or("https://huggingface.co").trim_end_matches('/').to_string()
+        let chosen = self.mirror.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let base = if chosen.is_empty() { self.env.hf_endpoint.as_deref().unwrap_or("https://huggingface.co") } else { chosen.as_str() };
+        base.trim_end_matches('/').to_string()
     }
 
     fn hf_url(&self, repo: &str, revision: &str, from: &str) -> String {
@@ -626,7 +652,7 @@ impl Setup {
     }
 
     fn plan(&self, files: Vec<PlanFile>) -> Plan {
-        Plan { files, stall_secs: self.stall_secs }
+        Plan { files, stall_secs: self.stall_secs, retry_ms: self.retry_ms.clone() }
     }
 
     // ---- the cache's housekeeping -------------------------------------------------------------------------------
@@ -735,6 +761,7 @@ impl Setup {
                                 if let Some(src) = same_file_in(&sources, f, &Cancel::new(), &me.verified)
                                     && bring_in(&src, &me.gguf_dir().join(&f.name))
                                 {
+                                    me.verified.remember(&me.gguf_dir().join(&f.name), &f.sha256);
                                     took.lock().unwrap().push(format!("language model {}", q.as_str()));
                                 }
                                 Ok(())
@@ -1018,6 +1045,19 @@ impl Setup {
         }
         let f = self.gguf_pin(q);
         let dir = self.gguf_dir();
+        // A file at the place that no check has seen (one the person put there, or one from before the checks were remembered): taken when
+        // its size and SHA-256 are right, and not used (it is made way for the download) when they are not.
+        let there = dir.join(&f.name);
+        if there.exists() {
+            report("Checking the language model file");
+            if is_file_of(&there, f, &self.verified) {
+                return Ok(());
+            }
+            if cancel.is_cancelled() {
+                return Err(SetupError::Stopped);
+            }
+            let _ = fs::remove_file(&there);
+        }
         let mut sources = siblings(&self.cache, GGUF_PREFIX, Some(&dir));
         if let Some(h) = &self.hydor_cache {
             sources.extend(siblings(h, GGUF_PREFIX, None));
@@ -1027,6 +1067,7 @@ impl Setup {
             if let Some(from) = same_file_in(&sources, f, cancel, &self.verified)
                 && bring_in(&from, &dir.join(&f.name))
             {
+                self.verified.remember(&dir.join(&f.name), &f.sha256);
                 return Ok(());
             }
             if cancel.is_cancelled() {
@@ -1055,7 +1096,13 @@ impl Setup {
                 });
             }
         })?;
-        if dest.exists() { Ok(()) } else { Err(SetupError::failed("The language model is missing after the download")) }
+        if dest.exists() {
+            // (The download checked its size and SHA-256 before it took the name.)
+            self.verified.remember(&dest, &f.sha256);
+            Ok(())
+        } else {
+            Err(SetupError::failed("The language model is missing after the download"))
+        }
     }
 
     /// llama.cpp's `llama-server` for this system, from the pinned release (not when `GRAYLING_LLAMA_SERVER` names one).

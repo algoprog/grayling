@@ -7,11 +7,17 @@ use grayling_fetch::download::{Event, FetchError, Options, download_file, part_p
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+/// No tries again: the first failure is the answer (the tests of the retries say otherwise).
 fn opts(stall_secs: u64) -> Options {
-    Options::new(Duration::from_secs(stall_secs), Arc::new(AtomicBool::new(false)))
+    Options::new(Duration::from_secs(stall_secs), Arc::new(AtomicBool::new(false))).with_retry_waits(vec![])
+}
+
+/// `n` tries again, `ms` apart.
+fn opts_retry(stall_secs: u64, n: usize, ms: u64) -> Options {
+    opts(stall_secs).with_retry_waits(vec![Duration::from_millis(ms); n])
 }
 
 fn file(url: String, body: &[u8], check: bool) -> PlanFile {
@@ -266,4 +272,143 @@ fn a_cancel_stops_it_and_keeps_the_part() {
     let kept = fs::metadata(part_path(&dest)).unwrap().len();
     assert!(kept > 0 && kept < body.len() as u64, "{kept}");
     assert!(!dest.exists());
+}
+
+// ---- tries again -----------------------------------------------------------------------------------------------------
+
+fn flaky(body: &[u8], drops: usize, after: usize) -> Server {
+    Server::start(&[("/f", Route::Flaky { body: body.to_vec(), drops: Arc::new(AtomicUsize::new(drops)), after })])
+}
+
+#[test]
+fn a_connection_cut_once_is_tried_again_from_where_it_stopped() {
+    let body = data(300_000, 12);
+    let s = flaky(&body, 1, 40_000);
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("f");
+    let ev = get(&file(s.url("/f"), &body, true), &dest, &opts_retry(5, 5, 10)).unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), body, "whole, and checked");
+    assert!(!part_path(&dest).exists());
+    let hits = s.hits();
+    assert_eq!(hits.len(), 2, "one more try");
+    assert_eq!(hits[0].header("range"), None);
+    let from: u64 =
+        hits[1].header("range").and_then(|r| r.strip_prefix("bytes=")).and_then(|r| r.strip_suffix('-')).unwrap().parse().unwrap();
+    assert!(from > 0 && from <= 40_000, "it goes on from what came: {from}");
+    assert!(ev.iter().any(|e| matches!(e, Event::Check { .. })));
+}
+
+#[test]
+fn a_connection_cut_twice_is_tried_again_twice_and_the_progress_never_goes_back() {
+    let body = data(400_000, 13);
+    let s = flaky(&body, 2, 60_000);
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("f");
+    let ev = get(&file(s.url("/f"), &body, true), &dest, &opts_retry(5, 5, 10)).unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), body);
+    assert_eq!(s.hits().len(), 3);
+    let mut last = 0;
+    for e in &ev {
+        if let Event::Bytes { done, total } = e {
+            assert!(*done >= last, "{done} after {last}");
+            assert_eq!(*total, body.len() as u64);
+            last = *done;
+        }
+    }
+    assert_eq!(last, body.len() as u64);
+}
+
+#[test]
+fn it_gives_up_after_its_tries_and_says_how_many_were_made() {
+    let body = data(200_000, 14);
+    let s = flaky(&body, 100, 5_000);
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("f");
+    let e = failed(get(&file(s.url("/f"), &body, true), &dest, &opts_retry(5, 3, 5)).unwrap_err());
+    assert!(e.contains("cut off") && e.contains("after 4 tries"), "{e}");
+    assert_eq!(s.hits().len(), 4, "the first and three more");
+    assert!(!dest.exists());
+    assert!(fs::metadata(part_path(&dest)).unwrap().len() > 0, "what came is kept");
+    // With no tries again the answer is the first failure, and it does not speak of tries.
+    let e = failed(get(&file(s.url("/f"), &body, true), &dest, &opts(5)).unwrap_err());
+    assert!(!e.contains("tries"), "{e}");
+}
+
+#[test]
+fn a_server_that_is_busy_is_tried_again_and_a_stall_too() {
+    let s = Server::start(&[("/busy", Route::Status(503)), ("/limit", Route::Status(429))]);
+    let d = tempfile::tempdir().unwrap();
+    let f = |p: &str| PlanFile { url: s.url(p), ..Default::default() };
+    let e = failed(get(&f("/busy"), &d.path().join("a"), &opts_retry(5, 2, 5)).unwrap_err());
+    assert!(e.contains("503") && e.contains("after 3 tries"), "{e}");
+    assert_eq!(s.hits_for("/busy").len(), 3);
+    let e = failed(get(&f("/limit"), &d.path().join("b"), &opts_retry(5, 1, 5)).unwrap_err());
+    assert!(e.contains("429") && e.contains("after 2 tries"), "{e}");
+    // A stall is one too: a second try finds the server well.
+    let body = data(50_000, 15);
+    let stalls = Server::start(&[("/s", Route::Stall { prefix: body[..4_000].to_vec(), declared: body.len() })]);
+    let dest = d.path().join("c");
+    let e = failed(get(&file(stalls.url("/s"), &body, true), &dest, &opts_retry(1, 1, 5)).unwrap_err());
+    assert!(e.contains("no data came for 1 second") && e.contains("after 2 tries"), "{e}");
+    assert_eq!(stalls.hits().len(), 2);
+}
+
+#[test]
+fn nothing_listening_is_tried_again_too() {
+    let d = tempfile::tempdir().unwrap();
+    let f = PlanFile { url: "http://127.0.0.1:9/x".into(), ..Default::default() };
+    let e = failed(get(&f, &d.path().join("c"), &opts_retry(5, 2, 5)).unwrap_err());
+    assert!(e.contains("after 3 tries"), "{e}");
+}
+
+#[test]
+fn what_will_not_pass_is_not_tried_again() {
+    let body = data(50_000, 16);
+    let s = Server::start(&[
+        ("/gone", Route::Status(404)),
+        ("/denied", Route::Status(403)),
+        ("/f", Route::File(body.clone())),
+        ("/out", Route::Redirect { status: 302, to: "http://example.com/x".into() }),
+    ]);
+    let d = tempfile::tempdir().unwrap();
+    let o = opts_retry(5, 3, 5);
+    for (p, code) in [("/gone", "404"), ("/denied", "403")] {
+        let e = failed(get(&PlanFile { url: s.url(p), ..Default::default() }, &d.path().join("a"), &o).unwrap_err());
+        assert!(e.contains(code) && !e.contains("tries"), "{e}");
+        assert_eq!(s.hits_for(p).len(), 1, "{p} is asked once");
+    }
+    // A wrong checksum is not tried again either (the same bytes would come).
+    let mut f = file(s.url("/f"), &body, true);
+    f.sha256 = Some(sha(b"something else"));
+    let e = failed(get(&f, &d.path().join("b"), &o).unwrap_err());
+    assert!(e.contains("checksum") && !e.contains("tries"), "{e}");
+    assert_eq!(s.hits_for("/f").len(), 1);
+    // Nor an address that is not allowed.
+    let e = failed(get(&file(s.url("/out"), &body, true), &d.path().join("c"), &o).unwrap_err());
+    assert!(e.contains("Only https") && !e.contains("tries"), "{e}");
+    assert_eq!(s.hits_for("/out").len(), 1);
+}
+
+#[test]
+fn a_stop_during_a_wait_ends_it_at_once() {
+    let s = Server::start(&[("/busy", Route::Status(503))]);
+    let d = tempfile::tempdir().unwrap();
+    let o = opts(5).with_retry_waits(vec![Duration::from_secs(30)]);
+    let flag = o.cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        flag.store(true, Ordering::Relaxed);
+    });
+    let t = Instant::now();
+    let e = get(&PlanFile { url: s.url("/busy"), ..Default::default() }, &d.path().join("a"), &o).unwrap_err();
+    assert_eq!(e, FetchError::Stopped);
+    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    assert_eq!(s.hits().len(), 1);
+}
+
+#[test]
+fn the_usual_waits_are_two_five_fifteen_thirty_and_sixty_seconds() {
+    let o = Options::new(Duration::from_secs(60), Arc::new(AtomicBool::new(false)));
+    let secs: Vec<u64> = o.retry_waits.iter().map(|d| d.as_secs()).collect();
+    assert_eq!(secs, [2, 5, 15, 30, 60]);
 }

@@ -71,8 +71,11 @@ fn a_plan_runs_and_ends_with_done() {
     let (a, b) = (data(150_000, 1), data(20_000, 2));
     let s = Server::start(&[("/a", Route::File(a.clone())), ("/b", Route::File(b.clone()))]);
     let d = tempfile::tempdir().unwrap();
-    let plan =
-        Plan { files: vec![pf(s.url("/a"), &d.path().join("x/a.bin"), &a), pf(s.url("/b"), &d.path().join("b.bin"), &b)], stall_secs: 10 };
+    let plan = Plan {
+        files: vec![pf(s.url("/a"), &d.path().join("x/a.bin"), &a), pf(s.url("/b"), &d.path().join("b.bin"), &b)],
+        stall_secs: 10,
+        retry_ms: Some(vec![]),
+    };
     let mut r = start(&plan);
     let lines = r.all();
     assert_eq!(r.wait(5), Some(0));
@@ -97,6 +100,7 @@ fn a_failure_is_the_last_line_and_the_exit_code_says_so() {
     let plan = Plan {
         files: vec![PlanFile { url: s.url("/nothing"), dest: d.path().join("f").to_string_lossy().into_owned(), ..Default::default() }],
         stall_secs: 5,
+        retry_ms: Some(vec![]),
     };
     let mut r = start(&plan);
     let lines = r.all();
@@ -127,7 +131,7 @@ fn a_plan_without_a_newline_is_all_there_is_and_runs_through() {
     let body = data(5_000, 3);
     let s = Server::start(&[("/a", Route::File(body.clone()))]);
     let d = tempfile::tempdir().unwrap();
-    let plan = Plan { files: vec![pf(s.url("/a"), &d.path().join("a"), &body)], stall_secs: 5 };
+    let plan = Plan { files: vec![pf(s.url("/a"), &d.path().join("a"), &body)], stall_secs: 5, retry_ms: Some(vec![]) };
     let mut child = Command::new(BIN).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     {
         let mut si = child.stdin.take().unwrap();
@@ -145,7 +149,7 @@ fn it_ends_when_its_stdin_closes_and_keeps_the_part() {
     let s = Server::start(&[("/a", Route::Slow { body: body.clone(), chunk: 10_000, ms: 100 })]);
     let d = tempfile::tempdir().unwrap();
     let dest = d.path().join("a");
-    let mut r = start(&Plan { files: vec![pf(s.url("/a"), &dest, &body)], stall_secs: 30 });
+    let mut r = start(&Plan { files: vec![pf(s.url("/a"), &dest, &body)], stall_secs: 30, retry_ms: Some(vec![]) });
     r.lines.recv_timeout(Duration::from_secs(10)).expect("it is downloading");
     // Some of it is on the disk (the first line can come before the first bytes do).
     let there = || fs::metadata(format!("{}.part", dest.display())).is_ok_and(|m| m.len() > 0);
@@ -167,7 +171,7 @@ fn it_ends_when_nobody_reads_its_output() {
     let body = data(400_000, 5);
     let s = Server::start(&[("/a", Route::Slow { body: body.clone(), chunk: 10_000, ms: 100 })]);
     let d = tempfile::tempdir().unwrap();
-    let mut r = start(&Plan { files: vec![pf(s.url("/a"), &d.path().join("a"), &body)], stall_secs: 30 });
+    let mut r = start(&Plan { files: vec![pf(s.url("/a"), &d.path().join("a"), &body)], stall_secs: 30, retry_ms: Some(vec![]) });
     r.lines.recv_timeout(Duration::from_secs(10)).unwrap();
     // Our reading thread ends when `lines` is dropped, and with it the pipe's read end.
     drop(std::mem::replace(&mut r.lines, channel().1));
@@ -181,7 +185,7 @@ fn it_ends_when_its_parent_is_killed_though_its_stdin_stays_open() {
     let body = data(2_000_000, 6);
     let s = Server::start(&[("/a", Route::Slow { body: body.clone(), chunk: 10_000, ms: 100 })]);
     let d = tempfile::tempdir().unwrap();
-    let plan = Plan { files: vec![pf(s.url("/a"), &d.path().join("a"), &body)], stall_secs: 30 };
+    let plan = Plan { files: vec![pf(s.url("/a"), &d.path().join("a"), &body)], stall_secs: 30, retry_ms: Some(vec![]) };
     let (child_pid, writer_pid) = (d.path().join("child.pid"), d.path().join("writer.pid"));
     // A shell (the parent) runs `writer | child`: the writer keeps the child's stdin open, so that only the parent's going tells it.
     // (`$$` inside ( ) is the outer shell's: each side is a shell of its own, and `exec` keeps its pid.)
@@ -243,7 +247,7 @@ fn an_archive_is_unpacked_and_removed() {
     let to = d.path().join("prog/1.0");
     let mut f = pf(s.url("/p.tar.gz"), &dest, &ar);
     f.unpack = Some(Unpack { to: to.to_string_lossy().into_owned(), strip: 0, find: "prog".into() });
-    let mut r = start(&Plan { files: vec![f.clone()], stall_secs: 10 });
+    let mut r = start(&Plan { files: vec![f.clone()], stall_secs: 10, retry_ms: Some(vec![]) });
     let lines = r.all();
     assert_eq!(r.wait(5), Some(0), "{lines:?}");
     assert!(lines.iter().any(|l| matches!(l, Progress::File { phase: Some(Phase::Unpack), .. })), "{lines:?}");
@@ -251,7 +255,7 @@ fn an_archive_is_unpacked_and_removed() {
     assert!(!dest.exists(), "the archive is removed once unpacked");
     // Done already: asked again, it fetches nothing.
     s.clear();
-    let mut r = start(&Plan { files: vec![f], stall_secs: 10 });
+    let mut r = start(&Plan { files: vec![f], stall_secs: 10, retry_ms: Some(vec![]) });
     let lines = r.all();
     assert_eq!(lines.last(), Some(&Progress::Done { done: true }));
     assert!(s.hits().is_empty());
@@ -263,7 +267,7 @@ fn not_enough_disk_is_said_before_anything_is_fetched() {
     let d = tempfile::tempdir().unwrap();
     let f =
         PlanFile { url: s.url("/a"), dest: d.path().join("a").to_string_lossy().into_owned(), bytes: Some(1 << 60), ..Default::default() };
-    let mut r = start(&Plan { files: vec![f], stall_secs: 5 });
+    let mut r = start(&Plan { files: vec![f], stall_secs: 5, retry_ms: Some(vec![]) });
     let lines = r.all();
     assert!(matches!(lines.last(), Some(Progress::Error { error }) if error.starts_with("Not enough disk space")), "{lines:?}");
     assert!(s.hits().is_empty());
@@ -293,7 +297,7 @@ fn the_proxy_variables_are_used_except_for_this_computer() {
     let body = data(2_000, 7);
     let s = Server::start(&[("/a", Route::File(body.clone()))]);
     let run = |url: String, dest: &str| {
-        let plan = Plan { files: vec![pf(url, &d.path().join(dest), &body)], stall_secs: 3 };
+        let plan = Plan { files: vec![pf(url, &d.path().join(dest), &body)], stall_secs: 3, retry_ms: Some(vec![]) };
         let mut child = Command::new(BIN)
             .env("HTTPS_PROXY", format!("http://127.0.0.1:{port}"))
             .env("HTTP_PROXY", format!("http://127.0.0.1:{port}"))
@@ -322,4 +326,21 @@ fn the_proxy_variables_are_used_except_for_this_computer() {
     assert!(out.contains("error"), "{out}");
     let said = rx.recv_timeout(Duration::from_secs(5)).expect("the proxy was asked");
     assert!(said.starts_with("CONNECT downloads.example.invalid:443"), "{said}");
+}
+
+#[test]
+fn a_cut_connection_is_tried_again_inside_the_child_and_it_ends_with_done() {
+    let body = data(300_000, 21);
+    let s = Server::start(&[(
+        "/a",
+        Route::Flaky { body: body.clone(), drops: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(2)), after: 30_000 },
+    )]);
+    let d = tempfile::tempdir().unwrap();
+    let plan = Plan { files: vec![pf(s.url("/a"), &d.path().join("a"), &body)], stall_secs: 5, retry_ms: Some(vec![10, 10, 10]) };
+    let mut r = start(&plan);
+    let lines = r.all();
+    assert!(matches!(lines.last(), Some(Progress::Done { done: true })), "{lines:?}");
+    assert!(!lines.iter().any(|l| matches!(l, Progress::Error { .. })), "{lines:?}");
+    assert_eq!(fs::read(d.path().join("a")).unwrap(), body);
+    assert_eq!(s.hits().len(), 3);
 }

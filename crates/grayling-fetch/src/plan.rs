@@ -28,6 +28,10 @@ pub struct Plan {
     /// No data for this many seconds is an error (0 means [`STALL_SECS`]).
     #[serde(default = "stall_default")]
     pub stall_secs: u64,
+    /// The waits, in milliseconds, before each new try of a transfer that failed for a reason that passes (None: 2, 5, 15, 30 and 60 seconds;
+    /// an empty list: no tries again). A knob for tests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_ms: Option<Vec<u64>>,
 }
 
 /// One file: where from, where to, and what it must be.
@@ -116,6 +120,7 @@ mod tests {
     fn a_plan_round_trips_and_has_defaults() {
         let p: Plan = serde_json::from_str(r#"{"files":[{"url":"https://a/b","dest":"/x/b"}]}"#).unwrap();
         assert_eq!(p.stall_secs, 60);
+        assert_eq!(p.retry_ms, None);
         assert_eq!(p.files[0].bytes, None);
         assert!(p.files[0].unpack.is_none());
         let q = Plan {
@@ -127,6 +132,7 @@ mod tests {
                 unpack: Some(Unpack { to: "/x/b".into(), strip: 1, find: "prog".into() }),
             }],
             stall_secs: 7,
+            retry_ms: Some(vec![5, 10]),
         };
         assert_eq!(serde_json::from_str::<Plan>(&serde_json::to_string(&q).unwrap()).unwrap(), q);
         let u: Unpack = serde_json::from_str(r#"{"to":"/t","find":"f"}"#).unwrap();
