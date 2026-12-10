@@ -56,7 +56,8 @@ Phone keyboards also show a strip of three words: counting a tap on any of them,
 | **Linux** with IBus | x64: [deb](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-x64.deb), [rpm](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-x64.rpm) or [AppImage](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-x64.AppImage). Arm: [deb](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-arm64.deb), [rpm](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-arm64.rpm) or [AppImage](https://github.com/algoprog/grayling/releases/latest/download/Grayling-linux-arm64.AppImage) |
 
 The first start downloads its models once: 0.3 GB, or 1.1 GB with the larger one on computers with 8 GB of memory or more. After that
-it keeps itself up to date.
+it keeps itself up to date. If the download fails, [Using Grayling](docs/using.md#when-a-download-fails) says how to try again, use a
+mirror or bring the file yourself.
 
 ## For developers
 

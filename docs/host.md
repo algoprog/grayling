@@ -40,7 +40,10 @@ the place of any one of them (`testing.rs` has them).
 Rules: no text a person typed is ever logged or written, but for the learning files, which are private and deleted. `host.log` holds
 starts, stops and errors (256 KB, one older). Python and uv are fetched by the host (`uv venv --managed-python`), never looked for on
 the computer. Environment for tests: `GRAYLING_HOME`, `GRAYLING=off`, `GRAYLING_FAKE=1`, `GRAYLING_MODEL_DIR`, `GRAYLING_GGUF`, `GRAYLING_LLAMA_SERVER`,
-`GRAYLING_CORRECT_DIR`, `GRAYLING_PYTHON`, `GRAYLING_GPUS`, `GRAYLING_NVIDIA_SMI`, `HF_ENDPOINT`.
+`GRAYLING_CORRECT_DIR`, `GRAYLING_PYTHON`, `GRAYLING_GPUS`, `GRAYLING_NVIDIA_SMI`, `HF_ENDPOINT` (the setting `mirror` wins over it).
+A transfer that fails for a reason that passes (cut off, no connection, a stall, HTTP 408, 429 or 5xx) is tried five more times inside
+the child, 2, 5, 15, 30 and 60 s apart, from where the part ends (`GRAYLING_RETRY_MS`, for tests, gives other waits). A file at the
+language model's place that was never checked is checked once before it is used.
 
 ## The fake brain (`GRAYLING_FAKE=1`)
 
@@ -77,6 +80,7 @@ download failed), 2 not understood, 3 `serve --or-fail` found another host.
 | `serve [--idle-exit S] [--or-fail]` | the host (clients start it themselves) |
 | `status [--json]` | state, whether it is set up, the models, the memory of the host and of llama-server (own and mapped), who is connected, learning |
 | `suggest TEXT [--after T] [--json]` | the rest of the word; starts a host |
+| `retry` | try a failed download or start again now (`retry` of the protocol); starts a host |
 | `setup [--small-only]` | downloads now (links what an earlier Hydor left), with a progress line; it needs no host |
 | `settings [NAME VALUE] [--json]`, `learn now\|pause\|stop\|forget\|status`, `keep WORD`, `forget-kept` | what the protocol has |
 | `try [--fake]` | a one-line text box in the terminal driven by `grayling-typing`'s `Suggester` |

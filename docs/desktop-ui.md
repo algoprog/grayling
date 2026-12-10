@@ -24,7 +24,9 @@ app_state()                                  set_settings({ patch })            
 pause({ minutes })            // 0 goes on, -1 until turned on again, -2 until tomorrow morning (6 o'clock: the one function the tray uses too)
 ask_permission()              open_permission_settings()      set_up_input_source({ remove })
 set_system_predictions({ on })  // macOS' own inline predictions on or off (apps/desktop/src-tauri/src/predictions.rs); null state: nothing to do
-set_up_models({ small_only }) // starts the downloads
+set_up_models({ small_only }) // starts the downloads (a failed set-up starts again at once)
+retry()                       // forgets the failures the engine is waiting out and starts again now
+open_models_folder()          // opens the language model's folder in the file manager, making it first; answers nothing
 bag_list({ query, month, offset, limit }) -> { items: { id: string; text: string; month: string }[]; total: number }
 bag_delete({ ids?, month?, all? })           learn({ action })                  // now | pause | stop | forget
 forget_kept()                 reset_counts()                  set_autostart({ on })
@@ -123,7 +125,9 @@ A left click opens Settings on Windows and Linux, the menu on macOS. While `scre
 - **Learning**: the switch; what is kept (how many sentences, where the key is), **Show the sentences** (a list with search and delete, by
   month; a sentence kept with the text it answered shows it in two muted lines under it, and the search finds either; a line under the list says that the text is kept
   with each sentence when "Text around the box" is on, and that deleting a sentence deletes it too), Delete all; when it last learned and when next, Learn now / Pause / Stop, on the graphics card or not; Forget what it learned.
-- **Model**: the language model (Automatic · On · Off, and why it is not running), its size (8-bit · 4-bit), threads; memory in use.
+- **Model**: the language model (Automatic · On · Off, and why it is not running; when it did not start, **Try again** and **Open the models
+  folder**), its size (8-bit · 4-bit), threads; **Download from** (the setting `mirror`: a field that takes an `https://` address, sent on
+  Enter or on leaving it, Esc puts back); memory in use. A set-up that failed has **Try again** on General and in the welcome.
 - **About**: version, what is new, licences, Privacy, the website, Reset the numbers.
 
 ## Pages that are served

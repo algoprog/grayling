@@ -49,8 +49,8 @@ Linux (the container of docs/e2e-shell, and CI), and on macOS and Windows in the
 - **The loop starts when the welcome is finished** (`welcomed`), not when the permission is given: the loop's first request would start the
   downloads, which belong to `set_up_models` (with the person's choice of the small download). On macOS the permission can be asked for
   before the loop runs.
-- **`set_up_models({ small_only })`** turns the host's `llm` setting `off` (about 0.3 GB, the small model alone), then `warm`s the host,
-  which starts the set-up; `small_only: false` in the same run turns it back to `auto`. The protocol has no other way to ask for the small
+- **`set_up_models({ small_only })`** turns the host's `llm` setting `off` (about 0.3 GB, the small model alone), then sends `retry` to the
+  host, which starts the set-up (also when one failed a moment ago and is being waited out); `small_only: false` in the same run turns it back to `auto`. The protocol has no other way to ask for the small
   download; the Model page shows it as "Off".
 - **Additions to the contract** (desktop-ui.md): `update_by` (`app`, `store`, `package`, `none` for a build without the updater's key);
   windows are labelled `welcome` and `settings` and load `index.html?window=<label>[&page=<page>]`; `show { page }` goes to an open Settings

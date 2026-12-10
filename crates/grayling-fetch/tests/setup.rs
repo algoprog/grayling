@@ -857,3 +857,16 @@ fn the_download_address_of_the_settings_wins_over_hf_endpoint_and_is_used_by_the
     s.prepare_gguf(Quant::Q8, |_| {}, &Cancel::new()).unwrap();
     assert_eq!(f.server.hits().len(), 1);
 }
+
+/// The guide tells people who bring the file themselves its name, its checksum and its folder: they must be the pinned ones.
+#[test]
+fn the_guide_names_the_pinned_language_model_files() {
+    let guide = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/using.md")).unwrap();
+    let p = Pins::real();
+    for f in [&p.gguf_q8, &p.gguf_q4] {
+        assert!(guide.contains(&format!("{}/resolve/{}/{}", p.gguf_repo, p.gguf_revision, f.from)), "{}", f.from);
+        assert!(guide.contains(&f.sha256), "the SHA-256 of {}", f.name);
+    }
+    let folder = Setup::new("data", "cache").gguf_dir();
+    assert!(guide.contains(&*folder.file_name().unwrap().to_string_lossy()), "{}", folder.display());
+}

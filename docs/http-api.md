@@ -42,6 +42,7 @@ curl -s -H "$A" -d '{"text": "i went to teh store yesterday.", "mode": "fix"}' h
 # 204 when there is none: Grayling-None: off, no language model, nothing to fix, busy, starting, dropped, memory, failed
 
 curl -s -H "$A" -X POST http://127.0.0.1:4774/v1/warm                        # a text box got the focus: load what is set up
+curl -s -H "$A" -X POST http://127.0.0.1:4774/v1/retry                       # try a failed download or start again now
 curl -s -H "$A" http://127.0.0.1:4774/v1/state                               # {"settings": {…}, "status": {…}}
 curl -s -H "$A" -X PUT -d '{"llm": "off", "threads": 3}' http://127.0.0.1:4774/v1/settings
 curl -s -H "$A" -d '{"counts": {"shown": 12, "taken": 4}}' http://127.0.0.1:4774/v1/usage
@@ -69,6 +70,7 @@ print(suggest("Thanks for your help, I will definately re"))
 | `POST /v1/suggest` | the request (`SuggestRequest` of docs/protocol.md: `text`, `after`, `surface`, `reply`, `prev`, `doc`, `session`, `fix`, `precision`, `words`, `partial`, `tab`…). A word typed wrong is looked for unless `fix` is `false` | `200` the answer, or `204` |
 | `POST /v1/correct` | the request (`CorrectRequest` of docs/protocol.md, "Whole sentences": `text` (at most 400 characters), `mode` `fix` or `improve`, `before`, `lang`, `tab`) | `200` the correction, or `204` |
 | `POST /v1/warm` | | the state |
+| `POST /v1/retry` | | the state; the failures the host is waiting out are forgotten and it starts again now |
 | `GET /v1/state` | | `{"settings", "status"}` |
 | `PUT /v1/settings` | the settings to change (`{"llm": "off"}`); every field is checked, one bad one changes nothing | the state |
 | `POST /v1/usage` | `{"counts": {…}, "judged": {…}}`: counts only, never any text | `{"usage", "thresholds"}` |

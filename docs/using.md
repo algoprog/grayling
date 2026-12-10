@@ -64,6 +64,42 @@ suggest words themselves (Edge, Word, Outlook, Google Docs).
 - **Updates** install themselves while you are not typing (Settings → General → **Update automatically**). The deb and rpm packages are
   updated by your system instead.
 
+## When a download fails
+
+The models are downloaded once, from [Hugging Face](https://huggingface.co). A dropped connection, a stall or a busy server does not end
+the download: Grayling tries five more times by itself, waiting 2, 5, 15, 30 and 60 seconds, each time going on from where it stopped.
+When it still fails, it tries again later (after 10 minutes, then twice as long each time, at most a day), and you need not wait:
+
+- **Try again**: Settings → **Model** (or the banner in Settings → General) starts it at once. From a terminal: `grayling retry`.
+- **Another address**: Settings → Model → **Download from** takes a mirror of Hugging Face, such as `https://hf-mirror.com`, when
+  huggingface.co is slow or blocked where you are (`grayling settings mirror https://hf-mirror.com`; the `HF_ENDPOINT` variable does the
+  same, and the setting wins over it). Every file is checked against its size and SHA-256, so a mirror cannot change what you run. It
+  covers the models, not llama.cpp, which comes from GitHub (`GRAYLING_LLAMA_SERVER` names a `llama-server` of your own).
+
+### Using a file you downloaded yourself
+
+Get the language model with a browser, a download manager or
+`hf download ggml-org/Qwen3.5-0.8B-Base-GGUF Qwen3.5-0.8B-Base-Q8_0.gguf --revision 12458f0e52ed1ac94c072952ff8d7dd4f3388fa7 --local-dir .`:
+
+| Size (Settings → Model) | File, with its name left as it is | SHA-256 |
+|---|---|---|
+| 8-bit (the usual), 834 MB | [Qwen3.5-0.8B-Base-Q8_0.gguf](https://huggingface.co/ggml-org/Qwen3.5-0.8B-Base-GGUF/resolve/12458f0e52ed1ac94c072952ff8d7dd4f3388fa7/Qwen3.5-0.8B-Base-Q8_0.gguf) | `02fbcf13dd07601e5801cdef73ace47426c422742fa68fd0c607a8b88eea0790` |
+| 4-bit, 563 MB | [Qwen3.5-0.8B-Base-Q4_0.gguf](https://huggingface.co/ggml-org/Qwen3.5-0.8B-Base-GGUF/resolve/12458f0e52ed1ac94c072952ff8d7dd4f3388fa7/Qwen3.5-0.8B-Base-Q4_0.gguf) | `0dabf7f08793293d999ea306cee8c9caa3d76099e791ea2b0ce8f555f4e4098d` |
+
+Put it, once it is whole, in this folder (Settings → Model → **Open the models folder** opens it when the download has failed):
+
+| | |
+|---|---|
+| **Windows** | `%USERPROFILE%\.grayling\cache\qwen3.5-0.8b-base-12458f0e52ed\` |
+| **macOS** | `~/Library/Caches/Grayling/qwen3.5-0.8b-base-12458f0e52ed/` |
+| **Linux** | `~/.cache/grayling/qwen3.5-0.8b-base-12458f0e52ed/` (under `$XDG_CACHE_HOME` when that is set) |
+
+Then press **Try again** (or run `grayling retry`). Grayling checks the file's size and SHA-256 once and uses it without downloading
+anything; a file that is not the right one is renamed to `….wrong` and the download starts. With `GRAYLING_HOME` set, the folder is
+`cache/qwen3.5-0.8b-base-12458f0e52ed` under it. A newer Grayling may use another file, with another folder name.
+
+A model file anywhere else can be named with the `GRAYLING_GGUF` environment variable: it is used as it is, unchecked.
+
 ## Your words stay yours
 
 Reading what you type is what a keylogger does, so Grayling is built not to be one: no keyboard hook and no key log. It reads the text

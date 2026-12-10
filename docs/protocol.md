@@ -62,6 +62,9 @@ stopped by the installer's hooks (`grayling.exe stop`) before the files are repl
 
 ## Suggestions
 
+- `retry` → the state. Try again now: the host forgets the failures it is waiting out (set-up's, the language model's download and
+  start, the engine's crashes) and starts what is missing at once; a download goes on from the part that is there. By itself the host
+  tries again after 10 minutes, then twice as long after each failure in a row (a day at most).
 - `warm` → the state. A text box got the focus: what is set up is loaded. The first `warm` or `suggest` ever starts the set-up
   (about 1.1 GB of downloads, 0.3 GB without the language model).
 - `suggest`: the fields of `Request` (crates/grayling/src/api.rs), and `"tab"` (a text box or browser tab: a newer request of the
@@ -126,7 +129,10 @@ or {"id", "none": "<why>"}
 
 `settings` (shared by every client, in `<data>/settings.json`, only what differs from the default): `llm` `auto`|`on`|`off` (auto),
 `quant` `q8`|`q4` (q8), `threads` 0–32 (0), `personalise` (true), `schedule` `nightly`|`weekly`|`manual` (nightly), `user_weight`
-1–16 (4), `train_threads` 0–64 (0), `train_gpu` (true).
+1–16 (4), `train_threads` 0–64 (0), `train_gpu` (true), `mirror` (empty): where downloads come from, empty or an `https://` address of
+at most 200 characters without spaces (a mirror of huggingface.co; it wins over the `HF_ENDPOINT` variable). Every downloaded file is
+checked against its pinned size and SHA-256, so a mirror cannot change what is run. The next download uses it, and a change tries a
+failed one again at once.
 
 `status`:
 ```
