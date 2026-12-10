@@ -84,6 +84,10 @@ impl Setup for RealSetup {
         })
     }
 
+    fn set_mirror(&self, mirror: &str) {
+        self.fetcher.set_mirror(mirror);
+    }
+
     fn llm_files(&self, quant: Quant) -> Option<LlmFiles> {
         Some(LlmFiles { binary: self.fetcher.llama_binary()?, gguf: self.fetcher.gguf_path(quant_of(quant))? })
     }

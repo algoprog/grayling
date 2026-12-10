@@ -514,6 +514,28 @@ fn a_language_model_that_cannot_be_fetched_does_not_stop_the_small_one() {
     assert_eq!(fakes.setup.llm_prepares.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
+/// Try again starts the language model's download at once, though its wait has not passed.
+#[test]
+fn try_again_starts_the_language_models_download_before_its_wait_has_passed() {
+    let h = home();
+    let fakes = Fakes::new();
+    *fakes.setup.prepare_error.lock().unwrap() = Some("The download of m.gguf failed: The connection was cut off".into());
+    let host = start(h.path(), &fakes, quiet());
+    let c = client(&host.paths, "t");
+    c.set(json!({"llm": "on"})).unwrap();
+    wait_loaded(&c, &host);
+    until(SECS, || Some(c.state().unwrap().status.llm).filter(|l| l.state == LlmState::Failed)).expect("failed");
+    let prepares = || fakes.setup.llm_prepares.load(std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..3 {
+        c.suggest(&req("x")).unwrap();
+    }
+    assert_eq!(prepares(), 1, "not at every request");
+    c.retry().unwrap();
+    assert!(until(SECS, || (prepares() == 2).then_some(())).is_some(), "the download was asked for again");
+    let l = until(SECS, || Some(c.state().unwrap().status.llm).filter(|l| l.state == LlmState::Failed)).expect("fails again, as set");
+    assert!(l.detail.unwrap().contains("cut off"));
+}
+
 /// The sentence-correction files are fetched before the language model starts, once, and the server is started with the adapter in it; the
 /// engine is told, and the status says a correction can be answered.
 #[test]

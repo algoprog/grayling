@@ -130,6 +130,7 @@ fn real_models_through_the_socket() {
         .env("GRAYLING_HOME", &home)
         .env("GRAYLING_TEST_TIMINGS", "worker_idle=6000,llama_idle=9000,idle_exit=3600000,llm_retry=2000")
         .env("HF_ENDPOINT", "http://127.0.0.1:9")
+        .env("GRAYLING_RETRY_MS", "")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

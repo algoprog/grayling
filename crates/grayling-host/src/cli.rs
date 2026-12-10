@@ -26,6 +26,7 @@ pub const USAGE: &str = "grayling: word suggestions as you type, on this compute
                                               the sentence TEXT corrected (preview: needs the language model; --improve rewrites it)
   grayling try [--fake]                       a text box in this terminal, to see how it feels
   grayling setup [--small-only]               download the models now, with progress
+  grayling retry                              try again now after a failed download (the host does it by itself later)
   grayling settings [NAME VALUE] [--json]     show the settings, or change one
   grayling learn now|pause|stop|forget|status learn from what you write: when, and what is learnt (forget needs --yes)
   grayling keep WORD                          never offer WORD as a typo again
@@ -60,11 +61,14 @@ fn help_of(cmd: &str) -> Option<&'static str> {
         "correct" => {
             "grayling correct TEXT [--improve] [--lang CODE] [--json] [--wait SECONDS]\n\nThe sentence TEXT with its mistakes fixed (a preview: it needs the language model with the sentence-correction adapter), each change kept\nonly when the model is sure of it; --improve gives a clearer rewrite instead. TEXT is one sentence of at most 400 characters; --lang\nis its language (en, el, de-AT) when you know it. Prints the corrected sentence; exit code 1 when there is nothing to fix or no answer\n(the reason goes to stderr). --json prints the whole answer."
         }
+        "retry" => {
+            "grayling retry\n\nTry again now, when a download or the language model failed: the host forgets the failures it was waiting out (it tries again\nby itself later, after 10 minutes and then twice as long each time), and set-up and the language model's download start at\nonce. A download goes on from the part that is there. Starts the host when it is not running."
+        }
         "setup" => {
             "grayling setup [--small-only]\n\nDownloads what word suggestions need, now, with a progress line: the small model (about 0.3 GB), and unless --small-only\nor the language model is off in the settings, llama.cpp and the language model (about 0.9 GB more). What an earlier Hydor\nleft on this computer is linked in instead of downloaded. Nothing is downloaded by the host itself."
         }
         "settings" => {
-            "grayling settings [NAME VALUE] [--json]\n\nWithout arguments, the settings (shared by every program that uses Grayling). With a name and a value, changes one:\n  llm auto|on|off          the language model beside the small one\n  quant q8|q4              its size\n  threads 0-32             threads for suggestions (0: chosen from the cores)\n  personalise true|false   learn from what you write\n  schedule nightly|weekly|manual\n  user_weight 1-16         how much more your own words count\n  train_threads 0-64\n  train_gpu true|false"
+            "grayling settings [NAME VALUE] [--json]\n\nWithout arguments, the settings (shared by every program that uses Grayling). With a name and a value, changes one:\n  llm auto|on|off          the language model beside the small one\n  quant q8|q4              its size\n  threads 0-32             threads for suggestions (0: chosen from the cores)\n  personalise true|false   learn from what you write\n  schedule nightly|weekly|manual\n  user_weight 1-16         how much more your own words count\n  train_threads 0-64\n  train_gpu true|false\n  mirror ADDRESS           where downloads come from: an https:// mirror of Hugging Face, or none (huggingface.co); files are checked either way"
         }
         "learn" => {
             "grayling learn now|pause|stop|forget|status [--yes] [--json]\n\n  now      learn now (a paused run goes on)\n  pause    stop where it is; what was learnt so far is kept\n  stop     end the run and drop what it learnt so far\n  forget   delete the personal model (asks; --yes does not)\n  status   what is being learnt, and when it was last"
@@ -125,6 +129,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
         Some("stop") => stop(rest),
         Some("suggest") => suggest(rest),
         Some("correct") => correct(rest),
+        Some("retry") => retry(rest),
         Some("setup") => setup(rest),
         Some("settings") => settings(rest),
         Some("learn") => learn(rest),
@@ -766,6 +771,35 @@ fn setup(rest: &[String]) -> ExitCode {
     }
     println!("Set up: the small model{}.", if with_llm { ", llama.cpp and the language model" } else { "" });
     ExitCode::SUCCESS
+}
+
+// ---- retry --------------------------------------------------------------------------------------------------------------
+
+fn retry(rest: &[String]) -> ExitCode {
+    match Args::new(rest).words() {
+        Ok(w) if w.is_empty() => {}
+        Ok(_) => return usage_error("retry", "it takes no arguments"),
+        Err(e) => return usage_error("retry", &e),
+    }
+    let c = match Client::connect_or_start(&options(), |_| {}) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("grayling: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    match c.retry() {
+        Ok(st) => {
+            let line = |what: &str, state: String, detail: &Option<String>| {
+                println!("{what}: {state}{}", detail.as_deref().filter(|d| !d.is_empty()).map(|d| format!(" ({d})")).unwrap_or_default());
+            };
+            println!("Trying again now.");
+            line("Word suggestions", name_of(&st.status.state), &st.status.detail);
+            line("Language model", name_of(&st.status.llm.state), &st.status.llm.detail);
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(e),
+    }
 }
 
 // ---- settings -----------------------------------------------------------------------------------------------------------

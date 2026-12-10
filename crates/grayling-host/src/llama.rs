@@ -203,6 +203,11 @@ impl Llama {
         self.set(LlmStatus::of(LlmState::Off));
     }
 
+    /// The failure of the last start is forgotten, so that the next start need not wait out the restart gap (a person asked to try again).
+    pub fn forget_failure(&self) {
+        self.inner.lock().unwrap().last_start = None;
+    }
+
     /// A state with something to say (why it is not running: turned off, too little memory); not while it runs or starts.
     pub fn note(&self, s: LlmStatus) {
         {

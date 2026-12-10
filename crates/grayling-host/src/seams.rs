@@ -121,6 +121,9 @@ pub trait Setup: Send + Sync + 'static {
     fn llm_files(&self, quant: Quant) -> Option<LlmFiles>;
     /// Downloads what is missing, reporting progress. The future is dropped to stop it (so it must end what it started then).
     fn prepare(&self, what: Prepare, progress: Progress) -> BoxFuture<Result<(), String>>;
+    /// The download address of the settings (empty: the usual one, or `HF_ENDPOINT`): the next download uses it. Called when the host
+    /// starts and whenever the setting changes.
+    fn set_mirror(&self, _mirror: &str) {}
     /// The sentence-correction adapter and its gate, when both are there (they sit beside the language model's file and are fetched with it).
     fn correct_files(&self) -> Option<CorrectFiles> {
         None

@@ -314,6 +314,7 @@ impl Service {
         let procs = Arc::new(Procs::new(&cfg.paths.pids));
         let Parts { brain, setup, store, learn, adopt, memory } = parts;
         let settings = store.settings();
+        setup.set_mirror(&settings.mirror);
         let svc = Arc::new_cyclic(|me: &Weak<Service>| {
             let w = me.clone();
             let worker = Worker::spawn(brain, cfg.timings.worker.clone(), move |ev| {
@@ -1248,6 +1249,10 @@ impl Service {
                 self.warm();
                 Reply::ok(self.state_json(&who))
             }
+            Request::Retry => {
+                self.retry();
+                Reply::ok(self.state_json(&who))
+            }
             Request::Suggest(r) => self.suggest(conn, id, &who, *r).await,
             Request::Correct(r) => self.correct(conn, id, &who, *r).await,
             Request::Cancel { target } => {
@@ -1540,6 +1545,34 @@ impl Service {
         }
     }
 
+    /// Try again now (the person asked): the failures that stand are forgotten (the set-up's, the crashes, the language model's download and
+    /// start, the words and the sentence-correction files) and set-up, or the language model, starts at once. A download goes on from the
+    /// part that is there. Nothing happens while set-up is under way already: it is the same work.
+    fn retry(&self) {
+        if self.cfg.off {
+            return;
+        }
+        {
+            let mut g = self.lock();
+            g.failure = None;
+            g.failed_times = 0;
+            g.crashes.clear();
+            g.llm_prep_failed.clear();
+            g.llm_tried = None;
+            g.words_tried = None;
+            g.correct_tried = None;
+        }
+        self.llama.forget_failure();
+        log::line("tried again at a request");
+        self.mark_used();
+        if self.lock().loaded.is_some() {
+            self.maybe_start_llm(false);
+        } else {
+            self.kick_ensure();
+        }
+        self.changed();
+    }
+
     fn warm(&self) {
         if self.cfg.off {
             return;
@@ -1709,6 +1742,17 @@ impl Service {
     /// What a change of the settings (already kept) does: learning hears of it, the language model starts again, the engine loads again.
     fn settings_applied(&self, before: &Settings, next: &Settings) {
         self.learn.settings_changed(before, next);
+        if next.mirror != before.mirror {
+            // The next download comes from there; what failed before is tried again at once, from where it stopped.
+            self.setup.set_mirror(&next.mirror);
+            let failing = {
+                let g = self.lock();
+                g.failure.is_some() || !g.llm_prep_failed.is_empty()
+            };
+            if failing {
+                self.retry();
+            }
+        }
         if next.threads != before.threads {
             self.llm_gen_bump();
             self.llama.stop(None, LlmState::Off);

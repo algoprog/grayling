@@ -101,6 +101,7 @@ fn suggest_starts_a_host_and_says_why_there_is_no_suggestion() {
         .env("GRAYLING_HOME", h.path())
         .env("XDG_CACHE_HOME", h.path().join("no-cache"))
         .env("HF_ENDPOINT", "http://127.0.0.1:9")
+        .env("GRAYLING_RETRY_MS", "20,20") // (a refused connection is tried again: briefly here)
         .env_remove("GRAYLING_MODEL_DIR")
         .env_remove("GRAYLING_FAKE")
         .output()
@@ -117,6 +118,30 @@ fn suggest_starts_a_host_and_says_why_there_is_no_suggestion() {
     .expect("the set-up failed");
     assert!(st.detail.is_some_and(|d| !d.is_empty()));
     c.stop().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn retry_and_the_download_address_work_from_the_command_line() {
+    let h = home();
+    let paths = Paths::for_home(h.path()).unwrap();
+    let _end = Cleanup(paths.clone());
+    let mut s = spawn_serve(h.path(), &[], &[("GRAYLING_FAKE", "1")]);
+    assert!(until(Duration::from_secs(10), || Client::connect(&opts(&paths, "t"), |_| {}).ok()).is_some());
+    let (c, out, err) = run(h.path(), &["retry"]);
+    assert_eq!(c, 0, "{err}");
+    assert!(out.starts_with("Trying again now.") && out.contains("Word suggestions: "), "{out}");
+    assert_eq!(run(h.path(), &["retry", "now"]).0, 2, "retry takes no arguments");
+    assert!(run(h.path(), &["retry", "--help"]).1.contains("grayling retry"));
+    let (c, out, _) = run(h.path(), &["settings", "mirror", "https://hf-mirror.com"]);
+    assert_eq!(c, 0);
+    assert!(out.contains("mirror") && out.contains("https://hf-mirror.com"), "{out}");
+    let (c, _, err) = run(h.path(), &["settings", "mirror", "http://hf-mirror.com"]);
+    assert_eq!(c, 1);
+    assert!(err.contains("mirror"), "{err}");
+    assert_eq!(run(h.path(), &["settings", "mirror", "\"\""]).0, 0);
+    client(&paths, "t").stop().unwrap();
+    assert_eq!(wait_exit(&mut s, Duration::from_secs(10)).unwrap().code(), Some(0));
 }
 
 #[cfg(unix)]

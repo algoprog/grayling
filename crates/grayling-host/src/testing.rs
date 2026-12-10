@@ -192,6 +192,8 @@ pub struct FakeSetup {
     pub prepares: AtomicU64,
     pub llm: Mutex<Option<LlmFiles>>,
     pub llm_prepares: AtomicU64,
+    /// The download address of the settings the set-up was last told.
+    pub mirror: Mutex<String>,
     pub personal: Mutex<Option<Personal>>,
     /// What `prepare` is downloading now, in bytes (set while it runs).
     pub bytes: Arc<Mutex<Option<(grayling_protocol::messages::SetupWhat, u64, u64)>>>,
@@ -216,6 +218,7 @@ impl FakeSetup {
             prepares: AtomicU64::new(0),
             llm: Mutex::new(None),
             llm_prepares: AtomicU64::new(0),
+            mirror: Mutex::new(String::new()),
             personal: Mutex::new(None),
             bytes: Arc::default(),
             words: Arc::default(),
@@ -259,6 +262,10 @@ impl Setup for FakeSetup {
 
     fn llm_files(&self, _quant: Quant) -> Option<LlmFiles> {
         self.llm.lock().unwrap().clone()
+    }
+
+    fn set_mirror(&self, mirror: &str) {
+        *self.mirror.lock().unwrap() = mirror.to_string();
     }
 
     fn prepare(&self, what: Prepare, progress: Progress) -> BoxFuture<Result<(), String>> {

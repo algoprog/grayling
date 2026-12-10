@@ -345,6 +345,13 @@ fn parallel<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R +
     out.into_inner().unwrap().into_iter().map(|r| r.expect("every item was done")).collect()
 }
 
+/// `GRAYLING_RETRY_MS` (a knob for tests, not documented for people): the waits before the tries again of a failed transfer, in
+/// milliseconds, separated by commas (empty: no tries again). Not set, or not numbers: the usual waits.
+fn retry_ms_from_env() -> Option<Vec<u64>> {
+    let v = std::env::var("GRAYLING_RETRY_MS").ok()?;
+    v.split(',').map(str::trim).filter(|p| !p.is_empty()).map(|p| p.parse().ok()).collect()
+}
+
 /// Where things are, and the means to bring them.
 #[derive(Clone)]
 pub struct Setup {
@@ -386,7 +393,7 @@ impl Setup {
             platform,
             hydor_llama: None,
             stall_secs: STALL_SECS,
-            retry_ms: None,
+            retry_ms: retry_ms_from_env(),
             mirror: Arc::default(),
             flights: Flights::default(),
             now: Arc::default(),

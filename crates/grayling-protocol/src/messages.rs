@@ -421,6 +421,27 @@ pub struct Settings {
     /// 0–64
     pub train_threads: u32,
     pub train_gpu: bool,
+    /// Where downloads come from: empty (`https://huggingface.co`), or the `https://` address of a mirror of Hugging Face (at most
+    /// [`MIRROR_MAX`] characters). It wins over the `HF_ENDPOINT` variable. Every file is checked against its pinned size and SHA-256,
+    /// so a mirror cannot change what is used.
+    pub mirror: String,
+}
+
+/// The longest download address of the settings.
+pub const MIRROR_MAX: usize = 200;
+
+/// A download address of the settings: empty, or `https://` and a host, with no space or control character, at most [`MIRROR_MAX`] long.
+pub fn check_mirror(v: &str) -> Result<(), String> {
+    let bad = || Err(format!("mirror: empty, or an https:// address of at most {MIRROR_MAX} characters, without spaces"));
+    if v.is_empty() {
+        return Ok(());
+    }
+    let Some(rest) = v.strip_prefix("https://") else { return bad() };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if v.chars().count() > MIRROR_MAX || !v.chars().all(|c| c.is_ascii_graphic()) || host.is_empty() || host.starts_with(['.', ':', '@']) {
+        return bad();
+    }
+    Ok(())
 }
 
 impl Default for Settings {
@@ -434,6 +455,7 @@ impl Default for Settings {
             user_weight: 4,
             train_threads: 0,
             train_gpu: true,
+            mirror: String::new(),
         }
     }
 }
@@ -470,6 +492,15 @@ impl Settings {
                 "train_threads" => s.train_threads = whole(k, v, 0, 64)?,
                 "personalise" => s.personalise = flag(k, v)?,
                 "train_gpu" => s.train_gpu = flag(k, v)?,
+                "mirror" => match v.as_str() {
+                    Some(t) => {
+                        check_mirror(t)?;
+                        s.mirror = t.to_string();
+                    }
+                    None => {
+                        return Err(format!("mirror: empty, or an https:// address of at most {MIRROR_MAX} characters, without spaces"));
+                    }
+                },
                 _ => return Err(format!("{k}: not a setting")),
             }
         }
@@ -1005,6 +1036,8 @@ impl Frame {
 pub enum Request {
     Hello(Hello),
     Warm,
+    /// Try again now: the failures that stand are forgotten, and setting up and the language model's download start at once.
+    Retry,
     Suggest(Box<SuggestRequest>),
     Correct(Box<CorrectRequest>),
     Cancel {
@@ -1054,6 +1087,7 @@ impl Request {
         Ok(match op.as_str() {
             "hello" => Request::Hello(fields(&op, body)?),
             "warm" => Request::Warm,
+            "retry" => Request::Retry,
             "suggest" => Request::Suggest(Box::new(fields(&op, body)?)),
             "correct" => {
                 let r: CorrectRequest = fields(&op, body)?;
@@ -1178,6 +1212,8 @@ mod tests {
     fn frames_and_requests() {
         let f = Frame::parse(r#"{"id": 7, "op": "warm", "extra": [1]}"#).unwrap();
         assert!(matches!(Request::from_frame(f).unwrap(), Request::Warm));
+        let f = Frame::parse(r#"{"id": 8, "op": "retry"}"#).unwrap();
+        assert!(matches!(Request::from_frame(f).unwrap(), Request::Retry));
         let r = Frame::parse("garbage").unwrap_err();
         assert!(r.id.is_none() && r.error.code == "bad");
         let r = Frame::parse(r#"{"id": 3}"#).unwrap_err();
@@ -1225,6 +1261,38 @@ mod tests {
         // A kept value that is no longer valid reads as its default.
         let back = Settings::from_kept(&json!({"threads": 99, "quant": "q4"}));
         assert_eq!((back.threads, back.quant), (0, Quant::Q4));
+    }
+
+    #[test]
+    fn the_download_address_is_empty_or_https() {
+        let s = Settings::default();
+        assert_eq!(s.mirror, "");
+        for ok in ["", "https://hf-mirror.com", "https://hf-mirror.com/", "https://mirror.example:8443/hf", "https://10.0.0.5/x?a=b"] {
+            assert_eq!(s.merged(&json!({"mirror": ok})).unwrap().mirror, ok, "{ok}");
+        }
+        let long = format!("https://example.com/{}", "a".repeat(MIRROR_MAX));
+        for bad in [
+            json!({"mirror": "http://hf-mirror.com"}),
+            json!({"mirror": "hf-mirror.com"}),
+            json!({"mirror": "ftp://hf-mirror.com"}),
+            json!({"mirror": "https://"}),
+            json!({"mirror": "https:///x"}),
+            json!({"mirror": "https://hf mirror.com"}),
+            json!({"mirror": " https://hf-mirror.com"}),
+            json!({"mirror": "https://hf-mirror.com\n"}),
+            json!({"mirror": "https://hf-mirror.com/é"}),
+            json!({"mirror": long}),
+            json!({"mirror": 5}),
+            json!({"mirror": null}),
+        ] {
+            assert!(s.merged(&bad).is_err(), "{bad}");
+        }
+        let exact = format!("https://example.com/{}", "a".repeat(MIRROR_MAX - "https://example.com/".len()));
+        assert!(s.merged(&json!({"mirror": exact})).is_ok());
+        // Kept only when it differs from the default, and read back.
+        let n = s.merged(&json!({"mirror": "https://hf-mirror.com"})).unwrap();
+        assert_eq!(Value::Object(n.diff()), json!({"mirror": "https://hf-mirror.com"}));
+        assert_eq!(Settings::from_kept(&json!({"mirror": "http://nope"})).mirror, "");
     }
 
     #[test]

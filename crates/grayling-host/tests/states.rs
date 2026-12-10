@@ -10,6 +10,7 @@ use common::*;
 use grayling_host::seams::Store;
 use grayling_host::testing::{Fakes, TestHost};
 use grayling_protocol::messages::*;
+use serde_json::json;
 
 const SECS: Duration = Duration::from_secs(5);
 
@@ -151,6 +152,67 @@ fn a_failed_set_up_waits_and_waits_twice_as_long_after_each_failure() {
     c.warm().unwrap();
     assert!(until(SECS, || host.service.is_loaded().then_some(())).is_some());
     assert_eq!(host.service.failed_times(), 0);
+}
+
+#[test]
+fn try_again_forgets_the_failure_and_starts_set_up_at_once() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.setup.ready.store(false, Ordering::SeqCst);
+    *fakes.setup.prepare_error.lock().unwrap() = Some("The download of x.bin failed: The connection was cut off".into());
+    let mut t = quiet();
+    t.retry_base = Duration::from_secs(600); // (without a request for it, the next try is ten minutes away)
+    let host = start(h.path(), &fakes, t);
+    let c = client(&host.paths, "t");
+    let prepares = || fakes.setup.prepares.load(Ordering::SeqCst);
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "starting");
+    assert!(until(SECS, || (state(&c).state == State::Failed).then_some(())).is_some());
+    assert_eq!((prepares(), host.service.failed_times()), (1, 1));
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "failed");
+    c.warm().unwrap();
+    assert_eq!(prepares(), 1, "a request inside the wait starts nothing");
+    // Try again: the failure is forgotten and the download starts now (and fails again, here).
+    c.retry().unwrap();
+    assert!(until(SECS, || (prepares() == 2).then_some(())).is_some(), "the set-up was started again");
+    assert!(until(SECS, || (state(&c).state == State::Failed && host.service.failed_times() == 1).then_some(())).is_some());
+    // And when the cause is gone, it works, with no wait.
+    *fakes.setup.prepare_error.lock().unwrap() = None;
+    let s = c.retry().unwrap();
+    assert!(matches!(s.status.state, State::SettingUp | State::Starting | State::Failed | State::Ready));
+    assert!(until(SECS, || host.service.is_loaded().then_some(())).is_some());
+    assert_eq!(host.service.failed_times(), 0);
+    // Nothing to retry is no error.
+    c.retry().unwrap();
+}
+
+#[test]
+fn the_download_address_reaches_the_set_up_and_a_new_one_tries_a_failure_again() {
+    let h = home();
+    let fakes = Fakes::new();
+    fakes.setup.ready.store(false, Ordering::SeqCst);
+    *fakes.setup.prepare_error.lock().unwrap() = Some("The download of x.bin failed: The connection was cut off".into());
+    fakes.store.save_settings(&Settings { mirror: "https://hf-mirror.com".into(), ..Settings::default() }).unwrap();
+    let mut t = quiet();
+    t.retry_base = Duration::from_secs(600);
+    let host = start(h.path(), &fakes, t);
+    let c = client(&host.paths, "t");
+    assert_eq!(*fakes.setup.mirror.lock().unwrap(), "https://hf-mirror.com", "told at the start, from the kept settings");
+    let prepares = || fakes.setup.prepares.load(Ordering::SeqCst);
+    assert_eq!(none(c.suggest(&req("a")).unwrap()), "starting");
+    assert!(until(SECS, || (state(&c).state == State::Failed).then_some(())).is_some());
+    assert_eq!(prepares(), 1);
+    // A bad address changes nothing.
+    let e = c.set(json!({"mirror": "http://hf-mirror.com"})).unwrap_err();
+    assert!(e.to_string().contains("mirror"), "{e}");
+    assert_eq!(*fakes.setup.mirror.lock().unwrap(), "https://hf-mirror.com");
+    assert_eq!(prepares(), 1);
+    // Another address: told, and what failed is tried again at once.
+    *fakes.setup.prepare_error.lock().unwrap() = None;
+    let st = c.set(json!({"mirror": "https://mirror.example"})).unwrap();
+    assert_eq!(st.settings.mirror, "https://mirror.example");
+    assert_eq!(*fakes.setup.mirror.lock().unwrap(), "https://mirror.example");
+    assert!(until(SECS, || host.service.is_loaded().then_some(())).is_some());
+    assert_eq!(prepares(), 2);
 }
 
 #[test]

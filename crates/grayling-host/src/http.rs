@@ -265,7 +265,7 @@ impl Http {
             return if method == "GET" { Resp::json(200, &openapi(self.cfg.port)) } else { wrong("GET") };
         }
         let c = match path {
-            "/v1/state" | "/v1/warm" | "/v1/settings" | "/v1/usage" | "/v1/keep" | "/v1/session" => match self.client() {
+            "/v1/state" | "/v1/warm" | "/v1/retry" | "/v1/settings" | "/v1/usage" | "/v1/keep" | "/v1/session" => match self.client() {
                 Ok(c) => c,
                 Err(e) => return error_of(e),
             },
@@ -278,6 +278,7 @@ impl Http {
         match (path, method) {
             ("/v1/state", "GET") => answer(c.request("state", Value::Null)),
             ("/v1/warm", "POST") => answer(c.request("warm", Value::Null)),
+            ("/v1/retry", "POST") => answer(c.request("retry", Value::Null)),
             ("/v1/settings", "PUT") => match json_body() {
                 // `{"settings": {...}}` is taken as the settings too.
                 Ok(Value::Object(m)) if m.len() == 1 && m.get("settings").is_some_and(Value::is_object) => {
@@ -705,6 +706,7 @@ pub fn openapi(port: u16) -> Value {
                 }
             } },
             "/v1/warm": { "post": { "summary": "A text box got the focus: load what is set up (the first call starts the set-up)", "responses": { "200": state } } },
+            "/v1/retry": { "post": { "summary": "Try again now: forget the failures that stand and start set-up and the language model's download at once (a download goes on from what is there)", "responses": { "200": state } } },
             "/v1/state": { "get": { "summary": "The settings and the status", "responses": { "200": state } } },
             "/v1/settings": { "put": {
                 "summary": "Change some settings (shared by every client)",
@@ -769,7 +771,8 @@ pub fn openapi(port: u16) -> Value {
                     "llm": { "type": "string", "enum": ["auto", "on", "off"] }, "quant": { "type": "string", "enum": ["q8", "q4"] },
                     "threads": { "type": "integer", "minimum": 0, "maximum": 32 }, "personalise": { "type": "boolean" },
                     "schedule": { "type": "string", "enum": ["nightly", "weekly", "manual"] },
-                    "user_weight": { "type": "integer", "minimum": 1, "maximum": 16 }, "train_threads": { "type": "integer", "minimum": 0, "maximum": 64 }, "train_gpu": { "type": "boolean" }
+                    "user_weight": { "type": "integer", "minimum": 1, "maximum": 16 }, "train_threads": { "type": "integer", "minimum": 0, "maximum": 64 }, "train_gpu": { "type": "boolean" },
+                    "mirror": { "type": "string", "maxLength": 200, "pattern": "^(https://[^ ]+)?$", "description": "Where downloads come from: empty, or the https address of a mirror of Hugging Face. Every file is checked against its pinned checksum either way" }
                 } },
                 "State": { "type": "object", "properties": { "settings": { "$ref": "#/components/schemas/Settings" }, "status": { "type": "object" } } }
             }
@@ -886,7 +889,17 @@ mod tests {
     #[test]
     fn the_description_names_every_route() {
         let d = openapi(4774);
-        for p in ["/v1/suggest", "/v1/correct", "/v1/warm", "/v1/state", "/v1/settings", "/v1/usage", "/v1/keep", "/v1/openapi.json"] {
+        for p in [
+            "/v1/suggest",
+            "/v1/correct",
+            "/v1/warm",
+            "/v1/retry",
+            "/v1/state",
+            "/v1/settings",
+            "/v1/usage",
+            "/v1/keep",
+            "/v1/openapi.json",
+        ] {
             assert!(d["paths"].get(p).is_some(), "{p}");
         }
     }

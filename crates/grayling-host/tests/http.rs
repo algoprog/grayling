@@ -185,6 +185,11 @@ fn the_routes_speak_for_the_host() {
     assert_eq!(srv.authed("PUT", "/v1/settings", Some(r#"{"settings": {"threads": 4}}"#)).0, 200);
     assert_eq!(host.service.settings().threads, 4);
     assert_eq!(srv.authed("POST", "/v1/warm", None).0, 200);
+    assert_eq!(srv.authed("POST", "/v1/retry", None).0, 200);
+    assert_eq!(srv.authed("GET", "/v1/retry", None).0, 405);
+    assert_eq!(srv.authed("PUT", "/v1/settings", Some(r#"{"mirror": "http://nope"}"#)).0, 400);
+    let (st, _, body) = srv.authed("PUT", "/v1/settings", Some(r#"{"mirror": "https://hf-mirror.com"}"#));
+    assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["settings"]["mirror"].clone()), (200, json!("https://hf-mirror.com")));
     let (st, _, body) = srv.authed("POST", "/v1/usage", Some(r#"{"counts": {"shown": 7}}"#));
     assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["usage"]["total"]["shown"].clone()), (200, json!(7)));
     assert_eq!(srv.authed("POST", "/v1/usage", Some(r#"{"counts": {"nope": 7}}"#)).0, 400);

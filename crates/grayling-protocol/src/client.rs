@@ -697,6 +697,12 @@ impl Client {
         self.typed("state", Value::Null)
     }
 
+    /// Try again now: the failures the host holds are forgotten, and set-up and the language model's download start at once (a download
+    /// goes on from what is there). The state.
+    pub fn retry(&self) -> Result<StateAnswer, ClientError> {
+        self.typed("retry", Value::Null)
+    }
+
     /// Changes settings (a part of them); the state.
     pub fn set(&self, settings: Value) -> Result<StateAnswer, ClientError> {
         self.typed("set", json!({ "settings": settings }))
