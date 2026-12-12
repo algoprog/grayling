@@ -473,6 +473,10 @@ public static class Ime {
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     public static long Load(string id) { return LoadKeyboardLayout(id, 0).ToInt64(); }
     public static bool IsIme(long hkl) { return ImmIsIME(new IntPtr(hkl)); }
+    [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    // The keyboard layout of the thread that owns the window (what Windows says the program types with now).
+    public static long LayoutOf(IntPtr hwnd) { uint pid; uint tid = GetWindowThreadProcessId(hwnd, out pid); return GetKeyboardLayout(tid).ToInt64(); }
     public static void Activate(IntPtr hwnd, long hkl) { PostMessage(hwnd, 0x50, IntPtr.Zero, new IntPtr(hkl)); }   // WM_INPUTLANGCHANGEREQUEST
     // Open in a native mode (hiragana/hangul/chinese, full shape), or closed with the conversion mode of direct input.
     public static void SetMode(IntPtr hwnd, bool native) {
@@ -491,9 +495,22 @@ public static class Ime {
 # ---- reporting ----------------------------------------------------------------------------------
 
 function Say([string]$m) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
-function Ok([string]$name) { $script:Passed++; Write-Host "ok: $name" }
-function Fail([string]$name, [string]$why) { [void]$script:Failed.Add($name); Write-Host "failed: $name -- $why" }
-function Skip([string]$name, [string]$why) { $script:Skipped++; Write-Host "skipped: $name -- $why" }
+# Results can be held back (Begin-Held ... Drop-Held or Release-Held): a try of a check that the program itself made pointless (Windows 11 Notepad corrects a typo by itself a moment
+# after the space) is dropped and made again with the next word, and what it said is not counted. Nothing is held unless a test asks for it.
+$script:Held = $null
+function Begin-Held { $script:Held = New-Object System.Collections.ArrayList }
+function Drop-Held { $script:Held = $null }
+function Release-Held {
+    $h = $script:Held
+    $script:Held = $null
+    if ($h -eq $null) { return }
+    foreach ($r in $h) {
+        if ($r[0] -eq 'ok') { Ok $r[1] } elseif ($r[0] -eq 'failed') { Fail $r[1] $r[2] } else { Skip $r[1] $r[2] }
+    }
+}
+function Ok([string]$name) { if ($script:Held -ne $null) { [void]$script:Held.Add(@('ok', $name, '')); return }; $script:Passed++; Write-Host "ok: $name" }
+function Fail([string]$name, [string]$why) { if ($script:Held -ne $null) { [void]$script:Held.Add(@('failed', $name, $why)); return }; [void]$script:Failed.Add($name); Write-Host "failed: $name -- $why" }
+function Skip([string]$name, [string]$why) { if ($script:Held -ne $null) { [void]$script:Held.Add(@('skipped', $name, $why)); return }; $script:Skipped++; Write-Host "skipped: $name -- $why" }
 function Check([string]$name, $cond, [string]$why) { if ($cond) { Ok $name } else { Fail $name $why } }
 
 # A picture of the whole screen; with $rect (x, y, w, h) also a crop of it, three times as large (for looking at the grey text closely).
@@ -650,6 +667,134 @@ function Overlay-Rect([string]$title) {
         }
     }
     return $null
+}
+
+# Which Notepad is it: the packaged one of Windows 11 (RichEditD2DPT, in WindowsApps) or the old one of System32 (an Edit control)? Said in the log, so that a failure says which.
+function Notepad-Kind($win) {
+    $path = ''
+    try { $path = (Get-Process -Id $win.Pid -ErrorAction Stop).Path } catch { }
+    $kind = $(if ($path -match 'WindowsApps') { 'packaged' } elseif ($path -ne '') { 'classic' } else { 'unknown' })
+    return "$kind ($path)"
+}
+
+# Notepad, and its window. On Windows 11 the packaged Notepad is wanted when the computer has it, and always the same one: `notepad.exe` starts either of them (the classic one
+# is what runs while the packaged one is not set up yet for the account that has just signed in, which on a fresh runner is for the first minutes). Elsewhere `notepad.exe`.
+function Open-Notepad([double]$Sec = 30) {
+    $match = { param($w) $w.Title -match 'Notepad$' -or $w.Class -eq 'Notepad' }
+    $pk = $null
+    try { $pk = Get-AppxPackage -Name 'Microsoft.WindowsNotepad' -ErrorAction SilentlyContinue | Select-Object -First 1 } catch { }
+    $w = $null
+    if ($pk -ne $null -and $pk.PackageFamilyName) {
+        # (a window that is there already is not the one just started: Find-Window takes the first it sees, so none may be there)
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+        try { Start-Process explorer.exe -ArgumentList ("shell:AppsFolder\" + $pk.PackageFamilyName + "!App") } catch { Say "notepad: could not start the packaged one: $($_.Exception.Message)" }
+        $w = Find-Window $match 20
+        if ($w -ne $null -and (Notepad-Kind $w) -notmatch '^packaged') {
+            Say ("notepad: asked for the packaged one, got " + (Notepad-Kind $w))
+        }
+    }
+    if ($w -eq $null) {
+        $np = Start-Process notepad.exe -PassThru
+        $w = Find-Window $match $Sec
+    }
+    if ($w -ne $null) { Say ("notepad: " + (Notepad-Kind $w)) }
+    return $w
+}
+
+# Windows that take the focus by themselves on a fresh Windows 11 computer: the installer of the Windows Subsystem for Linux (wsl.exe in a Windows Terminal window: "Press any key to
+# install ...", which a test that types into the program in front then answers), the sign-in of Notepad's account (WWAHost), a terminal. Watched from another thread of this script,
+# every 400 ms: a terminal in front is made small again (which gives the focus back to the window under it), and what is wanted gone is ended; what happened goes to the log.
+$script:Watch = $null
+function Start-Watcher {
+    if ($script:Watch -ne $null) { return }
+    $script:Watch = [hashtable]::Synchronized(@{ Stop = $false; Log = (New-Object System.Collections.ArrayList); Fg = '' })
+    $rs = [runspacefactory]::CreateRunspace()
+    $rs.Open()
+    $ps = [powershell]::Create()
+    $ps.Runspace = $rs
+    [void]$ps.AddScript({
+        param($w)
+        $terms = @('CASCADIA_HOSTING_WINDOW_CLASS', 'ConsoleWindowClass', 'PseudoConsoleWindow')
+        $n = 0
+        while (-not $w.Stop) {
+            try {
+                $fg = [Win]::GetForegroundWindow()
+                $cls = [Win]::Class($fg)
+                $key = "$cls|" + [Win]::Pid($fg)
+                if ($key -ne $w.Fg) {
+                    $w.Fg = $key
+                    if ($w.Log.Count -lt 300) {
+                        $exe = ''
+                        try { $exe = (Get-Process -Id ([int][Win]::Pid($fg)) -ErrorAction Stop).ProcessName } catch { }
+                        [void]$w.Log.Add("the window in front is now: class $cls, process $exe, title '$([Win]::Title($fg))'")
+                    }
+                }
+                if ($terms -contains $cls) {
+                    $kids = ''
+                    try {
+                        $all = Get-CimInstance Win32_Process -ErrorAction Stop
+                        $kids = (@($all | Where-Object { $_.Name -match '^(wsl|wslhost|bash|cmd|powershell|pwsh|OpenConsole|conhost|WindowsTerminal)\.exe$' } | ForEach-Object { "$($_.Name)[$($_.ProcessId)<-$($_.ParentProcessId)]: $($_.CommandLine)" }) -join ' | ')
+                    } catch { }
+                    [void]$w.Log.Add("a terminal took the focus: '$([Win]::Title($fg))' (process $([Win]::Pid($fg))); processes: $kids; it is made small")
+                    [void][Win]::ShowWindow($fg, 6)
+                }
+                $n++
+                if ($n % 5 -eq 0) {
+                    foreach ($p in @(Get-Process -Name 'wsl', 'wslhost', 'WWAHost' -ErrorAction SilentlyContinue)) {
+                        [void]$w.Log.Add("ended: $($p.ProcessName) ($($p.Id))")
+                        try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch { }
+                    }
+                }
+            } catch { }
+            Start-Sleep -Milliseconds 400
+        }
+    }).AddArgument($script:Watch)
+    [void]$ps.BeginInvoke()
+    $script:WatchPs = $ps
+}
+function Drain-Watcher {
+    if ($script:Watch -eq $null) { return }
+    $l = $script:Watch.Log
+    while ($l.Count -gt 0) {
+        $m = $l[0]
+        try { $l.RemoveAt(0) } catch { break }
+        Say "watcher: $m"
+    }
+}
+function Stop-Watcher {
+    if ($script:Watch -eq $null) { return }
+    Drain-Watcher
+    $script:Watch.Stop = $true
+    $script:Watch = $null
+}
+
+# What the packaged Notepad has in its settings (the hive in its package folder; it is read once Notepad is closed), said in the log: its spell check and autocorrect settings are among
+# them, and a Notepad that corrects typos by itself is a program in which a typo is not left for Grayling to offer.
+function Dump-NotepadSettings {
+    try {
+        $d = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsNotepad_8wekyb3d8bbwe\Settings\settings.dat'
+        if (-not (Test-Path $d)) { Say "notepad settings: none at $d"; return }
+        Say ("notepad settings: $d, " + (Get-Item $d).Length + ' bytes')
+        Start-Sleep -Milliseconds 800
+        $o = & reg.exe load 'HKU\GraylingNotepad' $d 2>&1
+        Say ("notepad settings: reg load: " + ($o -join ' '))
+        $lines = @(& reg.exe query 'HKU\GraylingNotepad' /s 2>&1)
+        foreach ($l in ($lines | Select-Object -First 150)) { if ("$l".Trim() -ne '') { Say "notepad settings: $l" } }
+        [void](& reg.exe unload 'HKU\GraylingNotepad' 2>&1)
+    } catch { Say "notepad settings: $($_.Exception.Message)" }
+}
+
+# A toast ("Would you like to pin Firefox to your taskbar?") over the program under test hides the text and can take the focus: the notifications are turned off for this account.
+function Disable-Toasts {
+    try {
+        $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
+        if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
+        Set-ItemProperty -Path $k -Name ToastEnabled -Value 0 -Type DWord
+        $k2 = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
+        if (-not (Test-Path $k2)) { New-Item -Path $k2 -Force | Out-Null }
+        Set-ItemProperty -Path $k2 -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -Value 0 -Type DWord
+    } catch { Say "could not turn the toasts off: $($_.Exception.Message)" }
 }
 
 function Set-Theme([int]$light) {

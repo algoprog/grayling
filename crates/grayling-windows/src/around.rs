@@ -21,6 +21,24 @@ pub const AROUND_WORDS: usize = 100;
 pub const AROUND_CHARS: usize = 1_500;
 /// A read of it that takes longer than this is given up (milliseconds).
 pub const AROUND_BUDGET_MS: u64 = 30;
+/// The most that `GRAYLING_AROUND_BUDGET_MS` may make the budget (milliseconds).
+pub const AROUND_BUDGET_MAX_MS: u64 = 1_000;
+
+/// The budget of a read (milliseconds): [`AROUND_BUDGET_MS`], or, for a computer on which every call to another program costs several times what it does on a
+/// desktop (a virtual machine, as the Windows on Arm ones of the end-to-end test are), what `GRAYLING_AROUND_BUDGET_MS` in the environment says. Asked once.
+pub fn budget_ms() -> u64 {
+    static BUDGET: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| budget_from(std::env::var("GRAYLING_AROUND_BUDGET_MS").ok().as_deref()))
+}
+
+/// What a value of `GRAYLING_AROUND_BUDGET_MS` makes the budget: a whole number of milliseconds from the default up to [`AROUND_BUDGET_MAX_MS`] (it is never made
+/// tighter than the default, and a value that is not that is not taken).
+pub fn budget_from(value: Option<&str>) -> u64 {
+    value
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|ms| (AROUND_BUDGET_MS..=AROUND_BUDGET_MAX_MS).contains(ms))
+        .unwrap_or(AROUND_BUDGET_MS)
+}
 /// The box keeps its last result at least this long before the text is read again (milliseconds).
 pub const AROUND_EVERY_MS: u64 = 3_000;
 /// The most elements of a program's tree one read looks at.
@@ -375,7 +393,7 @@ impl Strikes {
 
     /// A read took `took`. Returns whether the program has just been given up for a while.
     pub fn note(&mut self, took: Duration, now_ms: u64) -> bool {
-        if took <= Duration::from_millis(AROUND_BUDGET_MS) {
+        if took <= Duration::from_millis(budget_ms()) {
             self.over = 0;
             // (The wait goes back to the first only after a read within the budget that came after the block.)
             if now_ms >= self.until_ms {
@@ -600,6 +618,21 @@ mod tests {
         assert!(!f.read(0));
         assert!(!f.read(400));
         assert!(f.read(900));
+    }
+
+    #[test]
+    fn the_budget_is_the_default_unless_the_environment_makes_it_longer() {
+        assert_eq!(budget_from(None), AROUND_BUDGET_MS);
+        assert_eq!(budget_from(Some("120")), 120);
+        assert_eq!(budget_from(Some(" 150 ")), 150);
+        assert_eq!(budget_from(Some("1000")), 1_000);
+        // Never tighter than the default, never past the most, and nothing that is not a number of milliseconds.
+        assert_eq!(budget_from(Some("10")), AROUND_BUDGET_MS);
+        assert_eq!(budget_from(Some("0")), AROUND_BUDGET_MS);
+        assert_eq!(budget_from(Some("1001")), AROUND_BUDGET_MS);
+        assert_eq!(budget_from(Some("-5")), AROUND_BUDGET_MS);
+        assert_eq!(budget_from(Some("fast")), AROUND_BUDGET_MS);
+        assert_eq!(budget_from(Some("")), AROUND_BUDGET_MS);
     }
 
     #[test]
