@@ -157,9 +157,10 @@ not judged for the fitted thresholds.
 ## Words typed wrong (`chars.py`, `fixes.py`)
 
 A noisy channel: the right word is the one the models find likely there and that a slip of the fingers turns into what was typed. The
-tokens themselves are the words, so there is no word list and no rule of any language; only the commonest English misspellings
-(`misspellings.json`, 1,547 of them, from the same corrections) are listed, because the models have read them so often that they find
-them likely.
+tokens themselves are the words, so there is no word list and no rule of any language; only common English misspellings are listed
+(`misspellings.json`, 4,950 of them: from the same corrections, and Wikipedia's list of common misspellings without the ones that are words
+of another language the engine corrects or that begin longer English words), because the models have read them so often that they find
+them likely. The list is used for English text and text of no known language.
 
 1. **Which word** (`word_at`, `worth`): the one at the caret (with its letters after the caret), else the one just before it (only spaces or
    closing punctuation between). Never: code (a token with a digit, `_`, `/`, `.`, `@`, `#`… inside, text between backticks), ALL CAPS,
@@ -276,9 +277,10 @@ the same llama-server.
   2.99, 4.88%). `slip_nonword` against `slip_word` needs the word list: `vocab.bin`, 981,033 words (the ones that occur at least twice in
   the sentences the adapter was made from), as sorted 40-bit FNV-1a hashes of the lower-cased words (`tools/correct/make_vocab.py` makes
   it from the research's `vocab.json`; a hash clash can only make a rare non-word look like a word, and the golden test shows it changes
-  no edit on 231,000 words). Counting put common misspellings in it ("recieve", "untill", "seperate"), so **the 1,547 words of the engine's
-  misspellings list** (`data/misspellings.json`, the word fixer's) **are not words for the gate**: their fixes are slips into non-words.
-  ("teh" is not on that list and stays a word.)
+  no edit on 231,000 words). Counting put common misspellings in it ("recieve", "untill", "seperate", "teh"), so **the words of the
+  engine's misspellings list** (`data/misspellings.json`, the word fixer's) **are not words for the gate**: their fixes are slips into
+  non-words. Not the 109 of its 4,950 that are words of another language the engine corrects (its `elsewhere`, such as "wich", German):
+  they stay words in every language.
 - **How it was measured** (research `runs/sentence_gate/RESULTS.md`; thresholds fitted on dev only, tested once; paired 95% intervals
   against the first gate at the 5% setting, which is reproduced exactly):
 
@@ -286,22 +288,32 @@ the same llama-server.
   |---|---|---|
   | real typing (1,200 typed sentences with errors): fixed completely | 45.5% | 46.0% [-0.6, +1.7] |
   | made worse | 1.33% | 1.00% [-0.67, -0.08] |
-  | left partly fixed (changed, still wrong, and the model's own full answer was closer) | 3.25% | 1.50% [-2.50, -1.00] |
+  | left partly fixed (changed, still wrong, and the model's own full answer was closer) | 3.25% | 1.50% [-2.50, -1.08] |
   | typed right, changed | 2.25% | 2.00% [-0.75, +0.00] |
   | human-corrected test sentences changed (7 sets) | 4.97% | 4.88% [-0.22, +0.04] |
   | FLORES devtest, correct sentences changed (9 languages) | 3.57% | 3.48% [-0.20, +0.02] |
   | learner sentences fixed completely: BEA / CoNLL-2014 / de / cs / es / uk | 5.3 / 3.3 / 7.8 / 11.9 / 3.6 / 16.7% | 5.3 / 3.1 / 8.2 / 11.9 / 3.9 / 16.5% (none lower beyond noise) |
   | learner sentences left partly fixed | 8.6 / 6.9 / 19.4 / 14.3 / 8.0 / 2.8% | 2.3 / 1.5 / 6.2 / 2.2 / 1.4 / 2.2% (all lower) |
-  | learner F0.5 | 31.6 / 34.5 / 45.3 / 50.3 / 26.7 / 55.0 | 24.3 / 26.2 / 34.9 / 42.0 / 20.5 / 54.0 |
+  | learner F0.5 | 31.6 / 34.5 / 45.3 / 50.3 / 26.7 / 55.0 | 24.3 / 26.3 / 34.9 / 42.0 / 20.5 / 54.0 |
 
   FLORES devtest per language at 5%: en 5.14 -> 4.55, de 4.45 -> 4.45, es 3.16 -> 3.36, fr 1.68 -> 1.68, el 6.13 -> 5.93% (none higher
-  beyond noise). The F0.5 drop is the price: right edits that used to be shown inside half-fixed sentences are not shown. At 2% and 3%
-  real typing is fixed more often than with the first gate (28.1 against 24.8%, 37.8 against 33.7%, intervals above zero); at 1% the
-  same (16.5 against 15.7%). Tried and not taken: showing the whole answer or nothing (real typing level, but fewer learner sentences
+  beyond noise). The F0.5 drop is the price: right edits that used to be shown inside half-fixed sentences are not shown. At 1%, 2% and
+  3% real typing is fixed more often than with the first gate (16.8 against 15.7%, 28.2 against 24.8%, 38.0 against 33.7%, intervals
+  above zero). Tried and not taken: showing the whole answer or nothing (real typing level, but fewer learner sentences
   fixed completely: CoNLL-2014 3.3 -> 2.2%, Spanish 3.6 -> 2.8%), and holding back on any grammar edit in the whole sentence (Ukrainian
-  16.7 -> 16.3%). The misspellings list alone adds 0.75 points of real typing fixed [+0.3, +1.2] and changes nothing else.
+  16.7 -> 16.3%). The misspellings list (its first 1,547 words) adds 0.75 points of real typing fixed [+0.3, +1.2] and changes nothing
+  else; growing it to 4,950 changes nothing beyond noise at any setting (real typing fixed at 5% 46.0 -> 46.0% [-0.2, +0.2], 1% 16.5 ->
+  16.8%, 3% 37.8 -> 38.0% [-0.2, +0.6]; no false alarm more; research `runs/sentence_gate2/RESULTS.md`).
   The sentences above now show nothing rather than half a fix: the model's grammar edits there ("has" deleted, "buyed" -> "bought",
-  "dont" -> "doesn't", "the the") are below the 5% thresholds, which were fitted to typing slips and leave grammar edits nearly closed.
+  "dont" -> "doesn't", "the the", "was" -> "were" beside "Teh" -> "The") are below the 5% thresholds, which were fitted to typing slips
+  and leave grammar edits nearly closed. **Opening them where the model is sure was tried and not taken**: thresholds fitted on learner
+  dev sets that are not test sets (Falko-MERLIN dev, AKCES-GEC dev, COWS-L2H validation, 1,000 W&I train sentences held out of the
+  adapter's training) with an objective that also counts complete learner fixes, at the same dev false-alarm rate, fixed more learner
+  sentences completely on test (macro 8.1 -> 9.3% [+0.9, +1.4]; BEA 5.3 -> 7.1%) and more real typing (46.0 -> 47.0% [+0.5, +1.6]), but
+  changed more correct text: human-corrected targets 4.88 -> 5.32% [+0.30, +0.64], FLORES devtest 3.48 -> 3.93% [+0.30, +0.61] (English
+  4.55 -> 5.93%), made worse 1.00 -> 1.58% [+0.08, +1.08]. Fitting on half of each dev set and measuring on the other half shows the same:
+  the dev false-alarm sets (150 FLORES sentences a language, about 290 targets a set) are too small to hold 14 thresholds to the budget.
+  None of the five sentences shows anything with those thresholds either.
 - **Improve** is the rewrite as a whole, no per-edit gate: it must keep the language and a length between 0.5 and 1.6 times the sentence's,
   else it is `nothing to fix`. Its edits (word level, with kinds) are still given, so that a client can mark what changed. (The research gave no
   gate for it; the limits are wide on purpose: on the research's recorded Improve answers (JFLEG test 747, held-out CoEdIT 1,211) every one passes,
