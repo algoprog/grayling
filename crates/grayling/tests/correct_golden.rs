@@ -134,7 +134,8 @@ fn the_engine_asks_with_the_research_prompt_and_gives_the_shown_edits_in_charact
     };
     // nothing loaded: unavailable, not a panic
     assert!(matches!(ask(&mut e, Mode::Fix, None), Err(grayling::Error::LlmUnavailable(_))));
-    e.set_corrector(Some(Corrector::new(GateFile::parse(&gate).unwrap(), words)));
+    // (the per-edit gate as published, exactly: the record's sentence is the Python's)
+    e.set_corrector(Some(Corrector::as_given(GateFile::parse(&gate).unwrap(), words)));
     e.set_llm(Some(Box::new(Recorded(Some(done), seen.clone()))));
     let c = ask(&mut e, Mode::Fix, Some("en-US")).unwrap();
     assert_eq!(norm(&c.text), r["final"]["5%"].as_str().unwrap());
@@ -173,7 +174,8 @@ fn the_engine_against_a_real_server_gives_the_research_sentences() {
     let gate = GateFile::parse(&std::fs::read_to_string(dir.join("gate.json")).unwrap()).unwrap();
     let words = Words::from_bytes(std::fs::read(dir.join("vocab.bin")).unwrap()).unwrap();
     let mut e = grayling::Engine::new();
-    e.set_corrector(Some(Corrector::new(gate, words)));
+    // (the per-edit gate of the folder exactly, as the research ran it: the sentence gate in use is held to the Python by the hybrid test)
+    e.set_corrector(Some(Corrector::as_given(gate, words)));
     e.set_llm(Some(Box::new(grayling::llm::LlamaClient::new(&url, 1000, std::time::Duration::from_secs(2)).unwrap().with_adapter(true))));
     let records = golden["records"].as_array().unwrap();
     let step = (records.len() / n).max(1);
@@ -254,4 +256,144 @@ fn suggestions_with_the_adapter_loaded_at_scale_zero_are_the_base_models() {
         "{same_all}/{total} the same (words and decisions {same_words}; {llm_used} planned with the language model); the largest difference in a confidence {worst:.5}"
     );
     assert_eq!(same_all, total);
+}
+
+/// The hybrid rule of the sentence gate in use (`data/correct-gate.json`) against the research's Python (`ft/sgate.py`, V2 with the clause rule
+/// and the misspellings list as non-words) on recorded answers: every one where it shows something other than the published per-edit gate at
+/// some setting, and as many others (tests/data/correct_hybrid.json, made by tools/golden/correct_hybrid_make.py).
+#[test]
+fn the_hybrid_gate_gives_the_pythons_sentences_on_every_recorded_answer() {
+    use grayling::correct::{GateFile, Rule};
+    let golden: Value = serde_json::from_str(include_str!("data/correct_hybrid.json")).unwrap();
+    let gate = GateFile::sentence();
+    assert_eq!(gate.rule, Rule::Hybrid);
+    assert_eq!(gate.settings.keys().collect::<Vec<_>>(), ["1%", "2%", "3%", "5%"]);
+    let records = golden["records"].as_array().unwrap();
+    assert!(records.len() >= 500);
+    let (mut differs, mut shown_5) = (0, 0);
+    for (n, r) in records.iter().enumerate() {
+        let text = r["text"].as_str().unwrap();
+        let out = r["out"].as_str().unwrap().trim();
+        let lp: Vec<Tok> =
+            r["lp"].as_array().unwrap().iter().map(|t| Tok { text: t[0].as_str().unwrap().into(), lp: t[1].as_f64().unwrap() }).collect();
+        let words = Words::from_words(r["known"].as_array().unwrap().iter().map(|w| w.as_str().unwrap())).without_misspellings();
+        for (name, t) in &gate.settings {
+            let shown = gate::gated_hybrid(text, out, &lp, t, &gate.whole[name], &words);
+            let edits: Vec<Edit> = shown
+                .iter()
+                .map(|s| Edit { start: s.start, end: s.end, replacement: s.replacement.clone(), kind: s.kind.into() })
+                .collect();
+            let want = r["final"][name].as_str().unwrap();
+            let same = if edits.is_empty() { want == text } else { norm(&apply(text, &edits)) == want };
+            assert!(same, "record {n} ({}) at {name}: {:?} against {want:?}", r["set"], apply(text, &edits));
+            shown_5 += usize::from(name == "5%" && !edits.is_empty());
+        }
+        differs += usize::from(r["per_edit_differs"].as_bool().unwrap());
+    }
+    assert!(
+        differs >= 300 && shown_5 >= 150,
+        "the file exercises the rule: {differs} differ from the per-edit gate, {shown_5} shown at 5%"
+    );
+}
+
+/// The release's `gate.json` as published, and the corrector the app makes of it.
+fn published() -> grayling::correct::GateFile {
+    let t = |c: f64, p: f64, sn: f64, sw: f64, del: Option<f64>, o: Option<f64>| serde_json::json!({"case": c, "punct": p, "slip_nonword": sn, "slip_word": sw, "word_ins": null, "word_del": del, "other": o});
+    let json = serde_json::json!({"settings": {
+        "1%": {"thresholds": t(-0.1024, -0.0037, -0.32389999999999997, -0.013, None, None)},
+        "2%": {"thresholds": t(-0.1024, -0.21610000000000001, -0.5002, -0.013, None, Some(-0.0106))},
+        "3%": {"thresholds": t(-0.3257, -0.32189999999999996, -1.0778, -0.0291, None, Some(-0.0106))},
+        "5%": {"thresholds": t(-0.6882, -0.5892000000000001, -2.8022, -0.152, Some(-0.0034), Some(-0.0106))},
+    }});
+    grayling::correct::GateFile::parse(&json.to_string()).unwrap()
+}
+
+/// Five sentences that the published per-edit gate left half fixed or untouched, with the adapter's answers recorded from llama-server
+/// (tests/data/correct_five.json). The gate in use shows a sentence whole or not at all: here, nothing (the model's grammar changes are not
+/// sure enough for the 5 % setting), instead of the half fixes.
+#[test]
+fn the_five_sentences_are_no_longer_left_half_fixed() {
+    use grayling::correct::{Completion, Corrector, GateFile, Rule};
+    let five: Value = serde_json::from_str(include_str!("data/correct_five.json")).unwrap();
+    let pubd = published();
+    assert_eq!(pubd.clone().in_use(), GateFile::sentence(), "the published file gives way to the sentence gate");
+    let before = [
+        "I has went to the store yesterday and buyed three apples.",
+        "She dont like when people talk during the movie.",
+        "I am agree with you that we should to leave early.",
+        "Can you send me the the report before Friday?",
+        "Teh results was better then we expected.",
+    ];
+    for (x, before) in five.as_array().unwrap().iter().zip(before) {
+        let text = x["text"].as_str().unwrap();
+        let c = Completion {
+            content: x["content"].as_str().unwrap().into(),
+            tokens: x["tokens"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| Tok { text: t[0].as_str().unwrap().into(), lp: t[1].as_f64().unwrap() })
+                .collect(),
+        };
+        let known = || Words::from_words(x["known"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()));
+        let old = Corrector::as_given(pubd.clone(), known());
+        assert_eq!(old.rule(), Rule::PerEdit);
+        assert_eq!(apply(text, &old.fix(text, &c)), before, "the published gate on {text:?}");
+        let mut now = Corrector::new(pubd.clone(), known());
+        assert_eq!(now.rule(), Rule::Hybrid);
+        for s in ["1%", "2%", "3%", "5%"] {
+            now.set_setting(s).unwrap();
+            assert!(now.fix(text, &c).is_empty(), "nothing is shown at {s} for {text:?}");
+        }
+    }
+}
+
+/// A misspelling the word list counts as a word ("untill": it is common on the web) is a non-word for the gate when it is on the engine's
+/// misspellings list, so its fix is held to the threshold of slips into non-words (real typing of the 136M Keystrokes test, recorded answer).
+#[test]
+fn a_listed_misspelling_is_fixed_like_a_non_word() {
+    use grayling::correct::{Completion, Corrector};
+    let lp = [
+        (" Hopefully", -0.007),
+        (" this", -0.2019),
+        (" can", -0.1055),
+        (" wait", -0.0503),
+        (" until", -0.1882),
+        (" Monday", -0.0085),
+        (".", -0.0084),
+    ];
+    let c = Completion {
+        content: " Hopefully this can wait until Monday.".into(),
+        tokens: lp.iter().map(|(t, l)| Tok { text: (*t).into(), lp: *l }).collect(),
+    };
+    let text = "Hopefully this can wait untill Monday.";
+    let known = || Words::from_words(["can", "hopefully", "monday", "this", "untill", "wait"]);
+    // the published gate: a change of a word into a word, under its threshold (-0.152): not shown
+    assert!(Corrector::as_given(published(), known()).fix(text, &c).is_empty());
+    assert_eq!(gate::kind_of("untill", "until", &known()), "slip_word");
+    // in use: a non-word, shown
+    let e = Corrector::new(published(), known()).fix(text, &c);
+    assert_eq!(apply(text, &e), "Hopefully this can wait until Monday.");
+    assert_eq!(e[0].kind, "slip_nonword");
+}
+
+#[test]
+fn a_gate_file_says_its_rule_and_only_the_published_one_is_replaced() {
+    use grayling::correct::{GateFile, Rule};
+    let t = r#"{"case": -0.5, "punct": null, "slip_nonword": -1, "slip_word": -0.1, "word_ins": null, "word_del": null, "other": -0.01}"#;
+    let own = GateFile::parse(&format!(r#"{{"settings": {{"5%": {{"thresholds": {t}}}}}}}"#)).unwrap();
+    assert_eq!(own.rule, Rule::PerEdit);
+    assert_eq!(own.clone().in_use(), own, "a per-edit file of one's own is used as it is");
+    let hybrid = GateFile::parse(&format!(r#"{{"rule": "hybrid", "settings": {{"5%": {{"thresholds": {t}, "whole": {t}}}}}}}"#)).unwrap();
+    assert_eq!((hybrid.rule, hybrid.whole.len()), (Rule::Hybrid, 1));
+    assert_eq!(hybrid.clone().in_use(), hybrid);
+    assert!(
+        GateFile::parse(&format!(r#"{{"rule": "hybrid", "settings": {{"5%": {{"thresholds": {t}}}}}}}"#)).is_err(),
+        "no whole-answer thresholds"
+    );
+    assert!(GateFile::parse(&format!(r#"{{"rule": "every", "settings": {{"5%": {{"thresholds": {t}}}}}}}"#)).is_err());
+    assert!(GateFile::parse(&format!(r#"{{"rule": 1, "settings": {{"5%": {{"thresholds": {t}}}}}}}"#)).is_err());
+    // the pinned sentence gate: four settings, each with both sets of thresholds
+    let s = GateFile::sentence();
+    assert_eq!((s.rule, s.settings.len(), s.whole.len()), (Rule::Hybrid, 4, 4));
 }

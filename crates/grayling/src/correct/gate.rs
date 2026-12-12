@@ -1,7 +1,10 @@
-//! The per-edit gate of whole-sentence correction, a port of the research's `ft/edit_gate.py` and `scripts/common.py: guard` held to the
+//! The gate of whole-sentence correction, a port of the research's `ft/edit_gate.py` and `scripts/common.py: guard` held to the
 //! Python by the golden test (tests/correct_golden.rs): the answer is aligned with the sentence word by word, each change gets a kind and
-//! a confidence (the summed log-probability of the answer's own tokens in it), and it is kept when it reaches the threshold of its kind.
-//! Insertions and deletions of words are kept only where a threshold says so (never, at most settings); `null` never.
+//! a confidence (the summed log-probability of the answer's own tokens in it), and it reaches the threshold of its kind or not (`null`:
+//! never). Two rules ([`Rule`]): **per edit** ([`gated`], as published first) shows each change that reaches its threshold, so a sentence can
+//! be left half fixed ("I has went … three apples."); **hybrid** ([`gated_hybrid`], `ft/sgate.py` of the research, the rule in use) shows the
+//! whole answer when every change reaches the whole-answer thresholds, else the changes that reach the per-edit ones only when no grammar
+//! change held back is in a clause with a shown one, else nothing.
 //!
 //! The names and the arithmetic are the Python's, on purpose: where this reads oddly it is because the thresholds were fitted to that.
 
@@ -341,6 +344,16 @@ pub fn shown(text: &str, edits: &[Edit]) -> Vec<Shown> {
     out
 }
 
+/// How a setting's thresholds decide what is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Rule {
+    /// Each change that reaches its threshold ([`gated`]).
+    #[default]
+    PerEdit,
+    /// The whole answer, or the changes that leave no clause half fixed, or nothing ([`gated_hybrid`]).
+    Hybrid,
+}
+
 /// `edit_gate.final_edit`'s changes, for `text` and the model's answer: the kept ones as characters of `text`; nothing when the guard
 /// refuses the answer or no change reaches its threshold.
 pub fn gated(text: &str, answer: &str, lp: &[Tok], t: &Thresholds, vocab: &Words) -> Vec<Shown> {
@@ -352,8 +365,130 @@ pub fn gated(text: &str, answer: &str, lp: &[Tok], t: &Thresholds, vocab: &Words
     shown(text, &kept)
 }
 
+/// The kinds of change that can depend on the words around them (an agreement, a tense, a word form): one of them held back next to a
+/// shown change can leave the clause half fixed ("people talk" shown, "dont" kept). Case, punctuation and slips into non-words stand alone.
+pub fn is_grammar(kind: &str) -> bool {
+    matches!(kind, "other" | "word_ins" | "word_del" | "slip_word")
+}
+
+/// The clause of each word of `text` (split at white space): a clause ends with a word whose last character, before any closing quotes,
+/// is one of `, ; : . ! ? … ) ]` (`ft/sgate.py`'s `CLAUSE_END`).
+pub fn clauses(text: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut c = 0;
+    for w in text.split_whitespace() {
+        out.push(c);
+        let core = w.trim_end_matches(['"', '\'', '”', '’', '»']);
+        if core.ends_with([',', ';', ':', '.', '!', '?', '…', ')', ']']) {
+            c += 1;
+        }
+    }
+    out
+}
+
+/// The research's `V2` with the `clause` rule (`ft/sgate.py`), for `text` and the model's answer, as characters of `text`: every change when
+/// each reaches its kind's `whole` threshold; else the changes that reach their per-edit threshold (`edit`), but only when no change of a
+/// grammar kind ([`is_grammar`]) that is held back is in the clause of a shown one; else nothing (also when the guard refuses the answer).
+pub fn gated_hybrid(text: &str, answer: &str, lp: &[Tok], edit: &Thresholds, whole: &Thresholds, vocab: &Words) -> Vec<Shown> {
+    if !fix_guard(text, answer) || answer == text {
+        return Vec::new();
+    }
+    let all = edits(text, answer, lp, vocab);
+    if all.is_empty() {
+        return Vec::new();
+    }
+    if all.iter().all(|e| whole.keeps(e)) {
+        return shown(text, &all);
+    }
+    let (kept, held): (Vec<Edit>, Vec<Edit>) = all.into_iter().partition(|e| edit.keeps(e));
+    if kept.is_empty() {
+        return Vec::new();
+    }
+    let cl = clauses(text);
+    let clause = |e: &Edit| cl.get(e.i1.min(cl.len().saturating_sub(1))).copied().unwrap_or(0);
+    let shown_in: std::collections::HashSet<usize> = kept.iter().map(clause).collect();
+    if held.iter().any(|e| is_grammar(e.kind) && shown_in.contains(&clause(e))) {
+        return Vec::new();
+    }
+    shown(text, &kept)
+}
+
 /// The guard of `improve`: a rewrite may change more than a fix, so only the language is held (the same script and enough letter trigrams
 /// in common) and the length (0.5 to 1.6 times, plus and minus 10 characters).
 pub fn improve_guard(src: &str, out: &str) -> bool {
     guard(src, out, f64::INFINITY, 1.6, 0.5, 0.35)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One token per word of the answer (with its space before it), with these log-probabilities.
+    fn toks(answer: &str, lp: &[f64]) -> Vec<Tok> {
+        answer.split(' ').zip(lp).map(|(w, l)| Tok { text: format!(" {w}"), lp: *l }).collect()
+    }
+
+    fn t(v: f64) -> Thresholds {
+        Thresholds {
+            case: Some(v),
+            punct: Some(v),
+            slip_nonword: Some(v),
+            slip_word: Some(v),
+            word_ins: Some(v),
+            word_del: Some(v),
+            other: Some(v),
+        }
+    }
+
+    fn apply(text: &str, s: &[Shown]) -> String {
+        let e: Vec<crate::correct::Edit> = s
+            .iter()
+            .map(|x| crate::correct::Edit { start: x.start, end: x.end, replacement: x.replacement.clone(), kind: x.kind.into() })
+            .collect();
+        crate::correct::apply(text, &e)
+    }
+
+    #[test]
+    fn clauses_end_at_marks_before_closing_quotes() {
+        assert_eq!(clauses("Well, I said \"stop.\" and left; then (quietly) slept"), [0, 1, 1, 1, 2, 2, 3, 3, 4]);
+        assert_eq!(clauses("one two"), [0, 0]);
+        assert!(clauses("").is_empty());
+    }
+
+    #[test]
+    fn the_hybrid_rule_never_leaves_a_clause_half_fixed() {
+        let words = Words::from_words([
+            "she", "dont", "like", "when", "people", "talks", "during", "the", "movie", "talk", "doesn't", "and", "it", "said",
+        ]);
+        let text = "She dont like when people talks during the movie.";
+        let answer = "She doesn't like when people talk during the movie.";
+        // "dont" -> "doesn't" unsure (-0.66), "talks" -> "talk" sure (-0.07): both changes of one word into another (slip_word)
+        let lp = toks(answer, &[-0.01, -0.66, -0.01, -0.01, -0.01, -0.07, -0.01, -0.01, -0.01]);
+        let e = edits(text, answer, &lp, &words);
+        assert_eq!(e.iter().map(|e| e.kind).collect::<Vec<_>>(), ["slip_word", "slip_word"]);
+        // per edit: the half fix
+        assert_eq!(apply(text, &gated(text, answer, &lp, &t(-0.1), &words)), "She dont like when people talk during the movie.");
+        // hybrid: "dont" is held back in the clause of the shown change, so nothing
+        assert!(gated_hybrid(text, answer, &lp, &t(-0.1), &t(-0.1), &words).is_empty());
+        // ... unless the whole answer is sure enough
+        assert_eq!(apply(text, &gated_hybrid(text, answer, &lp, &t(-0.1), &t(-1.0), &words)), answer);
+        // a grammar change held back in another clause does not stop a sure one
+        let text = "She dont like it, and people talks.";
+        let answer = "She doesn't like it, and people talk.";
+        let lp = toks(answer, &[-0.01, -0.66, -0.01, -0.01, -0.01, -0.01, -0.07]);
+        assert_eq!(apply(text, &gated_hybrid(text, answer, &lp, &t(-0.1), &t(-0.1), &words)), "She dont like it, and people talk.");
+        // a change of case held back in the same clause does not stop it either (it stands alone)
+        let text = "she said people talks.";
+        let answer = "She said people talk.";
+        let lp = toks(answer, &[-0.9, -0.01, -0.01, -0.07]);
+        let e = edits(text, answer, &lp, &words);
+        assert_eq!(e.iter().map(|e| e.kind).collect::<Vec<_>>(), ["case", "slip_word"]);
+        assert_eq!(apply(text, &gated_hybrid(text, answer, &lp, &t(-0.1), &t(-0.1), &words)), "she said people talk.");
+        // nothing sure enough: nothing; a refused answer: nothing
+        assert!(gated_hybrid(text, answer, &lp, &t(-0.001), &t(-0.001), &words).is_empty());
+        assert!(gated_hybrid(text, "Völlig anders, ganz und gar.", &lp, &t(-9.0), &t(-9.0), &words).is_empty());
+        assert!(
+            is_grammar("other") && is_grammar("slip_word") && !is_grammar("case") && !is_grammar("slip_nonword") && !is_grammar("punct")
+        );
+    }
 }

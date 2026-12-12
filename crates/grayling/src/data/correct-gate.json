@@ -1,0 +1,119 @@
+{
+ "note": "sentence gate (rule hybrid): each edit of the model's (guarded) answer has a kind and a confidence (the summed log-probability of its own tokens). The whole answer is shown when every edit reaches its kind's 'whole' threshold; otherwise the edits that reach their per-edit 'thresholds' are shown, but only when no held-back edit of a grammar kind (other, word_ins, word_del, slip_word) is in a clause (words up to one ending in , ; : . ! ? ) ] and closing quotes) that has a shown edit; otherwise nothing, so a clause is never left half fixed. null: never. A word of the curated misspellings list (crates/grayling/src/data/misspellings.json) counts as a non-word. Fitted on dev only (ft/sgate_fit.py: per-edit thresholds a state of ft/gate_path.py's path, whole-answer thresholds a state of its greedy refitted with the all-or-nothing rule, the pair with the most dev slip fixes at the dev false-alarm rate of the published per-edit setting of the same name); test numbers from ft/sgate_test.py. For the adapter grayling-0.8b-v2 (revision 70500e40ccb3811ce14af388d36fd13791ba9576) only.",
+ "rule": "hybrid",
+ "kinds": "case (and first-word case), punct (final stop, comma, apostrophe, space, other), slip_nonword, slip_word, word_ins, word_del, other",
+ "settings": {
+  "1%": {
+   "thresholds": {
+    "case": null,
+    "punct": null,
+    "slip_nonword": -0.0063,
+    "slip_word": null,
+    "word_ins": null,
+    "word_del": null,
+    "other": null
+   },
+   "whole": {
+    "case": -0.10590000000000001,
+    "punct": -0.0157,
+    "slip_nonword": -0.3478,
+    "slip_word": -0.0139,
+    "word_ins": -0.0323,
+    "word_del": -0.0034,
+    "other": -0.0161
+   },
+   "gate_path_step": 3,
+   "dev_false_alarms": 0.0048931881557876256,
+   "dev_slips_fixed": 0.27666666666666667,
+   "targets_changed_test": 0.010109446520255016,
+   "flores_devtest_changed": 0.008234519104084322,
+   "typed_fixed": 0.165,
+   "typed_worse": 0.0025,
+   "typed_partial": 0.0008333333333333334
+  },
+  "2%": {
+   "thresholds": {
+    "case": -0.1024,
+    "punct": -0.0836,
+    "slip_nonword": -0.5002,
+    "slip_word": -0.013,
+    "word_ins": null,
+    "word_del": null,
+    "other": -0.0106
+   },
+   "whole": {
+    "case": -0.3601,
+    "punct": -0.1544,
+    "slip_nonword": -0.4872,
+    "slip_word": -0.0238,
+    "word_ins": null,
+    "word_del": null,
+    "other": -0.0106
+   },
+   "gate_path_step": 99,
+   "dev_false_alarms": 0.017556837503787105,
+   "dev_slips_fixed": 0.42,
+   "targets_changed_test": 0.02009356959601766,
+   "flores_devtest_changed": 0.01471234079929732,
+   "typed_fixed": 0.2808333333333333,
+   "typed_worse": 0.0033333333333333335,
+   "typed_partial": 0.023333333333333334
+  },
+  "3%": {
+   "thresholds": {
+    "case": -0.3257,
+    "punct": -0.3015,
+    "slip_nonword": -1.0778,
+    "slip_word": -0.0291,
+    "word_ins": null,
+    "word_del": null,
+    "other": -0.0106
+   },
+   "whole": {
+    "case": -0.6882,
+    "punct": -0.3263,
+    "slip_nonword": -1.2185,
+    "slip_word": -0.0238,
+    "word_ins": null,
+    "word_del": null,
+    "other": -0.0106
+   },
+   "gate_path_step": 135,
+   "dev_false_alarms": 0.026347807806693744,
+   "dev_slips_fixed": 0.4911111111111111,
+   "targets_changed_test": 0.029918533330164858,
+   "flores_devtest_changed": 0.021958717610891524,
+   "typed_fixed": 0.37833333333333335,
+   "typed_worse": 0.0075,
+   "typed_partial": 0.016666666666666666
+  },
+  "5%": {
+   "thresholds": {
+    "case": -0.6882,
+    "punct": -0.5892000000000001,
+    "slip_nonword": -2.8022,
+    "slip_word": -0.2095,
+    "word_ins": null,
+    "word_del": -0.0034,
+    "other": -0.0106
+   },
+   "whole": {
+    "case": -0.6882,
+    "punct": -0.5892000000000001,
+    "slip_nonword": -2.0215,
+    "slip_word": -0.042199999999999994,
+    "word_ins": null,
+    "word_del": null,
+    "other": -0.0106
+   },
+   "gate_path_step": 180,
+   "dev_false_alarms": 0.03897980004080799,
+   "dev_slips_fixed": 0.5444444444444444,
+   "targets_changed_test": 0.04878702527086048,
+   "flores_devtest_changed": 0.03480456741326307,
+   "typed_fixed": 0.46,
+   "typed_worse": 0.01,
+   "typed_partial": 0.015
+  }
+ }
+}
