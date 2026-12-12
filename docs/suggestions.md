@@ -240,7 +240,7 @@ the same llama-server.
 
 - **The model**: a LoRA adapter (rank 16, `grayling-0.8b-v2-adapter-f16.gguf`, 20 MB) for Qwen3.5-0.8B-Base, trained on corrected
   sentences of fifteen languages (en de es fr el it pt pl tr cs nl sv ru uk ro) ([`algoprog/grayling-0.8b`](https://huggingface.co/algoprog/grayling-0.8b) on Hugging Face; how it was made and measured: [correction.md](correction.md)). The
-  release holds the adapter, `gate.json` (the thresholds below) and `vocab.bin` (the word list the gate needs, see below). They are fetched
+  release holds the adapter, `gate.json` (the first gate's thresholds: the engine now uses its own, below) and `vocab.bin` (the word list the gate needs, see below). They are fetched
   with the language model, only where it is used, pinned like it (repository, revision, size, SHA-256: `crates/grayling-pins`, `CORRECT_*`;
   with an empty revision nothing is downloaded and the status says "not published yet"). `GRAYLING_CORRECT_DIR` names a folder of
   one's own that holds them (the adapter's `.gguf`, `gate.json`, `vocab.bin`) and is used as it is.
@@ -254,17 +254,54 @@ the same llama-server.
   characters + 24 tokens, 300 at most; it stops at the new line), the answer's token log-probabilities are kept (4 decimals, as the research's runs kept them). Fix and Improve have
   their own instruction header; the sentence is at most 400 characters and a language the adapter was not trained on is `nothing to fix`
   (the fifteen above, `LANGUAGES` in `correct/mod.rs`; the part of `lang` before the first `-` or `_` is read).
-- **The gate** (`crates/grayling/src/correct/gate.rs`, a port of the research's `ft/edit_gate.py`): the answer and the sentence are split into
-  words and aligned (`diff.rs`, `difflib.SequenceMatcher` with no junk), each difference is an edit with a kind: `case`, `punct`,
-  `slip_nonword` (a word that is not a word of the language, changed to one: a typing slip), `slip_word`, `word_ins`, `word_del`, `other`.
-  An edit's confidence is the sum of the log-probabilities of the answer's tokens that overlap it; it is **shown only when it reaches
-  the threshold of its kind** in `gate.json` for the setting in use (`1%`, `2%`, `3%`, `5%` by the share of human-corrected test sentences
-  the setting changes; **5% by default**; a kind that is `null` is never shown). The sentence then has only the shown edits applied. A
-  rewrite that fails the guard (Levenshtein ratio at most 0.5, length between 0.5 and 1.5, trigram cosine at least 0.6, the same dominant
-  script) is dropped whole. `slip_nonword` against `slip_word` needs the word list: `vocab.bin`, 981,033 words (the ones that occur at least
-  twice in the sentences the adapter was made from), as sorted 40-bit FNV-1a hashes of the lower-cased words
-  (`tools/correct/make_vocab.py` makes it from the research's `vocab.json`; a hash clash can only make a rare non-word look like a word,
-  and the golden test shows it changes no edit on 231,000 words).
+- **The gate** (`crates/grayling/src/correct/gate.rs`, a port of the research's `ft/edit_gate.py` and `ft/sgate.py`): the answer and the
+  sentence are split into words and aligned (`diff.rs`, `difflib.SequenceMatcher` with no junk), each difference is an edit with a kind:
+  `case`, `punct`, `slip_nonword` (a word that is not a word of the language, changed to one: a typing slip), `slip_word`, `word_ins`,
+  `word_del`, `other`. An edit's confidence is the sum of the log-probabilities of the answer's tokens that overlap it. A rewrite that
+  fails the guard (Levenshtein ratio at most 0.5, length between 0.5 and 1.5, trigram cosine at least 0.6, the same dominant script) is
+  dropped whole. What is shown follows the **hybrid rule**, so that **no clause is left half fixed**:
+  1. the **whole answer** when every edit reaches the *whole-answer* threshold of its kind;
+  2. else the edits that reach their *per-edit* threshold, **only when no edit held back is of a grammar kind** (`other`, `word_ins`,
+     `word_del`, `slip_word`: they depend on the words around them) **in a clause that has a shown edit** (a clause ends at a word whose
+     last mark, before closing quotes, is one of `, ; : . ! ? … ) ]`); a held-back case, punctuation or non-word slip does not stop them;
+  3. else nothing.
+
+  The first gate (Grayling up to 0.1.14, `gate.json` of the release) showed every edit that reached its threshold, and sentences came out
+  half fixed: "I has went to the store yesterday and buyed three apple." became "… buyed three apples.", "She dont like when people talks
+  during the movie." became "… people talk …". The thresholds of the hybrid rule are pinned in the engine (`crates/grayling/src/data/correct-gate.json`,
+  `SENTENCE_GATE` in `correct/mod.rs`, in the format of `gate.json` with `"rule": "hybrid"`, ready to be published in its place); the
+  release's `gate.json` as published is recognised and replaced by it (`GateFile::in_use`), and any other `gate.json` (one that names its
+  `rule`, a folder of one's own) is used as it is. Settings `1%`, `2%`, `3%`, `5%` (**5% by default**) keep their names: each was fitted at
+  the dev false-alarm rate of the first gate's setting of that name and changes about as many human-corrected test sentences (1.01, 2.01,
+  2.99, 4.88%). `slip_nonword` against `slip_word` needs the word list: `vocab.bin`, 981,033 words (the ones that occur at least twice in
+  the sentences the adapter was made from), as sorted 40-bit FNV-1a hashes of the lower-cased words (`tools/correct/make_vocab.py` makes
+  it from the research's `vocab.json`; a hash clash can only make a rare non-word look like a word, and the golden test shows it changes
+  no edit on 231,000 words). Counting put common misspellings in it ("recieve", "untill", "seperate"), so **the 1,547 words of the engine's
+  misspellings list** (`data/misspellings.json`, the word fixer's) **are not words for the gate**: their fixes are slips into non-words.
+  ("teh" is not on that list and stays a word.)
+- **How it was measured** (research `runs/sentence_gate/RESULTS.md`; thresholds fitted on dev only, tested once; paired 95% intervals
+  against the first gate at the 5% setting, which is reproduced exactly):
+
+  | 5% setting | first gate (0.1.14) | sentence gate |
+  |---|---|---|
+  | real typing (1,200 typed sentences with errors): fixed completely | 45.5% | 46.0% [-0.6, +1.7] |
+  | made worse | 1.33% | 1.00% [-0.67, -0.08] |
+  | left partly fixed (changed, still wrong, and the model's own full answer was closer) | 3.25% | 1.50% [-2.50, -1.00] |
+  | typed right, changed | 2.25% | 2.00% [-0.75, +0.00] |
+  | human-corrected test sentences changed (7 sets) | 4.97% | 4.88% [-0.22, +0.04] |
+  | FLORES devtest, correct sentences changed (9 languages) | 3.57% | 3.48% [-0.20, +0.02] |
+  | learner sentences fixed completely: BEA / CoNLL-2014 / de / cs / es / uk | 5.3 / 3.3 / 7.8 / 11.9 / 3.6 / 16.7% | 5.3 / 3.1 / 8.2 / 11.9 / 3.9 / 16.5% (none lower beyond noise) |
+  | learner sentences left partly fixed | 8.6 / 6.9 / 19.4 / 14.3 / 8.0 / 2.8% | 2.3 / 1.5 / 6.2 / 2.2 / 1.4 / 2.2% (all lower) |
+  | learner F0.5 | 31.6 / 34.5 / 45.3 / 50.3 / 26.7 / 55.0 | 24.3 / 26.2 / 34.9 / 42.0 / 20.5 / 54.0 |
+
+  FLORES devtest per language at 5%: en 5.14 -> 4.55, de 4.45 -> 4.45, es 3.16 -> 3.36, fr 1.68 -> 1.68, el 6.13 -> 5.93% (none higher
+  beyond noise). The F0.5 drop is the price: right edits that used to be shown inside half-fixed sentences are not shown. At 2% and 3%
+  real typing is fixed more often than with the first gate (28.1 against 24.8%, 37.8 against 33.7%, intervals above zero); at 1% the
+  same (16.5 against 15.7%). Tried and not taken: showing the whole answer or nothing (real typing level, but fewer learner sentences
+  fixed completely: CoNLL-2014 3.3 -> 2.2%, Spanish 3.6 -> 2.8%), and holding back on any grammar edit in the whole sentence (Ukrainian
+  16.7 -> 16.3%). The misspellings list alone adds 0.75 points of real typing fixed [+0.3, +1.2] and changes nothing else.
+  The sentences above now show nothing rather than half a fix: the model's grammar edits there ("has" deleted, "buyed" -> "bought",
+  "dont" -> "doesn't", "the the") are below the 5% thresholds, which were fitted to typing slips and leave grammar edits nearly closed.
 - **Improve** is the rewrite as a whole, no per-edit gate: it must keep the language and a length between 0.5 and 1.6 times the sentence's,
   else it is `nothing to fix`. Its edits (word level, with kinds) are still given, so that a client can mark what changed. (The research gave no
   gate for it; the limits are wide on purpose: on the research's recorded Improve answers (JFLEG test 747, held-out CoEdIT 1,211) every one passes,
@@ -278,4 +315,7 @@ the same llama-server.
   log-probabilities (typing slips, learner corpora in seven languages, FLORES, informal text; made by `tools/golden/correct_make.py`
   from the research's runs) and compares every guard verdict, edit (kind, confidence, words) and the sentence shown at each of the four
   settings with the Python gate's, with no model; the same test takes a bigger file (`GRAYLING_CORRECT_GOLDEN`), on which it matches all
-  15,992 answers recorded. Another test (ignored: it needs a llama-server with the adapter) runs the whole path.
+  15,992 answers recorded. Another test (ignored: it needs a llama-server with the adapter) runs the whole path with the first gate.
+  The hybrid rule is held to the research's Python the same way (`the_hybrid_gate_gives_the_pythons_sentences_on_every_recorded_answer`:
+  560 recorded answers, 310 of them where the two rules show different sentences at some setting; `tools/golden/correct_hybrid_make.py`),
+  and the five sentences that showed the half fixes are a test of their own with the adapter's recorded answers (`tests/data/correct_five.json`).
