@@ -372,6 +372,13 @@ Grayling can keep training a private copy of this model on **your own writing**.
 leaves it. While it trains, public text is replayed beside yours (`replay/`), so the copy does not forget the other languages. Each run
 starts again from this model and reads all of your writing, so the copy never drifts.
 
+**Learning with the text you answered (the apps since Grayling 0.1.8).** The apps now learn each typed message with the text it
+answered (the message or reply shown before the box) as its prefix, and give that text to both models while you type. On the same
+person's chat (test 17 November to 1 December 2026, 500 pieces of 100 words, both models, version 2), against the published model
+given the same text: 28.2% → **32.2%** of keys saved at 20% right (+3.9 points, +3.3 to +4.7) and 21.0% → **25.0%** at 50% right
+(+4.0, +3.1 to +5.0). Without the prefix in training the gain is +2.6 and +2.8; learning the typed text alone with no text at
+suggestion time saves 27.3% and 19.0%. The tables below are the older measurement, of typed text alone.
+
 **How it was measured.** On one person's own chat messages to AI agents, mostly to coding agents. The model learned from the
 messages they wrote before 28 October 2026. It was then tested on 673 messages from their last two weeks, which it had never
 seen. Each suggestion was decoded as the app does it, 12 words per message. The numbers are typing saved. Message contents

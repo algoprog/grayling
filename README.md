@@ -47,6 +47,22 @@ Phone keyboards also show a strip of three words: counting a tap on any of them,
 37%. Windows' strip was read from screenshots, in English only. [Every program, with intervals and how each was driven](docs/results.md#beside-phone-keyboards);
 [Grayling beside other autocomplete apps](docs/alternatives.md).
 
+## Better once it knows how you write
+
+Grayling learns from what you type, on your computer, while it is idle. It learns each message with the text you were answering
+(an email, a chat message, an agent's reply), and it reads that text as you type. Tested on one person's chat messages to AI agents:
+the model learned from their earlier messages, then was tested on 500 pieces of the two weeks after, which it had never seen.
+Both models, given the message being answered:
+
+| Words shown that are right | As installed | After learning | Gain |
+|---|---:|---:|---:|
+| At least 20% | 28.2% | **32.2%** | +3.9 points (95% interval +3.3 to +4.7) |
+| At least 50% | 21.0% | **25.0%** | +4.0 points (+3.1 to +5.0) |
+
+The share of keys saved. On a computer without the memory for the larger model, the small model alone went from 16.1% to 21.8% of keys
+saved after learning in an earlier test of the same kind (typed text only, 40% right; +5.7, +4.8 to +6.8). This is one person, mostly writing to coding agents: yours may differ.
+[How it was measured](docs/model.md#what-personalising-adds).
+
 ## Get it
 
 | | |

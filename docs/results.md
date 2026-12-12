@@ -72,6 +72,28 @@ Qwen3.5 is weakest the mix guesses the next token right 8.6% of the time against
 by default adds about half a point of typing saved on the chat test at 40% right (finding of 27 November 2026). More, with the
 confidence intervals, is in [docs/model.md](model.md).
 
+### After learning from the person
+
+One person's chat messages to AI agents (99.9% English), split by time: the model learned from the 3,994 messages written up to
+10 November 2026, the way the apps learn now (each message with the text it answered as its prefix, the typed text weighted 4× and
+that text 1×, public text replayed beside them), and was tested on 500 pieces of 100 words (a fixed sample) from 17 November to
+1 December. Both models, with the last 100 words of the message being answered given at suggestion time, as the apps give it. Keys
+saved, at the best threshold with at least 20% / 50% of the words shown right, 95% paired intervals from 2,000 bootstrap draws
+over the pieces:
+
+| Model | At least 20% right | At least 50% right |
+|---|---|---|
+| grayling-49m as published | 28.2% [26.6, 29.8] | 21.0% [19.0, 22.9] |
+| Learned from the typed text, with what it answered | **32.2%** [30.7, 33.7] | **25.0%** [23.1, 26.9] |
+| Difference | **+3.9** [+3.3, +4.7] | **+4.0** [+3.1, +5.0] |
+
+Learning without the answered text as prefix gains less (+2.6 [+2.0, +3.2] and +2.8 [+2.1, +3.7]); learning from the typed text
+alone, with no context at suggestion time, saves 27.3% and 19.0%. The trainer the engine host runs gives the same result (32.0% and
+25.0%). Measured with version 2 of grayling-49m; version 3 saves the same after learning (−0.01 points mixed, −0.59 to +0.50).
+Learning costs general text little where the apps use it: FLORES-200 English with both models, −0.7 to −0.2 points (every interval
+includes zero). The small model alone loses much on languages the person does not write, which is why the apps use the person's
+model only for languages with at least 2,000 of their tokens. More in [docs/model.md](model.md#what-personalising-adds).
+
 ## Inside a text
 
 2,629 places inside chat messages with one to six words taken out: the first guess was right 49.8% of the time, against 46.9% from the
