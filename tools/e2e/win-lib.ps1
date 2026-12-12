@@ -728,7 +728,7 @@ function Open-Notepad([double]$Sec = 30) {
 $script:Watch = $null
 function Start-Watcher {
     if ($script:Watch -ne $null) { return }
-    $script:Watch = [hashtable]::Synchronized(@{ Stop = $false; Log = (New-Object System.Collections.ArrayList); Fg = '' })
+    $script:Watch = [hashtable]::Synchronized(@{ Stop = $false; Log = (New-Object System.Collections.ArrayList); Fg = ''; Seen = '' })
     $rs = [runspacefactory]::CreateRunspace()
     $rs.Open()
     $ps = [powershell]::Create()
@@ -751,12 +751,15 @@ function Start-Watcher {
                     }
                 }
                 if ($terms -contains $cls) {
-                    $kids = ''
-                    try {
-                        $all = Get-CimInstance Win32_Process -ErrorAction Stop
-                        $kids = (@($all | Where-Object { $_.Name -match '^(wsl|wslhost|bash|cmd|powershell|pwsh|OpenConsole|conhost|WindowsTerminal)\.exe$' } | ForEach-Object { "$($_.Name)[$($_.ProcessId)<-$($_.ParentProcessId)]: $($_.CommandLine)" }) -join ' | ')
-                    } catch { }
-                    [void]$w.Log.Add("a terminal took the focus: '$([Win]::Title($fg))' (process $([Win]::Pid($fg))); processes: $kids; it is made small")
+                    if ($w.Seen -ne $key) {
+                        $w.Seen = $key
+                        $kids = ''
+                        try {
+                            $all = Get-CimInstance Win32_Process -ErrorAction Stop
+                            $kids = (@($all | Where-Object { $_.Name -match '^(wsl|wslhost|bash|cmd|powershell|pwsh|OpenConsole|conhost|WindowsTerminal)\.exe$' } | ForEach-Object { "$($_.Name)[$($_.ProcessId)<-$($_.ParentProcessId)]: $($_.CommandLine)" }) -join ' | ')
+                        } catch { }
+                        [void]$w.Log.Add("a terminal took the focus: '$([Win]::Title($fg))' (process $([Win]::Pid($fg))); processes: $kids; it is made small")
+                    }
                     [void][Win]::ShowWindow($fg, 6)
                 }
                 $n++
@@ -822,18 +825,22 @@ function Set-NotepadAutocorrectOff($win) {
         $root = $A::FromHandle($win.Hwnd)
         $togglePat = [System.Windows.Automation.TogglePattern]::Pattern
         $cond = New-Object System.Windows.Automation.PropertyCondition($A::IsTogglePatternAvailableProperty, $true)
+        $want = { param($list) @($list | Where-Object { $_.Current.Name -match '(?i)auto-?correct|spell' }) }
+        [void](Bring-To-Front $win)
+        [void][Win]::Press([uint16]0x1B, $false, $false, $false)      # Esc: leaves the key tips that the Alt key of Bring-To-Front started
+        Start-Sleep -Milliseconds 300
         $found = @()
-        for ($try = 0; $try -lt 3 -and $found.Count -eq 0; $try++) {
-            [void](Bring-To-Front $win)
-            [void][Win]::Press([uint16]0xBC, $true, $false, $false)     # Ctrl+, : Settings
-            Start-Sleep -Milliseconds 2000
-            $found = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond) | ForEach-Object { $_ })
-            if ($found.Count -eq 0) {
-                # (the gear button of the title bar, by its name)
-                $btn = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Settings')))
-                if ($btn -ne $null) { try { $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } ; Start-Sleep -Milliseconds 2000 }
-                $found = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond) | ForEach-Object { $_ })
+        for ($try = 0; $try -lt 3 -and @(& $want $found).Count -eq 0; $try++) {
+            # The gear button of the title bar opens the Settings page.
+            $btn = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Settings')))
+            if ($btn -eq $null) {
+                $bn = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -ne '' })
+                Say ("notepad settings: no button called Settings; the buttons: " + ($bn -join ' | '))
+            } else {
+                try { $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { Say "notepad settings: the Settings button could not be pressed: $($_.Exception.Message)" }
             }
+            Start-Sleep -Milliseconds 2500
+            $found = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond) | ForEach-Object { $_ })
         }
         Say "notepad settings: $($found.Count) switches on the page"
         foreach ($el in $found) {
