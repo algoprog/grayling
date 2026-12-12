@@ -102,8 +102,9 @@ or {"id", "none": "<why>"}
   `before`: the text before it, as context (accepted, not used yet). `lang`: the sentence's language when the client knows it (`en`, `el`,
   `de-AT`; the part before the first `-` or `_`); a language the adapter was not trained on is answered `nothing to fix`, and without
   it any language is tried. `tab`: as for `suggest`, a newer `correct` or `suggest` of the box drops the one before (`dropped`).
-- `mode`: `fix` (the default) corrects every mistake with the fewest changes, and **each change is kept only when the model is sure of it**
-  (the per-edit gate, at the 5 % setting); `improve` is a clearer, more natural rewrite, on request only, with no per-change gate (it is
+- `mode`: `fix` (the default) corrects every mistake with the fewest changes, and **a change is kept only when the model is sure of it and
+  no part of the sentence is left half fixed** (the sentence gate, at the 5 % setting: the whole answer, the sure changes when nothing held
+  back depends on them, or nothing); `improve` is a clearer, more natural rewrite, on request only, with no per-change gate (it is
   checked as a whole: same language, a length within reason, else `nothing to fix`).
 - The answer's `text` is the sentence with the shown edits applied (`fix`) or the rewrite (`improve`).
 - **`edits` are for the request's `text`** (not the answer's): `start`/`end` count **characters** (Unicode scalar values, not bytes, not

@@ -1261,6 +1261,12 @@ impl Engine {
         Ok(self.enc.encode(text)?.to_vec())
     }
 
+    /// The word fixer's regressions and list of misspellings, in place of the ones that come with the engine ([`Scorer::bundled`]); before
+    /// `load`. The tests that hold the engine to the Python one give it the list the Python engine had.
+    pub fn set_scorer(&mut self, scorer: Scorer) {
+        self.scorer = Some(scorer);
+    }
+
     // ---- sessions ------------------------------------------------------------------------------------------------------------------
 
     /// The earlier texts of a session, for its cache. The last `sessions` sessions are kept (least recently used out). `own`: which of the

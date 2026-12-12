@@ -24,7 +24,7 @@ them); `dev/real/` (not in git) holds them for the real models (`tools/golden/re
 | `chars.rs` | `chars.py` | letters and edit distances |
 | `fixes.rs` | `fixes.py` | words typed wrong |
 | `words.rs` | | the word list: lists by language, the words that begin with some letters, the choice among them (`pick`), its options (`WordsOptions`) |
-| `correct/` | `ft/edit_gate.py` (the research) | whole-sentence correction: `diff.rs` (difflib's `SequenceMatcher`), `vocab.rs` (the word list), `gate.rs` (the guard, edit kinds and confidences, the thresholds), `mod.rs` (the prompt, `Corrector`) |
+| `correct/` | `ft/edit_gate.py`, `ft/sgate.py` (the research) | whole-sentence correction: `diff.rs` (difflib's `SequenceMatcher`), `vocab.rs` (the word list, without the listed misspellings), `gate.rs` (the guard, edit kinds and confidences, the per-edit and hybrid rules), `mod.rs` (the prompt, the gate file and the pinned sentence gate `data/correct-gate.json`, `Corrector`) |
 | `engine.rs` | `engine.py` | `Engine`: load, suggest, session, correct |
 
 ## Signatures

@@ -106,6 +106,11 @@ fixes shown are right). Of 692 made-up slips in 20 languages, 64% and 9% (Englis
 46%, Swahili 17%). Of 5,453 right words, 15 were marked with both models (11 with the small model's version 2), and 10 of those were mistakes people had left in. Real words used wrongly (*form*
 for *from*) are often missed.
 
+The list of common misspellings grew from 1,547 to 4,950 words (Wikipedia's list and shorter ones such as *teh*, without words of the other
+languages). On the same held-out words: GitHub corrections fixed 59.8 -> 60.4% with both models [+0.3, +1.1 points] and 47.8 -> 48.7% with
+the small model alone [+0.5, +1.4]; wrong words 5.46 -> 5.52% [0.0, +0.2] and 3.53 -> 3.53%; the made-up slips and the right words
+marked unchanged (15 and 10, none new).
+
 ## The same answers as the Python engine
 
 The engine is a port; it is held to the one it was ported from. 991 requests in 40 languages with the real models, in four setups (small

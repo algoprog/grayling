@@ -2058,7 +2058,13 @@ mod tests {
         assert_eq!(s.shows("both", false), 0.35);
         assert_eq!(s.shows("small", true), 0.72);
         assert_eq!(s.right_for("abitrary", None), Some("arbitrary"));
-        assert!(s.listed.len() > 1000);
+        // three letters, and Wikipedia's lists; a word of German ("wich") is not on it, nor the start of a common word ("noth", "nothing")
+        assert_eq!(s.right_for("teh", None), Some("the"));
+        assert_eq!(s.right_for("alot", Some("eng_Latn")), Some("a lot"));
+        assert_eq!(s.right_for("tommorow", None), Some("tomorrow"));
+        assert_eq!(s.right_for("teh", Some("deu_Latn")), None);
+        assert_eq!((s.right_for("wich", None), s.right_for("noth", None)), (None, None));
+        assert_eq!(s.listed.len(), 4950);
         // another set of features is refused
         let bad = r#"{"features":["odds"],"plans":{}}"#;
         assert!(Scorer::from_json(bad, r#"{"words":{}}"#).is_err());
@@ -2214,7 +2220,9 @@ mod tests {
             })
             .collect();
         let sharp = g["sharp"].as_f64().unwrap() as f32;
-        let scorer = Scorer::bundled();
+        // the list of misspellings the Python engine had when it made these answers (the engine's own list has grown since: Wikipedia's)
+        let listed = std::fs::read_to_string(format!("{}/tests/golden/misspellings_python.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let scorer = Scorer::from_json(include_str!("data/typo.json"), &listed).unwrap();
         let close = |a: f64, b: f64| (a - b).abs() <= 1e-4 * a.abs().max(b.abs()).max(1e-3);
         for c in g["checks"].as_array().unwrap() {
             let (before, after, typing) = (c["before"].as_str().unwrap(), c["after"].as_str().unwrap(), c["typing"].as_bool().unwrap());

@@ -91,8 +91,9 @@ The pipeline steps in `scripts/`:
   corrections people committed on GitHub (the GitHub Typo Corpus), synthetic slips in 20 FLORES languages and right words of public messages,
   `features`, `fit`, `evaluate` and `report` compute what the engine sees, fit the two logistic regressions and measure the engine on words they
   never saw, `open` and `open-report` do the same for a word still being typed, `edits` counts how real slips differ from the right word, and
-  `misspellings` makes the list of common misspellings. Needs the release and, for both plans, a llama-server; sets of your own writing are
-  only measured and print counts only.
+  `misspellings` makes the list of common misspellings (from the GitHub corrections, Wikipedia's list for machines `--wiki`, and the
+  LibreOffice Hunspell dictionaries `--dicts` and text samples `--texts` of the other languages, so that none of their words is listed).
+  Needs the release and, for both plans, a llama-server; sets of your own writing are only measured and print counts only.
 - `inside.py`: suggestions inside a text. `dump` takes words out of messages and asks the engine (`infill.nbest`, `infill.fitting`) for each
   place; `report` says how often the first guess is right from the left alone and with the text after the caret, for each share `directly`.
 - `unity_gpu_job.sh`, `unity_train.sh`, `unity_corpus.sh`, `unity_bench.sh`: the Slurm jobs of the cluster runs
