@@ -30,6 +30,13 @@ param(
 
 $ErrorActionPreference = 'Continue'
 Set-StrictMode -Off
+# Windows on Arm (GitHub's windows-11-arm runners are virtual machines): a call to another program costs several times what it does on the x64 ones, and the programs start slowly. The
+# conditions the checks wait for are waited for twice as long (-Patience says it otherwise), and the harness is given a longer budget for reading the text around the box (the
+# decision of what to do over the budget is tested in the crate).
+$script:IsArm = $false
+try { $script:IsArm = ([string][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture) -eq 'Arm64' } catch { }
+if ($script:IsArm -and -not $PSBoundParameters.ContainsKey('Patience')) { $Patience = 2.0 }
+if ($script:IsArm) { $env:GRAYLING_AROUND_BUDGET_MS = '150' }
 $Out = [System.IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $script:LogPath = Join-Path $Out 'harness.log'
@@ -66,6 +73,7 @@ function Shot-Placed([string]$name) {
 # ---- the harness's log ----------------------------------------------------------------------------
 
 function Pump-Log {
+    Drain-Watcher
     if (-not (Test-Path $script:LogPath)) { return }
     $fs = $null
     try {
@@ -386,13 +394,28 @@ function Ime-Available {
     }
     return $script:ImeHkl
 }
+# The window's thread is typing with the input method $hkl (asked for with a message that the program takes in its own time: a slow computer, or a program that has just started, takes
+# seconds; the request is made again every few seconds): true when it does.
+function Ime-Enable($win, $hkl) {
+    $t0 = Get-Date
+    $tries = 0
+    while (((Get-Date) - $t0).TotalSeconds -lt (20 * $Patience)) {
+        if ([Ime]::LayoutOf($win.Hwnd) -eq $hkl) { return $true }
+        if ($tries % 8 -eq 0) { [Ime]::Activate($win.Hwnd, $hkl) }
+        $tries++
+        Start-Sleep -Milliseconds 400
+    }
+    return ([Ime]::LayoutOf($win.Hwnd) -eq $hkl)
+}
+
 function Test-InputMethod($c) {
     $name = $c.Name
     $hkl = Ime-Available
     if ($hkl -eq 0) { Skip "${name}: an input method open in a native mode" 'this image has no input method (the Windows images carry Japanese, Chinese and Korean as optional features); the decision is tested with fake answers in text.rs'; return }
     Ensure-Front $c
     $m0 = Mark
-    [Ime]::Activate($c.Win.Hwnd, $hkl); Start-Sleep -Milliseconds 800
+    $active = Ime-Enable $c.Win $hkl
+    Say ("${name}: the input method is the program's keyboard: $active (layout 0x{0:X}, wanted 0x{1:X})" -f [Ime]::LayoutOf($c.Win.Hwnd), $hkl)
     [Ime]::SetMode($c.Win.Hwnd, $true); Start-Sleep -Milliseconds 500
     Clear-Box $c
     # (A program may close the input method when its window changes: it is opened again just before typing.)
@@ -400,56 +423,107 @@ function Test-InputMethod($c) {
     $m = Mark
     Send-Text 'Please let me know if you have any ques'
     Start-Sleep -Milliseconds 2000
-    $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
-    $armed = @(Events-Since $m { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
-    $comp = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.composing -eq $true })
-    $imeFact = @(Events-Since $m0 { param($e) $e.ev -eq 'fact' -and $e.msg -like 'input method:*' }) | ForEach-Object { $_.msg } | Select-Object -Last 2
-    Say "${name}: the loop's facts about the input method: " + ($imeFact -join ' | ')
-    Check "${name}: the input method open in a native mode: the box is read as composing" ($comp.Count -ge 1) 'no read with composing'
-    Check "${name}: the input method open in a native mode: nothing shows" ($shown.Count -eq 0 -and (Overlay-Visible) -eq 0) 'something showed while the input method was open'
-    Check "${name}: the input method open in a native mode: no key is held (Tab stays the input method's)" ($armed.Count -eq 0) 'a hotkey was armed'
+    $imeFacts = @(Events-Since $m0 { param($e) $e.ev -eq 'fact' -and $e.msg -like 'input method:*' }) | ForEach-Object { $_.msg }
+    Say ("${name}: the loop's facts about the input method: " + (@($imeFacts | Select-Object -Last 2) -join ' | '))
+    # Whether the program answers (UI Automation's TextEditPattern.GetActiveComposition) about a composition itself: then the loop believes it, as it should, and text typed as Unicode
+    # packets (all this script types with) is no composition however the input method is set; a composition has to be made with real keys. A program that does not answer (a classic
+    # Edit control, a browser) is taken to be composing while the input method is open in a native mode.
+    $answers = (@($imeFacts | Select-Object -Last 1) -join '') -match 'the box says true'
+    if (-not $answers) {
+        $shown = @(Events-Since $m { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+        $armed = @(Events-Since $m { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
+        $comp = @(Events-Since $m { param($e) $e.ev -eq 'read' -and $e.composing -eq $true })
+        Check "${name}: the input method open in a native mode: the box is read as composing" ($comp.Count -ge 1) ('no read with composing; ' + (Why-Nothing $c $m))
+        Check "${name}: the input method open in a native mode: nothing shows" ($shown.Count -eq 0 -and (Overlay-Visible) -eq 0) 'something showed while the input method was open'
+        Check "${name}: the input method open in a native mode: no key is held (Tab stays the input method's)" ($armed.Count -eq 0) 'a hotkey was armed'
+    } else {
+        # A real composition: the keys k and a, which the input method makes a hiragana of (in the box, underlined, until Enter or Esc).
+        Clear-Box $c
+        [Ime]::SetMode($c.Win.Hwnd, $true); Start-Sleep -Milliseconds 400
+        $m = Mark
+        [void][Win]::Press([uint16][char]'K', $false, $false, $false); Start-Sleep -Milliseconds 150
+        [void][Win]::Press([uint16][char]'A', $false, $false, $false)
+        $t = Read-Box $c { param($x) $x -match '[\u3040-\u30ff\uff00-\uffef]' }
+        if ($t -eq $null -or -not ($t -match '[\u3040-\u30ff\uff00-\uffef]')) {
+            Skip "${name}: a composition by the input method" ("the keys did not make a composition here (the box: '" + $t + "'), so there is nothing to tell it from")
+        } else {
+            $first = Wait-Ev { param($e) $e.ev -eq 'read' -and $e.composing -eq $true } $m 8
+            Check "${name}: a composition made by the input method: the box is read as composing" ($first -ne $null) ('no read with composing; ' + (Why-Nothing $c $m) + "; the box: '" + $t + "'")
+            if ($first -ne $null) {
+                $from = $script:Events.IndexOf($first)
+                Start-Sleep -Milliseconds 1500
+                $shown = @(Events-Since $from { param($e) $e.ev -eq 'show' -and $e.shown -eq $true })
+                $armed = @(Events-Since $from { param($e) $e.ev -eq 'arm' -and (@($e.keys)).Count -gt 0 })
+                Check "${name}: a composition made by the input method: nothing shows" ($shown.Count -eq 0 -and (Overlay-Visible) -eq 0) 'something showed during a composition'
+                Check "${name}: a composition made by the input method: no key is held (Tab stays the input method's)" ($armed.Count -eq 0) 'a hotkey was armed during a composition'
+            }
+            Send-Keys '{ESC}'; Start-Sleep -Milliseconds 200; Send-Keys '{ESC}'
+        }
+    }
     # closed (direct input)
     [Ime]::SetMode($c.Win.Hwnd, $false); Start-Sleep -Milliseconds 500
     Clear-Box $c
     $m = Mark
     Send-Text 'Please let me know if you have any ques'
     $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 10
-    Check "${name}: the input method closed: the grey text shows" ($e -ne $null) 'no show of tions'
+    Check "${name}: the input method closed: the grey text shows" ($e -ne $null) ('no show of tions; ' + (Why-Nothing $c $m))
     Send-Keys '{ESC}'
     [Ime]::Activate($c.Win.Hwnd, [Ime]::Load('00000409')); Start-Sleep -Milliseconds 500
 }
 
 function Test-Typo($c, [bool]$Esc = $true) {
     $name = $c.Name
-    Ensure-Front $c
-    Clear-Box $c
-    $typo = Next-Typo
-    $right = $script:TypoRight[$typo]
-    $m = Mark
-    Send-Text "I $typo "
-    $e = Wait-Ev { param($e) Ev-ChipIs $e $typo $right } $m 15
-    Check "${name}: the chip for a typo shows" ($e -ne $null) "no chip of $typo -> $right"
-    if ($e -ne $null) {
-        if ($e.since_change_ms -ne $null) { [void]$script:Latency.Add([double]$e.since_change_ms) }
-        $p = Wait-Ev { param($e) $e.ev -eq 'placed' -and $e.chip -ne $null } $m 5
-        Check "${name}: the chip was placed" ($p -ne $null) 'no placed chip'
-        Check "${name}: the underline was placed" (@(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null }).Count -ge 1) 'no placed underline (the span rectangles were not found)'
-        Start-Sleep -Milliseconds 400
-        Shot-Placed "$name-chip"
-        $pms = @(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null })
-        # The letters that changed (the middle of the typed word and the right one, outside their common start and end): none for a letter taken out ("untill").
-        $lp = 0; while ($lp -lt $typo.Length -and $lp -lt $right.Length -and $typo[$lp] -eq $right[$lp]) { $lp++ }
-        $ls = 0; while ($ls -lt ($typo.Length - $lp) -and $ls -lt ($right.Length - $lp) -and $typo[$typo.Length - 1 - $ls] -eq $right[$right.Length - 1 - $ls]) { $ls++ }
-        $changed = $right.Length - $lp - $ls
-        $pc = @(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.chip -ne $null })
-        if ($changed -gt 0 -and $pc.Count -gt 0) { Check-ChipLetters $name $pc[$pc.Count - 1].chip }
-        if ($pms.Count -gt 0) { Check-Dots $name $pms[$pms.Count - 1].marks } else { Fail "${name}: the dotted line is below the letters" 'no placed marks' }
-        $m2 = Mark
-        Send-Keys '{TAB}'
-        $t = Read-Box $c { param($x) $x -match ('I ' + [regex]::Escape($right) + '\s*$') }
-        Check "${name}: Tab puts the right word in" ($t -ne $null -and $t -match ('I ' + [regex]::Escape($right) + '\s*$')) ("text: '" + $t + "'")
-        $rep = Wait-Ev { param($e) $e.ev -eq 'replace' } $m2 5
-        Check "${name}: the harness replaced" ($rep -ne $null -and $rep.ok -eq $true) 'no successful replace'
+    # A program that corrects a typo itself (Windows 11 Notepad, a moment after the space: before the chip, or while it is up) leaves nothing to take with Tab: what it said is dropped
+    # and the next word is tried, up to four times. A program that did not correct it gets every check, and fails the ones that fail.
+    $done = $false
+    for ($attempt = 1; $attempt -le 4 -and -not $done; $attempt++) {
+        Ensure-Front $c
+        Clear-Box $c
+        $typo = Next-Typo
+        $right = $script:TypoRight[$typo]
+        $m = Mark
+        Begin-Held
+        Send-Text "I $typo "
+        $e = Wait-Ev { param($e) Ev-ChipIs $e $typo $right } $m 15
+        if ($e -eq $null -and (Program-Corrected $c $m $typo $right)) {
+            Drop-Held
+            Say "${name}: the program corrected '$typo' itself before the chip (try $attempt of 4)"
+            continue
+        }
+        Check "${name}: the chip for a typo shows" ($e -ne $null) "no chip of $typo -> $right"
+        if ($e -ne $null) {
+            if ($e.since_change_ms -ne $null) { [void]$script:Latency.Add([double]$e.since_change_ms) }
+            $p = Wait-Ev { param($e) $e.ev -eq 'placed' -and $e.chip -ne $null } $m 5
+            Check "${name}: the chip was placed" ($p -ne $null) 'no placed chip'
+            Check "${name}: the underline was placed" (@(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null }).Count -ge 1) 'no placed underline (the span rectangles were not found)'
+            Start-Sleep -Milliseconds 400
+            Shot-Placed "$name-chip"
+            $pms = @(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.marks -ne $null })
+            # The letters that changed (the middle of the typed word and the right one, outside their common start and end): none for a letter taken out ("untill").
+            $lp = 0; while ($lp -lt $typo.Length -and $lp -lt $right.Length -and $typo[$lp] -eq $right[$lp]) { $lp++ }
+            $ls = 0; while ($ls -lt ($typo.Length - $lp) -and $ls -lt ($right.Length - $lp) -and $typo[$typo.Length - 1 - $ls] -eq $right[$right.Length - 1 - $ls]) { $ls++ }
+            $changed = $right.Length - $lp - $ls
+            $pc = @(Events-Since $m { param($e) $e.ev -eq 'placed' -and $e.chip -ne $null })
+            if ($changed -gt 0 -and $pc.Count -gt 0) { Check-ChipLetters $name $pc[$pc.Count - 1].chip }
+            if ($pms.Count -gt 0) { Check-Dots $name $pms[$pms.Count - 1].marks } else { Fail "${name}: the dotted line is below the letters" 'no placed marks' }
+            $m2 = Mark
+            Send-Keys '{TAB}'
+            $t = Read-Box $c { param($x) $x -match ('I ' + [regex]::Escape($right) + '\s*$') }
+            Check "${name}: Tab puts the right word in" ($t -ne $null -and $t -match ('I ' + [regex]::Escape($right) + '\s*$')) ("text: '" + $t + "'")
+            $rep = Wait-Ev { param($e) $e.ev -eq 'replace' } $m2 5
+            Check "${name}: the harness replaced" ($rep -ne $null -and $rep.ok -eq $true) 'no successful replace'
+            if ($rep -eq $null -and (Program-Corrected $c $m $typo $right)) {
+                Drop-Held
+                Say "${name}: the program corrected '$typo' itself while the chip was up (try $attempt of 4)"
+                continue
+            }
+        }
+        Release-Held
+        $done = $true
+    }
+    if (-not $done) {
+        Drop-Held
+        Skip "${name}: the chip for a typo" 'the program corrected every word that was tried by itself, before Grayling could be asked'
     }
     if ($Esc) {
         Clear-Box $c
@@ -458,7 +532,10 @@ function Test-Typo($c, [bool]$Esc = $true) {
         $m = Mark
         Send-Text "I $typo "
         $e = Wait-Ev { param($e) Ev-ChipIs $e $typo $right } $m 15
-        if ($e -eq $null) { Fail "${name}: Esc: the chip shows" 'no chip' } else {
+        if ($e -eq $null) {
+            if (Program-Corrected $c $m $typo $right) { Skip "${name}: Esc: the chip shows" "the program corrected '$typo' itself" }
+            else { Fail "${name}: Esc: the chip shows" 'no chip' }
+        } else {
             $m2 = Mark
             Send-Keys '{ESC}'
             $d = Wait-Ev { param($e) Ev-Disarmed $e } $m2 5
@@ -498,24 +575,59 @@ function Test-Theme($c, [int]$light) {
     Ensure-Front $c
     Set-Theme $light
     $label = $(if ($light -eq 1) { 'light' } else { 'dark' })
+    # (the settings are read by the system and the programs take a moment to follow; a window may have come in front meanwhile)
+    Ensure-Front $c
     Clear-Box $c
     $m = Mark
     Send-Text 'Please let me know if you have any ques'
     $e = Wait-Ev { param($e) Ev-GreyIs $e 'tions' } $m 15
-    Check "${name}: grey text shows ($label apps)" ($e -ne $null) 'no grey text'
+    Check "${name}: grey text shows ($label apps)" ($e -ne $null) ('no grey text; ' + (Why-Nothing $c $m))
+    if ($e -eq $null) { Shot "$name-$label-nogrey" }
     Start-Sleep -Milliseconds 500
     Shot-Placed "$name-$label-grey"
     Send-Keys '{ESC}'
+    Ensure-Front $c
     Clear-Box $c
     $typo = Next-Typo
     $right = $script:TypoRight[$typo]
     $m = Mark
     Send-Text "I $typo "
     $e = Wait-Ev { param($e) Ev-ChipIs $e $typo $right } $m 15
-    Check "${name}: the chip shows ($label apps)" ($e -ne $null) 'no chip'
+    $corrected = ($e -eq $null) -and (Program-Corrected $c $m $typo $right)
+    if ($corrected) {
+        Skip "${name}: the chip shows ($label apps)" "the program corrected '$typo' itself"
+    } else {
+        Check "${name}: the chip shows ($label apps)" ($e -ne $null) ('no chip; ' + (Why-Nothing $c $m))
+        if ($e -eq $null) { Shot "$name-$label-nochip" }
+    }
     Start-Sleep -Milliseconds 500
     Shot-Placed "$name-$label-chip"
     Send-Keys '{ESC}'
+}
+
+# What to say when nothing showed: who has the focus, what the loop read last, what it said since $From.
+function Why-Nothing($c, [int]$From) {
+    $fg = [Win]::GetForegroundWindow()
+    $r = Last-Read ''
+    $said = @(Events-Since $From { param($e) $e.ev -eq 'fact' } | Select-Object -Last 4 | ForEach-Object { $_.msg }) -join ' | '
+    $reads = @(Events-Since $From { param($e) $e.ev -eq 'read' }).Count
+    return ("in front: class " + [Win]::Class($fg) + " '" + [Win]::Title($fg) + "' (the program's window is " + $(if ($c.Win -ne $null -and $c.Win.Hwnd -eq $fg) { 'it' } else { 'not it' }) + "); reads since: $reads; the last: " + $(if ($r) { ($r | ConvertTo-Json -Compress -Depth 3) } else { 'none' }) + "; facts since: $said")
+}
+
+# The text the program has now: through UI Automation or from the window's title.
+function Box-Text($c) {
+    if ($c.Kind -eq 'title') { return (Page-Text $c.Win $c.Id) }
+    return (Get-FocusedText)
+}
+
+# Whether the program changed the typo $typo into $right by itself (Windows 11 Notepad does, a moment after the space): the text of the box now, or any text the loop read since $From,
+# has the right word and no typo, and the loop did not replace it. Grayling's own replacement is told by a `replace` line, so it is not taken for the program's.
+function Program-Corrected($c, [int]$From, [string]$typo, [string]$right) {
+    if (@(Events-Since $From { param($e) $e.ev -eq 'replace' }).Count -gt 0) { return $false }
+    $has = { param($t) $t -ne $null -and $t -match ('(?<![A-Za-z])' + [regex]::Escape($right) + '(?![A-Za-z])') -and $t -notmatch ('(?<![A-Za-z])' + [regex]::Escape($typo) + '(?![A-Za-z])') }
+    if (& $has (Box-Text $c)) { return $true }
+    foreach ($e in @(Events-Since $From { param($e) $e.ev -eq 'read' -and $e.text -ne $null })) { if (& $has $e.text) { return $true } }
+    return $false
 }
 
 # ---- programs made here ----------------------------------------------------------------------------
@@ -889,6 +1001,9 @@ function Run-Fonts {
 
 try {
     Clear-Desktop $true
+    Disable-Toasts
+    Block-Wsl
+    Start-Watcher
     # Edge's own text predictions (a grey word and a Tab key cap of its own in text areas) would be on top of ours.
     try {
         New-Item -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Out-Null
@@ -926,8 +1041,7 @@ try {
 
     # ================= Notepad =================
     Say 'Notepad'
-    $np = Start-Process notepad.exe -PassThru
-    $nw = Find-Window { param($w) $w.Title -match 'Notepad$' -or $w.Class -eq 'Notepad' } 30
+    $nw = Open-Notepad 30
     if ($nw -eq $null) {
         Fail 'notepad: a window' 'no Notepad window'
     } else {
@@ -953,6 +1067,7 @@ try {
             Check 'screens: the monitors the loop was told of include the primary screen, in pixels' $has ("told: " + (@($scr) -join ' ') + "; primary: $want")
         }
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Dump-NotepadSettings
     }
 
     # ================= browsers =================
@@ -998,7 +1113,7 @@ go(0);
             $id = $t[0]
             $c = @{ Name = "$label $($t[1])"; Win = $bw; Exe = $exeRx; Kind = 'title'; Id = $id }
             if ($id -ne 'ta') { Send-Keys '{F9}'; Start-Sleep -Milliseconds 700 }
-            elseif ($label -eq 'firefox') { Wait-Settled $c }
+            elseif ($label -eq 'firefox' -or $script:IsArm) { Wait-Settled $c }
             [void](Test-Completion $c $t[2])
             if ($id -eq 'ta') { Test-Typo $c $true; Test-SpaceAfter $c; if ($label -eq 'chrome') { Test-InputMethod $c }; if ($label -eq 'firefox') { Test-Busy $c } }
         }
@@ -1185,8 +1300,7 @@ user_pref("accessibility.uia.enable", true);
     } else {
         try {
             Say ("display scale: " + [DpiScale]::Info())
-            $dnp = Start-Process notepad.exe -PassThru
-            $dnw = Find-Window { param($w) $w.Title -match 'Notepad$' -or $w.Class -eq 'Notepad' } 30
+            $dnw = Open-Notepad 30
             if ($dnw -eq $null) { Fail 'notepad at 150 %: a window' 'none' } else {
                 $ok = Focus-Program $dnw '(?i)notepad' 0.5 0.5
                 Check 'notepad at 150 %: in front and read by the harness' $ok 'not read'
@@ -1237,8 +1351,7 @@ user_pref("accessibility.uia.enable", true);
 
     # ================= the chips, in both themes (states the loop does not make as well) =================
     Say 'gallery'
-    $gnp = Start-Process notepad.exe -PassThru
-    $gw = Find-Window { param($w) $w.Title -match 'Notepad$' -or $w.Class -eq 'Notepad' } 30
+    $gw = Open-Notepad 30
     if ($gw -eq $null) { Fail 'gallery: a Notepad window' 'none' } else {
         [void](Focus-Program $gw '(?i)notepad' 0.5 0.5)
         Send-Text 'I wanted to say hello to the world and recieve your answer. Teh'
@@ -1323,6 +1436,8 @@ finally {
     $summary | Select-Object -First 8 | ForEach-Object { Say $_ }
     if ($hp -ne $null -and -not $hp.HasExited) { try { Stop-Process -Id $hp.Id -Force -ErrorAction SilentlyContinue } catch { } }
     Get-Process notepad, wordpad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Stop-Watcher
+    Unblock-Wsl
     Set-Theme 1
     Say "passed: $($script:Passed), failed: $($script:Failed.Count), skipped: $($script:Skipped)"
 }

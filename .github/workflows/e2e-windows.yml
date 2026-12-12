@@ -44,10 +44,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # windows-11-arm is Windows 11 itself: its Notepad is the packaged one (RichEditD2DPT); it is tried, and does not fail the workflow yet.
+        # windows-11-arm is Windows 11 itself: its Notepad is the packaged one (RichEditD2DPT); the driver says what it does there (tools/e2e/windows.ps1, docs/notes-windows.md).
         os: ${{ fromJSON(inputs.os || '["windows-2022","windows-2025","windows-11-arm"]') }}
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'windows-11-arm' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

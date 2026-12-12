@@ -473,10 +473,24 @@ public static class Ime {
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     public static long Load(string id) { return LoadKeyboardLayout(id, 0).ToInt64(); }
     public static bool IsIme(long hkl) { return ImmIsIME(new IntPtr(hkl)); }
+    [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    // The keyboard layout of the thread that owns the window (what Windows says the program types with now).
+    public static long LayoutOf(IntPtr hwnd) { uint pid; uint tid = GetWindowThreadProcessId(hwnd, out pid); return GetKeyboardLayout(tid).ToInt64(); }
     public static void Activate(IntPtr hwnd, long hkl) { PostMessage(hwnd, 0x50, IntPtr.Zero, new IntPtr(hkl)); }   // WM_INPUTLANGCHANGEREQUEST
     // Open in a native mode (hiragana/hangul/chinese, full shape), or closed with the conversion mode of direct input.
+    // The window of the program's thread that has the keyboard focus (a program that draws its text in a window of its own, as the packaged Notepad does, has it there, not in the
+    // top-level window): the input method's state is that window's. The top-level window when the thread says none.
+    [StructLayout(LayoutKind.Sequential)] struct GTI { public int cbSize; public uint flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public int cl, ct, cr, cb; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint tid, ref GTI g);
+    public static IntPtr FocusOf(IntPtr top) {
+        uint pid; uint tid = GetWindowThreadProcessId(top, out pid);
+        GTI g = new GTI(); g.cbSize = Marshal.SizeOf(typeof(GTI));
+        if (GetGUIThreadInfo(tid, ref g) && g.hwndFocus != IntPtr.Zero) { return g.hwndFocus; }
+        return top;
+    }
     public static void SetMode(IntPtr hwnd, bool native) {
-        IntPtr w = ImmGetDefaultIMEWnd(hwnd);
+        IntPtr w = ImmGetDefaultIMEWnd(FocusOf(hwnd));
         if (w == IntPtr.Zero) return;
         SendMessage(w, 0x283, new IntPtr(6), new IntPtr(native ? 1 : 0));          // WM_IME_CONTROL, IMC_SETOPENSTATUS
         SendMessage(w, 0x283, new IntPtr(2), new IntPtr(native ? 9 : 0));          // IMC_SETCONVERSIONMODE: NATIVE | FULLSHAPE, or none
@@ -491,9 +505,22 @@ public static class Ime {
 # ---- reporting ----------------------------------------------------------------------------------
 
 function Say([string]$m) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
-function Ok([string]$name) { $script:Passed++; Write-Host "ok: $name" }
-function Fail([string]$name, [string]$why) { [void]$script:Failed.Add($name); Write-Host "failed: $name -- $why" }
-function Skip([string]$name, [string]$why) { $script:Skipped++; Write-Host "skipped: $name -- $why" }
+# Results can be held back (Begin-Held ... Drop-Held or Release-Held): a try of a check that the program itself made pointless (Windows 11 Notepad corrects a typo by itself a moment
+# after the space) is dropped and made again with the next word, and what it said is not counted. Nothing is held unless a test asks for it.
+$script:Held = $null
+function Begin-Held { $script:Held = New-Object System.Collections.ArrayList }
+function Drop-Held { $script:Held = $null }
+function Release-Held {
+    $h = $script:Held
+    $script:Held = $null
+    if ($null -eq $h) { return }
+    foreach ($r in $h) {
+        if ($r[0] -eq 'ok') { Ok $r[1] } elseif ($r[0] -eq 'failed') { Fail $r[1] $r[2] } else { Skip $r[1] $r[2] }
+    }
+}
+function Ok([string]$name) { if ($null -ne $script:Held) { [void]$script:Held.Add(@('ok', $name, '')); return }; $script:Passed++; Write-Host "ok: $name" }
+function Fail([string]$name, [string]$why) { if ($null -ne $script:Held) { [void]$script:Held.Add(@('failed', $name, $why)); return }; [void]$script:Failed.Add($name); Write-Host "failed: $name -- $why" }
+function Skip([string]$name, [string]$why) { if ($null -ne $script:Held) { [void]$script:Held.Add(@('skipped', $name, $why)); return }; $script:Skipped++; Write-Host "skipped: $name -- $why" }
 function Check([string]$name, $cond, [string]$why) { if ($cond) { Ok $name } else { Fail $name $why } }
 
 # A picture of the whole screen; with $rect (x, y, w, h) also a crop of it, three times as large (for looking at the grey text closely).
@@ -650,6 +677,214 @@ function Overlay-Rect([string]$title) {
         }
     }
     return $null
+}
+
+# Which Notepad is it: the packaged one of Windows 11 (RichEditD2DPT, in WindowsApps) or the old one of System32 (an Edit control)? Said in the log, so that a failure says which.
+function Notepad-Kind($win) {
+    $path = ''
+    try { $path = (Get-Process -Id $win.Pid -ErrorAction Stop).Path } catch { }
+    $kind = $(if ($path -match 'WindowsApps') { 'packaged' } elseif ($path -ne '') { 'classic' } else { 'unknown' })
+    return "$kind ($path)"
+}
+
+# Notepad, and its window. On Windows 11 the packaged Notepad is wanted when the computer has it, and always the same one: `notepad.exe` starts either of them (the classic one
+# is what runs while the packaged one is not set up yet for the account that has just signed in, which on a fresh runner is for the first minutes). Elsewhere `notepad.exe`.
+function Open-Notepad([double]$Sec = 30) {
+    $match = { param($w) $w.Title -match 'Notepad$' -or $w.Class -eq 'Notepad' }
+    $pk = $null
+    try { $pk = Get-AppxPackage -Name 'Microsoft.WindowsNotepad' -ErrorAction SilentlyContinue | Select-Object -First 1 } catch { }
+    $w = $null
+    if ($pk -ne $null -and $pk.PackageFamilyName) {
+        # (a window that is there already is not the one just started: Find-Window takes the first it sees, so none may be there)
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+        try { Start-Process explorer.exe -ArgumentList ("shell:AppsFolder\" + $pk.PackageFamilyName + "!App") } catch { Say "notepad: could not start the packaged one: $($_.Exception.Message)" }
+        $w = Find-Window $match 20
+        if ($w -ne $null -and (Notepad-Kind $w) -notmatch '^packaged') {
+            Say ("notepad: asked for the packaged one, got " + (Notepad-Kind $w))
+        }
+    }
+    if ($w -eq $null) {
+        $np = Start-Process notepad.exe -PassThru
+        $w = Find-Window $match $Sec
+    }
+    if ($w -ne $null) { Say ("notepad: " + (Notepad-Kind $w)) }
+    if ($w -ne $null -and (Notepad-Kind $w) -match '^packaged' -and -not $script:NotepadSettingsDone) {
+        $changed = Set-NotepadAutocorrectOff $w
+        if ($changed) {
+            Start-Sleep -Milliseconds 800
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 1000
+            try { Start-Process explorer.exe -ArgumentList ("shell:AppsFolder\" + $pk.PackageFamilyName + "!App") } catch { }
+            $w = Find-Window $match 20
+        }
+    }
+    return $w
+}
+
+# Windows that take the focus by themselves on a fresh Windows 11 computer: the installer of the Windows Subsystem for Linux (wsl.exe in a Windows Terminal window: "Press any key to
+# install ...", which a test that types into the program in front then answers), the sign-in of Notepad's account (WWAHost), a terminal. Watched from another thread of this script,
+# every 150 ms: a terminal in front is made small again (which gives the focus back to the window under it), and what is wanted gone is ended; what happened goes to the log.
+$script:Watch = $null
+function Start-Watcher {
+    if ($script:Watch -ne $null) { return }
+    $script:Watch = [hashtable]::Synchronized(@{ Stop = $false; Log = (New-Object System.Collections.ArrayList); Fg = ''; Seen = '' })
+    $rs = [runspacefactory]::CreateRunspace()
+    $rs.Open()
+    $ps = [powershell]::Create()
+    $ps.Runspace = $rs
+    [void]$ps.AddScript({
+        param($w)
+        $terms = @('CASCADIA_HOSTING_WINDOW_CLASS', 'ConsoleWindowClass', 'PseudoConsoleWindow')
+        $n = 0
+        while (-not $w.Stop) {
+            try {
+                $fg = [Win]::GetForegroundWindow()
+                $cls = [Win]::Class($fg)
+                $key = "$cls|" + [Win]::Pid($fg)
+                if ($key -ne $w.Fg) {
+                    $w.Fg = $key
+                    if ($w.Log.Count -lt 300) {
+                        $exe = ''
+                        try { $exe = (Get-Process -Id ([int][Win]::Pid($fg)) -ErrorAction Stop).ProcessName } catch { }
+                        [void]$w.Log.Add("the window in front is now: class $cls, process $exe, title '$([Win]::Title($fg))'")
+                    }
+                }
+                if ($terms -contains $cls) {
+                    if ($w.Seen -ne $key) {
+                        $w.Seen = $key
+                        $kids = ''
+                        try {
+                            $all = Get-CimInstance Win32_Process -ErrorAction Stop
+                            $kids = (@($all | Where-Object { $_.Name -match '^(wsl|wslhost|bash|cmd|powershell|pwsh|OpenConsole|conhost|WindowsTerminal)\.exe$' } | ForEach-Object { "$($_.Name)[$($_.ProcessId)<-$($_.ParentProcessId)]: $($_.CommandLine)" }) -join ' | ')
+                        } catch { }
+                        [void]$w.Log.Add("a terminal took the focus: '$([Win]::Title($fg))' (process $([Win]::Pid($fg))); processes: $kids; it is made small")
+                    }
+                    [void][Win]::ShowWindow($fg, 6)
+                }
+                $n++
+                if ($n % 2 -eq 0) {
+                    foreach ($p in @(Get-Process -Name 'wsl', 'wslhost', 'WWAHost' -ErrorAction SilentlyContinue)) {
+                        [void]$w.Log.Add("ended: $($p.ProcessName) ($($p.Id))")
+                        try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch { }
+                    }
+                }
+            } catch { }
+            Start-Sleep -Milliseconds 150
+        }
+    }).AddArgument($script:Watch)
+    [void]$ps.BeginInvoke()
+    $script:WatchPs = $ps
+}
+function Drain-Watcher {
+    if ($script:Watch -eq $null) { return }
+    $l = $script:Watch.Log
+    while ($l.Count -gt 0) {
+        $m = $l[0]
+        try { $l.RemoveAt(0) } catch { break }
+        Say "watcher: $m"
+    }
+}
+function Stop-Watcher {
+    if ($script:Watch -eq $null) { return }
+    Drain-Watcher
+    $script:Watch.Stop = $true
+    $script:Watch = $null
+}
+
+# GitHub's Windows 11 Arm image has an agent (hosted-compute-agent) that runs `wsl.exe --update --confirm` every 30 seconds, and the console window of that takes the focus from the
+# program under test each time. On a runner, wsl.exe is made to fail to start for the length of the run (an Image File Execution Options entry with a debugger that is not there),
+# and put back after; nothing else uses it here. Not done anywhere else (this changes the computer).
+$script:WslBlocked = $false
+function Block-Wsl {
+    if ($env:GITHUB_ACTIONS -ne 'true') { return }
+    try {
+        $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+        if (Test-Path $k) { Say 'wsl.exe: an entry of its own is there already; left as it is'; return }
+        New-Item -Path $k -Force | Out-Null
+        Set-ItemProperty -Path $k -Name Debugger -Value 'C:\gray-no-such-debugger\wsl-blocked.exe' -Type String
+        $script:WslBlocked = $true
+        Say 'wsl.exe: made to fail to start for this run (it opens a console window every 30 s that takes the focus)'
+    } catch { Say "wsl.exe: could not be blocked: $($_.Exception.Message)" }
+}
+function Unblock-Wsl {
+    if (-not $script:WslBlocked) { return }
+    try { Remove-Item -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe' -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+    $script:WslBlocked = $false
+}
+
+# The packaged Notepad corrects typos by itself a moment after the space (Settings: spell check and autocorrect), which leaves nothing for Grayling to offer in it. They are turned off
+# in its Settings page through UI Automation, once (the setting is kept in its package), and what the page has is said in the log. Notepad is then started again.
+$script:NotepadSettingsDone = $false
+function Set-NotepadAutocorrectOff($win) {
+    if ($script:NotepadSettingsDone) { return $false }
+    $script:NotepadSettingsDone = $true
+    $changed = $false
+    try {
+        $A = [System.Windows.Automation.AutomationElement]
+        $root = $A::FromHandle($win.Hwnd)
+        $togglePat = [System.Windows.Automation.TogglePattern]::Pattern
+        $cond = New-Object System.Windows.Automation.PropertyCondition($A::IsTogglePatternAvailableProperty, $true)
+        $want = { param($list) @($list | Where-Object { $_.Current.Name -match '(?i)auto-?correct|spell' }) }
+        [void](Bring-To-Front $win)
+        [void][Win]::Press([uint16]0x1B, $false, $false, $false)      # Esc: leaves the key tips that the Alt key of Bring-To-Front started
+        Start-Sleep -Milliseconds 300
+        $found = @()
+        for ($try = 0; $try -lt 3 -and @(& $want $found).Count -eq 0; $try++) {
+            # The gear button of the title bar opens the Settings page.
+            $btn = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Settings')))
+            if ($btn -eq $null) {
+                $bn = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -ne '' })
+                Say ("notepad settings: no button called Settings; the buttons: " + ($bn -join ' | '))
+            } else {
+                try { $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { Say "notepad settings: the Settings button could not be pressed: $($_.Exception.Message)" }
+            }
+            Start-Sleep -Milliseconds 2500
+            $found = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond) | ForEach-Object { $_ })
+        }
+        Say "notepad settings: $($found.Count) switches on the page"
+        foreach ($el in $found) {
+            $nm = $el.Current.Name
+            $tp = $el.GetCurrentPattern($togglePat)
+            $st = [string]$tp.Current.ToggleState
+            Say "notepad settings: switch '$nm' is $st"
+            if ($nm -match '(?i)auto-?correct|spell') {
+                if ($st -eq 'On') { $tp.Toggle(); $changed = $true; Say "notepad settings: '$nm' turned off" }
+            }
+        }
+        $names = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_ } | Where-Object { $_.Current.Name -ne '' } | Select-Object -First 70 | ForEach-Object { $_.Current.Name })
+        Say ("notepad settings: the page: " + ($names -join ' | '))
+        Shot 'notepad-settings'
+    } catch { Say "notepad settings: $($_.Exception.Message)" }
+    return $changed
+}
+
+# What the packaged Notepad has in its settings (the hive in its package folder; it is read once Notepad is closed), said in the log: its spell check and autocorrect settings are among
+# them, and a Notepad that corrects typos by itself is a program in which a typo is not left for Grayling to offer.
+function Dump-NotepadSettings {
+    try {
+        $d = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsNotepad_8wekyb3d8bbwe\Settings\settings.dat'
+        if (-not (Test-Path $d)) { Say "notepad settings: none at $d"; return }
+        Say ("notepad settings: $d, " + (Get-Item $d).Length + ' bytes')
+        Start-Sleep -Milliseconds 800
+        $o = & reg.exe load 'HKU\GraylingNotepad' $d 2>&1
+        Say ("notepad settings: reg load: " + ($o -join ' '))
+        $lines = @(& reg.exe query 'HKU\GraylingNotepad' /s 2>&1)
+        foreach ($l in ($lines | Select-Object -First 150)) { if ("$l".Trim() -ne '') { Say "notepad settings: $l" } }
+        [void](& reg.exe unload 'HKU\GraylingNotepad' 2>&1)
+    } catch { Say "notepad settings: $($_.Exception.Message)" }
+}
+
+# A toast ("Would you like to pin Firefox to your taskbar?") over the program under test hides the text and can take the focus: the notifications are turned off for this account.
+function Disable-Toasts {
+    try {
+        $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
+        if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
+        Set-ItemProperty -Path $k -Name ToastEnabled -Value 0 -Type DWord
+        $k2 = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
+        if (-not (Test-Path $k2)) { New-Item -Path $k2 -Force | Out-Null }
+        Set-ItemProperty -Path $k2 -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -Value 0 -Type DWord
+    } catch { Say "could not turn the toasts off: $($_.Exception.Message)" }
 }
 
 function Set-Theme([int]$light) {

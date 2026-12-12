@@ -25,8 +25,8 @@
 //! dropped from a range's text. Facts say counts and times (and a hash of the last 40 characters), never the text.
 
 use crate::around::{
-    AROUND_BUDGET_MS, AROUND_NODES, AROUND_WORDS, CT_DOCUMENT, CT_WINDOW, Due, Gate, RANGE_CHARS, Source, Strikes, Wanted, allowed,
-    around_text, enabled, on_screen, source_of, tail_hash, word_count,
+    AROUND_NODES, AROUND_WORDS, CT_DOCUMENT, CT_WINDOW, Due, Gate, RANGE_CHARS, Source, Strikes, Wanted, allowed, around_text, budget_ms,
+    enabled, on_screen, source_of, tail_hash, word_count,
 };
 use crate::diag::Diag;
 use crate::win::com::{ComGuard, hr};
@@ -207,7 +207,7 @@ struct Ctx {
 
 impl Ctx {
     fn over(&self) -> bool {
-        self.began.elapsed() > Duration::from_millis(AROUND_BUDGET_MS)
+        self.began.elapsed() > Duration::from_millis(budget_ms())
     }
 }
 
@@ -277,7 +277,7 @@ fn thread_main(shared: Arc<Shared>, diag: Diag, emitter: Emitter, wanted: Arc<Wa
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(&ctx, &req.el.0, req.web, only.as_deref())));
         let took = ctx.began.elapsed();
         // (A read that the walk cut short at the budget took longer than it, and is given up whole.)
-        let over = took > Duration::from_millis(AROUND_BUDGET_MS);
+        let over = took > Duration::from_millis(budget_ms());
         let given_up = st.note(took, now_ms());
         let got = r.unwrap_or(Got { text: None, path: "panic", nodes: 0 });
         // A read over the budget is given up: nothing of it is used.
