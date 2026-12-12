@@ -24,7 +24,26 @@ export const isPaused = (s: Pick<DesktopSettings, 'paused_until'>, now = Date.no
 /** What `pause({ minutes })` is told: an hour, until tomorrow morning (the app says when: 6 o'clock, as the tray does), and until turned on again. */
 export const PAUSE = { hour: 60, tomorrow: -2, forever: -1 } as const;
 
-// ---- today's numbers
+// ---- the numbers of a period
+
+export const PERIODS = ['today', 'week', 'month', 'year', 'all'] as const;
+/** What the numbers on General are of: today, the last 7 days, the last 30, the last 12 months (365 days), or since the counts began. */
+export type Period = (typeof PERIODS)[number];
+export const isPeriod = (v: unknown): v is Period => (PERIODS as readonly unknown[]).includes(v);
+
+type Usage = NonNullable<HostStatus['usage']>;
+const FIELD = { today: 'today', week: 'week', month: 'month', year: 'year', all: 'total' } as const;
+
+/** The counts of a period (`all` is the total). Undefined when the host did not send them. */
+export const periodCounts = (u: Usage | undefined, p: Period): Counts | undefined => u?.[FIELD[p]];
+
+/** The periods the host has the counts of: all of them, or those an older host sends (it leaves `month` and `year` out). */
+export const periodsOf = (u: Usage | undefined): Period[] => (u ? PERIODS.filter((p) => periodCounts(u, p)) : [...PERIODS]);
+
+/** The period to show: the one chosen, or Today when the host has no counts for it. */
+export const periodShown = (chosen: Period, u: Usage | undefined): Period => (periodsOf(u).includes(chosen) ? chosen : 'today');
+
+// ---- the numbers of a period (words taken, keystrokes saved, right of shown)
 
 export interface Today {
   taken: number;

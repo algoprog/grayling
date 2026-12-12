@@ -227,15 +227,20 @@ export interface SuggestThresholds {
   fitted: boolean;
 }
 
-/** How many local days of counts are kept (today and the 30 before). */
-export const SUGGEST_USAGE_DAYS = 31;
+/** How many local days of counts are kept (today and the 365 before). */
+export const SUGGEST_USAGE_DAYS = 366;
 
-/** The counts since `since` (ms), today (the local day) and the last 7 days (today and the 6 before). */
+/**
+ * The counts since `since` (ms), today (the local day) and the last 7, 30 and 365 days (today and the 6, 29 or 364 before). `month` and
+ * `year` are left out by a host older than the version that added them: read a missing one as no counts.
+ */
 export interface SuggestUsage {
   since: number;
   total: SuggestCounts;
   today: SuggestCounts;
   week: SuggestCounts;
+  month?: SuggestCounts;
+  year?: SuggestCounts;
 }
 
 /** Where a run of learning is done. */

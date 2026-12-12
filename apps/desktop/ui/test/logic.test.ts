@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chordLabel, chordOfEvent, chordProblem, improveDefault, PAUSE, PAUSED_FOR_EVER, PRECISION, RateMeter, acceptLabel, activityOf, isPaused, pausedForEver, programPatch, sureness, todayNumbers, toneOf, trainingEta, welcomeSteps } from '../src/logic';
+import { chordLabel, chordOfEvent, chordProblem, improveDefault, PAUSE, PAUSED_FOR_EVER, PRECISION, RateMeter, acceptLabel, activityOf, isPaused, pausedForEver, programPatch, isPeriod, periodCounts, periodShown, periodsOf, sureness, todayNumbers, toneOf, trainingEta, welcomeSteps } from '../src/logic';
 import { scenarioState } from '../src/mock';
 
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
@@ -42,6 +42,28 @@ describe('today', () => {
   it('says nothing about the share before enough was shown', () => {
     expect(todayNumbers({ shown: 3, taken: 3 }).right).toBeNull();
     expect(todayNumbers(undefined)).toEqual({ taken: 0, saved: 0, right: null });
+  });
+});
+
+describe('the periods of the numbers', () => {
+  const c = (shown: number) => ({ shown });
+  const full = { since: 5, total: c(5), today: c(1), week: c(2), month: c(3), year: c(4) };
+  it('take each period from its own counts, and All time from the total', () => {
+    expect(['today', 'week', 'month', 'year', 'all'].map((p) => periodCounts(full, p as never)?.shown)).toEqual([1, 2, 3, 4, 5]);
+    expect(periodCounts(undefined, 'today')).toBeUndefined();
+  });
+  it('knows a saved choice, and nothing else', () => {
+    expect(['today', 'week', 'month', 'year', 'all'].every(isPeriod)).toBe(true);
+    expect([isPeriod('decade'), isPeriod(null), isPeriod(7)]).toEqual([false, false, false]);
+  });
+  it('offers only the periods a host older than month and year has, and falls back to Today for a period it lacks', () => {
+    const old = { total: c(5), today: c(1), week: c(2) };
+    expect(periodsOf(full)).toEqual(['today', 'week', 'month', 'year', 'all']);
+    expect(periodsOf(old)).toEqual(['today', 'week', 'all']);
+    expect(periodsOf(undefined)).toEqual(['today', 'week', 'month', 'year', 'all']); // no host: all of them, with zeros
+    expect(periodShown('year', full)).toBe('year');
+    expect(periodShown('year', old)).toBe('today');
+    expect(periodShown('all', old)).toBe('all');
   });
 });
 

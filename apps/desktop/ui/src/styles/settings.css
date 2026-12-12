@@ -158,6 +158,17 @@
   width: 100%;
 }
 
+.period-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.period-since {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -1,12 +1,12 @@
 import { signal, useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { Announce, Banner, Button, Dot, Group, PageTitle, Progress, Row, Select, Switch } from '../components/ui';
+import { Announce, Banner, Button, Dot, Group, PageTitle, Progress, Row, Segmented, Select, Switch } from '../components/ui';
 import { downloading, plain, problemText, visibleProblems } from '../hostwords';
-import { fmtMB, fmtNum, fmtPercent, fmtSpan, fmtUntil } from '../format';
+import { fmtDate, fmtMB, fmtNum, fmtPercent, fmtSpan, fmtUntil } from '../format';
 import { LANGUAGES, LANGUAGE_NAMES, t } from '../i18n';
 import { appState, ipc } from '../ipc';
-import { PAUSE, activityOf, pausedForEver, todayNumbers, toneOf, isPaused, type Activity } from '../logic';
-import { quietly, setSetting, setupEta, showPage } from '../store';
+import { PAUSE, activityOf, pausedForEver, periodCounts, periodShown, periodsOf, todayNumbers, toneOf, isPaused, type Activity, type Period } from '../logic';
+import { choosePeriod, quietly, setSetting, setupEta, showPage, usagePeriod } from '../store';
 import type { AppState } from '../types';
 
 export function activityText(a: Activity): { line: string; sub?: string } {
@@ -158,14 +158,18 @@ function Notices({ s }: { s: AppState }) {
   return out.length ? <div class="notices">{out}</div> : null;
 }
 
-function Today({ s }: { s: AppState }) {
-  const n = todayNumbers(s.host.status?.usage?.today);
+function Numbers({ s }: { s: AppState }) {
+  const usage = s.host.status?.usage;
+  const period = periodShown(usagePeriod.value, usage);
+  const n = todayNumbers(periodCounts(usage, period));
+  const labels: Record<Period, string> = { today: t('Today'), week: t('7 days'), month: t('30 days'), year: t('12 months'), all: t('All time') };
   return (
-    <section class="group" aria-labelledby="today-t">
-      <h2 class="group-title" id="today-t">
-        {t('Today')}
-      </h2>
-      <div class="stats">
+    <section class="group" aria-label={t('Your numbers')}>
+      <div class="period-bar">
+        <Segmented label={t('Period')} value={period} options={periodsOf(usage).map((p) => ({ value: p, label: labels[p] }))} onChange={choosePeriod} />
+        {period === 'all' && usage?.since ? <span class="period-since">{t('Since {date}', { date: fmtDate(usage.since) })}</span> : null}
+      </div>
+      <div class="stats" aria-live="polite">
         <Stat value={fmtNum(n.taken)} label={t('Words taken')} />
         <Stat value={fmtNum(n.saved)} label={t('Keystrokes saved')} />
         <Stat value={n.right === null ? '–' : fmtPercent(n.right)} label={t('Right of shown')} sr={n.right === null ? t('Not enough yet') : undefined} />
@@ -245,7 +249,7 @@ export function General() {
           </Row>
         )}
       </Group>
-      <Today s={s} />
+      <Numbers s={s} />
       <Group title={t('Updates')}>
         {up && up.progress !== undefined ? (
           <Row label={t('Installing version {version}', { version: up.version })} hint={t('Grayling restarts when it is done.')} stack>

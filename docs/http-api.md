@@ -73,7 +73,7 @@ print(suggest("Thanks for your help, I will definately re"))
 | `POST /v1/retry` | | the state; the failures the host is waiting out are forgotten and it starts again now |
 | `GET /v1/state` | | `{"settings", "status"}` |
 | `PUT /v1/settings` | the settings to change (`{"llm": "off"}`); every field is checked, one bad one changes nothing | the state |
-| `POST /v1/usage` | `{"counts": {…}, "judged": {…}}`: counts only, never any text | `{"usage", "thresholds"}` |
+| `POST /v1/usage` | `{"counts": {…}, "judged": {…}}`: counts only, never any text | `{"usage", "thresholds"}`: `usage` is `{since, total, today, week, month, year}`, each with the counts (`week`, `month`, `year`: the last 7, 30 and 365 local days, today included) |
 | `POST /v1/keep` | `{"word": "teh"}` | `{"kept": n}` |
 | `POST /v1/session` | `{"session", "texts": […], "own": […]}`: a chat session's earlier texts, for its cache | `{"ok": true}` |
 | `GET /v1/openapi.json` | | the description of all this (OpenAPI 3) |

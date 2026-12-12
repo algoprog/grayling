@@ -82,8 +82,12 @@ export function scenarioState(name: string, platformParam?: string | null): { st
     training: { state: 'idle', last_at: now - 9 * 3600000, next: now + 15 * 3600000, device: { kind: 'cpu', name: 'Apple M2' } },
     stats: { requests: 4210, p50_ms: 31, p90_ms: 118 },
     usage: {
+      since: now - 400 * DAY,
       today: { shown: 214, taken: 61, typed_through: 24, wrong: 71, saved: 902, typed_chars: 2310, mid_shown: 18, mid_taken: 4, mid_through: 2, mid_wrong: 7, mid_saved: 31, fix_shown: 6, fix_taken: 4, fix_kept: 1 },
-      total: { shown: 9120, taken: 2300, saved: 33800 },
+      week: { shown: 1390, taken: 402, typed_through: 150, wrong: 440, saved: 5980, typed_chars: 15200, mid_shown: 96, mid_taken: 21, mid_through: 9, mid_wrong: 30, mid_saved: 160, fix_shown: 41, fix_taken: 27, fix_kept: 8 },
+      month: { shown: 5620, taken: 1510, typed_through: 590, wrong: 1800, saved: 22100, typed_chars: 61000, mid_shown: 410, mid_taken: 88, mid_through: 31, mid_wrong: 120, mid_saved: 640, fix_shown: 170, fix_taken: 112, fix_kept: 30 },
+      year: { shown: 9120, taken: 2300, typed_through: 940, wrong: 2900, saved: 33800, typed_chars: 98000, mid_shown: 700, mid_taken: 150, mid_through: 60, mid_wrong: 210, mid_saved: 1100, fix_shown: 290, fix_taken: 190, fix_kept: 52 },
+      total: { shown: 14400, taken: 3700, typed_through: 1500, wrong: 4600, saved: 52100, typed_chars: 151000, mid_shown: 1100, mid_taken: 240, mid_through: 95, mid_wrong: 330, mid_saved: 1700, fix_shown: 450, fix_taken: 300, fix_kept: 80 },
     },
     kept: 7,
     memory: { host_mb: 168, llm_mb: 940 },
@@ -532,7 +536,7 @@ export function mockBackend(name: string, search = typeof location !== 'undefine
       return reply();
     },
     forget_kept: () => ((hs().kept = 0), reply()),
-    reset_counts: () => ((hs().usage = { today: {}, total: {} }), reply()),
+    reset_counts: () => ((hs().usage = { since: Date.now(), today: {}, week: {}, month: {}, year: {}, total: {} }), reply()),
     set_autostart: ({ on }) => ((state.autostart = !!on), (state.settings.autostart = !!on), reply()),
     set_system_predictions: ({ on }) => {
       if (state.system_predictions !== null) state.system_predictions = !!on;

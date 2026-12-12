@@ -1,7 +1,7 @@
 // What the windows share: which page, and the page of programs.
 import { effect, signal } from '@preact/signals';
 import { appState, ipc } from './ipc';
-import { RateMeter } from './logic';
+import { RateMeter, isPeriod, type Period } from './logic';
 import type { DesktopSettings, PageId } from './types';
 import { PAGES } from './types';
 
@@ -46,3 +46,24 @@ effect(() => {
     setupEta.value = undefined;
   } else setupEta.value = meter.sample(u.what, u.done, u.total, Date.now());
 });
+
+/** What the numbers on General are of. Kept in the window's own storage, so the choice is there the next time. */
+const PERIOD_KEY = 'grayling.usage-period';
+function savedPeriod(): Period {
+  try {
+    const v = localStorage.getItem(PERIOD_KEY);
+    if (isPeriod(v)) return v;
+  } catch {
+    /* no storage: the choice lasts until the window closes */
+  }
+  return 'today';
+}
+export const usagePeriod = signal<Period>(savedPeriod());
+export function choosePeriod(p: Period) {
+  usagePeriod.value = p;
+  try {
+    localStorage.setItem(PERIOD_KEY, p);
+  } catch {
+    /* as above */
+  }
+}

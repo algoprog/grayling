@@ -70,7 +70,7 @@ export const snakeState = (engine: string): Frame => ({
     model: { kind: 'personal', trained_at: 1700000000000, tokens: 12345, languages: { eng_Latn: 10, ell_Grek: 2 } },
     training: { state: 'running', progress: { done: 1, total: 4 }, started_at: 5, last_at: 4, no_gpu: 'no card', device: { kind: 'cpu' } },
     stats: { requests: 3, p50_ms: 11, p90_ms: 30 },
-    usage: { since: 1, total: counts(1), today: counts(2), week: counts(3) },
+    usage: { since: 1, total: counts(1), today: counts(2), week: counts(3), month: counts(4), year: counts(5) },
     thresholds: { judged: 5, needed: 400, fitted: false },
     kept: 2,
     engine,

@@ -1,4 +1,4 @@
-//! Counts: checked bodies, the totals, the local days, the 31 days kept, reset, import, damaged and newer files. Ported from the usage
+//! Counts: checked bodies, the totals, the local days, the 366 days kept, month and year, reset, import, damaged and newer files. Ported from the usage
 //! tests of Hydor's `suggest-test.ts`.
 
 mod common;
@@ -84,7 +84,7 @@ fn counts_add_up_into_the_totals_and_today_and_nothing_else_is_kept() {
 }
 
 #[test]
-fn today_and_the_week_are_summed_by_local_day_and_the_last_31_days_are_kept() {
+fn today_and_the_week_are_summed_by_local_day_and_a_day_is_kept_for_366_days() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = store(&dir);
     let now = at(0, 15);
@@ -94,7 +94,7 @@ fn today_and_the_week_are_summed_by_local_day_and_the_last_31_days_are_kept() {
     assert_eq!(day_before(now, 20), "2026-05-31", "across a month");
     assert_eq!(day_before(local_ms(2026, 1, 3, 9), 5), "2025-12-29", "and a year");
 
-    s.reset(at(40, 10)).unwrap();
+    s.reset(at(400, 10)).unwrap();
     // One count of each size on the days 31, 30 (just after midnight), 7 (just before midnight), 6, 1 and 0 before `now`.
     s.add(&counts(&[("shown", 1)]), at(31, 10)).unwrap();
     s.add(&counts(&[("shown", 2)]), at(30, 0)).unwrap();
@@ -104,7 +104,7 @@ fn today_and_the_week_are_summed_by_local_day_and_the_last_31_days_are_kept() {
     s.add(&counts(&[("shown", 32), ("saved", 7)]), now).unwrap();
 
     let u = s.read(now);
-    assert_eq!(u.since, at(40, 10));
+    assert_eq!(u.since, at(400, 10));
     assert_eq!(u.today, counts(&[("shown", 32), ("saved", 7)]), "today is the local day");
     assert_eq!(u.week, counts(&[("shown", 8 + 16 + 32), ("saved", 12)]), "the week is today and the six days before");
     assert_eq!(u.total.shown, 63, "the total keeps what the pruned days held");
@@ -112,12 +112,16 @@ fn today_and_the_week_are_summed_by_local_day_and_the_last_31_days_are_kept() {
     let raw = jsonfile::read(s.path()).unwrap();
     let mut days: Vec<&String> = raw["days"].as_object().unwrap().keys().collect();
     days.sort();
-    assert_eq!(days, ["2026-05-21", "2026-06-13", "2026-06-14", "2026-06-19", "2026-06-20"], "the 31st day back is gone");
+    assert_eq!(
+        days,
+        ["2026-05-20", "2026-05-21", "2026-06-13", "2026-06-14", "2026-06-19", "2026-06-20"],
+        "the days of the last year are all kept, the 30-day ones too"
+    );
 
     let later = now + 40 * 86_400_000;
     assert_eq!(s.read(later).week, Counts::default(), "a later week is empty");
     assert_eq!(s.read(later).total, u.total, "and the total is not");
-    assert_eq!(jsonfile::read(s.path()).unwrap()["days"].as_object().unwrap().len(), 5, "reading changes nothing kept");
+    assert_eq!(jsonfile::read(s.path()).unwrap()["days"].as_object().unwrap().len(), 6, "reading changes nothing kept");
 }
 
 #[test]
@@ -236,4 +240,77 @@ fn a_newer_file_with_unknown_fields_reads_and_adds_normally() {
     assert_eq!(s.read(now).total, counts(&[("shown", 7)]), "unknown counts read as nothing");
     s.add(&counts(&[("shown", 1)]), now).unwrap();
     assert_eq!(s.read(now).total.shown, 8);
+}
+
+#[test]
+fn the_month_is_today_and_the_29_days_before_and_the_year_the_364_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = store(&dir);
+    let now = at(0, 15);
+    s.reset(at(500, 10)).unwrap();
+    // Just before midnight on the last day of each period, and the day after it (one back too far), and today just after midnight.
+    for (back, hour, shown) in [(0, 0, 1), (6, 23, 2), (7, 12, 4), (29, 0, 8), (30, 23, 16), (364, 0, 32), (365, 23, 64)] {
+        s.add(&counts(&[("shown", shown)]), at(back, hour)).unwrap();
+    }
+    let u = s.read(now);
+    assert_eq!(u.today.shown, 1);
+    assert_eq!(u.week.shown, 1 + 2, "7 days: today and 6 before");
+    assert_eq!(u.month.shown, 1 + 2 + 4 + 8, "30 days: today and 29 before; the 30th back is out");
+    assert_eq!(u.year.shown, 1 + 2 + 4 + 8 + 16 + 32, "365 days: today and 364 before; the 365th back is out");
+    assert_eq!(u.total.shown, 127, "the total is everything ever added");
+    // The next day, the periods move on by one: the oldest day of each drops out.
+    let tomorrow = now + 24 * 3_600_000;
+    let n = s.read(tomorrow);
+    assert_eq!((n.today.shown, n.week.shown, n.month.shown, n.year.shown), (0, 1 + 2, 1 + 2 + 4, 1 + 2 + 4 + 8 + 16));
+}
+
+#[test]
+fn nothing_older_than_366_days_is_kept_and_adding_prunes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = store(&dir);
+    let now = at(0, 12);
+    std::fs::create_dir_all(dir.path()).unwrap();
+    std::fs::write(
+        s.path(),
+        format!(
+            r#"{{"since": 5, "total": {{"shown": 100}}, "days": {{"{}": {{"shown": 1}}, "{}": {{"shown": 2}}, "{}": {{"shown": 4}}}}}}"#,
+            day_before(now, 365),
+            day_before(now, 366),
+            day_before(now, 400)
+        ),
+    )
+    .unwrap();
+    let u = s.read(now);
+    assert_eq!(u.year, counts(&[]), "the 366th day is kept, but is not in the 365 of the year");
+    assert_eq!(u.total.shown, 100);
+    s.add(&counts(&[("shown", 8)]), now).unwrap();
+    let raw = jsonfile::read(s.path()).unwrap();
+    let mut days: Vec<&String> = raw["days"].as_object().unwrap().keys().collect();
+    days.sort();
+    assert_eq!(days, [&day_before(now, 365), &day_key(now)], "older than the 366 days are dropped on the next add");
+    assert_eq!(s.read(now).year.shown, 8);
+    assert_eq!(s.read(now).total.shown, 108);
+}
+
+#[test]
+fn a_file_written_with_31_days_kept_reads_as_before_and_the_missing_days_count_as_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = store(&dir);
+    let now = at(0, 12);
+    std::fs::create_dir_all(dir.path()).unwrap();
+    std::fs::write(
+        s.path(),
+        r#"{"since": 5, "total": {"shown": 700}, "days": {"2026-06-20": {"shown": 3}, "2026-06-10": {"shown": 5}, "2026-05-21": {"shown": 9}}}"#,
+    )
+    .unwrap();
+    let u = s.read(now);
+    assert_eq!((u.today.shown, u.week.shown, u.month.shown, u.year.shown), (3, 3, 17, 17));
+    assert_eq!(u.total.shown, 700, "the total is what it was");
+    s.add(&counts(&[("shown", 1)]), now).unwrap();
+    let u = s.read(now);
+    assert_eq!((u.today.shown, u.month.shown, u.year.shown, u.total.shown), (4, 18, 18, 701));
+    // A client with no days at all: every period is empty.
+    std::fs::write(s.path(), r#"{"since": 5, "total": {"shown": 7}}"#).unwrap();
+    let u = s.read(now);
+    assert_eq!((u.month, u.year), (Counts::default(), Counts::default()));
 }

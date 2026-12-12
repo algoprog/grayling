@@ -12,7 +12,7 @@ export function About() {
   const reset = async () => {
     const yes = await confirmAction({
       title: t('Reset the numbers?'),
-      text: t('Today’s numbers and the totals start again from zero. Nothing else changes.'),
+      text: t('The numbers of every period and the totals start again from zero. Nothing else changes.'),
       yes: t('Reset'),
       danger: true,
     });

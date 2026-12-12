@@ -827,13 +827,18 @@ impl UsageReport {
     }
 }
 
-/// Counts since `since` (ms), today (the local day) and the last 7 days.
+/// Counts since `since` (ms), today (the local day) and the last 7, 30 and 365 days (`week`, `month`, `year`: today and the 6, 29 or
+/// 364 days before). `month` and `year` are 0 counts in a message from a host that does not send them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Usage {
     pub since: u64,
     pub total: Counts,
     pub today: Counts,
     pub week: Counts,
+    #[serde(default)]
+    pub month: Counts,
+    #[serde(default)]
+    pub year: Counts,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1179,6 +1184,18 @@ mod tests {
         assert_eq!(version_cmp("1.0", "1.0.0"), Ordering::Equal);
         assert_eq!(version_cmp("0.2.0-rc1", "0.2.0"), Ordering::Less);
         assert_eq!(version_cmp("v0.2.0", "0.2.0"), Ordering::Equal);
+    }
+
+    #[test]
+    fn a_usage_from_a_host_without_month_and_year_still_parses() {
+        let old = json!({"since": 5, "total": {"shown": 9}, "today": {"shown": 1}, "week": {"shown": 3}});
+        let u: Usage = serde_json::from_value(old).unwrap();
+        assert_eq!((u.total.shown, u.today.shown, u.week.shown), (9, 1, 3));
+        assert_eq!((u.month, u.year), (Counts::default(), Counts::default()));
+        let new = json!({"since": 5, "total": {}, "today": {}, "week": {}, "month": {"shown": 4}, "year": {"shown": 6}});
+        let u: Usage = serde_json::from_value(new).unwrap();
+        assert_eq!((u.month.shown, u.year.shown), (4, 6));
+        assert!(serde_json::to_value(&u).unwrap().get("year").is_some());
     }
 
     #[test]

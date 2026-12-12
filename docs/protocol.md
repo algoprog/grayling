@@ -144,7 +144,7 @@ llm          {state: "off"|"starting"|"ready"|"memory"|"failed", detail?, free_m
 model        {kind: "base"|"personal", trained_at?, tokens?, languages?}
 training     {state: "idle"|"waiting"|"running"|"paused"|"failed", progress?: {done, total}, started_at?, last_at?, next?, detail?, device?: {kind: "cpu"|"cuda"|"mps", name?}, no_gpu?}
 stats        {requests, p50_ms?, p90_ms?}
-usage        this client's: {since, total, today, week} (each with the counts of api "usage")
+usage        this client's: {since, total, today, week, month, year} (each with the counts of api "usage"): total since `since` (ms); today the local day; week, month and year the last 7, 30 and 365 local days, today included. A host older than the one that added `month` and `year` leaves them out: read them as no counts
 thresholds   this client's: {judged, needed, fitted}
 kept         how many words are kept as typed
 engine       the version
@@ -154,7 +154,7 @@ engine       the version
 
 - `usage` `{"counts": {…}, "judged"?: {plan: {"right": [40], "total": [40]}}}` → `{"id", "usage", "thresholds"}`. Counts (whole
   numbers, 0–5000 each): `shown taken typed_through wrong saved typed_chars mid_shown mid_taken mid_through mid_wrong mid_saved
-  fix_shown fix_taken fix_kept`. Kept per client and instance, as totals and the last 31 local days.
+  fix_shown fix_taken fix_kept`. Kept per client and instance, as totals and one bucket for each of the last 366 local days.
 - `usage.reset` → the state.
 - `keep` `{"word"}` → `{"id", "kept"}`: never offered as a typo again, to any client. `kept.forget` → the state.
 

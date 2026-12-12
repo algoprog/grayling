@@ -305,6 +305,8 @@ class TestRealProgram:
         u = c.usage({"shown": 5, "taken": 2})
         assert u["usage"]["total"]["shown"] == 5
         assert c.state()["status"]["usage"]["total"]["shown"] == 5
+        usage = c.state()["status"]["usage"]
+        assert set(usage) >= {"since", "total", "today", "week", "month", "year"}
 
     def test_start_false_finds_the_host_that_runs(self, fake):
         fake()

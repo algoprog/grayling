@@ -1,7 +1,7 @@
 //! What word suggestions did, as counts only (never any text), a port of Hydor's `server/suggest/usage.ts`.
 //!
 //! One file per client and instance (`clients/<client>[@<instance>]/usage.json`) keeps the totals since a moment and one bucket of
-//! counts per local day, the last 31 days. The days are the local calendar's (a day of 23 or 25 hours is one day), and a day's
+//! counts per local day, the last 366 days (a year and a day, so the 12 months are whole on a leap day too). The days are the local calendar's (a day of 23 or 25 hours is one day), and a day's
 //! bucket is kept by its date, `YYYY-MM-DD`.
 //!
 //! The counts' meanings are those of the protocol's `usage` request: `shown taken typed_through wrong saved typed_chars`, the `mid_`
@@ -16,10 +16,15 @@ use std::path::{Path, PathBuf};
 
 /// The most one `usage` request may add to each count, and the most a count is checked to be.
 pub const CAP: u64 = 5000;
-/// How many local days of counts are kept: today and the 30 before.
-pub const DAYS: u64 = 31;
+/// How many local days of counts are kept: today and the 365 before. A file written when 31 were kept reads as before: the days it
+/// lacks count as nothing.
+pub const DAYS: u64 = 366;
 /// The days the week is: today and the 6 before.
 pub const WEEK: u64 = 7;
+/// The days the month is: today and the 29 before.
+pub const MONTH: u64 = 30;
+/// The days the year is: today and the 364 before.
+pub const YEAR: u64 = 365;
 
 /// The counts' names, in the order of [`Counts`]'s fields, as the protocol writes them.
 pub const NAMES: [&str; 14] = [
@@ -177,13 +182,16 @@ fn stored_count(v: Option<&Value>) -> u64 {
     }
 }
 
-/// What a client's counts are, for the protocol's `state`: the totals since `since` (ms), today (the local day) and the last 7 days.
+/// What a client's counts are, for the protocol's `state`: the totals since `since` (ms), today (the local day) and the last 7, 30
+/// and 365 days (today and the 6, 29 or 364 before).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Usage {
     pub since: u64,
     pub total: Counts,
     pub today: Counts,
     pub week: Counts,
+    pub month: Counts,
+    pub year: Counts,
 }
 
 /// The counts of one client and instance, in one file (see [`crate::usage_file`]).
@@ -192,7 +200,7 @@ pub struct UsageStore {
     path: PathBuf,
 }
 
-/// What the file keeps: the totals since `since`, and the counts of each local day ("YYYY-MM-DD") of the last 31.
+/// What the file keeps: the totals since `since`, and the counts of each local day ("YYYY-MM-DD") of the last 366.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Stored {
     since: u64,
@@ -205,7 +213,7 @@ impl Stored {
         Stored { since: now, total: Counts::default(), days: BTreeMap::new() }
     }
 
-    /// Reads the stored object, leniently: what is not an object is a fresh start, a day that is not a date or is older than the 31
+    /// Reads the stored object, leniently: what is not an object is a fresh start, a day that is not a date or is older than the 366
     /// kept is dropped, and a `since` that is missing or 0 is `now`.
     fn parse(v: &Value, now: u64) -> Self {
         let Some(obj) = v.as_object() else { return Stored::fresh(now) };
@@ -247,7 +255,7 @@ impl UsageStore {
         &self.path
     }
 
-    /// What the file keeps as it is read now, without the days beyond the 31 kept.
+    /// What the file keeps as it is read now, without the days beyond the 366 kept.
     fn load(&self, now: u64) -> Stored {
         jsonfile::read(&self.path).map_or_else(|| Stored::fresh(now), |v| Stored::parse(&v, now))
     }
@@ -256,7 +264,7 @@ impl UsageStore {
         jsonfile::write(&self.path, &s.to_json())
     }
 
-    /// Adds `c` to the totals and to the bucket of today; the days beyond the 31 kept are dropped.
+    /// Adds `c` to the totals and to the bucket of today; the days beyond the 366 kept are dropped.
     pub fn add(&mut self, c: &Counts, now: u64) -> io::Result<()> {
         let mut s = self.load(now);
         s.total = s.total.plus(c);
@@ -266,15 +274,23 @@ impl UsageStore {
         self.save(&s)
     }
 
-    /// The counts as they are now: the totals, today and the last 7 days. Reading changes nothing kept.
+    /// The counts as they are now: the totals, today and the last 7, 30 and 365 days. Reading changes nothing kept.
     pub fn read(&self, now: u64) -> Usage {
         let s = self.load(now);
-        let week = (0..WEEK).fold(Counts::default(), |acc, back| match s.days.get(&day_before(now, back)) {
-            Some(c) => acc.plus(c),
-            None => acc,
-        });
+        // One walk back from today, adding each day into the periods it belongs to (the week is inside the month, inside the year).
+        let (mut week, mut month, mut year) = (Counts::default(), Counts::default(), Counts::default());
+        for back in 0..YEAR {
+            let Some(c) = s.days.get(&day_before(now, back)) else { continue };
+            if back < WEEK {
+                week = week.plus(c);
+            }
+            if back < MONTH {
+                month = month.plus(c);
+            }
+            year = year.plus(c);
+        }
         let today = s.days.get(&day_key(now)).copied().unwrap_or_default();
-        Usage { since: s.since, total: s.total, today, week }
+        Usage { since: s.since, total: s.total, today, week, month, year }
     }
 
     /// Starts the counts again from nothing, since `now`.

@@ -118,7 +118,7 @@ const emptyCounts = (): SuggestCounts => ({
 
 /** A state for when the host cannot be asked: what was last known, saying that the host is not there. */
 function unavailableState(last: GraylingState | undefined, detail: string): GraylingState {
-  const zero = { since: Date.now(), total: emptyCounts(), today: emptyCounts(), week: emptyCounts() };
+  const zero = { since: Date.now(), total: emptyCounts(), today: emptyCounts(), week: emptyCounts(), month: emptyCounts(), year: emptyCounts() };
   return {
     settings: last?.settings ?? { ...GRAYLING_SETTING_DEFAULTS },
     status: {

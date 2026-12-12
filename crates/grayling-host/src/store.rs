@@ -147,7 +147,14 @@ fn counts_out(c: &usage::Counts) -> wire::Counts {
 }
 
 fn usage_out(u: &usage::Usage) -> wire::Usage {
-    wire::Usage { since: u.since, total: counts_out(&u.total), today: counts_out(&u.today), week: counts_out(&u.week) }
+    wire::Usage {
+        since: u.since,
+        total: counts_out(&u.total),
+        today: counts_out(&u.today),
+        week: counts_out(&u.week),
+        month: counts_out(&u.month),
+        year: counts_out(&u.year),
+    }
 }
 
 fn thresholds_out(t: &judged::Thresholds) -> wire::Thresholds {
@@ -313,7 +320,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = FileStore::new(d.path(), FakeSetup::new(true));
         let (u, t) = s.add_usage(&who("hydor"), &judged_report(0, 0, "mix"));
-        assert_eq!((u.total.shown, u.today.shown, u.week.shown), (3, 3, 3));
+        assert_eq!((u.total.shown, u.today.shown, u.week.shown, u.month.shown, u.year.shown), (3, 3, 3, 3, 3));
         assert_eq!(t, wire::Thresholds { judged: 0, needed: 400, fitted: false });
         s.add_usage(&who("hydor"), &judged_report(0, 0, "mix"));
         assert_eq!(s.usage(&who("hydor")).0.total.shown, 6);

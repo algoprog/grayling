@@ -110,8 +110,8 @@ impl Store for MemoryStore {
     fn usage(&self, who: &Who) -> (Usage, Thresholds) {
         let g = self.inner.lock().unwrap();
         let (since, total) = g.usage.get(who).copied().unwrap_or((now_ms(), Counts::default()));
-        // (No days are kept here: today and the week are the total.)
-        (Usage { since, total, today: total, week: total }, Thresholds { judged: 0, needed: 400, fitted: false })
+        // (No days are kept here: today, the week, the month and the year are the total.)
+        (Usage { since, total, today: total, week: total, month: total, year: total }, Thresholds { judged: 0, needed: 400, fitted: false })
     }
     fn reset_usage(&self, who: &Who) {
         self.inner.lock().unwrap().usage.remove(who);

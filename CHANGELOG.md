@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- **The numbers on General for more than today.** A switch above them chooses the period: Today, 7 days, 30 days, 12 months or All
+  time (with the date the counting began). Grayling now keeps the counts of each day for a year instead of a month; the counts
+  from before stay, and days it did not keep count as nothing. The window remembers your last choice.
+- For developers: `usage` in the state has `month` and `year` beside `week` (older hosts leave them out; the Node client's
+  `SuggestUsage` has them optional), and `SUGGEST_USAGE_DAYS` is 366.
+
 ## 0.1.14 · 10 December 2026
 
 A failed model download recovers by itself, or with **Try again**.

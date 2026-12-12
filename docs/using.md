@@ -46,6 +46,13 @@ suggest words themselves (Edge, Word, Outlook, Google Docs).
 
 **Not yet:** Japanese, Chinese and Korean input methods on macOS and Windows while they are on, and fcitx5 on Linux.
 
+## The numbers
+
+Settings → General shows how much Grayling has helped: **words taken**, **keystrokes saved**, and how many of the words it showed were
+**right**. A switch above them chooses the period: **Today**, **7 days**, **30 days**, **12 months** or **All time** (with the date the counting began). The
+periods are counted in calendar days of your computer's clock, today included, and Grayling keeps the counts of each day for a year. The
+window remembers your last choice. They are counts only, never any text. Settings → About → **Reset** starts them all again from zero.
+
 ## What it needs
 
 - **macOS** 12 or later, **Windows** 10 or 11, or **Linux** with IBus (X11, or GNOME on Wayland). No graphics card.

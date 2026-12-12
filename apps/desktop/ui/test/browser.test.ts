@@ -213,6 +213,58 @@ d('settings: what each control does', () => {
       await context.close();
     }
   });
+  it('shows the numbers of Today, 7 days, 30 days, 12 months and All time, with the arrow keys, and remembers the choice', async () => {
+    const { page, context } = await open({ scenario: 'ready' });
+    try {
+      const group = page.getByRole('radiogroup', { name: 'Period', exact: true });
+      const radio = (name: string) => group.getByRole('radio', { name, exact: true });
+      const values = () => page.locator('.stat-value').allTextContents().then((v) => v.map((x) => x.replace(/\s+/g, ' ').trim()));
+      await ex(group.getByRole('radio')).count(5);
+      await ex(radio('Today')).attr('aria-checked', 'true');
+      expect((await values()).slice(0, 2)).toEqual(['69', '933']);
+      await radio('7 days').click();
+      await vi.waitFor(async () => expect((await values()).slice(0, 2)).toEqual(['450', '6,140']));
+      await radio('30 days').click();
+      await vi.waitFor(async () => expect((await values()).slice(0, 2)).toEqual(['1,710', '22,740']));
+      expect(await page.locator('.period-since').count()).toBe(0); // only All time says since when
+      await radio('12 months').click();
+      await vi.waitFor(async () => expect((await values()).slice(0, 2)).toEqual(['2,640', '34,900']));
+      // The arrow keys move the choice (a radio group): Right goes to All time, and Right again round to Today.
+      await radio('12 months').focus();
+      await page.keyboard.press('ArrowRight');
+      await ex(radio('All time')).attr('aria-checked', 'true');
+      await ex(radio('All time')).focused();
+      await vi.waitFor(async () => expect((await values()).slice(0, 2)).toEqual(['4,240', '53,800']));
+      await ex(page.locator('.period-since')).contains('Since ');
+      await page.keyboard.press('ArrowRight');
+      await ex(radio('Today')).attr('aria-checked', 'true');
+      await radio('12 months').click();
+      // A window opened again has the last choice.
+      await page.reload();
+      await page.waitForSelector('html[data-ready="1"]');
+      await ex(radio('12 months')).attr('aria-checked', 'true');
+      expect((await values()).slice(0, 2)).toEqual(['2,640', '34,900']);
+      expect(await page.evaluate(() => localStorage.getItem('grayling.usage-period'))).toBe('year');
+      // Only the chosen one is in the tab order.
+      expect(await group.getByRole('radio').evaluateAll((els) => els.map((e) => (e as HTMLElement).tabIndex))).toEqual([-1, -1, -1, 0, -1]);
+    } finally {
+      await context.close();
+    }
+  });
+  it('says the periods in the language of the window, and a choice that is not one is Today', async () => {
+    const { page, context } = await open({ scenario: 'ready', lang: 'de' });
+    try {
+      await page.evaluate(() => localStorage.setItem('grayling.usage-period', 'decade'));
+      await page.reload();
+      await page.waitForSelector('html[data-ready="1"]');
+      const group = page.getByRole('radiogroup', { name: 'Zeitraum', exact: true });
+      await ex(group.getByRole('radio', { name: 'Heute', exact: true })).attr('aria-checked', 'true');
+      await group.getByRole('radio', { name: 'Gesamt', exact: true }).click();
+      await ex(page.locator('.period-since')).contains('Seit ');
+    } finally {
+      await context.close();
+    }
+  });
   it('says it is quiet while a screen reader runs, and the button opens the switch that changes that', async () => {
     const { page, context } = await open({ scenario: 'screen-reader' });
     try {

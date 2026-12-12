@@ -90,7 +90,8 @@ export interface HostStatus {
     no_gpu?: boolean;
   };
   stats?: { requests: number; p50_ms?: number; p90_ms?: number };
-  usage?: { since?: Counts & { at?: number }; total?: Counts; today?: Counts; week?: Counts };
+  /** `since`: when the counts began (ms); `week`, `month` and `year`: the last 7, 30 and 365 days. A host older than `month` and `year` leaves them out. */
+  usage?: { since?: number; total?: Counts; today?: Counts; week?: Counts; month?: Counts; year?: Counts };
   kept?: number;
   engine?: string;
 }

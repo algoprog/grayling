@@ -86,38 +86,17 @@ installs while nobody is typing (docs/desktop.md, "Updates"); General → Update
 you are not typing." Off: nothing by itself; the person's own "Check for updates" works either way. After an update that the app made by itself, `updated` has the
 version and its notes until the page has shown them once: General shows a banner "Updated to {version}" (the notes under it) and calls `updated_seen()`.
 
-**Words kept as typed, today's numbers.** "Words taken" is `taken + mid_taken + fix_taken` of `usage.today`, "keystrokes saved" is `saved + mid_saved`,
-"right of shown" is `(taken + typed_through + mid_taken + mid_through + fix_taken) / (shown + mid_shown + fix_shown)` (not shown until 5 were shown).
-The tray's "Keystrokes saved today" is the same sum.
-
-**The mock.** Outside the app (a browser, a test) the pages talk to a mock of everything above: `?mock=<scenario>` with `first-mac`, `first-windows`,
-`first-linux`, `setting-up`, `ready`, `paused`, `learning`, `failed`, `host-gone`, `no-llm`, `bag`, `update`, `problem`, `screen-reader`; `&platform=macos|windows|linux`,
-`&theme=dark|light`, `&lang=de`, `&scale=2` (text size), `&status=setting-up|ready|failed`, `&live=1` (set-up and learning move on by themselves).
-`npm run dev` in `apps/desktop/ui` and open `http://localhost:5173/?mock=ready`.
-
-## The tray (menu bar)
-
-The fish; on macOS the app is in the Dock only while a window of it is open (see "The Dock" above); hollow while paused or off, with a dot while setting up or learning. Menu: what it is doing now (one line, not clickable) ·
-Suggestions on · **Improve the last sentence** (grey until "Fix whole sentences" is on and Grayling is not paused; it sends `Control::Improve` to the loop, docs/desktop.md "Whole sentences") · Pause for an hour / until tomorrow (6 in the morning) · Leave out <the program in front> · Keystrokes saved today · Settings… · Quit Grayling (the engine host ends with it when no other client uses it: `stop` with `if_alone`, docs/protocol.md).
-A left click opens Settings on Windows and Linux, the menu on macOS. While `screen_reader.quiet` the fish is hollow (as paused) and the line says "Quiet while a screen reader is on".
-
-## Welcome (first start; a window of 720 × 560)
-
-1. **Hello.** The fish; "Small grey words that swim ahead of your cursor."; a line of text typing itself as the program really does: the rest of the
-   word in grey and ONE next word, dimmer ("co" → "me" and " to"); Tab takes "me", then Tab takes "to" and the next one comes, a word at a time, never
-   several at once (the same in the live preview of the Suggestions page, in every language; stands still with reduced motion); Next.
-2. **Your words stay yours.** Four short lines with icons: It reads the box you are typing in, never the keyboard (on Linux, where the program is the input method: "It is your input method: keys pass straight through, and none is kept.") · Never in password
-   fields, terminals or password managers · Nothing you type leaves this computer · One switch leaves out any program. Then a card with the
-   learning switch, **on**: "**Learn how I write** Grayling keeps sentences you finish, encrypted and shuffled, on this computer, and
-   learns your words from them at night. You can read and delete them any time." and a link "What exactly is kept". Next.
-3. **Allow it to help** (macOS: Accessibility, with a picture of the switch, noticed as it is given; Linux: the input source; Windows: skipped).
-4. **Getting ready.** What is downloaded and how big, with progress; a choice "Smaller download (0.3 GB): the small model alone"; meanwhile
-   and after: a box to try it in, with three things to try (a word, inside a text, a typo). Done.
+**Words kept as typed, and the numbers of a period.** General shows three numbers for the period chosen with a switch above them (a radio group, "Period":
+Today · 7 days · 30 days · 12 months · All time). They are taken from `usage.today`, `usage.week`, `usage.month`, `usage.year` (today and the 6, 29 or 364 local days before)
+and, for All time, `usage.total`, with "Since {date}" (`usage.since`) beside the switch. "Words taken" is `taken + mid_taken + fix_taken`, "keystrokes saved" is
+`saved + mid_saved`, "right of shown" is `(taken + typed_through + mid_taken + mid_through + fix_taken) / (shown + mid_shown + fix_shown)` (not shown until 5 were shown).
+The last choice is kept in the window's own storage (`localStorage`, key `grayling.usage-period`), not in the settings of the app; a choice that is not one of the five is Today.
+A host older than `month` and `year` leaves them out: the switch then offers only the periods it has the counts of. The tray's "Keystrokes saved today" is the same sum for `usage.today`.
 
 ## Settings (a window of 860 × 640; a list of pages at the left, narrow: at the top)
 
-- **General**: on/off; paused; start when I sign in; the state (one line and a bar while something is under way; "Quiet while a screen reader is on" with a button that opens the switch on Suggestions and focuses it); today's numbers (words taken,
-  keystrokes saved, right of shown); updates.
+- **General**: on/off; paused; start when I sign in; the state (one line and a bar while something is under way; "Quiet while a screen reader is on" with a button that opens the switch on Suggestions and focuses it); the numbers (words taken,
+  keystrokes saved, right of shown) for Today, 7 days, 30 days, 12 months or All time; updates.
 - **Suggestions**: how sure before showing (More · Balanced · Surer, with a line on what each means); the next word; inside a text; words
   typed wrong; **"Text around the box"** (`text_around`, on): "The text before the box (a message you answer, a question above a field) helps the suggestions, and is learned with what you write. It stays on this computer."; "Space after a word Tab takes" (`space_after`, on) with its one line; the key that takes a word (Tab · → · Ctrl+Space); **Whole sentences**: the switch "Fix whole sentences (preview)" (`fix_sentences`, off): "When you finish a sentence, each mistake gets a dotted line and a label shows the corrected sentence. Tab takes every change at once and Esc dismisses it. It runs on this computer." (The same set also takes the words typed wrong that wait in the sentence, with the switch off too: two or more of them when it ends are one label, one Tab, one Esc, as long as "Fix typos" is on; no new words on the page.) It cannot be switched on while the language model is not running (the host's `status.correct` is not `ready`): the switch is off and its line says "Needs the larger language model, which is not running on this computer." (or "The language model is getting ready." while it starts); one that is on can always be switched off. While it is on a row **Improve the last sentence** shows the shortcut as the system writes it (⌃⇧⌘G, Shift+Win+G, Shift+Super+G) with **Change** (press the new keys; Esc cancels; a shortcut with no Ctrl or Command, Windows or Super key, or Ctrl+Alt without one of those, is refused with the reason) and **Reset**; **Screen reader**: the switch "Suggest while a screen reader is on" (`with_screen_reader`, off) with its one line; size and opacity of the grey words with a live preview; words I kept
   (how many, Forget).

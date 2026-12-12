@@ -102,6 +102,8 @@ describe('the ops, with names mapped both ways', () => {
     assert.deepEqual(s.status.stats, { requests: 3, p50Ms: 11, p90Ms: 30 });
     assert.equal(s.status.usage.total.typedThrough, 1);
     assert.equal(s.status.usage.week.fixKept, 3);
+    assert.equal(s.status.usage.month?.fixKept, 4);
+    assert.equal(s.status.usage.year?.fixKept, 5);
     assert.deepEqual(s.status.thresholds, { judged: 5, needed: 400, fitted: false });
     assert.equal(s.status.kept, 2);
     assert.equal(s.status.engine, '0.1.0');
