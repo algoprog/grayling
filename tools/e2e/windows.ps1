@@ -1002,6 +1002,7 @@ function Run-Fonts {
 try {
     Clear-Desktop $true
     Disable-Toasts
+    Block-Wsl
     Start-Watcher
     # Edge's own text predictions (a grey word and a Tab key cap of its own in text areas) would be on top of ours.
     try {
@@ -1436,6 +1437,7 @@ finally {
     if ($hp -ne $null -and -not $hp.HasExited) { try { Stop-Process -Id $hp.Id -Force -ErrorAction SilentlyContinue } catch { } }
     Get-Process notepad, wordpad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Stop-Watcher
+    Unblock-Wsl
     Set-Theme 1
     Say "passed: $($script:Passed), failed: $($script:Failed.Count), skipped: $($script:Skipped)"
 }
