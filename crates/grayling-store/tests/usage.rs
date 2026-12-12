@@ -261,7 +261,7 @@ fn the_month_is_today_and_the_29_days_before_and_the_year_the_364_before() {
     // The next day, the periods move on by one: the oldest day of each drops out.
     let tomorrow = now + 24 * 3_600_000;
     let n = s.read(tomorrow);
-    assert_eq!((n.today.shown, n.week.shown, n.month.shown, n.year.shown), (0, 1 + 2, 1 + 2 + 4, 1 + 2 + 4 + 8 + 16));
+    assert_eq!((n.today.shown, n.week.shown, n.month.shown, n.year.shown), (0, 1, 1 + 2 + 4, 1 + 2 + 4 + 8 + 16));
 }
 
 #[test]
@@ -304,11 +304,12 @@ fn a_file_written_with_31_days_kept_reads_as_before_and_the_missing_days_count_a
     )
     .unwrap();
     let u = s.read(now);
-    assert_eq!((u.today.shown, u.week.shown, u.month.shown, u.year.shown), (3, 3, 17, 17));
+    // 2026-05-21 is the 31st day back: in the year, not in the 30 days.
+    assert_eq!((u.today.shown, u.week.shown, u.month.shown, u.year.shown), (3, 3, 3 + 5, 17));
     assert_eq!(u.total.shown, 700, "the total is what it was");
     s.add(&counts(&[("shown", 1)]), now).unwrap();
     let u = s.read(now);
-    assert_eq!((u.today.shown, u.month.shown, u.year.shown, u.total.shown), (4, 18, 18, 701));
+    assert_eq!((u.today.shown, u.month.shown, u.year.shown, u.total.shown), (4, 4 + 5, 18, 701));
     // A client with no days at all: every period is empty.
     std::fs::write(s.path(), r#"{"since": 5, "total": {"shown": 7}}"#).unwrap();
     let u = s.read(now);
