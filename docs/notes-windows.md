@@ -393,7 +393,7 @@ Plain layouts, dead keys, a closed input method and one in its ASCII mode are no
   caret sanity, chip placement, the baseline rules, the dots, event merging. `grayling-protocol` tests `winproc::in_folder`; the host's
   `joined.rs` tests `grayling stop --wait` (Unix); `npm test` runs on Windows too (the fake host listens on the named pipe; tests that need
   a Unix socket, a shell-script stand-in or a file mode are skipped there).
-- **`tools/e2e/windows.ps1`** (`e2e-windows.yml`; Server 2022, 2025 and Windows 11 arm64, which does not fail the workflow) starts the harness
+- **`tools/e2e/windows.ps1`** (`e2e-windows.yml`; Server 2022, 2025 and Windows 11 arm64) starts the harness
   and drives Notepad, WordPad (where there is one), Edge, Chrome, Firefox (a local page of several kinds of box), a WPF box and a Windows Forms
   box, a console window, and a gallery of chips in both themes; it is Windows PowerShell 5.1 (C# 5 for `Add-Type`). It checks grey text,
   Tab, typos and chips, Esc, hotkeys released, passwords, `grayling-box`, the baseline, the dots and the chip's letters from the screen, the
@@ -402,6 +402,17 @@ Plain layouts, dead keys, a closed input method and one in its ASCII mode are no
   Facts about the script: windows are brought to the front with the foreground-lock tricks (`SPI_SETFOREGROUNDLOCKTIMEOUT`, the Alt tap,
   `AttachThreadInput`); keys are typed with `SendInput`; Edge's text prediction is turned off by policy and Edge is let in; Edge and the WPF
   and Win32 boxes' text is read back from the window's title.
+  **On the Windows 11 arm64 runner** (a virtual machine; what was found on it): the harness waits twice as long for each condition (`-Patience`), and reads the text
+  around the box with a budget of 150 ms (`GRAYLING_AROUND_BUDGET_MS`, at least the 30 ms default and at most 1000; a call to another program costs about 9 ms there, so a
+  walk of four nodes went over 30 ms and the program was left alone for a minute). The image's `hosted-compute-agent` runs `wsl.exe --update --confirm` every 30 s and its
+  console window takes the focus from the program under test, so the script makes `wsl.exe` fail to start for the run (an Image File Execution Options entry, put back after;
+  only when `GITHUB_ACTIONS` is `true`) and a watcher thread makes a terminal that comes in front small again (`Start-Watcher`, and what it did is in the log). `notepad.exe`
+  starts either the classic Notepad or the packaged one (RichEditD2DPT) depending on how far the account's set-up has got, so `Open-Notepad` starts the packaged one through
+  `shell:AppsFolder` and says which it got. The packaged Notepad corrects typos itself a moment after the space, which leaves nothing for Grayling to offer: its Spell check and
+  Autocorrect are turned off in its Settings page through UI Automation (`Set-NotepadAutocorrectOff`); a program that still corrects a word has the try dropped and the next
+  word tried (`Test-Typo`). The input method is set on the window of the thread that has the focus (`Ime::FocusOf`), not the top-level one: for the packaged Notepad they differ.
+  Notepad answers `GetActiveComposition` itself, and the Japanese layout there makes no composition from keys sent by `SendInput` (the keys `k`, `a` stay Latin), so a
+  composition cannot be made on the runner and that check is skipped there; the decision is the unit test in `text.rs`.
 - **`tools/e2e/app-windows.ps1`** (`e2e-app-windows.yml`; Server 2022 and 2025) builds the pages, the host and the app (`tauri build`, NSIS,
   unsigned), installs per user and silently and starts the app with `GRAYLING_FAKE=1`. It checks the welcome window, the host the app
   starts, grey text, Tab, typos, Esc, the dark theme, pause by editing `desktop.json`, a console, Edge and Chrome, the settings window, the tray
