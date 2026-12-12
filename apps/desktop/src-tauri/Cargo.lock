@@ -1546,7 +1546,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-app"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "chacha20poly1305",
  "grayling-protocol",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-desktop"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1591,7 +1591,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-macos"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1610,11 +1610,11 @@ dependencies = [
 
 [[package]]
 name = "grayling-pins"
-version = "0.1.14"
+version = "0.1.15"
 
 [[package]]
 name = "grayling-protocol"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "interprocess",
  "libc",
@@ -1626,7 +1626,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-typing"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "serde",
  "unicode-general-category",
@@ -1634,7 +1634,7 @@ dependencies = [
 
 [[package]]
 name = "grayling-windows"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "grayling-app",
  "grayling-typing",

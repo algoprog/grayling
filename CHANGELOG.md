@@ -1,7 +1,17 @@
 # Changes
 
-## Unreleased
+## 0.1.15 · 12 December 2026
 
+Whole-sentence fixes are never left half done, 4,950 common misspellings are known, and General shows more than today.
+
+- **No sentence left half fixed.** With **Fix whole sentences (preview)** on, a sentence now gets either a fix that leaves no
+  part of it half corrected, or nothing: before, a sure change could show while the grammar beside it stayed wrong ("She dont
+  like when people talk"). On 1,200 sentences people typed with mistakes, half-fixed sentences fall from 3.3% to 1.5% and
+  sentences made worse from 1.3% to 1.0%, with as many fixed completely as before. Grammar changes still show only when the model
+  is very sure, so most of them do not show yet. [docs/correction.md](docs/correction.md) has the numbers.
+- **4,950 common misspellings** (was 1,547), such as teh, alot and untill, from Wikipedia's list and the GitHub Typo Corpus,
+  none of them a word of another language Grayling corrects. Words typed wrong get the right word a little more often, and no
+  more correct words are marked. A whole-sentence fix now catches them too.
 - **The numbers on General for more than today.** A switch above them chooses the period: Today, 7 days, 30 days, 12 months or All
   time (with the date the counting began). Grayling now keeps the counts of each day for a year instead of a month; the counts
   from before stay, and days it did not keep count as nothing. The window remembers your last choice.
