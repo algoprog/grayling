@@ -247,6 +247,14 @@ impl Engine {
         lock(&self.inner).percentile(q)
     }
 
+    /// For tests only: the word fixer with another list of misspellings (misspellings.json's form), such as the one golden answers
+    /// were made with.
+    fn _use_misspellings(&self, py: Python<'_>, listed: &str) -> PyResult<()> {
+        let scorer = grayling::fixes::Scorer::bundled_with(listed).map_err(|e| engine_error(py, e, true))?;
+        lock(&self.inner).set_scorer(scorer);
+        Ok(())
+    }
+
     /// Changes the language model (the address of a llama-server, or None for none).
     #[pyo3(signature = (url=None))]
     fn set_llm(&self, py: Python<'_>, url: Option<String>) -> PyResult<()> {

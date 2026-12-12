@@ -777,6 +777,12 @@ impl Scorer {
             .expect("the bundled typo.json and misspellings.json are valid")
     }
 
+    /// The bundled regressions with another list of misspellings (misspellings.json's form): for tests held to answers made with an
+    /// older list.
+    pub fn bundled_with(misspellings: &str) -> Result<Scorer> {
+        Scorer::from_json(include_str!("data/typo.json"), misspellings)
+    }
+
     /// Read typo.json and misspellings.json; refused when typo.json is of other features than this engine computes.
     pub fn from_json(typo: &str, misspellings: &str) -> Result<Scorer> {
         let d: serde_json::Value = serde_json::from_str(typo)?;

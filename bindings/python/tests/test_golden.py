@@ -66,6 +66,8 @@ def test_the_python_engines_answers(golden, name, word_conf):
     assert engine.loaded == run["loaded"]
     assert engine.model == run["loaded"]["model"]
     assert engine.pinned is False
+    # The answers were made with the misspellings the Python engine had; the engine's own list has grown since (as golden_engine.rs).
+    engine._use_misspellings((GOLDEN / "misspellings_python.json").read_text(encoding="utf-8"))
     s = golden["session"]
     engine.session(s["id"], s["texts"], s["own"])
     answers = run["answers"]
