@@ -5,9 +5,17 @@
 use std::path::{Path, PathBuf};
 
 use grayling::api::{Answer, Calibration, LoadOptions, Request, WordConf};
+use grayling::fixes::Scorer;
 use grayling::llm::LargeModel;
 use grayling::{Engine, Result};
 use serde_json::Value;
+
+/// The word fixer's scorer with the list of misspellings the Python engine had when it made the answers (the engine's own list has grown
+/// since: Wikipedia's common misspellings).
+fn python_scorer() -> Scorer {
+    let listed = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/misspellings_python.json")).unwrap();
+    Scorer::from_json(include_str!("../src/data/typo.json"), &listed).unwrap()
+}
 
 fn golden() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
@@ -122,6 +130,7 @@ fn matches_the_python_engine() {
         let personal = golden().join("personal");
         let personal = run["personal"].as_bool().unwrap().then_some(personal.as_path());
         let mut engine = Engine::new();
+        engine.set_scorer(python_scorer());
         let loaded = engine.load(&golden().join("tiny"), personal, llm, &options, Some(&points), Some(&marg)).unwrap();
         assert_eq!(serde_json::to_value(&loaded).unwrap(), run["loaded"], "{}: what the load answers", run["name"]);
         engine.session(session["id"].as_str().unwrap(), &texts, Some(&own));

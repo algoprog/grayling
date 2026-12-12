@@ -42,10 +42,21 @@ A whole run, on one computer with a llama-server at :8080 (about an hour for the
         --out runs/typos/fe_0.jsonl --shard 0/6
     python scripts/typos.py report --results runs/typos/fe_*.jsonl
     python scripts/typos.py misspellings --corrections gh.jsonl --words words_alpha.txt --tokenizer $REL/tokenizer.json \\
-        --out misspellings.json
+        --wiki for_machines.txt --dicts dicts --texts clean --out misspellings.json
 
 The features of items the list of misspellings knows are made without it (`--listed` puts it back): the list is a rule on top, built from
 the same corrections, and the regression must not learn from it. `evaluate` shows the engine as it ships (`--no-listed` leaves the list out).
+
+The list has three parts. The first is the one the engine had from the start (corrections committed at least five times on GitHub, words of
+`words_alpha.txt` left out). The second adds what that left out although it is no word anywhere the list is used: corrections of three letters
+(`teh`), and Wikipedia's lists of common misspellings (`--wiki`: the raw text of "Wikipedia:Lists of common misspellings/For machines",
+https://en.wikipedia.org/w/index.php?title=Wikipedia:Lists_of_common_misspellings/For_machines&action=raw), each kept only when it is a word
+of none of the Hunspell dictionaries of English and the languages the sentence correction knows (`--dicts`: a folder of .dic and .aff, as in
+https://github.com/LibreOffice/dictionaries; pip install spylls) and is not written twice in their text (`--texts`: <lang>.train.txt and
+<lang>.dev.txt of research/sentence-fix ft/data/clean), nor the beginning of longer words written twice in the English one (a word still being
+typed is checked from its fourth letter: `noth` would be taken for `north` on the way to `nothing`). The third, `elsewhere`, names the entries of the first part that are words of one of
+those languages after all (`adress` is Swedish, `curent` Romanian): the word fixer uses them only in English, but the whole-sentence gate,
+which uses the list in every language, does not take them for misspellings.
 """
 import argparse
 import collections
@@ -716,6 +727,13 @@ DOUBLED = re.compile(r'(cancel|model|travel|label|signal|channel|level|marshal|f
 ADD = 'wether accomodate succesful langauge preceeding psuedo immediatly refered relevent excercise untill inadvertantly desireable analagous lifecyle ocurred identifer endianess'.split()
 DROP = {'kaystack', 'simpy', 'usin', 'montain', 'spinanker', 'furter'}
 PROJECT_WORDS = {'kubernetes', 'javascript', 'github', 'docker', 'middleware', 'typescript', 'postgres'}
+# the Hunspell dictionaries of the second part (file names without .dic/.aff): English, and the languages of the sentence correction written
+# in Latin letters (Greek, Russian and Ukrainian cannot hold an English misspelling); German also with a capital (its nouns)
+DICTS = {'en': ('en_US', 'en_GB', 'en_CA', 'en_AU'), 'de': ('de_DE_frami', 'de_AT_frami', 'de_CH_frami'), 'es': ('es_ES',), 'fr': ('fr_FR',),
+         'it': ('it_IT',), 'pt': ('pt_PT', 'pt_BR'), 'pl': ('pl_PL',), 'tr': ('tr_TR',), 'cs': ('cs_CZ',), 'nl': ('nl_NL',), 'sv': ('sv_SE',),
+         'ro': ('ro_RO',)}
+# read by hand: a dictionary's root that is no word of its own (no "teh" in 45,000 Turkish sentences of the text samples)
+ROOTS = {'teh': 'tr'}
 
 
 def variant(x, y):
@@ -729,6 +747,56 @@ def variant(x, y):
     if re.sub('ll', 'l', x) == re.sub('ll', 'l', y) and x != y and re.search(r'l+(ed|ing|er|ation|or|ors|ment|ments|y|s)?$', x) and DOUBLED.search(x):
         return True
     return False
+
+
+def dictionary_words(folder, words):
+    """{language: the words of `words` that its Hunspell dictionaries hold}"""
+    from spylls.hunspell import Dictionary
+    from spylls.hunspell.data import aff
+    post = aff.RepPattern.__post_init__
+
+    def safe(self):                                                       # a REP pattern that is no regular expression (in one dictionary)
+        try:
+            post(self)
+        except re.error:
+            self.regexp = re.compile(re.escape(self.pattern))
+    aff.RepPattern.__post_init__ = safe
+    out = {}
+    for lang, names in DICTS.items():
+        hit = set()
+        for name in names:
+            d = Dictionary.from_files(os.path.join(folder, name))
+            hit |= {w for w in words if w not in hit and (d.lookup(w) or (lang == 'de' and d.lookup(w.capitalize())))}
+        out[lang] = hit
+        print(lang, len(hit), 'of', len(words), 'are words of', ', '.join(names), file=sys.stderr)
+    return out
+
+
+def text_counts(folder, words):
+    """{language: how often each of `words` stands in its text sample}, for the languages with one (English left out)"""
+    out, T = {}, re.compile(r'\w+')
+    for lang in DICTS:
+        files = [os.path.join(folder, f'{lang}.{s}.txt') for s in ('train', 'dev')]
+        if lang == 'en' or not all(os.path.exists(f) for f in files):
+            continue
+        c = collections.Counter()
+        for f in files:
+            for line in open(f, encoding='utf-8'):
+                c.update(w for w in T.findall(line.lower()) if w in words)
+        out[lang] = c
+    return out
+
+
+def read_wiki(path):
+    """Wikipedia's list for machines: {misspelling: [corrections]}, misspellings in lower-case letters only"""
+    out = {}
+    for line in open(path, encoding='utf-8'):
+        m = re.match(r'^\s*([a-z]+)->(.+?)\s*$', line)
+        if m:
+            ys = [y.strip() for y in m.group(2).split(',') if re.fullmatch(r"[a-z][a-z' -]*[a-z]", y.strip())]
+            if ys:
+                out[m.group(1)] = ys
+    return out
 
 
 def cmd_misspellings(a):
@@ -749,7 +817,7 @@ def cmd_misspellings(a):
         if len(d) != 1:
             continue
         x, y = wa[d[0]].lower(), wb[d[0]].lower()
-        if x == y or len(x) < 4:
+        if x == y or len(x) < 3:
             continue
         key = (x, y, c[:60])
         if key in seen:
@@ -759,12 +827,12 @@ def cmd_misspellings(a):
     by = collections.defaultdict(collections.Counter)
     for (x, y), n in pairs.items():
         by[x][y] += n
-    out = {}
+    out, short = {}, {}
     for x, c in by.items():
         y, n = c.most_common(1)[0]
         if n < 3 or n / sum(c.values()) < .8 or pairs.get((y, x), 0) / n > .1:
             continue                                                      # seen rarely, corrected to different words, or corrected both ways
-        if osa(x, y) > 2 or len(y) < 4 or not y.isalpha():
+        if osa(x, y) > 2 or len(y) < 3 or not y.isalpha():
             continue
         if len(tok.encode(' ' + x, add_special_tokens=False).ids) < 2 and n < 12:
             continue                                                      # a word the tokenizer knows
@@ -772,7 +840,7 @@ def cmd_misspellings(a):
             continue                                                      # stands in corrected lines: a word or a name
         if word_right[y] < 8 or variant(x, y):
             continue
-        out[x] = (y, n)
+        (out if len(x) >= 4 and len(y) >= 4 else short)[x] = (y, n)        # the first part had four letters at least
     words = {w.strip() for w in open(a.words, encoding='utf-8')}
     keep = {}
     for x, (y, n) in out.items():
@@ -785,18 +853,65 @@ def cmd_misspellings(a):
         if x in out:
             keep[x] = out[x]
     keep = {x: v for x, v in keep.items() if x not in DROP and len(x) >= 4 and not (x + 'e' == v[0] and len(x) <= 5)}
+    first = len(keep)
+    elsewhere, why = {}, collections.Counter()
+    if a.dicts:                                                           # the second and third parts
+        more = {x: (y, n) for x, (y, n) in {**out, **short}.items() if x not in keep and n >= a.min and x not in DROP}
+        wiki = read_wiki(a.wiki) if a.wiki else {}
+        for x, ys in wiki.items():
+            if x in keep or x in more or len(x) < 3:
+                continue
+            y = max(ys, key=lambda y: (pairs.get((x, y), 0), -ys.index(y)))   # the one most corrected to on GitHub, else the first
+            if not variant(x, y):
+                more[x] = (y, sum(by[x].values()))
+        more = {x: v for x, v in more.items() if not (x + 'e' == v[0] and len(x) <= 5)}
+        look = set(more) | set(keep) | {w for y, _ in more.values() for w in y.replace('-', ' ').split()}
+        D = dictionary_words(a.dicts, sorted(look))
+        C = text_counts(a.texts, look) if a.texts else {}
+        begins = collections.Counter()                                    # a word still being typed passes through its beginnings (4 letters on)
+        if a.texts:
+            starts = {x for x in more if len(x) >= 4}
+            for s in ('train', 'dev'):
+                for line in open(os.path.join(a.texts, f'en.{s}.txt'), encoding='utf-8'):
+                    for w in re.findall(r'[a-z]+', line.lower()):
+                        begins.update(w[:k] for k in range(4, len(w)) if w[:k] in starts)
+
+        def words_of(x):                                                  # the languages x is a word of: a dictionary's, or twice in a text
+            return sorted({lang for lang, d in D.items() if x in d and ROOTS.get(x) != lang} | {lang for lang, c in C.items() if c[x] >= 2})
+        for x, (y, n) in sorted(more.items()):
+            if not all(w in D['en'] or w in PROJECT_WORDS for w in y.replace('-', ' ').split()):
+                why['the right one no English word'] += 1
+            elif words_of(x):
+                why['a word of ' + ('English' if 'en' in words_of(x) else 'another language')] += 1
+            elif begins[x] >= 2:
+                why['the beginning of longer English words'] += 1
+            else:
+                keep[x] = (y, n)
+        elsewhere = {x: words_of(x) for x in sorted(keep) if words_of(x)}
+        print('second part:', len(keep) - first, 'of', len(more), 'candidates;', dict(why), '; third part (words elsewhere):', len(elsewhere))
     rows = [f'"{x}":"{y}"' for x, (y, n) in sorted(keep.items())]
     text = ('{"source":"corrections committed at least %s times on GitHub (github-typo-corpus, Hagiwara and Mita 2020): a word typed wrong and the right one; '
-            'real words and spelling variants left out",\n"words":{\n' % ('five' if a.min == 5 else a.min))
-    line, lines = '', []
-    for r in rows:
-        if len(line) + len(r) + 1 > 150:
-            lines.append(line)
-            line = ''
-        line += r + ','
-    lines.append(line.rstrip(','))
+            'real words and spelling variants left out' % ('five' if a.min == 5 else a.min))
+    if a.dicts:
+        text += ('; and those of three letters, and Wikipedia\'s lists of common misspellings, that are words of no Hunspell dictionary of English, '
+                 'German, Spanish, French, Italian, Portuguese, Polish, Turkish, Czech, Dutch, Swedish or Romanian; elsewhere: the entries that are '
+                 'words of one of those languages after all (the whole-sentence gate does not take them for misspellings)')
+    text += '",\n"words":{\n'
+
+    def lines_of(rows):
+        line, lines = '', []
+        for r in rows:
+            if len(line) + len(r) + 1 > 150:
+                lines.append(line)
+                line = ''
+            line += r + ','
+        lines.append(line.rstrip(','))
+        return '\n'.join(lines)
     with open(a.out, 'w', encoding='utf-8') as f:
-        f.write(text + '\n'.join(lines) + '}}\n')
+        f.write(text + lines_of(rows) + '}')
+        if a.dicts:
+            f.write(',\n"elsewhere":{\n' + lines_of([f'"{x}":"{",".join(v)}"' for x, v in elsewhere.items()]) + '}')
+        f.write('}\n')
     print(len(keep), 'misspellings,', os.path.getsize(a.out), 'bytes ->', a.out)
 
 
@@ -880,6 +995,10 @@ def main():
     q.add_argument('--tokenizer', required=True, help='the release\'s tokenizer.json')
     q.add_argument('--out', required=True)
     q.add_argument('--min', type=int, default=5, help='the fewest corrections of a word')
+    q.add_argument('--wiki', help='the second part: Wikipedia\'s lists of common misspellings, for machines (raw text)')
+    q.add_argument('--dicts', help='the second and third parts: a folder of Hunspell dictionaries (the names in DICTS)')
+    q.add_argument('--texts', help='text samples, <lang>.train.txt and <lang>.dev.txt: a word written twice in one is a word of that language; '
+                   'English\'s: no entry may begin longer words written twice in it')
     q.set_defaults(fn=cmd_misspellings)
 
     a = p.parse_args()

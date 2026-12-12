@@ -102,6 +102,9 @@ fn real_models() {
                 as Box<dyn LargeModel>
         });
         let mut engine = Engine::new();
+        // the list of misspellings the Python engine had when it made the answers (the engine's own list has grown since)
+        let listed = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/misspellings_python.json")).unwrap();
+        engine.set_scorer(grayling::fixes::Scorer::from_json(include_str!("../src/data/typo.json"), &listed).unwrap());
         engine.load(Path::new(&model), None, llm, &options, None, Some(&marg)).unwrap();
         engine.session(session["id"].as_str().unwrap(), &texts, Some(&own));
         let name = format!("{} {}", run["name"].as_str().unwrap(), run["word_conf"].as_str().unwrap());

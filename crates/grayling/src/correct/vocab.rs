@@ -8,7 +8,9 @@
 //!
 //! The list was made by counting, so common misspellings are in it too ("recieve", "untill", "seperate"): a fix of one of them would be
 //! taken for a change of one word into another and held to that kind's much stricter threshold. The words of the curated misspellings
-//! list that comes with the engine (`data/misspellings.json`, the word fixer's) are therefore not known words ([`Words::without_misspellings`]).
+//! list that comes with the engine (`data/misspellings.json`, the word fixer's) are therefore not known words ([`Words::without_misspellings`]),
+//! but for those it names `elsewhere`: words of another language the correction knows (`adress` is Swedish), which the word fixer only
+//! uses in English.
 
 use std::collections::HashSet;
 
@@ -33,12 +35,17 @@ pub struct Words {
     not: HashSet<String>,
 }
 
-/// The misspellings that come with the engine (`data/misspellings.json`: corrections committed at least five times on GitHub), the word
-/// typed wrong in lower case.
+/// The misspellings that come with the engine (`data/misspellings.json`: corrections committed at least five times on GitHub, and
+/// Wikipedia's common misspellings that no dictionary of English or of the correction's languages holds), the word typed wrong in lower
+/// case; without the entries the file names `elsewhere` (words of one of those languages after all).
 pub fn listed_misspellings() -> Vec<String> {
     let v: serde_json::Value =
         serde_json::from_str(include_str!("../data/misspellings.json")).expect("the bundled misspellings.json is valid");
-    v["words"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
+    let elsewhere = v["elsewhere"].as_object();
+    v["words"]
+        .as_object()
+        .map(|o| o.keys().filter(|k| !elsewhere.is_some_and(|e| e.contains_key(*k))).cloned().collect())
+        .unwrap_or_default()
 }
 
 impl Words {
@@ -138,14 +145,19 @@ mod tests {
     #[test]
     fn the_listed_misspellings_are_not_known_words() {
         let listed = listed_misspellings();
-        assert_eq!(listed.len(), 1547);
-        assert!(listed.iter().any(|w| w == "untill") && listed.iter().any(|w| w == "recieve"));
-        let w = Words::from_words(["until", "untill", "recieve", "the", "teh"]);
+        assert_eq!(listed.len(), 4950 - 109);
+        for m in ["untill", "recieve", "teh", "alot", "thier"] {
+            assert!(listed.iter().any(|w| w == m), "{m}");
+        }
+        // words of another language the correction knows are no misspellings here: "adress" (Swedish), "curent" (Romanian), "wich" (German)
+        for word in ["adress", "curent", "wich"] {
+            assert!(!listed.iter().any(|w| w == word), "{word}");
+        }
+        let w = Words::from_words(["until", "untill", "recieve", "the", "teh", "adress"]);
         assert!(w.contains("untill") && w.contains("teh"));
         let w = w.without_misspellings();
-        assert!(!w.contains("untill") && !w.contains("recieve"));
-        // only the listed ones: "teh" is not on the list (it was not corrected often enough on GitHub), so it stays a word
-        assert!(w.contains("until") && w.contains("the") && w.contains("teh"));
-        assert_eq!(w.len(), 5);
+        assert!(!w.contains("untill") && !w.contains("recieve") && !w.contains("teh"));
+        assert!(w.contains("until") && w.contains("the") && w.contains("adress"));
+        assert_eq!(w.len(), 6);
     }
 }
